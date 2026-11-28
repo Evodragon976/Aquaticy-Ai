@@ -235,10 +235,28 @@ def rechnen(text: str) -> str:
             return "Durch null kann man nicht teilen – das Ergebnis ist nicht definiert."
         if "gross" in grund:
             return "Das wird mir zu groß – so hohe Potenzen rechne ich nicht aus."
+        if "reell" in grund:
+            # 17.1.1: "(-8)^0,5" ging vorher als Thema zu Wikipedia.
+            return "Dafür gibt es keine reelle Zahl als Ergebnis."
         return ""
     if isinstance(ergebnis, complex) or math.isinf(ergebnis) or math.isnan(ergebnis):
         return "Dafür gibt es keine reelle Zahl als Ergebnis."
     return f"**{schoen(ergebnis, 6)}**"
+
+
+#: 17.1.1: Meldungen von rechnen() auf Englisch -- "Calculate 5/0" bekam vorher "Durch null kann
+#: man nicht teilen – das Ergebnis is nicht definiert".
+_RECHNEN_EN = {
+    "Das wird mir zu groß – Fakultäten rechne ich bis 100 aus.":
+        "That gets too big – I calculate factorials up to 100.",
+    "Die Wurzel aus einer negativen Zahl ist keine reelle Zahl.":
+        "The square root of a negative number is not a real number.",
+    "Durch null kann man nicht teilen – das Ergebnis ist nicht definiert.":
+        "You can't divide by zero – the result is undefined.",
+    "Das wird mir zu groß – so hohe Potenzen rechne ich nicht aus.":
+        "That gets too big – I don't calculate powers that high.",
+    "Dafür gibt es keine reelle Zahl als Ergebnis.": "There is no real number as a result.",
+}
 
 
 _FUNKTIONEN = {"sin": lambda x: math.sin(math.radians(x)),
@@ -333,6 +351,53 @@ PROZENT_ABSTAND = re.compile(
     + ZAHL)
 RABATT = re.compile(rf"{ZAHL}\s*(?:%|prozent)\s+(rabatt|nachlass|skonto|aufschlag)\s+"
                     rf"(?:auf|von|fuer)\s+{ZAHL}")
+
+
+_GROESSER = ("groesser", "hoeher", "mehr", "bigger", "larger", "greater", "higher", "more")
+_VERGLEICH_EN = ("bigger", "larger", "greater", "higher", "more", "smaller", "lower", "less")
+_VERGLEICH_WORT = (r"(groesser|kleiner|hoeher|niedriger|mehr|weniger|bigger|larger|greater|"
+                   r"smaller|higher|lower|more|less)")
+VERGLEICH_WAHL = re.compile(
+    r"(?:was|welche\s+zahl|welches|which(?:\s+number)?|what)\s+(?:ist|is)\s+(?:the\s+)?"
+    + _VERGLEICH_WORT + rf"\s*[,:]?\s*{ZAHL}\s+(?:oder|or)\s+{ZAHL}")
+VERGLEICH_JA = re.compile(rf"(?:ist|is)\s+{ZAHL}\s+" + _VERGLEICH_WORT
+                          + rf"\s+(?:als|than)\s+{ZAHL}")
+
+
+def zahlen_vergleich(kern: str, englisch: bool = False) -> str:
+    """17.1.1: "Was ist größer, 0,5 oder 0,45?" -- vorher eine Suche auf Wikipedia oder
+    "kann ich nicht"."""
+    kern = kern.strip(" ?!.")
+    wahl = VERGLEICH_WAHL.fullmatch(kern)
+    ja = None if wahl else VERGLEICH_JA.fullmatch(kern)
+    if wahl:
+        wort, roh_a, roh_b = wahl.groups()
+    elif ja:
+        roh_a, wort, roh_b = ja.groups()
+    else:
+        return ""
+    a, b = zahl(roh_a.rstrip(".,")), zahl(roh_b.rstrip(".,"))
+    groesser = wort in _GROESSER
+    englisch = englisch or wort in _VERGLEICH_EN
+    if a == b:
+        text = (f"Both numbers are equal ({schoen(a)})." if englisch
+                else f"Beide Zahlen sind gleich groß ({schoen(a)}).")
+        return _englisch(text) if englisch else text
+    oben, unten = (a, b) if a > b else (b, a)
+    if wahl:
+        sieger, anderer = (oben, unten) if groesser else (unten, oben)
+        text = (f"**{schoen(sieger)}** is {'bigger' if groesser else 'smaller'} than "
+                f"{schoen(anderer)}." if englisch else
+                f"**{schoen(sieger)}** ist {'größer' if groesser else 'kleiner'} als "
+                f"{schoen(anderer)}.")
+        return _englisch(text) if englisch else text
+    stimmt = (a > b) == groesser
+    richtung = ("bigger" if a > b else "smaller") if englisch else (
+        "größer" if a > b else "kleiner")
+    if englisch:
+        return _englisch(f"{'Yes' if stimmt else 'No'}, {schoen(a)} is **{richtung}** than "
+                         f"{schoen(b)}.")
+    return f"{'Ja' if stimmt else 'Nein'}, {schoen(a)} ist **{richtung}** als {schoen(b)}."
 
 
 def _steuersatz(kern: str) -> float:
@@ -448,8 +513,9 @@ def prozente(text: str) -> str:
         faktor = 1 + p / 100 if art == "aufschlag" else 1 - p / 100
         wort = "Aufschlag" if art == "aufschlag" else "Rabatt"
         # 17.1.1: "20 % Rabatt auf 50 €" -- vorher ohne Euro ("sind 40").
-        geld = re.match(r"\s*(€|eur\b|euro\b|\$|dollar\b|usd\b)", kern[treffer.end():])
-        e = "" if not geld else " €" if geld.group(1) in ("€", "eur", "euro") else " $"
+        geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
+        e = "" if not geld else (
+            " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
         return (f"{schoen(p)} % {wort} auf {schoen(g)}{e} sind **{schoen(g * faktor)}{e}** "
                 f"(Unterschied: {schoen(abs(g * faktor - g))}{e}).")
     treffer = PROZENT_VON.search(kern)
@@ -457,13 +523,21 @@ def prozente(text: str) -> str:
         p, g = zahl(treffer.group(1)), zahl(treffer.group(3))
         if treffer.group(2) == "of":
             # "What is 15% of 200?" landete vorher bei Wikipedia (16.4.5).
-            return _englisch(f"{schoen(p)} % of {schoen(g)} is **{schoen(g * p / 100)}**.")
+            # 17.1.1: mit Waehrung ("15% of 80 dollars" -- vorher "is 12").
+            geld_en = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)",
+                               kern[treffer.end():])
+            # Wie "20% off 50 dollars" ("50 $ is **40 $**").
+            e_en = "" if not geld_en else (
+                " €" if geld_en.group(1) in ("€", "eur", "euro", "euros") else " $")
+            return _englisch(f"{schoen(p)} % of {schoen(g)}{e_en} is "
+                             f"**{schoen(g * p / 100)}{e_en}**.")
         if kern[treffer.end():].lstrip().startswith(("%", "prozent")):
             # 16.4.5: "10 % von 10 %" ist 1 % -- vorher stand dort "sind 1".
             return f"{schoen(p)} % von {schoen(g)} % sind **{schoen(g * p / 100)} %**."
         # 17.1.1: mit Waehrung -- "15 % von 80 €" ergab vorher "sind 12" ohne Euro.
-        geld = re.match(r"\s*(€|eur\b|euro\b|\$|dollar\b|usd\b)", kern[treffer.end():])
-        e = "" if not geld else " €" if geld.group(1) in ("€", "eur", "euro") else " $"
+        geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
+        e = "" if not geld else (
+            " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
         return f"{schoen(p)} % von {schoen(g)}{e} sind **{schoen(g * p / 100)}{e}**."
     treffer = PROZENT_PLUS.search(kern)
     if treffer:
@@ -902,21 +976,42 @@ def _datum_extra(kern: str, jetzt: datetime) -> str:
     # "Wann ist der 1. Mai?" -- vorher "kann ich nicht".
     wann_ = re.fullmatch(r"wann\s+ist\s+(?:der\s+)?(\d{1,2})\.?\s*(" + "|".join(MONATE)
                          + r")(?:\s+(\d{4}))?", kern)
-    if wann_:
-        nummer = MONATE.index(wann_.group(2)) + 1
-        jahr = int(wann_.group(3) or heute.year)
-        tag_nr = int(wann_.group(1))
-        if 1 <= jahr <= 9999 and 1 <= tag_nr <= calendar.monthrange(jahr, nummer)[1]:
-            tag = date(jahr, nummer, tag_nr)
-            if not wann_.group(3) and tag < heute and jahr < 9999:
-                tag = date(jahr + 1, nummer, min(tag_nr, calendar.monthrange(jahr + 1, nummer)[1]))
-            name = next((n for d, n in feiertage(tag.year) if d == tag), "")
-            zusatz = f" ({name}, bundesweiter Feiertag)" if name else ""
-            abstand = (tag - heute).days
-            wann_text = ("heute" if abstand == 0 else in_tagen(abstand) if abstand > 0
-                         else f"vor {-abstand} Tagen")
-            return (f"Der {tag:%d.%m.%Y}{zusatz} ist ein **{WOCHENTAGE[tag.weekday()]}** – "
-                    f"{wann_text}.")
+    wann_zahl = None if wann_ else re.fullmatch(
+        r"wann\s+ist\s+(?:der\s+)?(\d{1,2})\.(\d{1,2})(?:\.(\d{4})?)?", kern)
+    if wann_ or wann_zahl:
+        if wann_:
+            tag_nr, nummer = int(wann_.group(1)), MONATE.index(wann_.group(2)) + 1
+            jahr_roh = wann_.group(3)
+        else:
+            assert wann_zahl is not None
+            tag_nr, nummer, jahr_roh = (int(wann_zahl.group(1)), int(wann_zahl.group(2)),
+                                        wann_zahl.group(3))
+        jahr = int(jahr_roh or heute.year)
+        if not 1 <= nummer <= 12 or not 1 <= tag_nr <= 31:
+            return ""
+        if not 1 <= jahr <= 9999:
+            return ""
+        if not jahr_roh:
+            # Ohne Jahr: der naechste solche Tag -- der 29. Februar erst im naechsten Schaltjahr.
+            for jahr_k in range(jahr, min(jahr + 8, 9999) + 1):
+                if (tag_nr <= calendar.monthrange(jahr_k, nummer)[1]
+                        and date(jahr_k, nummer, tag_nr) >= heute):
+                    jahr = jahr_k
+                    break
+        if tag_nr > calendar.monthrange(jahr, nummer)[1]:
+            monat_name = "März" if nummer == 3 else MONATE[nummer - 1].capitalize()
+            if nummer == 2 and tag_nr == 29:
+                return f"{jahr} ist kein Schaltjahr – einen 29. Februar gibt es da nicht."
+            return f"Einen {tag_nr}. {monat_name} gibt es nicht."
+        tag = date(jahr, nummer, tag_nr)
+        name = next((n for d, n in feiertage(tag.year) if d == tag), "") if (
+            tag.year >= 1990) else ""
+        zusatz = f" ({name}, bundesweiter Feiertag)" if name else ""
+        abstand = (tag - heute).days
+        wann_text = ("heute" if abstand == 0 else in_tagen(abstand) if abstand > 0
+                     else f"vor {-abstand:,} Tagen".replace(",", "."))
+        return (f"Der {tag:%d.%m.%Y}{zusatz} ist ein **{WOCHENTAGE[tag.weekday()]}** – "
+                f"{wann_text}.")
     wochen = re.search(r"\bwie\s*viele\s+(?:kalender)?wochen\s+hat\s+(?:das\s+jahr\s+)?(\d{4}|"
                        r"dieses\s+jahr|das\s+jahr)\b", kern)
     if wochen:
@@ -996,9 +1091,12 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
             return f"In {menge} {einheit} ist es **{dann:%H:%M} Uhr**{anderer_tag}."
         return f"Vor {menge} {einheit} war es **{dann:%H:%M} Uhr**{anderer_tag}."
     # "Wie lange noch bis 18 Uhr?"
+    # 17.1.1: auch "Wie lange dauert es bis 18 Uhr?" und "Wie viele Minuten bis 18:30?" (ohne
+    # "Uhr") -- vorher "kann ich nicht".
     bis_uhr = re.search(r"\b(?:wie\s*(?:lange|viele\s+(?:minuten|stunden))"
-                        r"(?:\s+(?:noch|ist\s+es))*|"
-                        r"wann\s+ist\s+es)\s+bis\s+(\d{1,2})(?::(\d{2}))?\s*uhr\b", kern)
+                        r"(?:\s+(?:noch|ist\s+es|dauert\s+es))*|"
+                        r"wann\s+ist\s+es)\s+bis\s+(\d{1,2})(?::(\d{2})(?:\s*uhr)?|\s*uhr)\b",
+                        kern)
     if bis_uhr and int(bis_uhr.group(1)) <= 24 and int(bis_uhr.group(2) or 0) < 60:
         stunde, minute = int(bis_uhr.group(1)) % 24, int(bis_uhr.group(2) or 0)
         ziel = jetzt.replace(hour=stunde, minute=minute, second=0, microsecond=0)
@@ -1026,6 +1124,9 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
     if re.search(r"\b(welche[rs]?\s+wochentag\s+(?:ist|war)\s+(?:morgen|uebermorgen|gestern|"
                  r"vorgestern|(?:heute\s+)?(?:in|vor)\s+\d+)|"
                  r"(?:was|welches\s+datum)\s+ist\s+heute\s+in\s+\d+|"
+                 # 17.1.1: "Was ist in 100 Tagen?" -- vorher Wikipedia mit "in 100 Tagen".
+                 r"^was\s+(?:ist|war|wird)\s+(?:heute\s+)?(?:in|vor)\s+\d+\s+(?:tag|tagen|"
+                 r"woche|wochen|monat|monaten|jahr|jahren)$|"
                  r"welche[rs]?\s+(tag|datum)|welchen\s+tag\s+haben\s+wir|den\s+wievielten|"
                  r"welches\s+datum|was\s+fuer\s+ein\s+(?:tag|datum)|"
                  r"was\s+(?:ist\s+|war\s+|haben\s+wir\s+)?(?:\w+\s+){0,3}fuer\s+ein\s+"
@@ -3253,7 +3354,10 @@ def textkram(text: str) -> str:
             return f"Ja, „{stueck}“ ist ein Palindrom – vorwärts und rückwärts gleich."
         return f"Nein, „{stueck}“ ist kein Palindrom. Rückwärts heißt es „{stueck[::-1]}“."
     vokale = re.fullmatch(r"wie\s*viele\s+(vokale|konsonanten)\s+(?:hat|haben|sind\s+in|"
-                          r"stecken\s+in)\s+(?:das\s+wort\s+)?(.+)", roh.strip(" ?!."), re.I)
+                          r"stecken\s+in)\s+(?:das\s+wort\s+)?(.+)", roh.strip(" ?!."), re.I) or (
+        # 17.1.1: auch "Zähle die Vokale in Banane" -- vorher "kann ich nicht".
+        re.fullmatch(r"z(?:ä|ae)hl\w*\s+(?:mal\s+)?(?:die\s+)?(vokale|konsonanten)\s+(?:in|von)\s+"
+                     r"(?:dem\s+wort\s+)?(.+)", roh.strip(" ?!."), re.I))
     if vokale and inhalt(vokale.group(2)):
         # 17.1.1: vorher "kann ich nicht".
         stueck = inhalt(vokale.group(2))
@@ -3284,7 +3388,9 @@ def textkram(text: str) -> str:
             if (treffer.group(2) or "").lower() == "ab":
                 sortiert.reverse()
             return "Sortiert: **" + ", ".join(sortiert) + "**"
-    treffer = re.search(r"buchstabier\w*\s+(?:mir\s+)?(?:das\s+wort\s+)?(.+)", roh, re.I)
+    # 17.1.1: "Wie buchstabiert man Aquaticy?" ergab vorher "M – A – N – A – Q – …".
+    treffer = re.search(r"buchstabier\w*\s+(?:man\s+|ich\s+|du\s+|mir\s+)?(?:das\s+wort\s+)?"
+                        r"(.+)", roh, re.I)
     if treffer and inhalt(treffer.group(1)):
         stueck = inhalt(treffer.group(1))[:40]
         # "ß".upper() ist "SS": Das ist beim Buchstabieren falsch (16.4.5).
@@ -3433,6 +3539,21 @@ def gespraech(text: str, rnd: random.Random) -> str:
                 "Wasser, jemandem schreiben. Wenn es dir länger schlecht geht, rede mit jemandem, "
                 "dem du vertraust. Bei der Telefonseelsorge erreichst du rund um die Uhr jemanden: "
                 "0800 111 0 111 (kostenlos).")
+    # 17.1.1: muede, gut drauf, eine Korrektur -- vorher "kann ich nicht".
+    if re.fullmatch(r"(?:ich\s+)?bin\s+(?:so\s+|sehr\s+|total\s+|echt\s+|gerade\s+|richtig\s+)?"
+                    r"(?:muede|todmuede|schlaefrig|kaputt)", kern):
+        return ("Dann tut dir vielleicht eine kurze Pause gut – ein Glas Wasser, frische Luft "
+                "oder heute früh ins Bett.")
+    if re.fullmatch(r"(?:ich\s+)?bin\s+(?:so\s+|sehr\s+|total\s+|echt\s+|gerade\s+|richtig\s+)?"
+                    r"(?:gluecklich|froh|gut\s+drauf|happy|zufrieden|begeistert)|"
+                    r"(?:mir\s+)?geht\s*'?(?:es|s)\s+(?:mir\s+)?(?:heute\s+)?"
+                    r"(?:richtig\s+|sehr\s+|super\s+)?(?:gut|super|praechtig|bestens)", kern):
+        return "Das freut mich! Genieß es."
+    if re.fullmatch(r"(?:nein\s*,?\s*)?(?:das\s+)?(?:(?:war|ist)\s+(?:leider\s+)?(?:falsch|"
+                    r"nicht\s+(?:richtig|korrekt|wahr))|stimmt\s+(?:so\s+)?nicht|"
+                    r"falsche\s+antwort)", kern):
+        return ("Danke für den Hinweis! Ich antworte ohne Sprachmodell mit festen Regeln – da "
+                "geht auch mal etwas daneben. Stell die Frage gern noch einmal anders.")
     if re.search(r"\bwas\s+(?:soll|kann|koennte)\s+ich\s+(?:heute\s+|morgen\s+)?(?:abend\s+)?"
                  r"(?:kochen|essen)\b|\b(?:hab\w?\s+hunger|rezeptidee|idee\s+(?:zum|fuers)\s+"
                  r"(?:kochen|essen|abendessen|mittagessen))\b", kern):
@@ -3933,7 +4054,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         # Tausendertrenner, der Punkt das Dezimalzeichen.
         frage = englische_zahlen(frage)
         kern = falten(frage)
-        text = (englisch_kram(kern, heute) or englisch_mehr(frage, kern, holen, jetzt)
+        text = (zahlen_vergleich(kern, englisch=True) or englisch_kram(kern, heute)
+                or englisch_mehr(frage, kern, holen, jetzt)
                 or englisch_alltag(frage, kern, heute, jetzt))
         if text:
             return text
@@ -3955,7 +4077,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             return mit_ort(art, ort, vorher_kern, holen, heute)
 
     for teil in (lambda: passwort(frage), lambda: gespraech(frage, rnd),
-                 lambda: textkram(frage), lambda: zahlenkram(frage, heute),
+                 lambda: textkram(frage), lambda: zahlen_vergleich(kern),
+                 lambda: zahlenkram(frage, heute),
                  lambda: zufall(frage, wuerfel), lambda: feiertag(frage, heute),
                  lambda: anlass(frage, heute),
                  lambda: mond(frage, heute), lambda: alter(frage, heute)):
@@ -4032,6 +4155,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             # 16.4.5: "1 km2 ist 100 Hektar" -- falten() macht aus "km²" ein "km2".
             text = re.sub(r"\b(k?m|cm|mm|dm)([23])\b",
                           lambda t: t.group(1) + {"2": "²", "3": "³"}[t.group(2)], text)
+            if englisch_gefragt and text in _RECHNEN_EN:
+                return _RECHNEN_EN[text]
             return _englisch(text) if englisch_gefragt else text
     if re.search(r"\b(nachrichten|news|schlagzeilen|neuigkeiten|tagesschau|headlines|"
                  r"what'?s\s+new(?:\s+today)?|"
@@ -4590,6 +4715,34 @@ def englisch_alltag(frage: str, kern: str, heute: date, jetzt: datetime) -> str:
                     r"the\s+best|cool|smart|nice|helpful|brilliant)|i\s+(?:love|like)\s+you"
                     r"(?:\s+aquaticy)?)", kern):
         return "Thank you for the kind words! I'm here for you."
+    # 17.1.1: Fragen an Aquaticy selbst -- auf Deutsch gab es Antworten, auf Englisch "Sorry".
+    if re.fullmatch(r"who\s+(?:made|created|built|programmed|developed|coded)\s+you|"
+                    r"who(?:'s|\s+is)\s+your\s+(?:creator|developer|maker|programmer)", kern):
+        return "I was programmed by Jonas. I'm Aquaticy – just ask me what you want to know."
+    if re.fullmatch(r"are\s+you\s+(?:a\s+|an\s+)?(?:human|real|person|real\s+person|robot|bot|"
+                    r"machine|ai|computer)", kern):
+        return ("I'm an AI assistant – Aquaticy. Right now I answer without a language model, "
+                "using fixed rules.")
+    if re.fullmatch(r"how\s+old\s+are\s+you", kern):
+        return ("I don't count years, but versions. You can see the current one at the top left "
+                "next to my name.")
+    if re.fullmatch(r"do\s+you\s+(?:like|love)\s+me", kern):
+        return "As an AI I can't really like anyone. But I'm happy to be here for you!"
+    if re.fullmatch(r"i(?:'m|\s+am|\s+feel)\s+(?:so\s+|really\s+|very\s+)?(?:happy|glad|great|"
+                    r"excited|good|fine|awesome)(?:\s+today)?", kern):
+        return "That's great to hear! Enjoy it."
+    if re.fullmatch(r"(?:no\s*,?\s*)?(?:that(?:'s|\s+is|\s+was)\s+(?:not\s+(?:right|correct|true)|"
+                    r"wrong|incorrect)|wrong\s+answer)", kern):
+        return ("Thanks for letting me know! I answer without a language model, using fixed "
+                "rules – so sometimes I get it wrong. Feel free to ask in a different way.")
+    # 17.1.1: "How do you spell Aquaticy?" -- vorher "Sorry" ("Buchstabiere Aquaticy" ging).
+    buchstaben = re.fullmatch(r"\s*(?:how\s+do\s+(?:you|i)\s+spell|spell(?:\s+out)?)\s+"
+                              r"(?:the\s+word\s+)?(?!(?:my|your)\s+name\b|it\b|that\b|this\b)"
+                              r"[\"'“„]?([^\"'“”]{1,40}?)[\"'”“]?[\s?!.]*",
+                              frage, re.I)
+    if buchstaben and buchstaben.group(1).strip():
+        return " – ".join(c if c == "ß" else c.upper() for c in buchstaben.group(1)
+                          if not c.isspace())
     if re.fullmatch(r"(?:answer\s+)?yes\s+or\s+no", kern):
         return f"My answer: **{rnd.choice(('Yes', 'No'))}**."
     treffer = (re.fullmatch(r"(?:choose|pick|decide)\s+between\s+(.+?)\s+(?:and|or)\s+(.+)", kern)
@@ -4603,6 +4756,49 @@ def englisch_alltag(frage: str, kern: str, heute: date, jetzt: datetime) -> str:
         teile_ = ([f"{std} hour{'s' * (std != 1)}"] if std else []) + (
             [f"{rest} minute{'s' * (rest != 1)}"] if rest else [])
         return f"There are **{' and '.join(teile_) or '0 minutes'}** until midnight."
+    # 17.1.1: "How long until 6 pm?", "How many hours until 18:00?" -- vorher "Sorry".
+    bis_ = re.fullmatch(r"how\s+(?:long|many\s+(?:hours|minutes))\s+(?:is\s+it\s+)?(?:still\s+)?"
+                        r"(?:until|till|to)\s+(.+)", kern)
+    uhr_ = _en_uhrzeit(bis_.group(1)) if bis_ and re.fullmatch(
+        r"\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?(?:\s+o'?clock)?",
+        bis_.group(1).strip()) else None
+    if bis_ and uhr_ is None and re.fullmatch(r"\d{1,2}\s+o'?clock", bis_.group(1).strip()):
+        uhr_ = (int(bis_.group(1).split()[0]), 0) if int(bis_.group(1).split()[0]) < 24 else None
+    if uhr_:
+        ziel_ = jetzt.replace(hour=uhr_[0], minute=uhr_[1], second=0, microsecond=0)
+        if ziel_ <= jetzt:
+            ziel_ += timedelta(days=1)
+        minuten = int((ziel_ - jetzt).total_seconds() // 60)
+        std, rest = divmod(minuten, 60)
+        teile_ = ([f"{std} hour{'s' * (std != 1)}"] if std else []) + (
+            [f"{rest} minute{'s' * (rest != 1)}"] if rest else [])
+        return (f"There are **{' and '.join(teile_) or '0 minutes'}** until "
+                f"{uhr_[0]:02d}:{uhr_[1]:02d}.")
+    # 17.1.1: "How long until Friday?", "How many days until Friday?" -- vorher "Sorry".
+    wtag_ = re.fullmatch(r"how\s+(?:long|many\s+days)\s+(?:is\s+it\s+)?(?:still\s+)?"
+                        r"(?:until|till|to)\s+(?:next\s+)?(monday|tuesday|wednesday|thursday|"
+                        r"friday|saturday|sunday)", kern)
+    if wtag_:
+        nummer_ = [w.lower() for w in WEEKDAYS].index(wtag_.group(1))
+        abstand_ = (nummer_ - heute.weekday()) % 7 or 7
+        return (f"There {'is' if abstand_ == 1 else 'are'} **{abstand_} "
+                f"day{'s' * (abstand_ != 1)}** until {WEEKDAYS[nummer_]}.")
+    # 17.1.1: "Is racecar a palindrome?" -- vorher "Sorry" ("Ist Anna ein Palindrom?" ging).
+    pal_ = re.fullmatch(r"\s*is\s+(?:the\s+word\s+)?[\"'“]?(.{1,60}?)[\"'”]?\s+a\s+"
+                        r"palindrome[\s?!.]*", frage, re.I)
+    if pal_ and pal_.group(1).strip():
+        wort_ = pal_.group(1).strip()
+        nur_ = [c.casefold() for c in wort_ if c.isalnum()]
+        if nur_ and nur_ == nur_[::-1]:
+            return f"Yes, “{wort_}” is a palindrome – the same forwards and backwards."
+        return f"No, “{wort_}” is not a palindrome. Backwards it reads “{wort_[::-1]}”."
+    # 17.1.1: "hello world in uppercase", "Convert hello to uppercase" -- vorher "Sorry".
+    gross_ = re.fullmatch(r"\s*(?:(?:convert|make|write|put|change|turn)\s+)?[\"'“]?"
+                          r"(.{1,200}?)[\"'”]?\s+(?:in|to|into)\s+(upper|lower)\s*case"
+                          r"(?:\s+letters)?[\s?!.]*", frage, re.I)
+    if gross_ and gross_.group(1).strip():
+        text_ = gross_.group(1).strip()
+        return text_.upper() if gross_.group(2).lower() == "upper" else text_.lower()
     treffer = re.fullmatch(r"how\s+many\s+(?:working|work|business)\s+days\s+(?:are\s+)?(?:ther"
                            r"e\s+)?"
                            r"in\s+(" + "|".join(MONTHS) + r")(?:\s+(\d{4}))?", kern)
@@ -4699,7 +4895,8 @@ def englisch_mehr(frage: str, kern: str, holen: Holen, jetzt: datetime) -> str:
     if treffer:
         n = int(treffer.group(1))
         art = treffer.group(2)
-        wert = bin(n)[2:] if art == "binary" else oct(n)[2:] if art == "octal" else hex(n)[2:]
+        # 17.1.1: Hex mit Grossbuchstaben wie auf Deutsch ("FF" statt "ff").
+        wert = bin(n)[2:] if art == "binary" else oct(n)[2:] if art == "octal" else f"{n:X}"
         return f"{n:,} in {'hexadecimal' if art.startswith('hex') else art} is **{wert}**."
     treffer = re.search(r"\b(0x[0-9a-f]+|[01]{2,40})(?:\s+binary)?\s+(?:in|to|into)\s+decimal\b",
                         kern)
@@ -4966,7 +5163,9 @@ _EN_TEXT = (
     "double triple sort choose midnight working zodiac vat fact hours minutes seconds "
     "thanks thank there great awesome love scared afraid anxious worried "
     "quote moon phase news sad happy tired hungry bored lonely today tomorrow yesterday "
-    "weekend weather time it's its to into exchange pound pounds")
+    "weekend weather time it's its to into exchange pound pounds "
+    "wrong incorrect that's human robot made created spell palindrome uppercase "
+    "lowercase")
 _EN_WOERTER = frozenset(_EN_TEXT.split())
 #: 17.1.1: Diese englischen Woerter gibt es auch in anderen Sprachen ("Hoeveel is 10 / 4?",
 #: "Ile to jest?") -- allein machen sie eine Frage nicht englisch.
