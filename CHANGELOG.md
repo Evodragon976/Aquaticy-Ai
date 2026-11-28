@@ -65,6 +65,18 @@ Zurück zur [README](README.md).
   Ziffern galt als falsch und kostete Versuche.
 - **Antworten ohne Schlüssel (Worker):** „Würfle zweimal“ würfelte einmal, „Wirf zwei Münzen“ ging
   nicht, und „1,5 * 10^30“ zeigte erfundene Ziffern.
+- **Aquaticy Standard – Zahlen vergleichen:** „Was ist größer, 0,5 oder 0,45?“ suchte bei
+  Wikipedia. „Is 9.11 bigger than 9.9?“ bekam „Sorry“. Jetzt kommt die richtige Antwort.
+- **Aquaticy Standard – Rechnen auf Englisch:** „Calculate 5/0“, „square root of -4“, „2^5000“
+  und „200!“ bekamen deutsche Meldungen. „(-8)^0,5“ ging zu Wikipedia.
+- **Aquaticy Standard – Datum und Uhrzeit:** „Was ist in 100 Tagen?“, „Wie lange dauert es bis
+  18 Uhr?“ und „Wie viele Minuten bis 18:45?“ gingen nicht. „Wann ist der 29. Februar?“ und
+  „Wann ist der 24.12.?“ gehen jetzt auch. „15% of 80 dollars“ nennt den Dollar.
+- **Aquaticy Standard – Smalltalk:** „Ich bin müde“, „Ich bin glücklich“, „Das stimmt nicht“,
+  „Who made you?“, „Are you human?“, „How old are you?“, „Do you like me?“ und „That's wrong“
+  bekamen „kann ich nicht“ oder „Sorry“.
+- **Aquaticy Standard – Buchstabieren:** „Wie buchstabiert man Aquaticy?“ buchstabierte „man“
+  mit. „How do you spell …?“ und „Zähle die Vokale in Banane“ gingen nicht.
 
 **Neu in 17.1.0:** Nur Fehler behoben.
 
