@@ -29,6 +29,26 @@ Zurück zur [README](README.md).
   Passwort und Feiertage gehen jetzt auch auf Englisch.
 - **Smalltalk mit einem Sprachmodell:** Auf „Thanks“ kam „Keine Ursache!“. Jetzt antwortet Aquaticy
   kurz auf Englisch. In anderen Sprachen antwortet das Modell selbst.
+- **Englische Seite:** Viele Meldungen blieben deutsch: falsches bisheriges Passwort, zu kurzes
+  Passwort, „Tippe LÖSCHEN ein“, ein Schlüssel in falscher Form, die Sperre von Ai-guard samt Grund
+  und Restdauer sowie die Nutzungsanzeige („Setzt sich in 3 Std. … zurück“). Jetzt englisch.
+- **Zurückgezogene Antwort:** Zog Ai-guard eine Antwort zurück, kam der Ersatzsatz immer deutsch.
+  Auf eine englische Frage kommt er jetzt englisch.
+- **Aquaticy Standard – Würfel und Münzen:** „Was ist ein Würfel?“ oder „Wie schwer ist eine
+  2-Euro-Münze?“ würfelten bzw. warfen eine Münze. „Würfle zweimal“ würfelte nur einmal. Mehrere
+  Münzen und „Münzwurf“ gingen nicht.
+- **Aquaticy Standard – Rechnen:** „Zerlege 360 in Primfaktoren“ ging nicht. „20 % Rabatt auf 50 €“
+  nannte das Ergebnis ohne Euro. „Wie viele Minuten sind 1 Stunde 20 Minuten?“ rechnete nur die
+  Stunde.
+- **Aquaticy Standard – Englisch:** „What day is it in 10 days?“ nannte das Datum von heute. Viele
+  Fragen, die auf Deutsch gingen, bekamen „Sorry“ oder sogar eine deutsche Absage: Median, Bruch,
+  Rest, Runden, gerade, teilbar, Teiler, Primzahl, Vokale, Buchstaben, rückwärts, Quersumme,
+  sortieren, Trinkgeld, Rabatt, MwSt, Arbeitstage, Sternzeichen, Würfel, Münzen, „Hi there“,
+  „Thank you so much“, „You are great“ und „I am scared“. 16 tablespoons sind jetzt 1 cup.
+- **Aquaticy Standard – Langeweile:** „Mein Chef hat mich beleidigt, was kann ich tun?“ bekam Ideen
+  wie „Räum eine Schublade auf“.
+- **Englische Seite:** Auch „Getrennt.“, „Bitte melde dich an.“, der Platzhalter für Aufgaben
+  und der Status von Home Assistant blieben deutsch. In der Liste der Mitarbeiter stand „· du“.
 
 **Neu in 17.1.0:** Nur Fehler behoben.
 
