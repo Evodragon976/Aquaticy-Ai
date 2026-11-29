@@ -28,6 +28,7 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -251,3 +252,96 @@ class UIState:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM uistate")
         return defaults()
+
+
+#: 17.3.1: So lange bleibt eine fertige, noch nicht angezeigte Antwort vorgemerkt.
+OFFEN_TAGE = 7
+#: 17.3.1: Erst danach gilt ein Lauf ohne Ende als unterbrochen -- laenger, als eine Funktion auf
+#: Vercel laufen darf, und laenger als ein normaler Lauf am eigenen Rechner.
+UNTERBROCHEN_NACH = 30 * 60
+
+OFFEN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS offene_antworten (
+    run      TEXT PRIMARY KEY,
+    chat     TEXT NOT NULL DEFAULT '',
+    started  REAL NOT NULL,
+    finished REAL NOT NULL DEFAULT 0
+);
+"""
+
+
+class OffeneAntworten:
+    """17.3.1: Laeufe, deren Antwort der Browser noch nicht angezeigt hat.
+
+    Nur Kennungen und Zeiten -- die Frage und die Antwort stehen ohnehin im Chat. Liegt die
+    Datenbank nicht (mehr) da, etwa weil ein Gast geloescht wurde, legt *anlegen=False* sie nicht
+    neu an; dann passiert einfach nichts.
+    """
+
+    def __init__(self, db_path: Path | str, *, anlegen: bool = True) -> None:
+        self.db_path = Path(db_path)
+        self._anlegen = anlegen
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        if self._anlegen:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(self.db_path, timeout=10)
+        else:
+            conn = sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=rw", uri=True,
+                                   timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.executescript(OFFEN_SCHEMA)
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    def begin(self, run: str, chat: str = "", jetzt: float | None = None) -> None:
+        stempel = time.time() if jetzt is None else jetzt
+        with self._connect() as conn:
+            conn.execute("DELETE FROM offene_antworten WHERE started < ?",
+                         (stempel - OFFEN_TAGE * 86400,))
+            conn.execute("INSERT OR REPLACE INTO offene_antworten (run, chat, started, finished)"
+                         " VALUES (?, ?, ?, 0)", (str(run)[:64], str(chat or "")[:128], stempel))
+
+    def finish(self, run: str, chat: str = "", jetzt: float | None = None) -> None:
+        stempel = time.time() if jetzt is None else jetzt
+        with self._connect() as conn:
+            conn.execute("UPDATE offene_antworten SET finished = ?,"
+                         " chat = CASE WHEN ? != '' THEN ? ELSE chat END WHERE run = ?",
+                         (stempel, str(chat or "")[:128], str(chat or "")[:128], str(run)[:64]))
+
+    def seen(self, run: str) -> bool:
+        with self._connect() as conn:
+            return bool(conn.execute("DELETE FROM offene_antworten WHERE run = ?",
+                                     (str(run)[:64],)).rowcount)
+
+    def pending(self, lebt: Any = None, jetzt: float | None = None,
+                chat: str | None = None) -> dict[str, Any] | None:
+        """Die juengste Antwort, die der Browser noch zeigen sollte -- oder None.
+
+        Args:
+            lebt: Funktion run -> bool. Ein Lauf, der noch laeuft, ist nie "unterbrochen".
+            chat: Nur Antworten aus diesem Chat. None: aus allen Chats des Kontos.
+        """
+        stempel = time.time() if jetzt is None else jetzt
+        try:
+            with self._connect() as conn:
+                conn.execute("DELETE FROM offene_antworten WHERE started < ?",
+                             (stempel - OFFEN_TAGE * 86400,))
+                zeilen = conn.execute("SELECT run, chat, started, finished FROM offene_antworten"
+                                      " ORDER BY started DESC LIMIT 20").fetchall()
+        except sqlite3.Error:
+            return None
+        for zeile in zeilen:
+            if not zeile["chat"] or (chat is not None and zeile["chat"] != chat):
+                continue
+            fertig = float(zeile["finished"] or 0) > 0
+            if not fertig and (stempel - float(zeile["started"]) < UNTERBROCHEN_NACH
+                               or (lebt is not None and lebt(zeile["run"]))):
+                continue
+            return {"running": False, "resume": True, "stored": True, "id": zeile["run"],
+                    "chat": zeile["chat"], "interrupted": not fertig, "question": ""}
+        return None

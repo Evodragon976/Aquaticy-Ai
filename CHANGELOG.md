@@ -3,6 +3,26 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 17.3.1:** Coworker lassen sich gut sichtbar aus- und einschalten und löschen. Eine
+Antwort ist auch dann da, wenn du das Fenster vorher zugemacht hast.
+
+- **Coworker aus- und einschalten:** Oben auf jeder Coworker-Karte steht jetzt ein Schalter.
+  Aus heißt: Der Coworker arbeitet nicht mehr, bis du ihn wieder einschaltest. Arbeitet er
+  gerade, hört er mitten im Schritt auf. Vorher stand „Pausieren“ ganz unten auf der Karte, und
+  ein laufender Schritt lief noch zu Ende.
+- **Coworker löschen:** Der Knopf „Löschen“ steht ebenfalls oben auf der Karte. Aquaticy fragt
+  vorher nach. Ein laufender Schritt hört sofort auf. Der Chat mit seinen Meldungen bleibt.
+- **Fenster zu, Antwort trotzdem da:** Du kannst das Fenster schließen oder das Handy bzw. den
+  PC ausmachen, während Aquaticy antwortet. Aquaticy rechnet auf dem Server weiter. Kommst du
+  später wieder, auch Tage danach oder auf einem anderen Gerät, öffnet Aquaticy genau diesen
+  Chat und sagt: „Die Antwort ist fertig geworden, während du weg warst.“ Das klappt jetzt
+  auch nach einem Neustart von Aquaticy. Vorher wusste das nur der Arbeitsspeicher, und nach
+  einem Neustart begann die Seite mit einem leeren Chat.
+  - Der Server muss dafür weiterlaufen. Ohne Konto (als Gast) wird wie bisher alles gelöscht,
+    sobald der Tab zu ist.
+  - Wurde eine Antwort unterbrochen, sagt Aquaticy das beim nächsten Besuch, statt nichts zu
+    zeigen.
+
 **Neu in 17.2.1:** Nutzung in Token mit Statistik, das Modell für die Agenten in jedem Modus
 und ein einfacherer Gastzugang. Dazu stabilere Werkzeuge.
 

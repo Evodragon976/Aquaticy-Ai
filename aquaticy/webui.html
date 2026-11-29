@@ -1187,6 +1187,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .cw-karte.arbeitet .cw-avatar{animation:atmen 2.4s ease-in-out infinite}
 @keyframes atmen{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 .cw-kopf-text{flex:1;min-width:0}
+.cw-steuer{display:flex;gap:10px;align-items:center;flex:0 0 auto}
+.cw-steuer .cw-loeschen{padding:5px 11px;font-size:calc(12.5px * var(--fs))}
+.cw-karte.aus .cw-aufgabe,.cw-karte.aus .cw-avatar{opacity:.55}
 .cw-name{font-weight:600;font-size:calc(15px * var(--fs))}
 .cw-status{display:block;font-size:calc(12.5px * var(--fs));color:var(--text-2);margin-top:2px}
 .cw-aufgabe{font-size:calc(13.5px * var(--fs));color:var(--text);margin-top:8px;
@@ -2911,7 +2914,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.2.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.3.1";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4581,6 +4584,7 @@ async function verfolge(hole, steps, bubble, text){
 
 
   let answer = "", reading = null, readCount = 0, planning = null, thoughtLine = null;
+  let laufId = "";
   let completed = false;
   const renderer = streamRenderer(bubble, () => answer, () => view === chatView);
 
@@ -4625,6 +4629,7 @@ async function verfolge(hole, steps, bubble, text){
       }
       throw new Error(message);
     }
+    laufId = res.headers?.get?.("X-Aquaticy-Run") || "";
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
     while (true){
@@ -4647,6 +4652,8 @@ async function verfolge(hole, steps, bubble, text){
 
 
     if (!completed) throw new TypeError("Verbindung abgebrochen");
+    // 17.3.1: Die Antwort steht da -- nicht mehr beim nächsten Besuch zeigen.
+    await antwortGesehen(laufId);
   } catch (err){
     renderer.cancel();
     if (view !== chatView) return;
@@ -4654,6 +4661,7 @@ async function verfolge(hole, steps, bubble, text){
 
 
     if (err && err.name === "AbortError" && (meins || running)?.signal?.aborted){
+      antwortGesehen(laufId);  // 17.3.1: selbst abgebrochen -- nicht beim nächsten Besuch zeigen
       step(steps, "[Abgebrochen]", answer ? "Oben steht, was bis dahin da war." : "");
       if (answer) bubble.innerHTML = md(answer);
       ablauf.ende();
@@ -5098,7 +5106,8 @@ async function wiederAnhaengen(steps, bubble, text, hole){
     stand = await res.json();
   } catch { return false; }
   if (view !== chatView) return true;
-  if (!stand || !stand.resume || !stand.id || (text && stand.question && stand.question !== text))
+  if (!stand || !stand.resume || !stand.id || stand.stored
+      || (text && stand.question && stand.question !== text))
     return false;
 
   steps.replaceChildren();
@@ -5133,6 +5142,33 @@ addEventListener("online", () => {
 
 
 
+// 17.3.1: Beim Laden der Seite: Ist eine Antwort fertig geworden, während das Fenster zu war,
+// öffnet Aquaticy genau diesen Chat. openChat() ruft wiederAufnehmen() -- dort kommen Hinweis
+// und Bestätigung. Öffnet man später selbst einen Chat, springt Aquaticy nicht mehr.
+async function gespeicherteAntwort(){
+  if (busy) return;
+  let stand;
+  try {
+    const res = await api("/api/runstate?offen=1");
+    if (!res.ok){ await res.text().catch(() => ""); return; }
+    stand = await res.json();
+  } catch { return; }
+  if (!stand?.stored || !stand.chat || busy) return;
+  // Auch wenn der Chat schon gewählt, aber noch nicht gezeigt ist (Startseite): öffnen.
+  await openChat(stand.chat, { force: true });
+}
+// 17.3.1: Dem Server sagen, dass eine fertige Antwort angezeigt wurde. Bis dahin öffnet
+// Aquaticy beim nächsten Besuch genau diesen Chat -- auch Tage später oder auf einem anderen Gerät.
+async function antwortGesehen(laufId){
+  if (!laufId) return;
+  try {
+    await Promise.race([
+      api("/api/runstate", { method: "POST", quietErrors: true,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seen: laufId }) })
+        .then((r) => r.text()),
+      pause(4000)]);
+  } catch { /* dann eben beim nächsten Mal */ }
+}
 let offeneFragen = [];
 async function wiederAufnehmen(){
   const view = chatView;
@@ -5146,6 +5182,18 @@ async function wiederAufnehmen(){
     stand = await res.json();
   } catch { return; }
   if (view !== chatView || !stand || !stand.resume || busy) return;
+  if (stand.stored){
+    // 17.3.1: aus dem Profil -- der Lauf ist nicht mehr im Arbeitsspeicher. Hier nur für den
+    // Chat, der gerade offen ist; in einen anderen springt nur gespeicherteAntwort() beim Laden.
+    if (stand.chat !== currentChat) return;
+    toast(stand.interrupted
+      ? sp("Diese Anfrage wurde unterbrochen, während du weg warst. Frag gern noch einmal.",
+           "This request was interrupted while you were away. Feel free to ask again.")
+      : sp("Die Antwort ist fertig geworden, während du weg warst.",
+           "The answer finished while you were away."));
+    antwortGesehen(stand.id);
+    return;
+  }
 
 
   if (stand.chat && stand.chat !== currentChat){
@@ -5160,6 +5208,7 @@ async function wiederAufnehmen(){
         + encodeURIComponent(stand.id || "")).then((r) => r.text()).catch(() => "");
     toast(sp("Die Antwort ist fertig geworden, während du weg warst.",
              "The answer finished while you were away."));
+    antwortGesehen(stand.id);
     return;
   }
 
@@ -9289,8 +9338,14 @@ function cwAufklapp(cw, schluessel, titel, inhalt){
   return mehr;
 }
 
+function coworkerLoeschen(cw, knopf){
+  return frage(`${cw.name} löschen?`,
+    "Aufgabe, Notizen, Regeln und Verlauf werden gelöscht. Der Chat mit seinen Meldungen bleibt.")
+    .then((ja) => ja ? coworkerTun({ action: "delete", id: cw.id }, knopf) : null);
+}
 function coworkerKarte(cw, d){
-  const karte = cwElement("div", "cw-karte" + (cw.working ? " arbeitet" : ""));
+  const karte = cwElement("div", "cw-karte" + (cw.working ? " arbeitet" : "")
+    + (cw.enabled ? "" : " aus"));
   karte.dataset.id = cw.id;
   const kopf = cwElement("div", "cw-kopf");
   const text = cwElement("div", "cw-kopf-text");
@@ -9301,6 +9356,22 @@ function coworkerKarte(cw, d){
     zahl.setAttribute("aria-label", `${cw.unseen} neu`);
     kopf.appendChild(zahl);
   }
+  // 17.3.1: Ein- und Ausschalten und Löschen stehen oben auf der Karte -- vorher ganz unten
+  // unter Verlauf und Schreibfeld. Ausschalten hält auch einen laufenden Schritt an.
+  const steuer = cwElement("div", "cw-steuer");
+  const an = document.createElement("input");
+  an.type = "checkbox";
+  an.className = "schalter cw-an";
+  an.setAttribute("role", "switch");
+  an.checked = !!cw.enabled;
+  an.title = cw.enabled ? sp("Pausieren", "Pause") : sp("Fortsetzen", "Resume");
+  an.setAttribute("aria-label", sp(`${cw.name} arbeitet`, `${cw.name} is working`));
+  an.addEventListener("change", () =>
+    coworkerTun({ action: an.checked ? "resume" : "pause", id: cw.id }, an));
+  const weg = cwKnopf("Löschen", "danger cw-loeschen", (b) => coworkerLoeschen(cw, b));
+  weg.setAttribute("aria-label", sp(`${cw.name} löschen`, `Delete ${cw.name}`));
+  steuer.append(an, weg);
+  kopf.appendChild(steuer);
   karte.append(kopf, cwElement("div", "cw-aufgabe", cw.goal));
   if (cw.interval_seconds){
     const seconds = cw.interval_seconds;
@@ -9384,15 +9455,9 @@ function coworkerKarte(cw, d){
   const jetzt = cwKnopf("Jetzt arbeiten", "", (b) => coworkerTun({ action: "wake", id: cw.id }, b));
   jetzt.disabled = cw.working || !cw.enabled;
   knoepfe.appendChild(jetzt);
-  knoepfe.appendChild(cwKnopf(cw.enabled ? "Pausieren" : "Fortsetzen", "",
-    (b) => coworkerTun({ action: cw.enabled ? "pause" : "resume", id: cw.id }, b)));
   if (cw.chat) knoepfe.appendChild(cwKnopf("Chat öffnen", "", () => {
     coworkerSchliessen();
     openChat(cw.chat);
-  }));
-  knoepfe.appendChild(cwKnopf("Löschen", "", async (b) => {
-    if (await frage(`${cw.name} löschen?`, "Aufgabe, Notizen, Regeln und Verlauf werden gelöscht. Der Chat mit seinen Meldungen bleibt."))
-      coworkerTun({ action: "delete", id: cw.id }, b);
   }));
   karte.appendChild(knoepfe);
 
@@ -9564,7 +9629,10 @@ function coworkerZeigen(sofort = false){
   if (!d.allowed){ liste.replaceChildren(); return; }
 
   const fokus = document.activeElement;
-  if (!sofort && fokus && liste.contains(fokus) && /^(TEXTAREA|INPUT|SELECT)$/.test(fokus.tagName)) return;
+  // 17.3.1: Der Ein/Aus-Schalter ist auch ein INPUT -- nach einem Klick darauf blieb die Liste
+  // sonst stehen, bis der Fokus woanders war.
+  if (!sofort && fokus && liste.contains(fokus) && /^(TEXTAREA|INPUT|SELECT)$/.test(fokus.tagName)
+      && fokus.type !== "checkbox") return;
   const stand = JSON.stringify(d.coworkers || []);
   if (!sofort && stand === coworkerStand) return;
   coworkerStand = stand;
@@ -12096,6 +12164,7 @@ async function starteOberflaeche(){
   coworkerAbzeichenLaden();
   pruefeSperre();
   await wiederAufnehmen();
+  await gespeicherteAntwort();
   input.focus();
 }
 </script>

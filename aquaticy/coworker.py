@@ -1872,6 +1872,20 @@ class Scheduler:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._agent: Any = None
+        # 17.3.1: Wer gerade arbeitet -- damit Pausieren und Loeschen genau ihn anhalten.
+        self._laeuft: tuple[int, threading.Event] | None = None
+
+    def cancel_coworker(self, coworker_id: int) -> bool:
+        """17.3.1: Haelt den laufenden Schritt dieses Coworkers an. Returns: ob er lief."""
+        laeuft = self._laeuft
+        if laeuft is None or laeuft[0] != int(coworker_id):
+            return False
+        laeuft[1].set()
+        agent = self._agent
+        if agent is not None:
+            with contextlib.suppress(Exception):
+                agent.cancel()
+        return True
 
     def start(self) -> None:
         if self._thread is not None:
@@ -1941,13 +1955,18 @@ class Scheduler:
             cw = aktuell
             if not claim(settings.db_path, cw.id):
                 continue
+            abbruch = threading.Event()
+            self._laeuft = (cw.id, abbruch)
             try:
                 def register(agent: Any) -> None:
                     self._agent = agent
 
+                def angehalten(stopp: threading.Event = abbruch) -> bool:
+                    return self._stop.is_set() or stopp.is_set()
+
                 runner = run_scheduled if cw.schedule else run_session
                 state = runner(cw, settings, plan, store=store, on_abuse=self._on_abuse,
-                               cancelled=self._stop.is_set, on_agent=register,
+                               cancelled=angehalten, on_agent=register,
                                current_plan=self._plan, current_settings=self._settings_getter)
                 if self._on_run is not None:
                     from aquaticy.coworker_schedule import JobStore
@@ -1959,6 +1978,7 @@ class Scheduler:
                                next_wake=time.time() + RETRY_MINUTES * 60, reason="Fehler")
             finally:
                 self._agent = None
+                self._laeuft = None
                 release(settings.db_path, cw.id)
             gelaufen += 1
         return gelaufen

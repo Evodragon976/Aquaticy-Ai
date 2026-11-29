@@ -2339,6 +2339,13 @@ class SessionProxy:
 SESSION = SessionProxy()
 
 
+def lauf_lebt(run_id: str) -> bool:
+    """17.3.1: Laeuft dieser Lauf noch irgendwo in den Chats des aktuellen Kontos?"""
+    sitzung = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+    buecher = [RUNS] + [chat.runs for chat in sitzung.chat_sessions()]
+    return any((lauf := buch.get(run_id)) is not None and not lauf.done for buch in buecher)
+
+
 def current_runs() -> RunBook:
     session = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
     return session.runs if session.account is not None or session._owner._chat_sessions else RUNS
@@ -4302,6 +4309,10 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
             elif action in ("pause", "resume"):
                 store.set_enabled(kollege.id, action == "resume")
                 hinweis = "Pausiert." if action == "pause" else "Geht weiter."
+                # 17.3.1: Ausschalten haelt auch den Schritt an, der gerade laeuft.
+                anhalten = getattr(takt, "cancel_coworker", None)
+                if action == "pause" and anhalten is not None and anhalten(kollege.id):
+                    hinweis = f"Pausiert. {kollege.name} hört mitten im Schritt auf."
             elif action == "wake":
                 if not kollege.enabled:
                     return {"ok": False, "error": "Erst fortsetzen, dann wecken."}, 400
@@ -4343,6 +4354,9 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
                 store.reset_notes(kollege.id)
                 hinweis = f"Die Notizen von {kollege.name} sind gelöscht."
             elif action == "delete":
+                anhalten = getattr(takt, "cancel_coworker", None)
+                if anhalten is not None:
+                    anhalten(kollege.id)  # 17.3.1: erst anhalten, dann loeschen
                 delete_coworker(store, kollege.id, settings)
                 coworker_mod.stop_boxes(settings.data_dir, kollege.id)
                 hinweis = f"{kollege.name} ist gelöscht. Sein Chat bleibt."
@@ -4964,7 +4978,10 @@ class Handler(BaseHTTPRequestHandler):
         account = self._account()
 
         schluessel = f"konto:{account.id}" if account is not None else f"ip:{client}"
-        if gezaehlt and not REQUEST_LIMIT.allow(schluessel):
+        # 17.3.1: Die Bestaetigung "Antwort gesehen" kommt nach jeder Antwort und loescht nur die
+        # eigene Marke -- sie zaehlt nicht gegen die Grenze je Konto (die je Adresse gilt weiter).
+        bestaetigung = self.command == "POST" and route == "/api/runstate"
+        if gezaehlt and not bestaetigung and not REQUEST_LIMIT.allow(schluessel):
             self._zu_viele(REQUEST_LIMIT.retry_after(schluessel))
             return
         public = route in {
@@ -6370,6 +6387,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(antwort, status)
         elif route == "/api/prefs":
             self._json(ui_state().write(self._read_json()))
+        elif route == "/api/runstate":
+            # 17.3.1: Der Browser hat die fertige Antwort gezeigt -- nicht mehr vormerken.
+            kennung = self._read_json().get("seen")
+            if not isinstance(kennung, str) or not re.fullmatch(r"[0-9a-f]{1,64}", kennung):
+                self._json({"ok": False, "error": "Keine gültige Kennung."}, 400)
+                return
+            from aquaticy.uistate import OffeneAntworten
+
+            self._json({"ok": OffeneAntworten(SESSION.settings().db_path).seen(kennung)})
         elif route == "/api/stop":
             self._json({"ok": SESSION.stop()})
         elif route == "/api/answer":
@@ -7187,6 +7213,14 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             self._json({"error": str(exc), "code": "busy"}, 429)
             return
         lauf.mode = mode
+        # 17.3.1: Vormerken, bis der Browser die Antwort gezeigt hat -- im Profil, nicht nur im
+        # Arbeitsspeicher. So steht sie auch nach einem Neustart oder auf einer anderen
+        # Vercel-Instanz noch da.
+        offen_db = session.settings().db_path
+        with contextlib.suppress(Exception):
+            from aquaticy.uistate import OffeneAntworten
+
+            OffeneAntworten(offen_db).begin(lauf.id, session.chat_id())
         if session.chat_id():
             lauf.chat = session.chat_id()
             lauf.add({"type": "chat", "session_id": session.chat_id()})
@@ -7276,6 +7310,12 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             finally:
                 if not seen_done.is_set():
                     lauf.add({"type": "done"})
+                # 17.3.1: vor lauf.finish() -- wer auf das Ende wartet (Vercel), speichert danach.
+                with contextlib.suppress(Exception):
+                    from aquaticy.uistate import OffeneAntworten
+
+                    OffeneAntworten(offen_db, anlegen=False).finish(
+                        lauf.id, session.chat_id() or lauf.chat)
                 lauf.finish()
                 if previous is None:
                     with contextlib.suppress(AttributeError):
@@ -7305,12 +7345,28 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
     def _run_state(self) -> None:
         """Was gerade laeuft -- fuer die Seite, die eben geladen wurde."""
         lauf = current_runs().latest()
-        self._json(lauf.state() if lauf is not None else {"running": False, "resume": False})
+        zustand = lauf.state() if lauf is not None else {"running": False, "resume": False}
+        if not zustand.get("resume"):
+            # 17.3.1: Nichts im Arbeitsspeicher -- vielleicht eine Antwort, die fertig wurde,
+            # waehrend das Fenster zu war (auch nach einem Neustart oder auf Vercel).
+            from aquaticy.uistate import OffeneAntworten
+
+            # Nur fuer den Chat, den die Seite gerade zeigt -- ein anderer Chat sieht den Lauf
+            # nicht (test_v966). Die Startabfrage der Seite (?offen=1) fragt nach allen.
+            alle = (parse_qs(urlsplit(self.path).query).get("offen") or [""])[0] == "1"
+            gewaehlt = str(self.headers.get("X-Aquaticy-Chat", "") or "").strip()
+            gespeichert = None if not alle and not gewaehlt else OffeneAntworten(
+                SESSION.settings().db_path).pending(lauf_lebt, chat=None if alle else gewaehlt)
+            if gespeichert is not None:
+                zustand = gespeichert
+        self._json(zustand)
 
     def _stream_run(self, lauf: Run, since: int = 0) -> None:
         """Schickt die Ereignisse eines Laufs als SSE, ab *since*."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        # 17.3.1: Damit der Browser genau diesen Lauf als gesehen bestaetigen kann.
+        self.send_header("X-Aquaticy-Run", lauf.id)
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Accel-Buffering", "no")
 
