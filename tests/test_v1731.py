@@ -209,3 +209,23 @@ def test_the_confirmation_does_not_eat_the_request_limit(
     assert gezaehlt == []
     client("GET", "/api/runstate")
     assert len(gezaehlt) == 1, "nur die Bestaetigung ist ausgenommen"
+
+
+def test_the_confirmation_ignores_an_unknown_chat(
+    client, session: web.ChatSession  # noqa: F811
+) -> None:
+    """Live auf Vercel gefunden: Die Bestaetigung landete bei einer Instanz, die den neuen Chat
+    nicht kannte -- 400 "Diesen Chat gibt es nicht mehr.", die Marke blieb stehen."""
+    from http.client import HTTPConnection
+
+    _frage(client, session)
+    kennung = OffeneAntworten(session.settings().db_path).pending()["id"]
+    verbindung = HTTPConnection("127.0.0.1", client.port, timeout=10)
+    verbindung.request("POST", "/api/runstate", body=json.dumps({"seen": kennung}).encode(),
+                       headers={"Content-Type": "application/json",
+                                "X-Aquaticy-Chat": "1795965176-74216f46"})
+    antwort = verbindung.getresponse()
+    daten = json.loads(antwort.read())
+    verbindung.close()
+    assert antwort.status == 200 and daten["ok"] is True
+    assert OffeneAntworten(session.settings().db_path).pending() is None
