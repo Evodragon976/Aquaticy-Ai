@@ -21,6 +21,7 @@ Woche) steht getrennt davon am Konto in der Kontendatenbank
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -32,6 +33,9 @@ from typing import Any
 from aquaticy import zeit
 
 CHARS_PER_TOKEN = 3
+#: 17.2.1: So sieht ein Werkzeugname aus. Alles andere zaehlt als "andere" -- ein Modell, das
+#: Namen erfindet, fuellt die Tabelle sonst mit Muell.
+TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,47}")
 
 
 def tokens(text: str) -> int:
@@ -115,6 +119,17 @@ class UsageLog:
                 )
                 """
             )
+            # 17.2.1: Werkzeug-Aufrufe je Tag -- nur der Name, nie die Argumente.
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tool_usage (
+                    day   TEXT NOT NULL,
+                    tool  TEXT NOT NULL,
+                    calls INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (day, tool)
+                )
+                """
+            )
 
     def record(self, model: str, tokens_in: int, tokens_out: int) -> None:
         """Traegt einen Aufruf ein. Fehler hier duerfen keine Antwort kosten."""
@@ -134,6 +149,24 @@ class UsageLog:
                         calls = calls + 1
                     """,
                     (heute, name, max(0, tokens_in), max(0, tokens_out)),
+                )
+        except sqlite3.Error:
+            pass
+
+    def record_tool(self, name: str) -> None:
+        """17.2.1: Zaehlt einen Werkzeug-Aufruf. Nur bekannte Namensform, nie Argumente."""
+        werkzeug = str(name or "").strip()
+        if not TOOL_NAME.fullmatch(werkzeug):
+            werkzeug = "andere"
+        heute = zeit.heute().isoformat()
+        try:
+            with self._lock, self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO tool_usage (day, tool, calls) VALUES (?, ?, 1)
+                    ON CONFLICT(day, tool) DO UPDATE SET calls = calls + 1
+                    """,
+                    (heute, werkzeug),
                 )
         except sqlite3.Error:
             pass
@@ -173,8 +206,28 @@ class UsageLog:
                     "FROM usage WHERE day >= ? GROUP BY day ORDER BY day",
                     (seit,),
                 ).fetchall()
+                werkzeuge = conn.execute(
+                    "SELECT tool, SUM(calls) AS calls FROM tool_usage GROUP BY tool "
+                    "ORDER BY SUM(calls) DESC, tool LIMIT 12"
+                ).fetchall()
+                werkzeug_summen = conn.execute(
+                    "SELECT COALESCE(SUM(calls),0) AS total, "
+                    "COALESCE(SUM(CASE WHEN day = ? THEN calls END),0) AS today, "
+                    "COALESCE(SUM(CASE WHEN day >= ? THEN calls END),0) AS last_days "
+                    "FROM tool_usage",
+                    (heute, seit),
+                ).fetchone()
         except sqlite3.Error:
-            return {"today": leer, "window": leer, "total": leer, "models": [], "days": []}
+            return {"today": leer, "window": leer, "total": leer, "models": [], "days": [],
+                    "tools": [], "tool_calls": {"today": 0, "window": 0, "total": 0},
+                    "window_days": max(1, days)}
+        # 17.2.1: Tage ohne Verbrauch stehen mit 0 da -- die Grafik zeigt sonst Luecken.
+        je_tag = {row["day"]: dict(row) for row in verlauf}
+        tage = []
+        for schritt in range(max(1, days) - 1, -1, -1):
+            tag_iso = (zeit.heute() - timedelta(days=schritt)).isoformat()
+            tage.append(je_tag.get(tag_iso) or {"day": tag_iso, "tokens_in": 0,
+                                                 "tokens_out": 0})
         return {
             "chars_per_token": CHARS_PER_TOKEN,
             "today": dict(tag),
@@ -182,7 +235,11 @@ class UsageLog:
             "window_days": max(1, days),
             "total": dict(gesamt),
             "models": [dict(row) for row in modelle],
-            "days": [dict(row) for row in verlauf],
+            "days": tage,
+            "tools": [dict(row) for row in werkzeuge],
+            "tool_calls": {"today": int(werkzeug_summen["today"]),
+                           "window": int(werkzeug_summen["last_days"]),
+                           "total": int(werkzeug_summen["total"])},
         }
 
     def total_tokens(self) -> int:
@@ -238,4 +295,56 @@ def summary_view(summary: dict[str, Any]) -> dict[str, Any]:
     return {
         "tiles": kacheln,
         "detail": ("Je Modell:\n" + "\n".join(modelle)) if modelle else "Noch nichts gezählt.",
+        "chart": _chart(summary),
+    }
+
+
+def _anteil(teil: int, ganz: int) -> int:
+    return round(100 * teil / ganz) if ganz > 0 else 0
+
+
+def _chart(summary: dict[str, Any]) -> dict[str, Any]:
+    """17.2.1: Zahlen fuer die Grafik unter "Statistik anzeigen" -- der Browser zeichnet nur."""
+    summen = {key: int((summary.get(key) or {}).get("tokens_in") or 0)
+              + int((summary.get(key) or {}).get("tokens_out") or 0)
+              for key in ("today", "window", "total")}
+    modelle: list[dict[str, Any]] = [
+        {"name": str(m.get("model") or ""),
+         "tokens": int(m.get("tokens_in") or 0) + int(m.get("tokens_out") or 0),
+         "calls": int(m.get("calls") or 0)}
+        for m in summary.get("models") or []]
+    gross = max((m["tokens"] for m in modelle), default=0)
+    for m in modelle:
+        m["share"] = _anteil(m["tokens"], summen["total"])
+        m["bar"] = _anteil(m["tokens"], gross)
+    werkzeuge: list[dict[str, Any]] = [
+        {"name": str(w.get("tool") or ""), "calls": int(w.get("calls") or 0)}
+        for w in summary.get("tools") or []]
+    meiste = max((w["calls"] for w in werkzeuge), default=0)
+    aufrufe = summary.get("tool_calls") or {}
+    for w in werkzeuge:
+        w["share"] = _anteil(w["calls"], int(aufrufe.get("total") or 0))
+        w["bar"] = _anteil(w["calls"], meiste)
+    tage: list[dict[str, Any]] = [
+        {"day": str(t.get("day") or ""),
+         "tokens": int(t.get("tokens_in") or 0) + int(t.get("tokens_out") or 0)}
+        for t in summary.get("days") or []]
+    hoechster = max((t["tokens"] for t in tage), default=0)
+    for t in tage:
+        t["bar"] = _anteil(t["tokens"], hoechster)
+    zeitraeume = [{"key": key,
+                   "tokens": summen[key],
+                   "tokens_in": int((summary.get(key) or {}).get("tokens_in") or 0),
+                   "tokens_out": int((summary.get(key) or {}).get("tokens_out") or 0),
+                   "calls": int((summary.get(key) or {}).get("calls") or 0)}
+                  for key in ("today", "window", "total")]
+    return {
+        "periods": zeitraeume,
+        "tokens": summen,
+        "model_calls": int((summary.get("total") or {}).get("calls") or 0),
+        "tool_calls": {key: int(aufrufe.get(key) or 0) for key in ("today", "window", "total")},
+        "window_days": int(summary.get("window_days") or 7),
+        "models": modelle,
+        "tools": werkzeuge,
+        "days": tage,
     }

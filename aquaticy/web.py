@@ -131,6 +131,11 @@ class Run:
         self._clipped = False
 
     def add(self, event: dict[str, Any]) -> None:
+        # 17.2.1: Halbe Unicode-Zeichen (etwa aus einem zerteilten Emoji) brachen _sse mit
+        # UnicodeEncodeError ab -- danach kam auf der Seite nichts mehr an.
+        from aquaticy.jsonutil import ohne_surrogate
+
+        event = ohne_surrogate(event)
         with self._cond:
             if len(self.events) < MAX_RUN_EVENTS or event.get("type") in PAST_THE_LIMIT:
                 self.events.append(event)
@@ -241,6 +246,31 @@ class RunBook:
 
 
 RUNS = RunBook()
+
+
+def agent_model_choices(models: list[dict[str, Any]], settings: Any) -> list[dict[str, str]]:
+    """17.2.1: Welche Modelle die Agenten nehmen duerfen -- nur, was dieses Konto erreicht.
+
+    Grundlage ist ``available_models`` (nur Anbieter mit Schluessel und installierte lokale
+    Modelle). Verknuepfte Konten, Aquaticy Standard (kann keine Werkzeuge) und Cloud-Fassungen
+    von Ollama stehen nicht zur Wahl. Was ``model_access`` dem Konto nicht erlaubt, fehlt auch.
+    """
+    erlaubt = getattr(settings, "model_access", None)
+    wahl: list[dict[str, str]] = []
+    for model in models:
+        kennung = str(model.get("id") or "")
+        if not kennung or "/" not in kennung or re.search(r"[:-]cloud$", kennung, re.I):
+            continue
+        if erlaubt is not None:
+            try:
+                erlaubt(kennung)
+            except ValueError:
+                continue
+        if any(m["id"] == kennung for m in wahl):
+            continue
+        wahl.append({"id": kennung, "label": str(model.get("label") or kennung),
+                     "kind": str(model.get("kind") or "")})
+    return wahl
 
 
 STRONG_TTL = 30.0
@@ -3641,6 +3671,9 @@ def save_values(payload: dict[str, Any]) -> Path:
             basis = values.get("AQUATICY_API_BASE", session.settings().api_base) or ""
             if not model_allowed(values[key], basis):
                 raise ValueError(MODEL_RULE_TEXT)
+            zugang = session.settings().model_access
+            if key == "AQUATICY_SUBAGENT_MODEL" and zugang is not None:
+                zugang(values[key])  # 17.2.1: gleich beim Speichern, nicht erst beim Lauf
     ha_token = str(payload.get(HA_TOKEN_FIELD, "")).strip()
 
     geheim: dict[str, str] = {}
@@ -5948,6 +5981,7 @@ class Handler(BaseHTTPRequestHandler):
             from aquaticy.linked import picker_models
 
             alle = available_models(SESSION.settings())
+            agenten = agent_model_choices(alle, SESSION.settings())
 
             verknuepft = []
             with contextlib.suppress(Exception):
@@ -5972,6 +6006,9 @@ class Handler(BaseHTTPRequestHandler):
                  "source_label": ""}]
             antwort: dict[str, Any] = {
                 "models": alle,
+                # 17.2.1: fuer "Modell für die Agenten" im Modell-Menue (jeder Modus).
+                "agent_models": agenten,
+                "agent_model": SESSION.settings().subagent_model,
 
                 "strong": strong_models(3, purpose=zweck) + verknuepft,
             }
@@ -6004,10 +6041,8 @@ class Handler(BaseHTTPRequestHandler):
 
             self._json({
                 "limits": usage_view(settings),
-                "stats": (
-                    summary_view(UsageLog(settings.db_path).summary())
-                    if settings.quota is None else None
-                ),
+                # 17.2.1: Jedes Konto sieht seine Token (vorher nur Konten ohne Limit).
+                "stats": summary_view(UsageLog(settings.db_path).summary()),
             })
         elif route == "/api/system":
             if not SESSION.ultra:

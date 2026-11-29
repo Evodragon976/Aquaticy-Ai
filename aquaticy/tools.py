@@ -29,6 +29,7 @@ from aquaticy.config import Settings
 from aquaticy.extract import extract_product, has_spec_heading
 from aquaticy.fetch import Fetcher, load_rules
 from aquaticy.guardrails import SENSITIVE_TOOLS, Guard, event_payload, tool_refusal
+from aquaticy.jsonutil import ohne_surrogate
 from aquaticy.models import PageResult, Product, SearchResult, domain_of
 from aquaticy.queries import MAX_VARIANTS, keywords, mentions_place, variants, with_place
 from aquaticy.sandbox import CPUS, DISK_GB, MEMORY_MB
@@ -1715,6 +1716,11 @@ def page_cache_seconds(page: PageResult) -> int | None:
     return FAILED_PAGE_SECONDS
 
 
+#: 17.2.1: So lang darf eine Suchanfrage werden. Laenger bricht die Adresse der Suchmaschine
+#: (InvalidURL) -- und keine Suchmaschine sucht sinnvoll nach einem ganzen Aufsatz.
+MAX_QUERY_CHARS = 400
+
+
 class Toolbox:
     """Fuehrt die Tool-Calls des Agenten aus."""
 
@@ -1834,7 +1840,7 @@ class Toolbox:
         """
         wanted: list[str] = []
         for candidate in [query, *(extra or [])]:
-            candidate = " ".join((candidate or "").split())
+            candidate = " ".join((candidate or "").split())[:MAX_QUERY_CHARS]
             if candidate and candidate.lower() not in {q.lower() for q in wanted}:
                 wanted.append(candidate)
         if not wanted:
@@ -2950,6 +2956,11 @@ class Toolbox:
         cancelled = getattr(self, "cancel_check", None)
         if callable(cancelled) and cancelled():
             return {"error": "Abgebrochen."}
+        # 17.2.1: auch bei direkten Aufrufen keine halben Unicode-Zeichen (der Agent liest
+        # seine Argumente schon mit jsonutil.loads, das sie seit 16.4.5 ersetzt).
+        arguments = ohne_surrogate(arguments)
+        if not isinstance(arguments, dict):
+            arguments = {}
         if getattr(self, "secure_mode", False):
             from aquaticy.secure_chat import ALLOWED
 
@@ -2968,6 +2979,7 @@ class Toolbox:
             return nein
         if callable(cancelled) and cancelled():
             return {"error": "Abgebrochen."}
+        metering.record_tool(self.settings, name)  # 17.2.1: fuer die Statistik
         art = WORK_TOOLS.get(name)
         if art is None or metering.quota_of(self.settings) is None:
             return self._after_untrusted(name, self._call(name, arguments))
@@ -3519,7 +3531,7 @@ class Toolbox:
             if schlagzeilen is not None:
                 return schlagzeilen
 
-        query = with_place((query or "").strip(), self.settings.location)
+        query = with_place((query or "").strip()[:MAX_QUERY_CHARS], self.settings.location)
         count = int(count or self.settings.max_results_default)
         self.stats.news_searches.append(query)
         self._emit("search", query=f"News: {query}", count=count)
@@ -3887,7 +3899,8 @@ class Toolbox:
             nummer = int(entry_id)
         except (TypeError, ValueError, OverflowError):
             return {"error": "id bitte als Zahl aus recall_memory."}
-        if nummer <= 0 or not store.forget(nummer):
+        # 17.2.1: Groesser als SQLite zaehlt -- vorher OverflowError statt dieser Antwort.
+        if nummer <= 0 or nummer >= 2**63 or not store.forget(nummer):
             return {"error": "Eine Notiz mit dieser id gibt es nicht."}
         self._emit("memory_forget", text=f"Notiz {nummer}")
         return {"deleted": True, "id": nummer}

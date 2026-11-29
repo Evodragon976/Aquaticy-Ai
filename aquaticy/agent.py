@@ -34,6 +34,7 @@ from aquaticy.guardrails import (
 )
 from aquaticy.injection import wrap_block
 from aquaticy.jsonutil import loads as bounded_json
+from aquaticy.jsonutil import ohne_surrogate
 from aquaticy.jsonutil import raw_decode as bounded_decode
 from aquaticy.models import Product
 from aquaticy.pace import key_of as pace_key_of
@@ -3455,7 +3456,7 @@ class Agent:
                 message = None
                 try:
                     message = response.choices[0].message
-                    content = message.content or ""
+                    content = ohne_surrogate(str(message.content or ""))  # 17.2.1
                     tool_calls = repair_tool_calls(
                         _tool_calls_to_dicts(getattr(message, "tool_calls", None))
                     )
@@ -3531,6 +3532,7 @@ class Agent:
                 self._emit("thought", text=str(thought))
             text = getattr(delta, "content", None)
             if text:
+                text = ohne_surrogate(str(text))  # 17.2.1
                 content_parts.append(text)
                 self._emit("answer_chunk", text=text)
             for call in getattr(delta, "tool_calls", None) or []:
@@ -4311,6 +4313,9 @@ class Agent:
             arguments = {}
         if not isinstance(arguments, dict):
             arguments = {}
+        # 17.2.1: Manche Anbieter liefern die Argumente schon als dict -- dann ohne
+        # jsonutil.loads. Halbe Unicode-Zeichen brachen sonst den Ereignisstrom ab.
+        arguments = ohne_surrogate(arguments)
 
         self._emit("action", tool=name, arguments=arguments)
 

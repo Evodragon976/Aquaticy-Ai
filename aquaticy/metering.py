@@ -149,6 +149,16 @@ def record(
             LOG.exception("Kontingent: Verbrauch liess sich nicht eintragen (%s)", model)
 
 
+def record_tool(settings: Any, name: str) -> None:
+    """17.2.1: Ein Werkzeug-Aufruf fuer die Statistik. Zaehlen darf nie eine Antwort kosten."""
+    try:
+        from aquaticy.usage import UsageLog
+
+        UsageLog(settings.db_path).record_tool(name)
+    except Exception:
+        LOG.warning("Statistik: Werkzeug liess sich nicht eintragen", exc_info=True)
+
+
 def _statistik(settings: Any, model: str, rein: int, raus: int) -> None:
     """Die Statistik des Profils -- ein Fehler dort kostet keine Antwort, wird aber gemeldet."""
     try:
