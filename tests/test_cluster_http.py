@@ -69,9 +69,9 @@ class Server:
             [sys.executable, "-c", "from aquaticy.cli import main; main()",
              "web", "--lan", "--no-open",
              "--port", str(self.port)],
-            # Zwei Konten (Admin und User): seit 13.0.0 Luna nur mit eingeschaltetem
-            # Kontensystem, der Standard ist ein einziges Konto.
-            env={**os.environ, "AQUATICY_DATA_DIR": str(self.root), "AQUATICY_ACCOUNTS": "true",
+            # 18.0.0: Aquaticy-Ai hat genau ein Konto. Das zweite (User) bleibt in der
+            # Datenbank liegen wie nach dem Umstieg -- anmelden kann es sich nicht.
+            env={**os.environ, "AQUATICY_DATA_DIR": str(self.root),
                  "AQUATICY_MODEL": "ollama/unused-connect-test", "PYTHONUNBUFFERED": "1",
                  "LITELLM_LOCAL_MODEL_COST_MAP": "True"},
             stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT,
@@ -92,11 +92,11 @@ class Server:
         return httpx.Client(base_url=self.url, trust_env=False, timeout=15,
                             headers={"User-Agent": AGENT, "Accept-Language": SPRACHE})
 
-    def login(self, client, email="admin@example.org"):
+    def login(self, client, email="admin@example.org", status=200):
         assert client.post("/api/consent", json={"accepted": True}).status_code == 200
         response = client.post("/api/auth/login", headers=FETCH,
                                json=wie_die_app({"email": email, "password": PASSWORD}, client))
-        assert response.status_code == 200, response.text
+        assert response.status_code == status, response.text
 
     def answer(self, invite_id, answer):
         folder = self.root / "cluster" / "answers"
@@ -126,10 +126,11 @@ def test_two_servers_connect_security_and_outage(tmp_path):
             assert ca.get("/api/cluster").status_code == 401
             a.login(ca)
             b.login(cb)
-            b.login(ordinary, "user@example.org")
-            assert ordinary.get("/api/cluster").status_code == 403
+            # 18.0.0: Ein zweites Konto kommt gar nicht erst hinein (vorher: 403 am Verbund).
+            b.login(ordinary, "user@example.org", status=401)
+            assert ordinary.get("/api/cluster").status_code == 401
             response = ordinary.post("/api/cluster", json={"action": "enable", "on": True})
-            assert response.status_code == 403
+            assert response.status_code == 401
             for client in (ca, cb):
                 action(client, action="enable", on=True)
             denied = action(ca, action="invite", address="127.0.0.1", port=b.port)["invites"][-1]
@@ -161,10 +162,9 @@ def test_two_servers_connect_security_and_outage(tmp_path):
 
 
             assert ordinary.get("/api/prefs").status_code == 401
-            b.login(ordinary, "user@example.org")
+            b.login(ordinary, "user@example.org", status=401)
             assert cb.post("/api/prefs", json={"theme": "dark"}).status_code == 200
             assert ca.get("/api/prefs").json()["theme"] == "dark"
-            assert ordinary.get("/api/prefs").json()["theme"] == "system"
             assert cb.post("/api/prefs", json={"theme": "light"},
                            headers={"Origin": "https://evil.example"}).status_code == 403
             assert ca.get("/api/prefs").json()["theme"] == "dark"

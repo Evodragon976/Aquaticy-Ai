@@ -186,7 +186,7 @@ WEB_TOOLS = frozenset(
 )
 
 
-OWN_TURN_BLOCKED = WEB_TOOLS | {"research_subtasks"}
+OWN_TURN_BLOCKED = WEB_TOOLS | {"research_subtasks", "code_helpers"}
 
 VISUAL_SOURCES_PROMPT = """
 
@@ -267,6 +267,12 @@ def strip_max(question: str) -> tuple[str, bool]:
 
 
 PRO_BUDGET = 8
+
+# 18.0.0: Fast-Modus (Blitz neben der Modellwahl, nur Normal und Code). Hoechstens so viele
+# Agenten und so viele Werkzeug-Aufrufe je Agent -- etwas ungenauer, dafuer schneller.
+FAST_AGENTS = 2
+FAST_BUDGET = 3
+FAST_MODES = ("normal", "code")
 
 
 EFFORTS = ("low", "medium", "high")
@@ -375,11 +381,12 @@ Deine Assistenten. Fuer Recherchen stehen %(agents)d Rechercheassistenten bereit
 jede arbeitet ein eigener Agent auf eigenen Seiten; eine Teilfrage weniger ist \
 eine Seite weniger, die jemand gelesen hat.
 
-So kommst du auf %(agents)d, ohne dich zu wiederholen: die Sache selbst, dann ihre \
-Seiten -- Preise und Kosten, Erfahrungen und Kritik, aktuelle Aenderungen, \
-offizielle Angaben, Alternativen, Tests und Bewertungen, Bedingungen und \
-Einschraenkungen, Anfahrt und Oeffnungszeiten -- und bei mehreren Kandidaten, \
-Orten oder Zeitraeumen je einer davon.
+Die Teilfragen schreibst du SELBST fuer genau diese Frage -- es gibt keine feste \
+Liste. Jede ist eine konkrete Suchanfrage mit den Namen und Begriffen aus der Frage. \
+Bei einem Repo etwa Zweck und README, Code, Issues, Releases; bei einer Nachricht \
+Stand heute, Hintergrund, Reaktionen; bei einem Produkt Tests und Preise; bei etwas \
+Oertlichem Oeffnungszeiten und Bewertungen. Preise, Kritik oder Alternativen nur, \
+wenn sie zur Frage passen. Bei mehreren Kandidaten, Orten oder Zeitraeumen je eine.
 
 - Ein Auftrag, ein Feld. Zwei Agenten auf derselben Teilfrage kosten doppelt und \
 bringen dasselbe zurueck. Ueberschneiden sich zwei Auftraege, schaerf einen nach.
@@ -397,6 +404,19 @@ den Rueckmeldungen EINE Antwort schreiben, mit Quellen, ohne noch einmal zu \
 suchen, was dort schon steht.
 """
 
+
+
+CODE_AGENTS_PROMPT = """
+
+Deine Helfer im Code-Modus (18.0.0). Es stehen %(agents)d Helfer bereit -- nicht nur fuer \
+Recherchen. Mit `code_helpers` gibst du Arbeit am Code ab, wenn sie sich teilen laesst: \
+einzelne Funktionen, Module oder Tests schreiben, deinen Code pruefen lassen (Fehler, \
+Sicherheitsluecken, Randfaelle), einen Fehler von mehreren Seiten eingrenzen. Fuer reines \
+Nachschlagen bleibt `research_subtasks`. Die Helfer sehen weder das Gespraech noch \
+Dateien: Gib jedem den noetigen Code mit. Was sie liefern, pruefst du und baust es selbst \
+ein. Kleine Aufgaben machst du allein -- Helfer lohnen sich erst, wenn Teile parallel \
+laufen koennen.
+"""
 
 PRO_PROMPT = """
 
@@ -1451,6 +1471,8 @@ class Agent:
 
         self.effort = DEFAULT_EFFORT
 
+        self.fast = False
+
         self.online = True
 
         self.sandbox = False
@@ -1549,6 +1571,10 @@ class Agent:
 
         if self.use_subagents and self.structured and self.online:
             extra.append(SUBAGENT_SCHEMA)
+        if self.code_helpers_on:
+            from aquaticy.tools import CODE_HELPER_SCHEMA
+
+            extra.append(CODE_HELPER_SCHEMA)
         if self.visual_sources and self.online and clean_mode(self.mode) != "code":
             extra.append(PUBLIC_VISUAL_SCHEMA)
 
@@ -1821,6 +1847,8 @@ class Agent:
         from aquaticy.subagents import NORMAL_FILL
 
         fill = min(NORMAL_FILL, 3) if clean_mode(self.mode) == "normal" else NORMAL_FILL
+        if self.fast_on:
+            fill = 1  # 18.0.0: nur, was der Planer selbst geschrieben hat -- kein Auffuellen
         tasks = spread_tasks(question, tasks, max(len(tasks or []), min(limit, fill)))
 
         if self.stopped:
@@ -2517,12 +2545,13 @@ class Agent:
         """
         requested = getattr(self, "_agent_limit_override", None)
         if requested is not None:
-            return max(1, min(50 if self.pro_mode else 12, int(requested)))
+            grenze = FAST_AGENTS if self.fast_on else (50 if self.pro_mode else 12)
+            return max(1, min(grenze, int(requested)))
         base = max(0, int(self.settings.max_subagents))
         if not base:
             return base
         if not self.pro_mode:
-            return min(12, base)
+            return min(FAST_AGENTS if self.fast_on else 12, base)
         return min(50, max(base, self._pro_subagent_cap()))
 
     def _pro_subagent_cap(self) -> int:
@@ -2564,9 +2593,27 @@ class Agent:
         return PRO_CHECKERS if self.checkers_on else 0
 
     @property
+    def code_helpers_on(self) -> bool:
+        """18.0.0: Darf das Hauptmodell im Code-Modus Helfer fuer Code einsetzen?
+
+        Nur mit eingeschalteten Agenten (Strukturieren an, mindestens einer erlaubt) und nie in
+        Secure Pro.
+        """
+        return (clean_mode(self.mode) == "code" and self.use_subagents and self.structured
+                and self.agent_limit > 0 and not self.secure_pro)
+
+    @property
+    def fast_on(self) -> bool:
+        """18.0.0: Fast-Modus an -- und gilt er in diesem Modus (nur Normal und Code)?"""
+        return bool(getattr(self, "fast", False)) and clean_mode(self.mode) in FAST_MODES \
+            and not self.secure_pro
+
+    @property
     def subagent_budget(self) -> int:
-        """Werkzeug-Aufrufe je Agent. Im Pro-Modus mehr."""
+        """Werkzeug-Aufrufe je Agent. Im Pro-Modus mehr, im Fast-Modus weniger."""
         base = max(1, int(self.settings.subagent_budget))
+        if self.fast_on:
+            return min(base, FAST_BUDGET)
         return max(base, PRO_BUDGET) if self.pro_mode else base
 
     @property
@@ -2644,6 +2691,8 @@ class Agent:
             text += AGENTS_PROMPT % {"agents": self.agent_limit}
             if self.pro_mode:
                 text += PRO_PROMPT % {"agents": self.agent_limit}
+        if self.code_helpers_on:
+            text += CODE_AGENTS_PROMPT % {"agents": self.agent_limit}
         text += ASK_PROMPT if self.toolbox.ask_handler is not None else NO_ASK_PROMPT
         if self.workshop_on and not self._vm_ready():
             text += VM_MISSING_PROMPT if self._model_can_use_tools() else VM_NO_TOOLS_PROMPT
@@ -3583,6 +3632,7 @@ class Agent:
         sandbox: bool | None = None,
         visual_sources: bool | None = None,
         plugin_prompt: str = "",
+        fast: bool | None = None,
     ) -> AgentResult:
         """Beantwortet *question* -- sucht, liest und wertet aus.
 
@@ -3604,6 +3654,8 @@ class Agent:
             plugin_prompt: Ein Plugin-Befehl (11.0.0 Luna, aquaticy/plugins.py): Das
                 Modell bekommt fuer genau diesen Turn diesen Text statt der Frage --
                 im Verlauf steht weiter, was der Nutzer getippt hat.
+            fast: Fast-Modus (18.0.0) -- weniger Agenten, kurzes Nachdenken, keine
+                zweite Runde. Gilt nur in Normal und Code. `None` laesst den Stand stehen.
         """
         question = question.strip()
         if self.secure_pro:
@@ -3674,6 +3726,11 @@ class Agent:
             self.structured = bool(structured)
         if recheck is not None:
             self.recheck = bool(recheck)
+        if fast is not None:
+            self.fast = bool(fast)
+        if self.fast_on:
+            # Strukturieren bleibt, wie es ist: sonst liefen gar keine Agenten (18.0.0).
+            self.effort, self.recheck = "low", False
 
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:

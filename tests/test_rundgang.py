@@ -46,5 +46,9 @@ def test_the_walkthrough_finds_nothing_to_complain_about() -> None:
         cwd=str(REPO),
     )
     print(fertig.stdout[-4000:])
-    assert fertig.returncode == 0, fertig.stdout[-4000:] + fertig.stderr[-2000:]
+    # 18.0.0: die Beanstandungen zuerst -- vorher schnitt die Meldung sie oft ab.
+    funde = "\n".join(z for z in fertig.stdout.splitlines()
+                      if z.lstrip().startswith(("FEHL", "- ")) or "beanstandet" in z)
+    assert fertig.returncode == 0, (funde + "\n----\n" + fertig.stdout[-3000:]
+                                    + fertig.stderr[-2000:])
     assert "geprüft" in fertig.stdout

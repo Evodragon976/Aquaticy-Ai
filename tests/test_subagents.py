@@ -467,7 +467,8 @@ def test_plan_request_uses_the_small_model_without_thinking(
     assert captured["model"] == "ollama_chat/qwen3:1.7b"
     assert captured["reasoning_effort"] == "disable"
     assert captured["num_ctx"] == 2048
-    assert captured["max_tokens"] <= 200
+    # 17.4.1: Platz je Teilfrage statt fest 200 -- bei vier Teilfragen weiter klein.
+    assert captured["max_tokens"] <= 400
     assert captured["response_format"]["json_schema"]["schema"]["required"] == [
         "recherche",
         "teilfragen",

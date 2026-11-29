@@ -203,27 +203,6 @@ def test_the_picker_has_the_agent_model_in_every_mode() -> None:
         assert f'"{text}": "' in SEITE, text
 
 
-# -- Gastzugang -------------------------------------------------------------------------------
-
-def test_the_guest_button_sits_left_of_the_login_button() -> None:
-    karte = SEITE[SEITE.index('id="login-card"'):SEITE.index('id="leave-card"')]
-    reihe = karte[karte.index('<div class="auth-actions">', karte.index('id="auth-error"')):]
-    reihe = reihe[:reihe.index("</div>")]
-    assert reihe.index('id="gast-los"') < reihe.index('id="auth-submit"')
-    assert 'class="btn gast-knopf" hidden' in reihe
-    assert ".auth-actions .gast-knopf{margin-right:auto}" in SEITE
-    assert 'id="gast-terms"' not in SEITE, "keine zweite Zustimmung"
-    assert '$("#gast-los").hidden = !gastErlaubt;' in SEITE
-
-
-def test_the_guest_uses_the_consent_from_the_form() -> None:
-    js = SEITE[SEITE.index("async function gastLos(){"):]
-    js = js[:js.index("\n}\n")]
-    assert 'if (!$("#auth-terms").checked){' in js
-    assert '$("#terms-row").hidden = false;' in js, "beim Anmelden wird die Zustimmung sichtbar"
-    assert js.index('$("#auth-terms").checked') < js.index('"/api/auth/guest"')
-
-
 # -- Stabilitaet der Werkzeuge (mit kaputten Argumenten gefunden) -------------------------------
 
 @pytest.mark.parametrize("name,args", [

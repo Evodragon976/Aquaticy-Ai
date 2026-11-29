@@ -18,7 +18,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from aquaticy import auth as auth_mod
 from aquaticy import standard, web
 from aquaticy.auth import GAST_DOMAIN, AuthStore
 from aquaticy.devices import clean_device, new_device_token
@@ -147,7 +146,6 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(web, "strong_models", lambda *args, **kwargs: [])
     monkeypatch.setattr(web, "AIGUARD", None)
     monkeypatch.setattr(web, "AUTH_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
-    monkeypatch.setattr(web, "GAST_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
     monkeypatch.setattr(web, "_GAESTE_ZULETZT", [0.0])
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
     faden = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -186,200 +184,30 @@ class Browser:
         return antwort.status, (json.loads(roh) if roh else {})
 
 
-def _gast(port: int) -> tuple[Browser, dict[str, Any]]:
-    browser = Browser(port)
-    browser("POST", "/api/consent", {"accepted": True})
-    status, daten = browser("POST", "/api/auth/guest",
-                            wie_die_app({"terms_accepted": True, "lang": "de"}))
-    assert status == 200, daten
-    return browser, daten
-
-
-def _gast_id() -> str:
-    assert web.AUTH is not None
-    with sqlite3.connect(web.AUTH.db_path) as conn:
-        zeilen = conn.execute("SELECT id FROM users WHERE guest != ''").fetchall()
-    assert len(zeilen) == 1
-    return str(zeilen[0][0])
-
-
-def test_guests_need_the_privacy_notice_and_the_terms(server: int) -> None:
-    browser = Browser(server)
-    assert browser("POST", "/api/auth/guest", wie_die_app({"terms_accepted": True}))[0] == 403
-    browser("POST", "/api/consent", {"accepted": True})
-    status, daten = browser("POST", "/api/auth/guest", wie_die_app({"lang": "de"}))
-    assert status == 400 and daten["error"] == web.GAST_ZUSTIMMUNG
-
-
-def test_a_guest_gets_a_cookie_that_ends_with_the_browser(server: int) -> None:
-    browser, daten = _gast(server)
-    assert daten["ok"] is True and daten["account"]["guest"] is True
-    assert daten["account"]["email"] == ""
-    auth_keks = [k for k in browser.roh if k.startswith(web.AUTH_COOKIE + "=")]
-    assert auth_keks and "Max-Age" not in auth_keks[0] and "HttpOnly" in auth_keks[0]
-    _, stand = browser("GET", "/api/auth/status")
-    assert stand["authenticated"] is True and stand["guest"] is True
-    assert stand["guest_allowed"] is True
-    _, konto = browser("GET", "/api/account")
-    assert konto["guest"] is True and konto["plan_label"] == "Gast"
-
-
-def test_guests_cannot_use_password_mail_or_google(server: int) -> None:
-    browser, _ = _gast(server)
-    for pfad, body in (("/api/account/password", {"password": "x", "new_password": PASSWORT}),
-                       ("/api/account/wipe", {"password": "x"}),
-                       ("/api/account/delete", {"password": "x", "confirm": "LÖSCHEN"}),
-                       ("/api/google", {"action": "start"})):
-        status, daten = browser("POST", pfad, body)
-        assert status == 403 and daten["error"] == web.GAST_NUR_KONTO, pfad
-    if hasattr(web, "ZWEI_FAKTOR"):
-        status, daten = browser("POST", "/api/account/2fa", {"action": "an"})
-        assert status in (401, 403)
-    if "/api/learning" in Path(web.__file__).read_text(encoding="utf-8"):
-        status, _ = browser("POST", "/api/learning", {"enabled": True})
-        assert status in (403, 404)
-
-
-def test_ending_a_guest_deletes_the_account_and_its_data(server: int) -> None:
-    browser, _ = _gast(server)
-    assert web.AUTH is not None
-    kennung = _gast_id()
-    profil = web.AUTH.profile_dir(kennung)
-    (profil / "notiz.txt").write_text("nur fuer diesen Tab", encoding="utf-8")
-    status, daten = browser("POST", "/api/auth/guest/end", {})
-    assert status == 200 and daten["ended"] is True
-    assert web.AUTH_COOKIE not in browser.kekse
-    assert web.AUTH.account(kennung) is None and not profil.exists()
-    assert browser("GET", "/api/auth/status")[1]["authenticated"] is False
-
-
-def test_signing_out_as_a_guest_also_deletes_it(server: int) -> None:
-    browser, _ = _gast(server)
-    assert web.AUTH is not None
-    kennung = _gast_id()
-    browser("POST", "/api/auth/logout", {})
-    assert web.AUTH.account(kennung) is None
-
-
-def test_guest_end_never_deletes_a_real_account(server: int) -> None:
-    browser = Browser(server)
-    browser("POST", "/api/consent", {"accepted": True})
-    status, _ = browser("POST", "/api/auth/register", {
-        "email": "ana@example.org", "username": "Ana", "password": PASSWORT, "plan": "normal",
-        "terms_accepted": True})
-    assert status == 200
-    status, daten = browser("POST", "/api/auth/guest/end", {})
-    assert status == 400 and daten["ok"] is False
-    assert web.AUTH is not None and web.AUTH.authenticate("ana@example.org", PASSWORT)
-    assert browser("GET", "/api/auth/status")[1]["authenticated"] is True
-
-
-def test_expired_guests_are_cleaned_up(server: int) -> None:
-    assert web.AUTH is not None
-    alt = web.AUTH.create_guest(ip=ADRESSE, terms_version="t")
-    frisch = web.AUTH.create_guest(ip=ADRESSE, terms_version="t")
-    web.AUTH.create_session(frisch, "geraet", ADRESSE)
-    with sqlite3.connect(web.AUTH.db_path) as conn:
-        conn.execute("UPDATE users SET created_at = created_at - 400 WHERE id IN (?, ?)",
-                     (alt.id, frisch.id))
-    assert web.gaeste_aufraeumen(sofort=True) == 1
-    assert web.AUTH.account(alt.id) is None and web.AUTH.account(frisch.id) is not None
-    with sqlite3.connect(web.AUTH.db_path) as conn:
-        conn.execute("UPDATE users SET created_at = created_at - 13 * 3600 WHERE id = ?",
-                     (frisch.id,))
-    assert web.gaeste_aufraeumen(sofort=True) == 1
-    assert web.AUTH.account(frisch.id) is None
+def _ohne_anmeldung(browser: Browser) -> bool:
+    return web.AUTH_COOKIE not in browser.kekse
 
 
 def test_no_guest_access_with_a_single_account(server: int, tmp_path: Path,
                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """18.0.0: Den Gastzugang gibt es in Aquaticy-Ai nicht mehr -- die Wege sind zu."""
     monkeypatch.setattr(web, "AUTH", AuthStore(tmp_path / "einzel", "PRO234567", single=True))
     browser = Browser(server)
     browser("POST", "/api/consent", {"accepted": True})
-    assert browser("GET", "/api/auth/status")[1]["guest_allowed"] is False
-    status, daten = browser("POST", "/api/auth/guest",
-                            wie_die_app({"terms_accepted": True, "lang": "de"}))
-    assert status == 403 and "Einzelkonto" in daten["error"]
-
-
-def test_closing_the_tab_shortens_the_guest_session(server: int) -> None:
-    browser, _ = _gast(server)
-    assert web.AUTH is not None
-    kennung = _gast_id()
-
-    def sitzung() -> tuple[float, float]:
-        assert web.AUTH is not None
-        with sqlite3.connect(web.AUTH.db_path) as conn:
-            zeile = conn.execute(
-                "SELECT sessions.expires_at, users.created_at FROM sessions "
-                "JOIN users ON users.id = sessions.user_id WHERE users.id = ?",
-                (kennung,)).fetchone()
-        return float(zeile[0]), float(zeile[1])
-
-    status, daten = browser("POST", "/api/auth/guest/pause", {})
-    assert status == 200 and daten["ok"] is True
-    assert sitzung()[0] <= time.time() + auth_mod.GAST_PAUSE_SEKUNDEN + 1
-    # Neu geladen: volle Zeit zurueck -- nie laenger als 12 Stunden ab dem Anlegen.
-    assert browser("POST", "/api/auth/guest/resume", {})[1]["ok"] is True
-    bis, angelegt = sitzung()
-    assert abs(bis - (angelegt + auth_mod.GAST_STUNDEN * 3600)) < 1
-    # Tab zu: Nach der Pause ist die Sitzung abgelaufen, der Gast geht beim Aufraeumen.
-    browser("POST", "/api/auth/guest/pause", {})
-    with sqlite3.connect(web.AUTH.db_path) as conn:
-        conn.execute("UPDATE sessions SET expires_at = ? WHERE user_id = ?",
-                     (time.time() - 1, kennung))
-        conn.execute("UPDATE users SET created_at = created_at - 400 WHERE id = ?", (kennung,))
-    assert web.gaeste_aufraeumen(sofort=True) == 1
-    assert web.AUTH.account(kennung) is None
-
-
-def test_pause_never_touches_a_real_account(server: int) -> None:
-    browser = Browser(server)
-    browser("POST", "/api/consent", {"accepted": True})
-    browser("POST", "/api/auth/register", {
-        "email": "ana@example.org", "username": "Ana", "password": PASSWORT, "plan": "normal",
-        "terms_accepted": True})
-    assert browser("POST", "/api/auth/guest/pause", {})[1]["ok"] is False
-    assert web.AUTH is not None
-    with sqlite3.connect(web.AUTH.db_path) as conn:
-        bis = conn.execute("SELECT MAX(expires_at) FROM sessions").fetchone()[0]
-    assert bis > time.time() + 29 * 86400
+    assert "guest_allowed" not in browser("GET", "/api/auth/status")[1]
+    for weg in ("/api/auth/guest", "/api/auth/guest/end", "/api/auth/guest/pause",
+                "/api/auth/guest/resume"):
+        status, _ = browser("POST", weg, wie_die_app({"terms_accepted": True, "lang": "de"}))
+        assert status == 401, weg
+    assert web.AUTH.accounts() == [] and _ohne_anmeldung(browser)
 
 
 # -- Oberflaeche und Datenschutz ----------------------------------------------------------------
 
-def test_the_page_offers_guest_access_only_when_allowed() -> None:
-    seite = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
-    karte = seite[seite.index('id="login-card"'):seite.index('id="leave-card"')]
-    assert 'id="gast-los">Ohne Anmeldung fortfahren</button>' in karte
-    # Nach den Formularen: Der Fokus beim Oeffnen bleibt im Anmeldeformular.
-    assert karte.index('id="gast-bereich"') > karte.index('id="auth-form"')
-    assert 'class="gast-bereich" id="gast-bereich" hidden' in karte
-    assert '$("#gast-bereich").hidden = !gastErlaubt;' in seite
-    assert "state.guest_allowed === true" in seite
-    # Der Merker lebt nur im Tab; fehlt er, geht der Gast.
-    assert "sessionStorage.setItem(GAST_MERKER" in seite
-    assert 'state.authenticated && state.guest && !gastMerker()' in seite
-    assert seite.count('"/api/auth/guest/end"') >= 2
-    # Einstellungen -> Konto: "Anmelden" nur fuer Gaeste, der Rest nicht fuer Gaeste.
-    assert 'id="gast-konto" hidden' in seite and 'id="gast-anmelden">Anmelden</button>' in seite
-    assert '<div class="danger-zone" data-kein-gast>' in seite
-    assert '$("#gast-konto").hidden = !istGast;' in seite
-    # Tab zu: kurze Pause per keepalive; neu geladen: volle Zeit zurueck.
-    assert 'window.addEventListener("pagehide"' in seite and "keepalive:true" in seite
-    assert '"/api/auth/guest/pause"' in seite and '"/api/auth/guest/resume"' in seite
-    # Der Regler nach einer 428 schickt die Gast-Anfrage erneut, nicht das Formular.
-    assert "if (gastWartet){ gastWartet = false;" in seite
-    en = json.loads("{" + seite.split("const EN = {", 1)[1].split("\n};", 1)[0].rstrip(",\n")
-                    + "}")
-    for text in ("Ohne Anmeldung fortfahren", "Gast", "Jetzt anmelden?",
-                 "Stimm zuerst der Datenschutzerklärung und den Nutzungsbedingungen zu."):
-        assert en.get(text), text
-
-
-def test_the_privacy_page_explains_guest_access() -> None:
+def test_the_privacy_page_says_there_is_no_guest_access() -> None:
+    """18.0.0: kein Gastzugang mehr -- die Seite sagt, was mit alten Gastkonten passiert."""
     text = legal_page("/privacy").decode("utf-8") if isinstance(
         legal_page("/privacy"), bytes) else str(legal_page("/privacy"))
-    assert "Ohne Anmeldung (Gast)" in text and "12 Stunden" in text
-    assert "kein Ablaufdatum" in text and "acht Tage" in text
+    assert "Kein Gastzugang:" in text and "12 Stunden" in text and "acht Tage" in text
+    assert "Ohne Anmeldung (Gast)" not in text
 

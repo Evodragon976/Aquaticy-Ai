@@ -455,7 +455,10 @@ def test_ui_exposes_legal_links_and_keyboard_controls() -> None:
     html = web.UI_FILE.read_text(encoding="utf-8")
     for route in ("/privacy", "/cookies", "/terms", "/accessibility"):
         assert f'href="{route}"' in html
-    assert 'id="auth-terms" required' in html
+    # 18.0.0: Die Zustimmung (Datenschutz, Bedingungen) gibt es nur noch auf der Karte vor der
+    # Anmeldung -- ohne sie geht es nicht weiter.
+    karte = html[html.index('id="consent-card"'):html.index('id="login-card"')]
+    assert 'href="/privacy"' in karte and 'href="/terms"' in karte and 'id="consent-yes"' in karte
     assert 'role="log" aria-live="polite"' in html
     assert 'class="skip-link" href="#main"' in html
     assert '<span class="chip">' not in html
@@ -3494,10 +3497,12 @@ def test_no_plain_checkbox_is_left_over() -> None:
     angezogen = html.count('<input type="checkbox" role="switch" class="schalter"')
     # 17.0.0: dazu die Zustimmung beim Gastzugang ("Ohne Anmeldung fortfahren").
     # 17.2.1: Der Gastzugang nimmt die Zustimmung oben -- sein Haekchen ist weg.
-    assert roh == angezogen + 5
+    # 18.0.0: Aquaticy-Ai hat genau ein Konto -- die Zustimmung beim Registrieren ist weg; es
+    # gilt die Zustimmungskarte vor der Anmeldung.
+    assert roh == angezogen + 4
     assert '<input type="checkbox" id="cw-sharing-chats">' in html
     assert '<input type="checkbox" id="cw-sharing-coworkers">' in html
-    assert '<input type="checkbox" id="auth-terms" required>' in html
+    assert 'id="auth-terms"' not in html
     assert '<input type="checkbox" id="cw-task-struktur" checked>' in html
     assert '<input type="checkbox" id="consent-learning">' in html
 

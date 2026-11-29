@@ -161,9 +161,11 @@ def test_coming_back_opens_the_finished_chat() -> None:
     assert "|| stand.stored" in SEITE, "wiederAnhaengen haengt sich nicht an Vergangenes"
 
 
-def test_guests_still_lose_everything_when_the_tab_closes() -> None:
-    """Gaeste bleiben, wie zugesagt: Ohne Konto gilt alles nur in diesem Tab."""
-    assert "Ohne Konto gilt alles nur in diesem Tab." in SEITE
+def test_there_are_no_guests_any_more() -> None:
+    """18.0.0: In Aquaticy-Ai gibt es keine Gaeste mehr -- die Zusage fuer Gaeste (alles nur
+    in diesem Tab) faellt mit dem Gastzugang weg. Aquaticy-Server behaelt sie."""
+    assert "Ohne Konto gilt alles nur in diesem Tab." not in SEITE
+    assert 'id="gast-los"' not in SEITE
 
 
 def test_another_chat_does_not_see_the_stored_run(

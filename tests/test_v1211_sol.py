@@ -66,9 +66,9 @@ def test_cloud_only_setup_keeps_the_existing_installation_optional(
     target = tmp_path / ".env"
     result = CliRunner().invoke(
         cli.app, ["setup", "--no-ollama", "--no-probe", "--env-file", str(target)],
-        # 13.0.0 Luna: vor dem Hintergrund die Frage nach dem Kontensystem (leer = aus).
         # 14.1.3 Luna: keine Frage mehr nach den Agenten (immer an).
-        input="1\n1\n\n\n\n\n\n" + ("y\n" if background else "n\n"),
+        # 18.0.0: auch keine Frage mehr nach dem Kontensystem -- eine leere Zeile weniger.
+        input="1\n1\n\n\n\n\n" + ("y\n" if background else "n\n"),
     )
     assert result.exit_code == 0, result.output
     assert "OLLAMA_NUM_PARALLEL" not in target.read_text()

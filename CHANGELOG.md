@@ -3,6 +3,45 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.0.0:** Aquaticy-Ai hat genau ein Konto. Die Agenten suchen, was zur Frage passt,
+es gibt einen Fast-Modus, und im Code-Modus helfen die Agenten auch beim Code.
+
+- **Genau ein Konto:** Das Kontensystem für mehrere Nutzer ist weg. Es gibt keine Gäste
+  („Ohne Anmeldung fortfahren“), keine Tarife Normal und Pro und keinen Pro-Code mehr. Die
+  Anmeldekarte legt dein Konto einmal mit dem Einrichtungscode an und meldet danach nur noch
+  an. Mehrere Konten gibt es weiter in Aquaticy-Server.
+  - `aquaticy setup` fragt nicht mehr nach Konten, `--accounts` und `aquaticy pro-code`
+    gibt es nicht mehr. Ein altes `AQUATICY_ACCOUNTS=true` in der `.env` schaltet nichts
+    mehr ein.
+  - Gab es mehrere Konten, gilt das älteste Ultra-Konto. Ein anderes wählst du mit
+    `aquaticy account --use NAME`. Die anderen bleiben gespeichert, melden sich aber nicht
+    an. `aquaticy list` zeigt sie, `aquaticy remove NAME` löscht sie. Aquaticy löscht sie
+    nie von selbst. Alte Gastkonten löscht Aquaticy nach höchstens 12 Stunden.
+  - Der Schutz beim Anmelden bleibt: Rechennachweis im Hintergrund, Regler bei Verdacht,
+    Grenzen je Adresse, Ai-guard und Sperren.
+- **Agenten suchen, was zur Frage passt:** Vorher zogen die Agenten fast immer mit demselben
+  Schema los: „Preise, Kosten und Gebühren“, „Erfahrungen, Kritik und bekannte Probleme“,
+  „aktuelle Änderungen“ und so weiter, auch bei einer Frage zu einem GitHub-Repo. Jetzt
+  schreibt Aquaticy die Teilfragen selbst, passend zur Frage, als konkrete Suchanfragen.
+  - Der Planer hatte zu wenig Platz für seine Antwort. Ab sechs Teilfragen brach sie ab, und
+    übrig blieb nur deine Frage. Jetzt wächst der Platz mit der Zahl der Agenten. Bricht eine
+    Antwort trotzdem ab, behält Aquaticy die Teilfragen, die schon ganz dastehen.
+  - Fehlen Teilfragen, füllt Aquaticy mit Blickwinkeln auf, die zum Thema passen: bei Code
+    und Repos etwa README, Issues und Releases, bei einer Person Werdegang und aktuelle Rolle,
+    bei einer Nachricht Hintergrund und Reaktionen. Preise gibt es nur noch bei Produkten und
+    Orten. Aufgefüllt wird mit den Stichwörtern deiner Frage, ohne „bitte“ und „schau dir an“.
+- **Fast-Modus:** Rechts neben der Modellwahl steht ein kleiner Blitz, im Normal- und im
+  Code-Modus. Tippst du darauf, leuchtet er gelb. Dann schickt Aquaticy höchstens zwei Agenten
+  los, jeder macht weniger Schritte, Aquaticy denkt kürzer nach und dreht keine zweite Runde.
+  Die Antwort ist etwas ungenauer, kommt aber schneller. Aquaticy merkt sich den Schalter.
+  Im Pro-Modus und in Secure Pro gibt es ihn nicht.
+- **Code-Modus: Agenten auch für Code:** Sind die Agenten an („Strukturieren“), kann das
+  Hauptmodell im Code-Modus jetzt selbst Helfer losschicken, wenn es sie braucht, und nicht
+  nur zur Recherche. Die Helfer schreiben einzelne Funktionen, Module oder Tests, prüfen Code
+  auf Fehler und Sicherheitslücken oder grenzen einen Fehler ein. Sie sehen weder den Chat
+  noch deine Dateien noch die virtual machine und ändern nichts. Das Hauptmodell prüft, was
+  sie liefern, und baut es selbst ein.
+
 **Neu in 17.3.1:** Coworker lassen sich gut sichtbar aus- und einschalten und löschen. Eine
 Antwort ist auch dann da, wenn du das Fenster vorher zugemacht hast.
 

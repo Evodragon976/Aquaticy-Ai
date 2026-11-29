@@ -305,9 +305,8 @@ def starte_server(agent: FakeAgent) -> int:
     """Startet die Oberflaeche mit dem gestellten Agenten."""
     os.environ.setdefault("AQUATICY_DATA_DIR", tempfile.mkdtemp(prefix="rundgang-"))
     os.environ.setdefault("AQUATICY_MODEL", "mistral/mistral-large-latest")
-    # Der Rundgang prueft Registrieren, mehrere Konten und Stufen: das Kontensystem. Seit
-    # 13.0.0 Luna ist es nicht mehr Standard (Einzelkonto: tests/test_v1300_luna.py).
-    os.environ.setdefault("AQUATICY_ACCOUNTS", "true")
+    # 18.0.0: Aquaticy-Ai hat genau ein Konto. Der Rundgang legt es mit dem Einrichtungscode
+    # an und meldet sich danach nur noch an (mehrere Konten gibt es nur in Aquaticy-Server).
     from aquaticy import linked, web
 
 
@@ -385,13 +384,16 @@ def schritte_lesen(pg: Any) -> str:
     }"""))
 
 
-def anmelden(pg: Any, port: int) -> None:
-    """Legt ein Konto an und geht durch die Tuer.
+KONTO = "Rundgang"
+PASSWORT = "rundgang-geheim"
 
-    Seit der Mehrbenutzer-Version steht vor der Oberflaeche eine Einwilligung
-    und eine Anmeldung. Der Rundgang legt sich dafuer ein Ultra-Konto an: nur
-    damit ist wirklich jeder Teil der Oberflaeche zu sehen, den er abgeht
-    (seit 9.5.17 gehoeren Netz-Features und User mode zu Ultra).
+
+def anmelden(pg: Any, port: int) -> None:
+    """Legt das eine Konto an und geht durch die Tuer.
+
+    Vor der Oberflaeche stehen eine Einwilligung und die Anmeldung. Seit 18.0.0 gibt es in
+    Aquaticy-Ai genau ein Konto (Ultra). Beim ersten Besuch legt man es mit dem
+    Einrichtungscode aus dem Terminal an.
     """
     from aquaticy.auth import ultra_code_for
     from aquaticy.config import get_settings
@@ -400,14 +402,40 @@ def anmelden(pg: Any, port: int) -> None:
     pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
     pg.click("#consent-yes")
     pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
-    pg.check('input[name="plan"][value="ultra"]')
-    pg.fill("#auth-username", "Rundgang")
-    pg.fill("#auth-email", "rundgang@example.org")
-    pg.fill("#auth-password", "rundgang-geheim")
+    pg.wait_for_selector("#username-row:not([hidden])", timeout=10_000)
+    pg.fill("#auth-username", KONTO)
+    pg.fill("#auth-password", PASSWORT)
     pg.fill("#auth-pro-code", ultra_code_for(get_settings().data_dir))
-    pg.check("#auth-terms")
     pg.click("#auth-submit")
 
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+
+
+def wie_ein_browser(browser: Any, **optionen: Any) -> Any:
+    """18.0.0: Ein Fenster, das sich wie ein normaler Browser anmeldet (ohne Regler).
+
+    Den Regler fuer ferngesteuerte Browser prueft Abschnitt 20d. Hier geht es nur ums
+    Anmelden mit dem einen Konto -- ein neues Konto anlegen geht nicht mehr.
+    """
+    probe = browser.new_context()
+    agent = str(probe.new_page().evaluate("navigator.userAgent"))
+    probe.close()
+    kontext = browser.new_context(user_agent=agent.replace("HeadlessChrome", "Chrome"),
+                                  **optionen)
+    kontext.add_init_script(
+        "Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false});")
+    return kontext
+
+
+def einloggen(pg: Any, port: int) -> None:
+    """18.0.0: Anmelden mit dem einen Konto in einem frischen Fenster."""
+    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
+    pg.click("#consent-yes")
+    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
+    pg.fill("#auth-email", KONTO)
+    pg.fill("#auth-password", PASSWORT)
+    pg.click("#auth-submit")
     pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
 
 
@@ -439,28 +467,17 @@ def warte_auf_text(pg: Any, auswahl: str, teil: str, sekunden: float = 10.0) -> 
 
 
 def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -> None:
-    """Ein normales Konto: die Rechts-Leitplanken bleiben an, was es auch tut.
+    """Nutzung und Sperr-Hinweis in einem zweiten Fenster mit dem einen Konto.
 
-    In einem eigenen Fenster ohne die Kekse des Pro-Kontos. Geprueft wird
-    zweimal: die Oberflaeche sperrt den Schalter, und der Server lehnt ab,
-    wenn jemand an der Oberflaeche vorbei trotzdem "aus" schickt.
+    Bis 17.3.1 legte der Rundgang hier ein normales Konto an und pruefte dessen Grenzen. Seit
+    18.0.0 gibt es in Aquaticy-Ai nur noch ein Konto (Ultra) -- die Grenzen fuer normale
+    Konten prueft Aquaticy-Server.
     """
-    log.abschnitt("20a. Normales Konto")
-    kontext = browser.new_context(viewport={"width": 1340, "height": 900})
+    log.abschnitt("20a. Zweites Fenster: Nutzung und Sperre")
+    kontext = wie_ein_browser(browser, viewport={"width": 1340, "height": 900})
     pg = kontext.new_page()
-    pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler (normal): {e}"))
-    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
-    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
-    pg.click("#consent-yes")
-    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
-    pg.click("#tab-register")
-    pg.check('input[name="plan"][value="normal"]')
-    pg.fill("#auth-username", "Normal")
-    pg.fill("#auth-email", "normal@example.org")
-    pg.fill("#auth-password", "normal-geheim")
-    pg.check("#auth-terms")
-    pg.click("#auth-submit")
-    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler (zweites Fenster): {e}"))
+    einloggen(pg, port)
     pg.click("#btn-settings")
     pg.wait_for_selector("#overlay.open", state="visible")
     pg.wait_for_timeout(700)
@@ -480,12 +497,8 @@ def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
                "Statistik: Modelle, Werkzeuge und sieben Tage")
     log.pruefe(pg.get_attribute("#usage-chart-btn", "aria-expanded") == "true",
                "der Knopf sagt, dass die Statistik offen ist")
-    log.pruefe("%" in pg.inner_text("#account-tokens")
-               and "Token" not in pg.inner_text("#account-tokens"),
-               f"im Konto steht Prozent: {pg.inner_text('#account-tokens')!r}")
 
 
-    log.pruefe(pg.is_hidden("#pro-system"), "die Auslastung ist für Normal nicht zu sehen")
 
     log.pruefe(pg.is_hidden("#ban-info"), "ohne Sperre steht unter der Version kein „Info“")
     pg.evaluate("zeigeSperre({banned: true, reason: 'Test', duration: 'noch 2 Tag(e)', "
@@ -500,207 +513,19 @@ def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
     pg.evaluate("document.querySelector('#ban-ok').click()")
     pg.wait_for_selector("#banbox", state="hidden")
     pg.evaluate("zeigeSperre({banned: false})")
-    status = pg.evaluate("async () => (await fetch('/api/system')).status")
-    log.pruefe(status == 403, f"und am Fenster vorbei gibt der Server sie nicht her ({status})")
-
-    log.pruefe(pg.is_hidden("#sec-schluessel"),
-               "Eigene Modelle ist nicht da, solange nichts Eigenes eingetragen ist")
-    log.pruefe(pg.locator('#secnav button[data-section="sec-schluessel"]').count() == 0,
-               "und hat oben auch keine Sprungmarke")
     pg.click("#cancel")
     pg.wait_for_selector("#overlay.open", state="hidden")
-    menue(pg)
-    pg.click("#picker-settings")
-    pg.wait_for_selector("#modelbox.open", state="visible")
-    log.pruefe(pg.eval_on_selector('[name="AQUATICY_API_BASE"]', "e => e.readOnly"),
-               "die Modelladresse ist auch im Chat für Normal schreibgeschützt")
-
-    log.pruefe(pg.locator("#keys").count() == 0 and pg.locator("#linked-quick-key").count() == 0,
-               "kein Schlüsselfeld in den Einstellungen und kein Sammelfeld")
-    pg.click("#btn-addons-modell")
-    pg.wait_for_selector('#addon-list .addon[data-id="mistral"]', timeout=10_000)
-    pg.wait_for_timeout(400)
-    reihe = pg.eval_on_selector_all("#addon-list .addon", "es => es.map(e => e.dataset.id)")
-    log.pruefe(reihe[:2] == ["nvidia_nim", "mistral"],
-               f"NVIDIA NIM und darunter Mistral stehen oben: {reihe[:3]}")
-    karte = pg.locator('.addon[data-id="mistral"]')
-    log.pruefe(karte.locator("input[type=password]").count() == 0,
-               "vor dem Installieren gibt es kein Schlüsselfeld")
-    karte.locator("button", has_text="Installieren").click()
-    pg.wait_for_selector('.addon[data-id="mistral"] .addon-konto input[type=password]',
-                         timeout=10_000)
-    karte = pg.locator('.addon[data-id="mistral"]')
-    wege = karte.locator(".anmelden a").all_inner_texts()
-    log.pruefe({"Mit Google", "Mit Apple", "Mit E-Mail"} <= set(wege),
-               f"nach dem Installieren: anmelden beim Anbieter ({wege})")
-    log.pruefe(karte.locator(".schalter").count() == 0, "kein Schalter: installiert heißt an")
-    karte.locator("input[type=password]").fill("rundgang" + "x" * 24)
-    karte.locator("button", has_text="Verknüpfen").click()
-    pg.wait_for_selector(
-        '.addon[data-id="mistral"] .addon-konto button:has-text("Schlüssel entfernen")',
-        timeout=10_000)
-    stand = pg.inner_text('.addon[data-id="mistral"] .addon-konto')
-    log.pruefe(stand.startswith("Verknüpft") and "Mistral Small" in stand,
-               f"verknüpft, mit den Modellen: {stand[:60]!r}")
-    log.pruefe("rundgangxxxx" not in pg.content(), "der Schlüssel steht nirgends auf der Seite")
-    pg.locator('.addon[data-id="mistral"] button', has_text="Schlüssel entfernen").click()
-    pg.wait_for_selector("#guardbox.open", state="visible")
-    log.pruefe("bitte bestätigen" in pg.inner_text("#guard-head").lower(),
-               "Entfernen fragt im eigenen Fenster nach")
-    pg.click("#guard-ok")
-    pg.wait_for_selector('.addon[data-id="mistral"] .addon-konto input[type=password]',
-                         timeout=10_000)
-    log.pruefe(True, "und der Schlüssel ist wieder weg")
-    pg.locator('.addon[data-id="mistral"] button', has_text="Deinstallieren").click()
-    pg.wait_for_selector("#guardbox.open", state="visible")
-    pg.click("#guard-ok")
-    pg.wait_for_selector('.addon[data-id="mistral"] button:has-text("Installieren")',
-                         timeout=10_000)
-    pg.click("#addon-close")
-    pg.wait_for_selector("#addonbox", state="hidden")
-    pg.click("#model-close")
-    pg.wait_for_selector("#modelbox.open", state="hidden")
-    pg.click("#btn-settings")
-    pg.wait_for_selector("#overlay.open", state="visible")
-    log.pruefe(
-        pg.is_checked("#legalguard") and pg.is_enabled("#legalguard"),
-        "der Schalter ist an und nicht ausgegraut",
-    )
-    deckkraft = pg.eval_on_selector("#dev-settings", "e => getComputedStyle(e).opacity")
-    log.pruefe(deckkraft == "1", f"die Dev settings sind nicht blass ({deckkraft})")
-    pg.click('#secnav button:has-text("Dev settings")')
-    pg.wait_for_timeout(700)
-    pg.click("#legalguard")
-    pg.wait_for_selector("#guardbox.open", state="visible")
-    pg.wait_for_timeout(300)
-    log.pruefe(
-        "nur mit einem Ultra-Konto" in pg.inner_text("#guard-title"),
-        f"beim Draufdruecken kommt der Hinweis: {pg.inner_text('#guard-title')[:60]!r}",
-    )
-    log.pruefe(not pg.is_visible("#guard-cancel"), "dort gibt es nichts abzubrechen")
-    pg.click("#guard-ok")
-    pg.wait_for_selector("#guardbox", state="hidden")
-    log.pruefe(pg.is_checked("#legalguard"), "und die Leitplanken bleiben an")
-
-    pg.evaluate("() => document.querySelector('#settings').requestSubmit()")
-    pg.wait_for_timeout(1200)
-    log.pruefe(
-        "Gespeichert" in pg.inner_text("#saved-pill"),
-        f"Speichern klappt trotzdem: {pg.inner_text('#saved-pill')[:50]!r}",
-    )
-
-    pg.click("#cancel")
-    pg.wait_for_selector("#overlay", state="hidden")
-    antwort = pg.evaluate(
-        """async () => {
-          const r = await fetch("/api/config", {method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({AQUATICY_LEGAL_GUARD: "false"})});
-          return await r.json();
-        }"""
-    )
-    log.pruefe(
-        not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
-        f"am Formular vorbei lehnt der Server ab: {str(antwort.get('error'))[:60]!r}",
-    )
-    werte = pg.evaluate("async () => (await (await fetch('/api/config')).json()).values")
-    log.pruefe(
-        werte.get("AQUATICY_LEGAL_GUARD") == "true",
-        "und danach steht der Schalter weiter auf an",
-    )
-
-    pg.click("#btn-settings")
-    pg.wait_for_selector("#overlay.open", state="visible")
-    pg.wait_for_timeout(700)
-    pg.click('#secnav button:has-text("virtual machine")')
-    pg.wait_for_timeout(700)
-    log.pruefe(pg.is_enabled("#usermode") and not pg.is_checked("#usermode"),
-               "User mode: der Schalter ist aus und nicht ausgegraut")
-    pg.click("#usermode")
-    pg.wait_for_selector("#guardbox.open", state="visible")
-    log.pruefe("nur mit einem Ultra-Konto" in pg.inner_text("#guard-title"),
-               "beim Draufdruecken kommt der Pro-Hinweis")
-    pg.click("#guard-ok")
-    pg.wait_for_selector("#guardbox", state="hidden")
-    log.pruefe(not pg.is_checked("#usermode"), "und der User mode bleibt aus")
-
-    log.pruefe(pg.eval_on_selector('[name="AQUATICY_API_BASE"]', "e => e.readOnly")
-               and pg.eval_on_selector('[name="AQUATICY_SEARXNG_URL"]', "e => e.readOnly"),
-               "Modell- und SearXNG-Adresse sind schreibgeschuetzt")
-    antwort = pg.evaluate(
-        """async () => {
-          const r = await fetch("/api/config", {method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({AQUATICY_API_BASE: "http://192.168.1.1:11434"})});
-          return await r.json();
-        }"""
-    )
-    log.pruefe(not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
-               "am Formular vorbei lehnt der Server eine eigene Adresse ab")
-    antwort = pg.evaluate(
-        """async () => {
-          const r = await fetch("/api/config", {method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({AQUATICY_VM_USER_MODE: "true"})});
-          return await r.json();
-        }"""
-    )
-    log.pruefe(not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
-               "am Formular vorbei lehnt der Server den User mode ab")
-    pg.click("#btn-addons")
-    pg.wait_for_selector("#addon-list .addon", timeout=10_000)
-    pg.wait_for_timeout(400)
-    pg.locator('.addon[data-id="whatsapp"] button', has_text="Installieren").click()
-    pg.wait_for_selector("#guardbox.open", state="visible")
-    log.pruefe("nur mit einem Ultra-Konto" in pg.inner_text("#guard-title"),
-               "WhatsApp installieren: Hinweis statt Installation")
-    pg.click("#guard-ok")
-    pg.wait_for_selector("#guardbox", state="hidden")
-    antwort = pg.evaluate(
-        """async () => {
-          const r = await fetch("/api/addons", {method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({action: "install", id: "signal"})});
-          return await r.json();
-        }"""
-    )
-    log.pruefe(not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
-               "am Fenster vorbei lehnt der Server virtual-machine-Add-ons ab")
-    pg.locator('.addon[data-id="feeds"] button', has_text="Installieren").click()
-    pg.wait_for_selector('.addon[data-id="feeds"] textarea', timeout=10_000)
-    log.pruefe(True, "Add-ons ohne virtual machine (RSS-Feeds) gehen auch mit dem normalen Konto")
-    antwort = pg.evaluate(
-        """async () => {
-          const r = await fetch("/api/config", {method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({AQUATICY_AUTO_MODEL: "true"})});
-          return await r.json();
-        }"""
-    )
-    werte = pg.evaluate("async () => (await (await fetch('/api/config')).json()).values")
-    log.pruefe(antwort.get("ok") and werte.get("AQUATICY_AUTO_MODEL") == "true",
-               f"die automatische Modellwahl geht auch mit dem normalen Konto ({antwort})")
     kontext.close()
 
 
 def konto_loeschen(browser: Any, port: int, log: Protokoll, fehler: list[str]) -> None:
     """9.5.32: Ein Wegwerf-Konto sieht seine Sicherheit und loescht sich selbst."""
     log.abschnitt("20c. Konto: Sicherheit und Löschen")
-    kontext = browser.new_context(viewport={"width": 1340, "height": 900})
+    kontext = wie_ein_browser(browser, viewport={"width": 1340, "height": 900})
     pg = kontext.new_page()
     pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler (loeschen): {e}"))
-    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
-    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
-    pg.click("#consent-yes")
-    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
-    pg.click("#tab-register")
-    pg.check('input[name="plan"][value="normal"]')
-    pg.fill("#auth-username", "Wegwerf")
-    pg.fill("#auth-email", "wegwerf@example.org")
-    pg.fill("#auth-password", "wegwerf-geheim")
-    pg.check("#auth-terms")
-    pg.click("#auth-submit")
-    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    # 18.0.0: das eine Konto -- es loescht sich ganz am Ende des Rundgangs selbst.
+    einloggen(pg, port)
     pg.wait_for_load_state("networkidle")
     pg.wait_for_timeout(800)
 
@@ -734,7 +559,7 @@ def konto_loeschen(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
     pg.wait_for_timeout(300)
     pg.click("#account-delete")
     pg.wait_for_selector("#guardbox.open", state="visible")
-    pg.fill("#guard-input", "wegwerf-geheim")
+    pg.fill("#guard-input", PASSWORT)
     pg.click("#guard-ok")
     pg.wait_for_timeout(300)
     pg.fill("#guard-input", "LÖSCHEN")
@@ -768,21 +593,14 @@ def anmeldeschutz(browser: Any, port: int, log: Protokoll, fehler: list[str]) ->
         return pg
 
     kontext = browser.new_context(viewport={"width": 1200, "height": 860})
-    pg = anmeldeseite(kontext, "schutz")
-    pg.click("#tab-register")
-    pg.fill("#auth-username", "Schutz")
-    pg.fill("#auth-email", "schutz@example.org")
-    pg.fill("#auth-password", "schutz-geheim-12")
-    pg.check("#auth-terms")
-    pg.click("#auth-submit")
-    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    pg = kontext.new_page()
     agent = str(pg.evaluate("navigator.userAgent"))
     kontext.close()
 
     def anmelden_als(pg: Any) -> None:
-        pg.click("#tab-login")
-        pg.fill("#auth-email", "schutz@example.org")
-        pg.fill("#auth-password", "schutz-geheim-12")
+        # 18.0.0: das eine Konto, mit Nutzername statt E-Mail.
+        pg.fill("#auth-email", KONTO)
+        pg.fill("#auth-password", PASSWORT)
 
     def ist_login(antwort: Any) -> bool:
         return "/api/auth/login" in antwort.url
@@ -2574,14 +2392,21 @@ def geraet(pg: Any, log: Protokoll, name: str, nummer: str,
     )
 
 
-    treffer = pg.evaluate(
-        """() => {
-             const b = document.querySelector("#send").getBoundingClientRect();
-             const x = b.left + b.width / 2, y = b.top + b.height / 2;
-             const trifft = dy => document.elementFromPoint(x, y + dy)?.closest("#send") !== null;
-             return {w: b.width, oben: trifft(-21), unten: trifft(21)};
-           }"""
-    )
+    # 18.0.0: bis zu fuenfmal messen -- im vollen Rundgang laeuft die Kopfzeile nach dem
+    # Groessenwechsel noch kurz nach, dann trifft die Messung einen Zwischenstand.
+    for _ in range(5):
+        treffer = pg.evaluate(
+            """() => {
+                 const b = document.querySelector("#send").getBoundingClientRect();
+                 const x = b.left + b.width / 2, y = b.top + b.height / 2;
+                 const trifft = dy =>
+                   document.elementFromPoint(x, y + dy)?.closest("#send") !== null;
+                 return {w: b.width, oben: trifft(-21), unten: trifft(21)};
+               }"""
+        )
+        if treffer["oben"] and treffer["unten"]:
+            break
+        pg.wait_for_timeout(300)
     log.pruefe(treffer["w"] <= 36, f"der Senden-Knopf ist {treffer['w']:.0f}px gross")
     log.pruefe(treffer["oben"] and treffer["unten"], "und trifft trotzdem auf 44px Hoehe")
     if breite < 900:
@@ -2816,8 +2641,8 @@ def main() -> int:
 
         if not nur or "normal" in nur:
             normales_konto(browser, port, log, fehler)
-            konto_loeschen(browser, port, log, fehler)
             anmeldeschutz(browser, port, log, fehler)
+            konto_loeschen(browser, port, log, fehler)  # 18.0.0: zuletzt -- danach kein Konto
 
         log.abschnitt("21. Die Konsole")
         log.pruefe(not fehler, f"keine Fehler im Browser ({fehler[:3]})")

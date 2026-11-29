@@ -95,6 +95,43 @@ SUBAGENT_SCHEMA: dict[str, Any] = {
     },
 }
 
+
+# 18.0.0: Code-Helfer. Im Code-Modus mit eingeschalteten Agenten gibt das Hauptmodell nicht nur
+# Recherchen ab, sondern auch Arbeit am Code. Die Helfer lesen und schreiben nur Text: kein
+# Zugriff auf Dateien, die virtual machine oder das Gespraech -- einbauen tut das Hauptmodell.
+MAX_HELPER_TASK_CHARS = 12000
+
+CODE_HELPER_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "code_helpers",
+        "description": (
+            "Gibt Teilaufgaben an Code-Helfer ab, die parallel arbeiten -- nicht nur Recherche: "
+            "einen Teil des Codes schreiben (Funktion, Modul, Test), Code pruefen (Fehler, "
+            "Sicherheitsluecken, Randfaelle), einen Fehler eingrenzen oder Doku und APIs "
+            "nachschlagen. Nutze das, wenn sich die Arbeit in unabhaengige Teile zerlegen "
+            "laesst oder eine zweite Meinung hilft. Die Helfer sehen weder das Gespraech noch "
+            "Dateien noch die virtual machine: Gib jedem den noetigen Code und Zusammenhang "
+            "mit. Sie aendern nichts -- du bekommst ihre Ergebnisse zurueck und baust sie "
+            "selbst ein."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tasks": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Je Helfer ein Auftrag, fuer sich verstaendlich, mit dem noetigen "
+                        "Code und der Sprache. Keine zwei Auftraege zum selben Teil."
+                    ),
+                }
+            },
+            "required": ["tasks"],
+        },
+    },
+}
+
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -1047,7 +1084,7 @@ UNTRUSTED_SOURCES = frozenset({
     "local_places", "github", "github_write", "weather", "read_feeds", "mail_search",
     "mail_read",
     "news_tagesschau", "wikipedia", "currency", "holidays",
-    "calendar_events", "desktop_look", "desktop_windows", "research_subtasks",
+    "calendar_events", "desktop_look", "desktop_windows", "research_subtasks", "code_helpers",
 
     "vm_run", "vm_read", "vm_files", "blender_run", "ha_states", "lan_ssh",
     "secure_status", "secure_scan", "secure_inspect", "secure_advisories", "secure_read_advisory",
@@ -1741,7 +1778,7 @@ class Toolbox:
         self.rules = load_rules()
         self.stats = ToolStats()
 
-        self.subagent_runner: Callable[[list[str]], list[dict[str, Any]]] | None = None
+        self.subagent_runner: Callable[[list[Any]], list[dict[str, Any]]] | None = None
 
         self.ask_handler: AskHandler | None = None
         self.ssh_allowed: Callable[[], bool] | None = None
@@ -3460,6 +3497,8 @@ class Toolbox:
             )
         if name == "research_subtasks":
             return self.research_subtasks(arguments.get("tasks") or [])
+        if name == "code_helpers":
+            return self.code_helpers(arguments.get("tasks") or [])
         return {"error": f"Unbekanntes Werkzeug '{name}'."}
 
     def _desktop_call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -4698,6 +4737,20 @@ class Toolbox:
             return {"error": "Keine Teilfragen angegeben."}
         results = self.subagent_runner(clean)
         return {"results": results}
+
+    def code_helpers(self, tasks: Any) -> dict[str, Any]:
+        """18.0.0: Gibt Teilaufgaben am Code an parallele Helfer ab (nur im Code-Modus)."""
+        if self.subagent_runner is None:
+            return {"error": "Helfer sind in dieser Sitzung nicht aktiv."}
+        if not isinstance(tasks, list):
+            return {"error": "`tasks` muss eine Liste von Teilaufgaben sein."}
+        from aquaticy.subagents import Task
+
+        clean = [Task(text=str(task).strip()[:MAX_HELPER_TASK_CHARS], art="code")
+                 for task in tasks if str(task).strip()]
+        if not clean:
+            return {"error": "Keine Teilaufgaben angegeben."}
+        return {"results": self.subagent_runner(clean)}
 
 
 def looks_like_product_page(html: str, url: str) -> bool:

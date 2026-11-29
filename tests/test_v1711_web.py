@@ -1,6 +1,7 @@
-"""17.1.1: Ein neuer Chat geht auch auf einer anderen Instanz (Vercel), Gaeste ohne Namen.
+"""17.1.1: Ein neuer Chat geht auch auf einer anderen Instanz (Vercel).
 
-Ohne Netz: Aquaticy Standard antwortet, Konten liegen in ``tmp_path``.
+Ohne Netz: Aquaticy Standard antwortet, Konten liegen in ``tmp_path``. Seit 18.0.0 gibt es in
+Aquaticy-Ai keine Gaeste mehr: Die Tests melden sich mit dem einen Konto an.
 """
 
 from __future__ import annotations
@@ -26,13 +27,14 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AQUATICY_MODEL", "aquaticy/standard")
     monkeypatch.setenv("AQUATICY_SUBAGENTS_AUTO", "false")
     config.reset_settings_cache()
-    monkeypatch.setattr(web, "AUTH", AuthStore(tmp_path / "konten", "PRO234567"))
+    konten = AuthStore(tmp_path / "konten", "PRO234567", single=True)
+    konten.reset_owner("Jonas", PASSWORT)
+    monkeypatch.setattr(web, "AUTH", konten)
     monkeypatch.setattr(web, "SESSIONS", web.SessionRegistry())
     monkeypatch.setattr(web, "SESSION", web.SessionProxy())
     monkeypatch.setattr(web, "strong_models", lambda *args, **kwargs: [])
     monkeypatch.setattr(web, "AIGUARD", None)
     monkeypatch.setattr(web, "AUTH_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
-    monkeypatch.setattr(web, "GAST_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield httpd.server_address[1]
@@ -67,11 +69,15 @@ class Browser:
         return antwort.status, roh
 
 
+PASSWORT = "ein langes Passwort fuer Tests"
+
+
 def _gast(port: int) -> Browser:
+    """18.0.0: frueher ein Gast -- jetzt das eine Konto, angemeldet wie die Seite."""
     browser = Browser(port)
     browser("POST", "/api/consent", {"accepted": True})
-    status, roh = browser("POST", "/api/auth/guest",
-                          wie_die_app({"terms_accepted": True, "lang": "de"}))
+    status, roh = browser("POST", "/api/auth/login",
+                          wie_die_app({"email": "Jonas", "password": PASSWORT}))
     assert status == 200, roh
     return browser
 
@@ -107,9 +113,9 @@ def test_a_new_chat_works_on_another_instance(server: int,
 
 def test_a_foreign_chat_id_is_never_taken_over(server: int,
                                                 monkeypatch: pytest.MonkeyPatch) -> None:
-    anna, bert = _gast(server), _gast(server)
-    _, roh = anna("POST", "/api/clear", {})
-    fremd = json.loads(roh)["current"]
+    # 18.0.0: Mit nur einem Konto ist "fremd" eine Kennung, die es in diesem Konto nie gab.
+    bert = _gast(server)
+    fremd = "1795965176-74216f46"
     # Lauf-Abfragen mit einer fremden Kennung bleiben abgelehnt (wie test_v1211_terra).
     assert bert("GET", "/api/runstate", chat=fremd)[0] == 400
     status, roh = bert("POST", "/api/chat", {"message": "Hallo", "mode": "normal"}, chat=fremd)
@@ -122,9 +128,9 @@ def test_a_strange_chat_id_is_still_refused(server: int) -> None:
     assert status == 400 and json.loads(roh)["error"] == "Diesen Chat gibt es nicht mehr."
 
 
-def test_the_page_greets_guests_without_their_name_and_retries_opening() -> None:
+def test_the_page_retries_opening() -> None:
     seite = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
-    # Vorher: "Hallo, Gast-4FE682. Wobei kann ich dir helfen?"
-    assert 'grussZiehen(saetze, when, istGast ? "" : currentUsername)' in seite
+    # 18.0.0: keine Gaeste mehr -- der Gruss nennt immer den Namen des einen Kontos.
+    assert "grussZiehen(saetze, when, currentUsername)" in seite
     # "Neuer Chat" und "Chat öffnen" versuchen es nach 502/503/504 noch einmal.
     assert '["/api/open", "/api/clear"].includes(path)' in seite

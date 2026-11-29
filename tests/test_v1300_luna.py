@@ -229,21 +229,23 @@ def test_the_terminal_names_the_account_or_the_setup_code(tmp_path: Path) -> Non
     _mehrere(tmp_path / "zwei")
     zeilen = "\n".join(web.auth_banner(AuthStore(tmp_path / "zwei" / "konten", "PRO123456",
                                                  CODE, single=True)))
-    assert "1 weitere Konten" in zeilen
-    mehr = "\n".join(web.auth_banner(AuthStore(tmp_path / "drei", "PRO123456", CODE)))
-    assert "PRO123456" in mehr and CODE in mehr
+    # 18.0.0: Kein Kontensystem mehr -- aeltere Konten melden sich nicht an, Pro-Codes gibt es
+    # im Terminal nicht mehr.
+    assert "1 ältere Konten" in zeilen and "Aquaticy-Server" in zeilen
+    assert "PRO123456" not in zeilen and "Pro-Code" not in zeilen
 
 
-def test_accounts_are_off_unless_chosen(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_stale_accounts_setting_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """18.0.0: Das Kontensystem gibt es in Aquaticy-Ai nicht mehr. Ein altes
+    AQUATICY_ACCOUNTS=true in der .env schaltet nichts ein und stoert nicht."""
     from aquaticy import config
 
-    monkeypatch.delenv("AQUATICY_ACCOUNTS", raising=False)
-    config.reset_settings_cache()
-    assert config.get_settings().accounts is False
     monkeypatch.setenv("AQUATICY_ACCOUNTS", "true")
     config.reset_settings_cache()
-    assert config.get_settings().accounts is True
+    assert not hasattr(config.get_settings(), "accounts")
     config.reset_settings_cache()
+    quelle = (ROOT / "aquaticy" / "web.py").read_text(encoding="utf-8")
+    assert "AUTH = AuthStore(data_dir, code, ultra, single=True)" in quelle
 
 
 # -- Einzelkonto und Chat-Art ueber HTTP ----------------------------------------------------------
@@ -348,7 +350,7 @@ def test_code_chats_and_chats_live_in_their_own_lists(server: int) -> None:
 
 
 # -- Setup und Befehl -----------------------------------------------------------------------------
-def test_setup_writes_accounts_off_by_default(monkeypatch: pytest.MonkeyPatch,
+def test_setup_no_longer_asks_for_accounts(monkeypatch: pytest.MonkeyPatch,
                                               tmp_path: Path) -> None:
     monkeypatch.setattr(cli, "_ensure_ollama", lambda **kw: True)
     monkeypatch.setattr(cli, "_ask_website", lambda **kw: {})
@@ -360,10 +362,12 @@ def test_setup_writes_accounts_off_by_default(monkeypatch: pytest.MonkeyPatch,
     ergebnis = CliRunner().invoke(cli.app, ["setup", "--yes", "--no-probe", "--env-file",
                                             str(ziel)], input="1\n1\n\n\n\n\n")
     assert ergebnis.exit_code == 0, ergebnis.output
-    assert "AQUATICY_ACCOUNTS=false" in ziel.read_text() and len(eingerichtet) == 1
+    # 18.0.0: keine Frage nach dem Kontensystem mehr, das eine Konto wird immer eingerichtet.
+    assert "AQUATICY_ACCOUNTS" not in ziel.read_text() and len(eingerichtet) == 1
+    assert "Kontensystem" not in ergebnis.output
     ergebnis = CliRunner().invoke(cli.app, ["setup", "--yes", "--no-probe", "--accounts",
                                             "--env-file", str(ziel)], input="1\n1\n\n\n\n\n")
-    assert "AQUATICY_ACCOUNTS=true" in ziel.read_text() and len(eingerichtet) == 1
+    assert ergebnis.exit_code == 2, "die Option gibt es nicht mehr"
 
 
 def test_the_account_command_creates_and_resets_the_one_account(
@@ -382,9 +386,13 @@ def test_the_account_command_creates_and_resets_the_one_account(
                                   input="\nein neues langes Passwort\nein neues langes Passwort\n")
     assert ergebnis.exit_code == 0, ergebnis.output
     assert store.login("Jonas", "ein neues langes Passwort") is not None
+    # 18.0.0: Ein altes AQUATICY_ACCOUNTS=true sperrt den Befehl nicht mehr.
     monkeypatch.setenv("AQUATICY_ACCOUNTS", "true")
     config.reset_settings_cache()
-    assert CliRunner().invoke(cli.app, ["account"]).exit_code == 1
+    ergebnis = CliRunner().invoke(cli.app, ["account"],
+                                  input="\nnoch ein langes Passwort\nnoch ein langes Passwort\n")
+    assert ergebnis.exit_code == 0, ergebnis.output
+    assert store.login("Jonas", "noch ein langes Passwort") is not None
     config.reset_settings_cache()
 
 
@@ -412,11 +420,14 @@ def test_without_a_terminal_setup_only_points_to_the_command(
 
 def test_the_login_page_knows_the_single_account() -> None:
     html = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
-    for teil in ("einzelKonto = state.single === true;",
-                 "kontoEinrichten = state.setup_needed === true;",
-                 "function einzelKontoZeigen(registering)", 'id="email-row"',
-                 '$("#pro-code-label").textContent = "Einrichtungscode";'):
+    for teil in ("kontoEinrichten = state.setup_needed === true;",
+                 'setAuthMode(kontoEinrichten ? "register" : "login");', 'id="email-row"',
+                 '<span class="lbl" id="pro-code-label">Einrichtungscode</span>'):
         assert teil in html, teil
+    # 18.0.0: keine Reiter, keine Tarife, kein Gastzugang mehr.
+    for weg in ('id="tab-register"', 'id="plan-choice"', 'id="gast-los"', 'id="auth-terms"',
+                "/api/auth/guest"):
+        assert weg not in html, weg
 
 
 # -- Der Besitzer ist fest gemerkt -------------------------------------------------------------

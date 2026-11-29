@@ -538,6 +538,16 @@ body.start .slash-liste{top:calc(100% + 8px);bottom:auto}
 .send::after{content:"";position:absolute;inset:-7px 0 -7px -6px}
 .send:disabled{background:var(--surface-2);color:var(--text-3);cursor:default}
 
+/* 18.0.0: Fast-Modus. Der Blitz leuchtet gelb, solange er an ist. */
+.blitz{background:transparent;color:var(--text-3);border:1px solid var(--line);border-radius:50%;
+  width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
+  position:relative}
+.blitz::after{content:"";position:absolute;inset:-7px -3px}
+@media (hover:hover){.blitz:hover{border-color:var(--blitz,#f5b800)}}
+.blitz.an{color:var(--blitz,#f5b800);border-color:var(--blitz,#f5b800);
+  background:color-mix(in srgb, var(--blitz,#f5b800) 16%, transparent);
+  box-shadow:0 0 10px color-mix(in srgb, var(--blitz,#f5b800) 55%, transparent)}
+.blitz.an svg{fill:currentColor}
 .mic{background:transparent;color:var(--text-3);border:1px solid var(--line);border-radius:50%;
   width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
   position:relative}
@@ -1074,23 +1084,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .auth-card ul{color:var(--text-2);padding-left:20px}
 .auth-card label{display:block;margin:12px 0}
 .auth-legal,.legal-links{display:flex;gap:7px 14px;flex-wrap:wrap;font-size:calc(12.5px * var(--fs))}
-.auth-legal a,.legal-links a,.terms-check a{color:var(--accent-text)}
-.terms-check{display:flex!important;align-items:flex-start;gap:9px;color:var(--text-2)}
-.terms-check[hidden]{display:none!important}
-/* 17.0.0: Ohne Anmeldung fortfahren */
-.gast-bereich{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);
-  display:grid;gap:10px}
-.gast-bereich[hidden],[data-kein-gast][hidden],.gast-konto[hidden]{display:none!important}
-.terms-check input{flex:none;margin-top:5px}
+.auth-legal a,.legal-links a{color:var(--accent-text)}
 .auth-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
-.auth-actions .gast-knopf{margin-right:auto}
-.auth-actions .gast-knopf[hidden]{display:none}
-.auth-tabs,.plan-choice{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
-.auth-tabs button,.plan-choice label{padding:10px;border:1px solid var(--line-2);
-  border-radius:10px;text-align:center;background:var(--surface-2);cursor:pointer;margin:0}
-.auth-tabs button.active,.plan-choice label:has(input:checked){border-color:var(--accent);
-  background:var(--accent-soft);color:var(--accent-text)}
-.plan-choice input{margin-right:6px}.auth-error{color:var(--err);min-height:1.5em}
+.auth-error{color:var(--err);min-height:1.5em}
 .human-check{border:1px solid var(--line-2);background:var(--surface-2);border-radius:10px;
   padding:10px 12px;margin:12px 0 4px;color:var(--text-2)}
 .human-check p{margin:0 0 8px}.human-check input{width:100%;accent-color:var(--accent)}
@@ -1535,34 +1531,20 @@ html.vv,html.vv body{height:var(--app-h)}
 
   <section class="auth-card" id="login-card" hidden>
     <h1>Willkommen bei Aquaticy</h1>
-    <p id="auth-lead">Erstelle dein Konto. Deine Chats und Einstellungen sieht dann nur du.</p>
-    <div class="auth-tabs" id="auth-tabs">
-      <button type="button" class="active" id="tab-register">Registrieren</button>
-      <button type="button" id="tab-login">Anmelden</button>
-    </div>
+    <p id="auth-lead">Melde dich mit deinem Nutzernamen und Passwort an.</p>
     <form id="auth-form">
-      <div class="plan-choice" id="plan-choice">
-        <label><input type="radio" name="plan" value="normal" checked>Normal</label>
-        <label><input type="radio" name="plan" value="pro">Pro</label>
-        <label><input type="radio" name="plan" value="ultra">Ultra</label>
-      </div>
       <label id="username-row"><span class="lbl">Nutzername</span>
         <input type="text" id="auth-username" required autocomplete="username"
                minlength="2" maxlength="40"></label>
-      <label id="email-row"><span class="lbl" id="email-label">E-Mail-Adresse</span>
-        <input type="email" id="auth-email" required autocomplete="email" maxlength="254"></label>
+      <label id="email-row"><span class="lbl" id="email-label">Nutzername</span>
+        <input type="text" id="auth-email" required autocomplete="username" maxlength="40"></label>
       <label><span class="lbl">Passwort <span class="why" id="auth-password-hint">mindestens
           12 Zeichen</span></span>
         <input type="password" id="auth-password" required autocomplete="new-password"
                minlength="12" maxlength="128"></label>
-      <label id="pro-code-row" hidden><span class="lbl" id="pro-code-label">Pro-Code</span>
+      <label id="pro-code-row" hidden><span class="lbl" id="pro-code-label">Einrichtungscode</span>
         <input type="password" id="auth-pro-code" inputmode="text" maxlength="64"
                autocomplete="one-time-code"></label>
-      <label class="terms-check" id="terms-row">
-        <input type="checkbox" id="auth-terms" required>
-        <span>Ich stimme der <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a>
-          und den <a href="/terms" target="_blank" rel="noopener">Nutzungsbedingungen</a> zu.</span>
-      </label>
       <div class="human-check" id="human-check" hidden>
         <p>Bestätige kurz, dass du ein Mensch bist: Schieb den Regler ganz nach rechts.</p>
         <input type="range" id="human-slider" min="0" max="100" step="1" value="0"
@@ -1570,18 +1552,9 @@ html.vv,html.vv body{height:var(--app-h)}
       </div>
       <div class="auth-error" id="auth-error" role="alert"></div>
       <div class="auth-actions">
-        <!-- 17.2.1: links in derselben Reihe; es gilt die Zustimmung oben. -->
-        <button type="button" class="btn gast-knopf" hidden
-                id="gast-los">Ohne Anmeldung fortfahren</button>
-        <button type="submit" class="btn primary" id="auth-submit">Konto erstellen</button>
+        <button type="submit" class="btn primary" id="auth-submit">Anmelden</button>
       </div>
     </form>
-    <!-- 17.0.0: Ohne Anmeldung fortfahren -- ein Gastkonto nur fuer diesen Tab. -->
-    <div class="gast-bereich" id="gast-bereich" hidden>
-      <p class="note">Ohne Konto gilt alles nur in diesem Tab. Schließt du ihn, löscht Aquaticy
-        nach wenigen Minuten deine Chats und Einstellungen.</p>
-      <div class="auth-error" id="gast-error" role="alert"></div>
-    </div>
   </section>
 
   <section class="auth-card" id="leave-card" hidden>
@@ -1806,6 +1779,11 @@ html.vv,html.vv body{height:var(--app-h)}
         <button class="modelpick" id="btn-model" title="Modell wechseln" aria-haspopup="true" aria-expanded="false" aria-controls="picker-models">
           <span id="model-name">Modell</span><span class="caret">▴</span>
         </button>
+        <button class="blitz only-standard" id="btn-fast" type="button" aria-pressed="false"
+                title="Fast-Modus: weniger Agenten, schnellere Antwort"
+                aria-label="Fast-Modus"><svg viewBox="0 0 24 24" width="15" height="15"
+          aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg></button>
         <span class="spacer"></span>
         <button class="mic" id="mic" type="button" title="Sprechen statt tippen"
                 aria-label="Spracheingabe" aria-pressed="false"><svg viewBox="0 0 24 24"
@@ -2270,23 +2248,13 @@ html.vv,html.vv body{height:var(--app-h)}
     </div>
     <form id="settings">
       <fieldset id="sec-konto"><legend>Konto</legend>
-        <!-- 17.0.0: nur fuer Gaeste -- sie melden sich hier an. -->
-        <div class="gast-konto" id="gast-konto" hidden>
-          <p class="note">Du nutzt Aquaticy gerade ohne Konto. Alles gilt nur in diesem Tab.
-            Schließt du ihn, löscht Aquaticy nach wenigen Minuten deine Chats und
-            Einstellungen. Ein zweiter Tab beendet den Gastzugang. In ein Konto ziehen
-            deine Chats nicht mit.</p>
-          <div class="actions section">
-            <button type="button" class="btn primary" id="gast-anmelden">Anmelden</button>
-          </div>
-        </div>
         <div class="account-grid">
           <span>Nutzername</span><strong id="account-username">…</strong>
           <span>E-Mail</span><strong id="account-email">…</strong>
           <span>Kontotyp</span><strong id="account-plan">…</strong>
           <span>Nutzung</span><strong id="account-tokens">…</strong>
         </div>
-        <div class="actions section" data-kein-gast>
+        <div class="actions section">
           <span class="note">Deine Chats und Einstellungen gehören nur zu diesem Konto.</span>
           <button type="button" class="btn" id="account-logout">Abmelden</button>
         </div>
@@ -2296,17 +2264,17 @@ html.vv,html.vv body{height:var(--app-h)}
             auch aus dem Chat.</span>
           <button type="button" class="btn" id="ort-open">Ort &amp; Sprache einstellen</button>
         </div>
-        <div class="group" data-kein-gast>Sicherheit</div>
-        <p class="note" data-kein-gast>Deine Geräte und deine Adresse sind verschlüsselt.
+        <div class="group">Sicherheit</div>
+        <p class="note">Deine Geräte und deine Adresse sind verschlüsselt.
           Nur du siehst sie hier,
           der Betreiber nicht.</p>
-        <ul class="device-list" id="device-list" data-kein-gast></ul>
-        <div class="note" id="security-summary" data-kein-gast></div>
-        <div class="actions section" data-kein-gast>
+        <ul class="device-list" id="device-list"></ul>
+        <div class="note" id="security-summary"></div>
+        <div class="actions section">
           <button type="button" class="btn" id="account-password">Passwort ändern</button>
           <button type="button" class="btn" id="account-logout-all">Überall sonst abmelden</button>
         </div>
-        <div class="danger-zone" data-kein-gast>
+        <div class="danger-zone">
           <strong>Daten und Konto löschen</strong>
           <p class="note">„Alle Daten löschen“ löscht Chats, Bilder, Dateien, Erinnerungen,
             Coworker, Einstellungen, Schlüssel, die Google-Verbindung und Geräte. Das Konto bleibt.
@@ -2914,7 +2882,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.3.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.0.0";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3223,6 +3191,18 @@ setSandbox(START.sandbox === true, { merken: false });
 setDenken(START.denken === true, { merken: false });
 setAgents(START.agents || 12, { merken: false });
 
+// 18.0.0: Fast-Modus (nur Normal und Code): weniger Agenten, etwas ungenauer, schneller.
+let fast = false;
+function setFast(on, { merken = true } = {}){
+  fast = !!on;
+  const knopf = $("#btn-fast");
+  knopf.classList.toggle("an", fast);
+  knopf.setAttribute("aria-pressed", fast ? "true" : "false");
+  if (merken) merkeZustand({ fast });
+}
+$("#btn-fast").addEventListener("click", () => setFast(!fast));
+setFast(START.fast === true, { merken: false });
+
 
 
 
@@ -3341,71 +3321,34 @@ function showAuth(card){
   authGate.hidden = false;
   requestAnimationFrame(() => card.querySelector("button, input, a")?.focus());
 }
-let einzelKonto = false, kontoEinrichten = false;
+// 18.0.0: Es gibt genau ein Konto. Die Karte legt es einmal an (Einrichtungscode aus dem
+// Terminal) und meldet danach nur noch an. Mehrere Konten gibt es nur in Aquaticy-Server.
+let kontoEinrichten = false;
 function anmeldeKarte(){
-  setAuthMode(einzelKonto && !kontoEinrichten ? "login" : "register");
+  setAuthMode(kontoEinrichten ? "register" : "login");
   showAuth(loginCard);
 }
 function setAuthMode(mode){
-  authMode = einzelKonto ? (kontoEinrichten ? "register" : "login") : mode;
+  authMode = mode === "register" ? "register" : "login";
   const registering = authMode === "register";
-  $("#tab-register").classList.toggle("active", registering);
-  $("#tab-login").classList.toggle("active", !registering);
-  $("#plan-choice").hidden = !registering;
   $("#username-row").hidden = !registering;
   $("#auth-username").required = registering;
-  $("#terms-row").hidden = !registering;
-  $("#auth-terms").required = registering;
-  $("#auth-submit").textContent = registering ? "Konto erstellen" : "Anmelden";
-  $("#auth-lead").textContent = registering
-    ? "Erstelle dein Konto. Deine Chats und Einstellungen sieht dann nur du."
-    : "Melde dich an, um deine Chats und Einstellungen auf diesem Gerät zu öffnen.";
-  $("#auth-password").autocomplete = registering ? "new-password" : "current-password";
-
-
-  $("#auth-password").minLength = registering ? 12 : 1;
-  $("#auth-password-hint").hidden = !registering;
-  $("#auth-error").textContent = "";
-
-  $("#human-check").hidden = true;
-  menschAufgabe = null; menschNachweis = null; gastWartet = false;
-  showProCode();
-  if (einzelKonto) einzelKontoZeigen(registering);
-}
-
-function einzelKontoZeigen(registering){
-  $("#auth-tabs").hidden = true;
-  $("#plan-choice").hidden = true;
-  $("#terms-row").hidden = true;
-  $("#auth-terms").required = false;
   $("#email-row").hidden = registering;
-  const email = $("#auth-email");
-  email.required = !registering;
-  email.type = "text";
-  email.autocomplete = "username";
-  email.maxLength = 40;
-  $("#email-label").textContent = "Nutzername";
+  $("#auth-email").required = !registering;
   $("#pro-code-row").hidden = !registering;
   $("#auth-pro-code").required = registering;
-  $("#pro-code-label").textContent = "Einrichtungscode";
+  $("#auth-submit").textContent = registering ? "Konto erstellen" : "Anmelden";
   $("#auth-lead").textContent = registering
     ? "Leg dein Konto an. Es ist das einzige hier und hat alle Rechte. Den Einrichtungscode "
       + "findest du im Terminal, in dem Aquaticy läuft."
     : "Melde dich mit deinem Nutzernamen und Passwort an.";
+  $("#auth-password").autocomplete = registering ? "new-password" : "current-password";
+  $("#auth-password").minLength = registering ? 12 : 1;
+  $("#auth-password-hint").hidden = !registering;
+  $("#auth-error").textContent = "";
+  $("#human-check").hidden = true;
+  menschAufgabe = null; menschNachweis = null;
 }
-function showProCode(){
-  const wahl = document.querySelector('input[name="plan"]:checked')?.value;
-  const braucht = authMode === "register" && (wahl === "pro" || wahl === "ultra");
-  $("#pro-code-row").hidden = !braucht;
-  $("#auth-pro-code").required = braucht;
-
-
-  $("#pro-code-label").textContent = wahl === "ultra" ? "Ultra-Code (14 Zeichen)" : "Pro-Code";
-}
-document.querySelectorAll('input[name="plan"]').forEach(el =>
-  el.addEventListener("change", showProCode));
-$("#tab-register").addEventListener("click", () => setAuthMode("register"));
-$("#tab-login").addEventListener("click", () => setAuthMode("login"));
 $("#consent-yes").addEventListener("click", async () => {
   const res = await api("/api/consent", {method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({accepted:true})});
@@ -3544,7 +3487,6 @@ $("#human-slider").addEventListener("change", async () => {
   menschNachweis = {...geloest, track: reglerWeg.slice()};
   menschAufgabe = null;
   $("#human-check").hidden = true;
-  if (gastWartet){ gastWartet = false; $("#auth-error").textContent = ""; gastLos(); return; }
   const formular = $("#auth-form");
   if (formular.requestSubmit) formular.requestSubmit(); else $("#auth-submit").click();
 });
@@ -3556,15 +3498,9 @@ $("#auth-form").addEventListener("submit", async (event) => {
     username: $("#auth-username").value.trim(),
     email: $("#auth-email").value.trim(),
     password: $("#auth-password").value,
-    plan: einzelKonto ? "ultra"
-      : document.querySelector('input[name="plan"]:checked')?.value || "normal",
-
-
-    pro_code: (einzelKonto
-      || document.querySelector('input[name="plan"]:checked')?.value === "ultra"
-      ? $("#auth-pro-code").value.trim()
-      : $("#auth-pro-code").value.trim().toUpperCase()),
-    terms_accepted: authMode === "register" && $("#auth-terms").checked,
+    plan: "ultra",
+    pro_code: $("#auth-pro-code").value.trim(),
+    terms_accepted: authMode === "register",
     learning_accepted: $("#consent-learning").checked,
     learning_version: learningVersion,
     device: geraeteInfo(),
@@ -3600,115 +3536,14 @@ $("#auth-form").addEventListener("submit", async (event) => {
   } catch { error.textContent = "Aquaticy ist gerade nicht erreichbar. Versuch es gleich noch einmal."; }
 });
 
-// 17.0.0: Ohne Anmeldung fortfahren. Der Merker in sessionStorage lebt nur so lange wie der Tab.
-// Fehlt er beim Laden, war der Tab zu (oder es ist ein zweiter): Dann geht der Gast samt Daten.
-const GAST_MERKER = "aquaticy-gast";
-let gastErlaubt = false, istGast = false, gastWartet = false;
-function gastMerker(setzen){
-  try {
-    if (setzen === true) sessionStorage.setItem(GAST_MERKER, "1");
-    else if (setzen === false) sessionStorage.removeItem(GAST_MERKER);
-    return sessionStorage.getItem(GAST_MERKER) === "1";
-  } catch { return false; }
-}
-async function gastLos(){
-  const fehler = $("#gast-error");
-  fehler.textContent = "";
-  // 17.2.1: Es gilt die Zustimmung oben im Formular. Beim Anmelden ist sie versteckt -- dann
-  // zeigt Aquaticy sie, statt still abzulehnen.
-  if (!$("#auth-terms").checked){
-    $("#terms-row").hidden = false;
-    fehler.textContent = "Stimm zuerst der Datenschutzerklärung und den Nutzungsbedingungen zu.";
-    $("#auth-terms").focus({ preventScroll: false });
-    return;
-  }
-  $("#gast-los").disabled = true;
-  try {
-    const body = { terms_accepted: true, device: geraeteInfo(), lang: sprache,
-      webdriver: navigator.webdriver === true };
-    body.proof = await frischerBesuchsNachweis();
-    if (!body.proof){ neuerBesuchsNachweis(); body.proof = await besuchsNachweis; }
-    if (menschNachweis){ body.human = menschNachweis; menschNachweis = null; }
-    neuerBesuchsNachweis();
-    const res = await api("/api/auth/guest", {method:"POST", quietErrors:true,
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
-    const data = await res.json();
-    if (res.status === 428 && data.challenge){
-      gastWartet = true; zeigeMenschCheck(data.challenge); return;
-    }
-    if (!res.ok || !data.ok){
-      fehler.textContent = data.error || "Das hat nicht geklappt."; return;
-    }
-    gastMerker(true);
-    location.reload();
-  } catch {
-    fehler.textContent = "Aquaticy ist gerade nicht erreichbar. Versuch es gleich noch einmal.";
-  } finally { $("#gast-los").disabled = false; }
-}
-$("#gast-los").addEventListener("click", gastLos);
-// Geht der Tab zu (oder laedt neu), gilt die Gastsitzung nur noch 2 Minuten. Laedt die Seite neu,
-// holt sie sich die volle Zeit gleich zurueck. Ist der Tab zu, loescht Aquaticy den Gast danach.
-function gastWeiter(){
-  if (istGast) api("/api/auth/guest/resume", {method:"POST", quietErrors:true})
-    .then(res => res.text()).catch(() => "");
-}
-window.addEventListener("pagehide", (event) => {
-  // 17.1.0: Bleibt die Seite im Zwischenspeicher (persisted, etwa beim Wechsel der App auf dem
-  // Handy), ist der Tab nicht zu -- dann keine Pause, sonst ginge der Gast verloren.
-  if (!istGast || event.persisted) return;
-  try {
-    api("/api/auth/guest/pause", {method:"POST", keepalive:true, quietErrors:true,
-      headers:{"Content-Type":"application/json"}, body:"{}"}).catch(() => {});
-  } catch { /* beim Schliessen egal */ }
-});
-window.addEventListener("pageshow", (event) => { if (event.persisted) gastWeiter(); });
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") gastWeiter();
-});
-$("#gast-anmelden").addEventListener("click", async () => {
-  if (!await frage("Jetzt anmelden?",
-      "Deine Chats als Gast sind danach weg. In ein Konto ziehen sie nicht mit.",
-      "Anmelden")) return;
-  await api("/api/auth/guest/end", {method:"POST", quietErrors:true});
-  gastMerker(false);
-  // 17.1.0: Nach dem Neuladen gleich der Reiter "Anmelden", nicht "Registrieren".
-  try { sessionStorage.setItem("aquaticy-anmelden", "1"); } catch { /* dann Registrieren */ }
-  location.reload();
-});
-
 async function bootAuth(){
   try {
     const state = await (await api("/api/auth/status")).json();
     learningVersion = state.learning_version || "";
-    einzelKonto = state.single === true;
     kontoEinrichten = state.setup_needed === true;
-    gastErlaubt = state.guest_allowed === true;
-    $("#gast-bereich").hidden = !gastErlaubt;
-    $("#gast-los").hidden = !gastErlaubt;
     if (!state.consent){ showAuth(consentCard); return; }
-    if (state.authenticated && state.guest && !gastMerker()){
-      // 17.0.0: Der Tab war zu -- der Gast und seine Daten gehen.
-      await api("/api/auth/guest/end", {method:"POST", quietErrors:true});
-      anmeldeKarte();
-      neuerBesuchsNachweis();
-      return;
-    }
-    istGast = state.authenticated === true && state.guest === true;
-    if (istGast){
-      // Nach dem Neuladen: volle Zeit zurueck -- und nach 5 s noch einmal, falls die kurze
-      // Pause der alten Seite erst danach ankommt.
-      gastWeiter();
-      setTimeout(gastWeiter, 5000);
-    }
     if (!state.authenticated){
       anmeldeKarte();
-      try {
-        if (sessionStorage.getItem("aquaticy-anmelden") === "1"){
-          sessionStorage.removeItem("aquaticy-anmelden");
-          setAuthMode("login");
-        }
-      } catch { /* ohne Speicher bleibt es beim Registrieren */ }
-
       neuerBesuchsNachweis();
       return;
     }
@@ -4527,7 +4362,7 @@ async function ask(text){
     return api("/api/chat", {
       method: "POST", headers: {"Content-Type":"application/json"},
       body: JSON.stringify({
-        message: text, attachments, mode, structured, recheck, effort, sandbox, agents,
+        message: text, attachments, mode, structured, recheck, effort, sandbox, agents, fast,
         visual_sources: mode === "code" ? false : visualSources,
 
 
@@ -5857,18 +5692,10 @@ const EN = {
 "Getrennt.": "Disconnected.",
 "z. B. Fasse morgens wichtige Mails und Termine zusammen.": "e.g. Sum up important emails and appointments every morning.",
 "Ohne Anmeldung fortfahren": "Continue without signing in",
-"Ohne Konto gilt alles nur in diesem Tab. Schließt du ihn, löscht Aquaticy nach wenigen Minuten deine Chats und Einstellungen.": "Without an account, everything only lasts in this tab. Close it and Aquaticy deletes your chats and settings within a few minutes.",
 "Stimm zuerst der Datenschutzerklärung und den Nutzungsbedingungen zu.": "First agree to the privacy policy and the terms of use.",
-"Du nutzt Aquaticy gerade ohne Konto. Alles gilt nur in diesem Tab. Schließt du ihn, löscht Aquaticy nach wenigen Minuten deine Chats und Einstellungen. Ein zweiter Tab beendet den Gastzugang. In ein Konto ziehen deine Chats nicht mit.": "You're using Aquaticy without an account right now. Everything only lasts in this tab. Close it and Aquaticy deletes your chats and settings within a few minutes. A second tab ends guest access. Your chats don't move into an account.",
-"Keine, du bist Gast": "None, you're a guest",
 "Gast": "Guest",
-"Jetzt anmelden?": "Sign in now?",
-"Deine Chats als Gast sind danach weg. In ein Konto ziehen sie nicht mit.": "Your guest chats will be gone. They don't move into an account.",
-"Als Gast geht das nicht. Melde dich an oder leg ein Konto an.": "Guests can't do that. Sign in or create an account.",
 "Von hier sind gerade schon genug Gäste da. Melde dich an oder versuch es später noch einmal.": "There are already enough guests from here. Sign in or try again later.",
-"Zu viele Versuche von hier. Warte ein wenig und versuch es dann noch einmal.": "Too many attempts from here. Wait a little, then try again.",
 "Im Einzelkonto gibt es keinen Gastzugang.": "There's no guest access with a single account.",
-"Das geht nur als Gast.": "That only works as a guest.",
 "Namen mit „Gast-“ am Anfang sind für Gäste reserviert. Wähl einen anderen Nutzernamen.": "Names starting with “Gast-” are reserved for guests. Choose a different username.",
 "keine Chat-Kennung": "no chat ID",
 "x und y bitte als Zahlen.": "x and y must be numbers.",
@@ -6195,6 +6022,8 @@ const EN = {
 "Auto-Scroll beim Schreiben": "Auto-scroll while writing",
 "An: Der Chat scrollt mit, während Aquaticy schreibt. Aus: Er bleibt, wo du liest.": "On: the chat scrolls along while Aquaticy writes. Off: it stays where you're reading.",
 "Spracheingabe": "Voice input",
+"Fast-Modus": "Fast mode",
+"Fast-Modus: weniger Agenten, schnellere Antwort": "Fast mode: fewer agents, faster answer",
 "Sprechen statt tippen": "Speak instead of typing",
 "Zuhören beenden": "Stop listening",
 "Ich höre zu …": "Listening …",
@@ -6255,7 +6084,6 @@ const EN = {
 "Ablehnen": "Decline",
 "Zustimmen und weiter": "Agree and continue",
 "Willkommen bei Aquaticy": "Welcome to Aquaticy",
-"Erstelle dein Konto. Deine Chats und Einstellungen sieht dann nur du.": "Create your account. Then only you can see your chats and settings.",
 "Registrieren": "Sign up",
 "Anmelden": "Sign in",
 "Nutzername": "Username",
@@ -6263,7 +6091,6 @@ const EN = {
 "Passwort": "Password",
 "mindestens 12 Zeichen": "at least 12 characters",
 "Pro-Code": "Pro code",
-"Ich stimme der": "I agree to the",
 "Datenschutzerklärung": "privacy policy",
 "und den": "and the",
 "zu.": ".",
@@ -6796,7 +6623,6 @@ const EN = {
 "Das gibt es nur mit einem Ultra-Konto.": "That's only available with an Ultra account.",
 "Bei Normal- und Pro-Konten hat die virtual machine kein Netz: weder Internet noch dein Heimnetz. Rechnen, Code ausführen und Dateien bearbeiten geht trotzdem.": "With Normal and Pro accounts the virtual machine has no network: neither the internet nor your home network. Calculating, running code and editing files still work.",
 "Das ließ sich nicht speichern.": "That couldn't be saved.",
-"Melde dich an, um deine Chats und Einstellungen auf diesem Gerät zu öffnen.": "Sign in to open your chats and settings on this device.",
 "Einrichtungscode": "Setup code",
 "Leg dein Konto an. Es ist das einzige hier und hat alle Rechte. Den Einrichtungscode findest du im Terminal, in dem Aquaticy läuft.": "Create your account. It is the only one here and has all rights. You find the setup code in the terminal where Aquaticy runs.",
 "Melde dich mit deinem Nutzernamen und Passwort an.": "Sign in with your username and password.",
@@ -8336,11 +8162,6 @@ async function loadAccount(account){
   }
 
   kontoUltra = ultra;
-  // 17.0.0: Gaeste sehen hier nur "Anmelden" -- kein Passwort, keine Geraete, nichts zu loeschen.
-  $("#gast-konto").hidden = !istGast;
-  document.querySelectorAll("[data-kein-gast]").forEach(tag => { tag.hidden = istGast; });
-  // 17.1.0: #account-email wird nicht uebersetzt (echte Adressen) -- deshalb hier beide Sprachen.
-  if (istGast) $("#account-email").textContent = sp("Keine, du bist Gast", "None, you're a guest");
 
   for (const id of ["usermode", "vminternet", "vmlan"]){
     const schalter = $("#" + id);
@@ -12089,8 +11910,7 @@ function greet(){
   const saetze = englisch ? (GRUSS_EN[modus] || GRUSS_EN.normal)
     : (TEXTE.greetings[modus] || TEXTE.greetings.normal
        || ["{gruss}, {name}. Wobei kann ich dir helfen?"]);
-  // 17.1.1: Gaeste ohne Namen -- vorher stand dort "Hallo, Gast-4FE682".
-  $("#greeting").textContent = grussZiehen(saetze, when, istGast ? "" : currentUsername);
+  $("#greeting").textContent = grussZiehen(saetze, when, currentUsername);
   rotateSuggestions();
 }
 

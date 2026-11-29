@@ -78,10 +78,6 @@ def setup_command(
     ollama: bool = typer.Option(
         True, "--ollama/--no-ollama", help="Ollama bei Bedarf installieren und starten."
     ),
-    accounts: bool | None = typer.Option(
-        None, "--accounts/--no-accounts",
-        help="Kontensystem für mehrere Nutzer. Standard: aus (ein Konto, Ultra)."
-    ),
     voice: bool = typer.Option(False, "--voice", help="Lokale Sprachnachrichten einrichten."),
     secure_pro: bool = typer.Option(False, "--secure-pro", help="Secure Pro einrichten."),
 ) -> None:
@@ -262,13 +258,6 @@ def setup_command(
     if api_base:
         values["AQUATICY_API_BASE"] = api_base
     values.update(website_values)
-    if accounts is None:
-        console.print("\n[bold]Konten[/bold]")
-        console.print("  [dim]Ohne Kontensystem gibt es ein Konto: deins, mit allen Rechten "
-                      "(Ultra).[/dim]")
-        accounts = False if yes else typer.confirm(
-            "  Kontensystem für mehrere Nutzer einschalten?", default=False)
-    values["AQUATICY_ACCOUNTS"] = "true" if accounts else "false"
     run_background = False if yes else typer.confirm(
         "Soll die Weboberfläche im Hintergrund über Heimnetz und Tailscale erreichbar bleiben?",
         default=False)
@@ -296,8 +285,7 @@ def setup_command(
         )
     )
 
-    if not accounts:
-        _einzelkonto_einrichten(get_settings())
+    _einzelkonto_einrichten(get_settings())
     _vm_beim_start(get_settings())
     _messenger_beim_start(get_settings())
     if run_background:
@@ -434,7 +422,7 @@ def _konto_abfragen(store: Any, vorschlag: str = "") -> Any:
 
 
 def _einzelkonto_einrichten(settings: Any) -> None:
-    """Nach dem Setup ohne Kontensystem: Gibt es das eine Konto? Sonst jetzt anlegen.
+    """Nach dem Setup: Gibt es das eine Konto? Sonst jetzt anlegen.
 
     Nur mit einem Menschen am Terminal. Sonst steht da, wie es geht: ``aquaticy account``
     oder beim ersten Öffnen im Browser mit dem Einrichtungscode.
@@ -463,15 +451,11 @@ def _einzelkonto_einrichten(settings: Any) -> None:
 @app.command("account")
 def account_command(
     use: str = typer.Option("", "--use", help="Ein vorhandenes Konto wird das eine Konto "
-                            "(Name oder E-Mail; nach dem Umstieg vom Kontensystem)."),
+                            "(Name oder E-Mail; Konten aus Fassungen vor 18.0.0)."),
 ) -> None:
-    """Das eine Konto (ohne Kontensystem): anlegen oder Nutzername und Passwort neu setzen."""
+    """Das eine Konto: anlegen oder Nutzername und Passwort neu setzen."""
     load_env()
     settings = get_settings()
-    if getattr(settings, "accounts", False):
-        console.print("[yellow]Das Kontensystem ist an.[/yellow] Jedes Konto ändert sein "
-                      "Passwort im Browser. [bold]aquaticy list[/bold] zeigt alle Konten.")
-        raise typer.Exit(code=1)
     store = _einzelkonto_store(settings)
     if use.strip():
         try:
@@ -983,18 +967,9 @@ def aiguard_command(
         console.print(f"  {wann}  {vorfall.kind}  {vorfall.detail}", markup=False)
 
 
-@app.command("pro-code")
-def pro_code_command() -> None:
-    """Zeigt den geheimen neunstelligen Code für neue Pro-Konten."""
-    from aquaticy.auth import pro_code_for
-
-    settings = get_settings()
-    console.print(pro_code_for(settings.data_dir))
-
-
 @app.command("ultra-code")
 def ultra_code_command() -> None:
-    """Zeigt den geheimen 14-stelligen Code für neue Ultra-Konten."""
+    """Zeigt den Einrichtungscode, mit dem man das eine Konto im Browser anlegt."""
     from aquaticy.auth import ultra_code_for
 
     settings = get_settings()
@@ -2420,8 +2395,7 @@ HELP_TEXT = """\
   aquaticy ban                  Konto oder Adresse sperren
   aquaticy unban                Konto oder Adresse freigeben
   aquaticy aiguard              Satz wie Ai-guard einstufen / Vorfälle eines Kontos
-  aquaticy pro-code             Pro-Registrierungscode anzeigen
-  aquaticy ultra-code           Ultra-Registrierungscode anzeigen
+  aquaticy ultra-code           Einrichtungscode für das Konto anzeigen
   aquaticy notes                Notizen verwalten
   aquaticy history              Verlauf anzeigen
   aquaticy web                  Browseroberflaeche starten

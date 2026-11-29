@@ -1,4 +1,4 @@
-# Aquaticy AI 17.3.1
+# Aquaticy AI 18.0.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -35,7 +35,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - [Benutzung im Terminal](#benutzung-im-terminal)
 - [Die Weboberfläche](#die-weboberfläche)
 - [Eigene Website mit Domain](#eigene-website-mit-domain)
-- [Konten: Normal, Pro und Ultra](#konten-normal-pro-und-ultra)
+- [Dein Konto](#dein-konto)
 - [Add-ons](#add-ons)
 - [Virtual machine und User mode](#virtual-machine-und-user-mode)
 - [Speicher](#speicher)
@@ -122,7 +122,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Ai.git
 cd Aquaticy-Ai
 uv tool install --force --reinstall .
-aquaticy --version            # 17.3.1
+aquaticy --version            # 18.0.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -342,19 +342,18 @@ aquaticy install-model          # lokales Modell einrichten
 aquaticy install-vm             # Podman für die virtual machine einrichten
 aquaticy install-messenger      # WhatsApp und Signal direkt verbinden (ohne virtual machine)
 aquaticy install-browser        # echter Browser für schwierige Seiten
-aquaticy account                # dein Konto (ohne Kontensystem): anlegen, Passwort neu setzen
+aquaticy account                # dein Konto: anlegen, Passwort neu setzen
 aquaticy google                 # Gmail und Kalender verbinden (--aendern: auch schreiben)
 aquaticy connect-ha             # Home Assistant verbinden
 aquaticy lan                    # Geräte im eigenen Netz
 aquaticy sandbox                # wie abgeschottet Aquaticy gerade läuft
 aquaticy cluster                # Server-Verbund: Stand, Anfragen mit yes/no beantworten
-aquaticy list                   # Konten mit Kürzel (#…), Geräten, Nutzung, Ai-guard
+aquaticy list                   # Konten (auch ältere aus Fassungen vor 18.0.0)
 aquaticy remove "name"          # Konto samt Daten löschen (--yes ohne Rückfrage)
 aquaticy ban "name"             # Konto, IP-Adresse oder Kürzel ("#1a2b3c4d") sperren
 aquaticy unban "name"           # wieder freigeben
 aquaticy aiguard "Satz"         # wie Ai-guard einen Satz einstuft (sperrt niemanden)
-aquaticy pro-code               # Code für neue Pro-Konten
-aquaticy ultra-code             # Code für neue Ultra-Konten
+aquaticy ultra-code             # Einrichtungscode für dein Konto
 aquaticy version
 ```
 
@@ -515,44 +514,30 @@ Ohne Domain bleibt alles wie bisher: `aquaticy web` läuft nur auf diesem Rechne
 
 ---
 
-## Konten: Normal, Pro und Ultra
+## Dein Konto
 
-**Standard: ein Konto (seit 13.0.0 Luna).** Ohne Kontensystem gibt es auf deinem Rechner genau
-ein Konto: deins, mit allen Rechten (Ultra). Du meldest dich mit **Nutzername und Passwort**
-an – so kommt niemand sonst an deine Chats, auch nicht im Heimnetz. Eine E-Mail-Adresse
-brauchst du nicht.
+**Genau ein Konto.** Auf deinem Rechner gibt es ein Konto: deins, mit allen Rechten (Ultra). Du
+meldest dich mit **Nutzername und Passwort** an. So kommt niemand sonst an deine Chats, auch nicht
+im Heimnetz. Eine E-Mail-Adresse brauchst du nicht. Seit 18.0.0 gibt es in Aquaticy-Ai kein
+Kontensystem für mehrere Nutzer mehr, keine Gäste und keine Tarife. Das alles gibt es nur noch in
+[Aquaticy-Server](https://github.com/Evodragon976/Aquaticy-Server).
 
 - **Anlegen:** am Ende von `aquaticy setup` im Terminal, mit `aquaticy account` oder beim
   ersten Öffnen im Browser. Im Browser brauchst du dafür den **Einrichtungscode**. Er steht im
-  Terminal, in dem `aquaticy web` läuft, solange es noch kein Konto gibt. So kann niemand
-  anderes im Netz dein Konto zuerst anlegen.
+  Terminal, in dem `aquaticy web` läuft, solange es noch kein Konto gibt. `aquaticy ultra-code`
+  zeigt ihn auch. So kann niemand anderes im Netz dein Konto zuerst anlegen.
 - **Passwort vergessen:** `aquaticy account` am Rechner setzt Nutzername und Passwort neu und
   meldet alle Geräte ab.
-- **Kontensystem für mehrere Nutzer:** In `aquaticy setup` einschalten (Frage „Kontensystem
-  für mehrere Nutzer einschalten?“, Standard: nein) oder `aquaticy setup --accounts`. Dann gilt
-  alles unten: Registrieren mit E-Mail, Normal, Pro und Ultra. Gespeichert ist das als
-  `AQUATICY_ACCOUNTS=true` in der `.env`.
-- **Umstieg von früher:** Gab es schon mehrere Konten und das Kontensystem ist aus, gilt das
-  älteste Ultra-Konto (sonst das älteste Konto, es wird Ultra). Ein anderes wählst du mit
-  `aquaticy account --use NAME`. Die anderen Konten bleiben gespeichert, können sich aber
-  nicht anmelden, bis das Kontensystem wieder an ist. Im Terminal steht beim Start, welches
-  Konto gilt und wie viele andere es gibt. Löschst du das eine Konto, rückt kein anderes
-  nach: Ein neues legst du mit dem Einrichtungscode oder `aquaticy account` an.
+- **Umstieg von früher:** Gab es schon mehrere Konten, gilt das älteste Ultra-Konto (sonst das
+  älteste Konto, es wird Ultra). Ein anderes wählst du mit `aquaticy account --use NAME`. Die
+  anderen Konten bleiben gespeichert, können sich aber nicht anmelden. Mit `aquaticy list`
+  siehst du sie, mit `aquaticy remove NAME` löschst du sie. Im Terminal steht beim Start,
+  welches Konto gilt. Löschst du das eine Konto, rückt kein anderes nach: Ein neues legst du mit
+  dem Einrichtungscode oder `aquaticy account` an. Ein altes `AQUATICY_ACCOUNTS=true` in der
+  `.env` schaltet nichts mehr ein. Alte Gastkonten löscht Aquaticy nach höchstens 12 Stunden.
 
-**Mit Kontensystem.** Wer die Weboberfläche öffnet, legt zuerst ein Konto an. Jedes Konto hat
-eigene Chats, Einstellungen, Speicher und Schlüssel.
-
-**Ohne Anmeldung fortfahren (seit 17.0.0).** Mit dem Kontensystem gibt es auf der Anmeldekarte einen
-Knopf für Gäste. Ein Gast braucht keine E-Mail und kein Passwort. Er stimmt aber dem Datenschutz und
-den Nutzungsbedingungen zu. Alles gilt nur in diesem Tab: Schließt du ihn, löscht Aquaticy das
-Gastkonto samt Chats und Einstellungen nach wenigen Minuten. Nach 12 Stunden endet jeder Gastzugang.
-Unter *Einstellungen → Konto* steht für Gäste nur „Anmelden“. Gäste nutzen das Kontingent von
-„Normal“. Es hängt an der Adresse, damit ein neuer Tab nicht bei null anfängt. Pro Adresse gibt es
-höchstens 3 Gäste gleichzeitig, jeder mit höchstens 20 MB Speicher. Passwort, Google und Löschen
-gibt es für Gäste nicht, auch kein Gemeinsames Lernen. Im Einzelkonto gibt es keinen Gastzugang.
-
-**Gleichzeitige Chats mit Ollama.** Verschiedene Konten können gleichzeitig Fragen stellen
-und Antworten empfangen; im Test sind es zehn Konten mit zehn offenen Antwortstreams.
+**Gleichzeitige Chats mit Ollama.** Mehrere Chats können gleichzeitig Fragen stellen
+und Antworten empfangen; im Test sind es zehn offene Antwortstreams.
 Ein Stopp gilt nur für den ausgewählten Chat. Weitere Fragen im selben Chat warten auf
 dessen laufende Antwort. Bei 32 laufenden oder wartenden Anfragen in einem Chat kommt
 eine Meldung statt weiterer Hintergrundarbeit. Andere Chats bleiben nutzbar.
@@ -566,55 +551,15 @@ Entfernte Modellserver werden nicht umkonfiguriert.
 
 Schlägt Installation oder Start fehl, meldet Setup den Fehler und lädt kein Modell herunter.
 
-| | Normal | Pro | Ultra |
-|---|---|---|---|
-| Recherche, Chat, Code-Modus, Add-ons ohne virtual machine | ✔ | ✔ | ✔ |
-| Coworker | – | bis zu 2 | bis zu 5, mit eigener virtual machine |
-| Nutzung je 5-Stunden-Sitzung | 300.000 Token | 533.333 Token | unbegrenzt |
-| Nutzung je Woche | 2 Mio. Token | 4 Mio. Token | unbegrenzt |
-| Auslastungsanzeige | – | – | ✔ |
-| Heimnetz, Home Assistant, Lagerverwaltung | – | – | ✔ |
-| User mode, virtual machine „Plus“, virtual-machine-Add-ons | – | – | ✔ |
-| Internet für die virtual machine (Code-Modus) | – | – | ✔ |
-| Eigene Adressen für Modell und Suche | – | – | ✔ |
-| Rechts-Leitplanken abschaltbar (nur fürs eigene Konto) | – | – | ✔ |
-| Server-Verbund steuern | – | – | ✔ |
-| Ai-guard | sperrt | sperrt | warnt nur |
-| Code zum Anlegen | – | 9 Zeichen | 14 Zeichen |
-
-**Codes.** Beim ersten Start zeigt Aquaticy zwei geheime Codes im Terminal: den **Pro-Code**
-(9 Zeichen) und den **Ultra-Code** (14 Zeichen). Später zeigen `aquaticy pro-code` und
-`aquaticy ultra-code` sie wieder. Vorgeben kannst du sie mit `AQUATICY_PRO_CODE` und
-`AQUATICY_ULTRA_CODE`.
-
-**Nutzung.** Die Sitzung beginnt mit deiner ersten Nachricht und dauert fünf Stunden. Die Woche
-beginnt zur Uhrzeit deiner Kontoerstellung. Beides steht in Prozent unter *Einstellungen →
-Nutzung*. Gezählt wird auf dem Server. Wer Chats löscht, löscht nicht seinen Verbrauch.
-Anfragen mit **eigenen Schlüsseln** zählen nicht.
-
-**Mehrfachkonten.** Zwei Menschen im selben Haushalt teilen sich eine Adresse. Das allein
-sperrt nicht. Aquaticy zählt Punkte gegen jedes vorhandene Konto. Ab **3 Punkten** gibt es kein
-neues Konto.
-
-| Anhaltspunkt | Punkte |
-|---|---|
-| dasselbe Gerät (zufällige Kennung im Cookie `aquaticy_device`) | 3 |
-| gleiche Hardware **und** gleicher Browser | 1,5 |
-| gleiche Hardware | 1 |
-| gleicher Browser | 0,5 |
-| dieselbe IP-Adresse (beim Anlegen oder zuletzt) | 1 |
-| sehr ähnliche E-Mail-Adresse (`max.muster@…` / `maxmuster7@…`) | 1 |
-
-Je Konto speichert Aquaticy höchstens 20 Geräte. Die Kennung nur als Hash, Hardware und Browser
-verschlüsselt. Der Betreiber sieht nur die Zahl der Geräte und ein Kürzel der Adresse
-(„#1a2b3c4d“). Kein Canvas- oder Audio-Fingerabdruck.
+**Nutzung.** Unter *Einstellungen → Nutzung* stehen deine Token: heute, die letzten 7 Tage und
+insgesamt. Das eine Konto ist Ultra und hat keine Grenze.
 
 **Verschlüsselung.** Chats, Uploads, Bilder, IP-Adressen, Geräte und E-Mail-Adressen liegen
 mit AES-256-GCM verschlüsselt. Jedes Konto hat einen eigenen Schlüssel, abgeleitet aus
 `data.key`. Passwörter: Argon2id (64 MiB, 3 Durchläufe) mit Salz und geheimem Serverwert
 (`auth.key`). Sichere `data.key` und `auth.key` nie zusammen mit den Daten. Ohne sie sind die
 Daten nicht mehr lesbar. Der Server braucht den Schlüssel, um mit Chats zu arbeiten. Geschützt
-ist gegen gestohlene Datenbanken und Sicherungen und gegen andere Konten.
+ist gegen gestohlene Datenbanken und Sicherungen.
 
 ---
 
@@ -1436,7 +1381,6 @@ ein, als Umgebungsvariable. Konten sehen und ändern sie nicht.
 | `AQUATICY_HA_URL` / `AQUATICY_HA_CONTROL` | Home Assistant / schalten erlaubt (Ultra) | – / `false` |
 | `AQUATICY_HA_DIRECT` | auf Befehl ohne Rückfrage schalten, braucht `AQUATICY_HA_CONTROL` (Ultra) | `false` |
 | `AQUATICY_LAN_ENABLED` / `AQUATICY_LAN_SUBNET` | Heimnetz ansehen (Ultra) | `true` / automatisch |
-| `AQUATICY_ACCOUNTS` | Kontensystem für mehrere Nutzer (sonst ein Konto, Ultra) | `false` |
 | `AQUATICY_STORAGE_URL` / `AQUATICY_STORAGE_ACCESS` | Lagerverwaltung: Adresse / `off`, `read`, `write` (Ultra) | – / `read` |
 | `AQUATICY_DOMAIN` | eigene Domain (siehe [Website](#eigene-website-mit-domain)) | – |
 | `AQUATICY_CLOUDFLARE_TOKEN` | API-Token von Cloudflare für Tunnel, DNS und Zertifikat | – |
@@ -1460,10 +1404,9 @@ Daten liegen unter `~/.aquaticy/` (Konten in `accounts.sqlite3`, je Konto ein Or
 ## Konten verwalten (Betreiber)
 
 ```bash
-aquaticy account               # ohne Kontensystem: dein Konto anlegen oder Passwort neu setzen
-aquaticy list                  # alle Konten: Typ, Kürzel (#…), Geräte, Nutzung, Ai-guard
-aquaticy pro-code              # Code für neue Pro-Konten
-aquaticy ultra-code            # Code für neue Ultra-Konten
+aquaticy account               # dein Konto anlegen oder Passwort neu setzen
+aquaticy list                  # Konten, auch ältere aus Fassungen vor 18.0.0
+aquaticy ultra-code            # Einrichtungscode für dein Konto
 aquaticy ban "name"            # Konto sperren (auch per IP-Adresse)
 aquaticy unban "name"          # Sperre aufheben
 aquaticy remove "name"         # Konto samt Daten löschen

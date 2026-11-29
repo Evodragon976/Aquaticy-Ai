@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import threading
 from http.server import ThreadingHTTPServer
@@ -12,7 +11,7 @@ import pytest
 
 from aquaticy import aiguard, web
 from aquaticy.auth import AuthStore
-from tests.test_v1700 import ADRESSE, PASSWORT, _gast
+from tests.test_v1700 import ADRESSE, PASSWORT
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,21 +24,12 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(web, "strong_models", lambda *args, **kwargs: [])
     monkeypatch.setattr(web, "AIGUARD", None)
     monkeypatch.setattr(web, "AUTH_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
-    monkeypatch.setattr(web, "GAST_LIMIT", web.RateLimiter(attempts=100, window_seconds=60))
     monkeypatch.setattr(web, "_GAESTE_ZULETZT", [0.0])
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield httpd.server_address[1]
     httpd.shutdown()
     httpd.server_close()
-
-
-def test_guests_never_see_their_internal_address(server: int) -> None:
-    # 17.0.0 gab "gast-...@gast.invalid" in Status, Konto und Einstellungen heraus.
-    browser, _ = _gast(server)
-    for pfad in ("/api/auth/status", "/api/account", "/api/config"):
-        status, daten = browser("GET", pfad)
-        assert status == 200 and "gast.invalid" not in json.dumps(daten), pfad
 
 
 def test_deleting_guests_is_reported_so_vercel_saves_it(server: int) -> None:
@@ -110,17 +100,6 @@ def test_parts_without_letters_skip_the_insult_check(monkeypatch: pytest.MonkeyP
     assert aiguard.insult_level("du Idiot") >= 2 and aufrufe
 
 
-def test_the_page_handles_guest_details_in_both_languages() -> None:
-    seite = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
-    # #account-email wird nicht uebersetzt -- der Gast-Text kommt deshalb in beiden Sprachen.
-    assert 'sp("Keine, du bist Gast", "None, you\'re a guest")' in seite
-    # "Anmelden" in den Einstellungen fuehrt auf den Reiter "Anmelden".
-    assert 'sessionStorage.setItem("aquaticy-anmelden", "1")' in seite
-    assert 'sessionStorage.getItem("aquaticy-anmelden") === "1"' in seite
-    # Bleibt die Seite im Zwischenspeicher, ist der Tab nicht zu: keine Pause.
-    assert "if (!istGast || event.persisted) return;" in seite
-
-
 def test_learning_consent_does_not_follow_every_legal_change(tmp_path: Path) -> None:
     # 17.0.0 zaehlte LEGAL_VERSION hoch (Absatz zum Gastzugang) und schaltete damit das
     # Gemeinsame Lernen bei allen still ab. Die Zustimmung haengt jetzt am Lern-Absatz.
@@ -164,13 +143,6 @@ def test_a_guest_gets_twenty_megabytes(tmp_path: Path) -> None:
     assert budget.grenze(store.profile_dir(konto.id)) == budget.MAX_BYTES
 
 
-
-def test_the_guest_limit_holds_on_the_way_the_app_takes(server: int) -> None:
-    # Die App rechnet mit dem Profil der Sitzung -- dort liegt die Marke des Gastes.
-    browser, _ = _gast(server)
-    status, daten = browser("GET", "/api/memory")
-    assert status == 200 and daten["enabled"] is True
-    assert daten["usage"]["limit_mb"] == 20, daten["usage"]
 
 @pytest.mark.parametrize("frage, antwort", [
     ("Welcher Wochentag ist der 29.02.0000?", "Den 29.02.0000 gibt es nicht."),

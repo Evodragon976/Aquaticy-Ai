@@ -663,7 +663,8 @@ console.log(JSON.stringify({kaputt, mit,
     assert ergebnis["dollar"] == "Womit fangen wir an, Jo$&nas$1?"
     # 17.1.1: Gäste sehen den Gruß ohne ihren Gastnamen (Wunsch des Nutzers),
     # angemeldete Konten weiter mit Namen.
-    assert 'grussZiehen(saetze, when, istGast ? "" : currentUsername)' in html
+    # 18.0.0: keine Gaeste mehr in Aquaticy-Ai -- der Gruss nimmt immer den Kontonamen.
+    assert "grussZiehen(saetze, when, currentUsername)" in html
 
 
 
