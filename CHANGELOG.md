@@ -3,6 +3,20 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 17.3.1:** Eine Antwort ist auch dann da, wenn du das Fenster vorher zugemacht hast.
+
+- **Fenster zu, Antwort trotzdem da:** Du kannst das Fenster schließen oder das Handy bzw. den
+  PC ausmachen, während Aquaticy antwortet. Kommst du später wieder, auch Tage danach oder auf
+  einem anderen Gerät, öffnet Aquaticy genau diesen Chat und sagt: „Die Antwort ist fertig
+  geworden, während du weg warst.“
+  - Auf Vercel endete die Funktion vorher, sobald die Verbindung zu war. Die Antwort wurde dann
+    oft nie fertig oder nie gesichert. Jetzt rechnet Aquaticy weiter und sichert erst danach.
+  - Die nächste Anfrage landet auf Vercel oft bei einer anderen Instanz. Darum merkt sich
+    Aquaticy offene Antworten jetzt im Konto, nicht nur im Arbeitsspeicher.
+  - Grenze: Eine Funktion darf auf Vercel höchstens etwa 5 Minuten laufen. Dauert eine Antwort
+    länger, sagt Aquaticy beim nächsten Besuch, dass sie unterbrochen wurde.
+  - Ohne Konto (als Gast) wird wie bisher alles gelöscht, sobald der Tab zu ist.
+
 **Neu in 17.2.1:** Nutzung in Token mit Statistik, das Modell für die Agenten in jedem Modus
 und ein einfacherer Gastzugang. Dazu stabilere Werkzeuge.
 

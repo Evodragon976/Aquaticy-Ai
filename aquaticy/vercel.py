@@ -56,6 +56,10 @@ FEATURES_ALLOWED = frozenset({"open"})
 BLOCKED_TEXT = "Das gibt es auf Vercel nicht. Dafür brauchst du Aquaticy auf deinem Rechner."
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
               "proxy-connection", "expect"}
+#: 17.3.1: So lange darf eine Funktion auf Vercel laufen (Standard 300 s). Wer einen Lauf
+#: gestartet hat, wartet hoechstens bis kurz davor auf ihn -- dann bleibt Zeit zum Sichern.
+MAX_SEKUNDEN = 300.0
+RESERVE_SEKUNDEN = 25.0
 #: Nur fuer den Blob-Speicher -- geht nicht an web.Handler weiter.
 PRIVATE_HEADERS = {"x-vercel-oidc-token"}
 #: 16.1.6: Diese GET-Adressen schreiben Daten (der Rueckweg von Google speichert die
@@ -455,6 +459,7 @@ def app(environ: dict[str, Any],
     """WSGI-Einstieg fuer Vercel (pyproject: ``[tool.vercel] entrypoint``)."""
     from aquaticy import vercel_blob
 
+    beginn = time.monotonic()
     oidc = str(environ.get("HTTP_X_VERCEL_OIDC_TOKEN") or "").strip()
     if oidc:
         vercel_blob.OIDC_TOKEN = oidc
@@ -486,24 +491,63 @@ def app(environ: dict[str, Any],
 
                 if web.AUTH is not None:
                     web.AUTH.ensure_schema()
-    return _relay(_raw_request(environ, body), ip, speichern, start_response)
+    # 17.3.1: Startet diese Anfrage einen Lauf, wartet sie auf ihn (siehe _eigene_abwarten).
+    vorher = (set(offene_laeufe()) if methode == "POST"
+              and str(environ.get("PATH_INFO") or "") == "/api/chat" else None)
+    return _relay(_raw_request(environ, body), ip, speichern, start_response,
+                  vorher=vorher, frist=beginn + MAX_SEKUNDEN - RESERVE_SEKUNDEN)
+
+
+def offene_laeufe() -> dict[str, Any]:
+    """17.3.1: Alle Laeufe dieser Instanz, die noch rechnen -- Kennung -> Lauf."""
+    from aquaticy import web
+
+    sitzungen = [web.DEFAULT_SESSION]
+    with web.SESSIONS._lock:
+        sitzungen += list(web.SESSIONS._sessions.values())
+    buecher = [web.RUNS]
+    for sitzung in sitzungen:
+        with contextlib.suppress(Exception):
+            buecher += [chat.runs for chat in sitzung.chat_sessions()]
+    offen: dict[str, Any] = {}
+    for buch in buecher:
+        with buch._lock:
+            offen.update({k: lauf for k, lauf in buch._runs.items() if not lauf.done})
+    return offen
+
+
+def _eigene_abwarten(vorher: set[str] | None, frist: float) -> None:
+    """17.3.1: Wartet auf die Laeufe, die diese Anfrage gestartet hat -- nur auf die.
+
+    Laeuft gleichzeitig der Lauf eines anderen Kontos, wartet diese Anfrage nicht darauf.
+    """
+    if vorher is None:
+        return
+    eigene = [lauf for kennung, lauf in offene_laeufe().items() if kennung not in vorher]
+    while eigene and time.monotonic() < frist:
+        eigene = [lauf for lauf in eigene if not lauf.done]
+        if eigene:
+            time.sleep(min(0.25, max(0.0, frist - time.monotonic())))
 
 
 def _relay(roh: bytes, ip: str, speichern: bool,
-           start_response: Callable[..., Any]) -> Iterator[bytes]:
+           start_response: Callable[..., Any], *, vorher: set[str] | None = None,
+           frist: float = 0.0) -> Iterator[bytes]:
     """Laesst web.Handler die Anfrage ueber ein Socket-Paar beantworten."""
     handler = _STATE["handler"]
     with _AKTIV_LOCK:
         _STATE["aktiv"] += 1
     try:
-        yield from _weiterreichen(handler, roh, ip, speichern, start_response)
+        yield from _weiterreichen(handler, roh, ip, speichern, start_response,
+                                  vorher=vorher, frist=frist)
     finally:
         with _AKTIV_LOCK:
             _STATE["aktiv"] -= 1
 
 
 def _weiterreichen(handler: Any, roh: bytes, ip: str, speichern: bool,
-                   start_response: Callable[..., Any]) -> Iterator[bytes]:
+                   start_response: Callable[..., Any], *, vorher: set[str] | None = None,
+                   frist: float = 0.0) -> Iterator[bytes]:
     innen, aussen = socket.socketpair()
 
     def bedienen() -> None:
@@ -550,6 +594,9 @@ def _weiterreichen(handler: Any, roh: bytes, ip: str, speichern: bool,
         datei.close()
         aussen.close()
         faden.join(timeout=5)
+        # 17.3.1: Ist der Browser weg (Fenster zu), rechnet der Lauf noch -- erst fertig werden
+        # lassen, dann sichern. Sonst friert Vercel die Instanz mitten in der Antwort ein.
+        _eigene_abwarten(vorher, frist)
         # 17.1.0: Hat das Aufraeumen (auch bei GET) Gaeste geloescht, gilt das ueberall.
         if (speichern or _gaeste_geloescht()) and int(teile[1]) < 500:
             save_if_changed()
