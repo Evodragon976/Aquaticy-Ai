@@ -97,10 +97,6 @@ body.collapsed aside{margin-left:-260px}
 .ban-info{background:none;border:0;padding:0 2px;cursor:pointer;color:var(--err);
   font:700 calc(11px * var(--fs))/1.2 inherit;text-decoration:underline;text-underline-offset:2px}
 .ban-info[hidden]{display:none}
-/* Aquaticy-Test: gelbe Plakette "Test Version" unter der Versionsnummer. */
-.test-ver{align-self:stretch;text-align:center;white-space:nowrap;border-radius:999px;
-  padding:2px 9px;font:700 calc(11px * var(--fs))/1.3 var(--sans);color:var(--intern-fg);
-  background:var(--intern-bg);border:1px solid var(--intern-line)}
 .ban-info:focus-visible{outline:2px solid var(--err);outline-offset:2px;border-radius:3px}
 .ban-dot{background:var(--err)!important}
 .ban-facts{margin:10px 0 4px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;
@@ -526,6 +522,16 @@ body.start .slash-liste{top:calc(100% + 8px);bottom:auto}
 .send::after{content:"";position:absolute;inset:-7px 0 -7px -6px}
 .send:disabled{background:var(--surface-2);color:var(--text-3);cursor:default}
 
+/* 18.0.0: Fast-Modus. Der Blitz leuchtet gelb, solange er an ist. */
+.blitz{background:transparent;color:var(--text-3);border:1px solid var(--line);border-radius:50%;
+  width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
+  position:relative}
+.blitz::after{content:"";position:absolute;inset:-7px -3px}
+@media (hover:hover){.blitz:hover{border-color:var(--blitz,#f5b800)}}
+.blitz.an{color:var(--blitz,#f5b800);border-color:var(--blitz,#f5b800);
+  background:color-mix(in srgb, var(--blitz,#f5b800) 16%, transparent);
+  box-shadow:0 0 10px color-mix(in srgb, var(--blitz,#f5b800) 55%, transparent)}
+.blitz.an svg{fill:currentColor}
 .mic{background:transparent;color:var(--text-3);border:1px solid var(--line);border-radius:50%;
   width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
   position:relative}
@@ -1413,8 +1419,6 @@ html.vv,html.vv body{height:var(--app-h)}
     </span>
     <span class="ver-stack">
       <span class="ver" id="version">…</span>
-      <!-- Nur in Aquaticy-Test: gelb unter der Versionsnummer. -->
-      <span class="test-ver" id="test-ver">Test Version</span>
 
       <button type="button" class="ban-info" id="ban-info" hidden
               aria-haspopup="dialog">Info</button>
@@ -1599,6 +1603,11 @@ html.vv,html.vv body{height:var(--app-h)}
         <button class="modelpick" id="btn-model" title="Modell wechseln" aria-haspopup="true" aria-expanded="false" aria-controls="picker-models">
           <span id="model-name">Modell</span><span class="caret">▴</span>
         </button>
+        <button class="blitz only-standard" id="btn-fast" type="button" aria-pressed="false"
+                title="Fast-Modus: weniger Agenten, schnellere Antwort"
+                aria-label="Fast-Modus"><svg viewBox="0 0 24 24" width="15" height="15"
+          aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg></button>
         <span class="spacer"></span>
         <button class="mic" id="mic" type="button" title="Sprechen statt tippen"
                 aria-label="Spracheingabe" aria-pressed="false"><svg viewBox="0 0 24 24"
@@ -2174,7 +2183,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.3.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.0.0 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -2379,6 +2388,18 @@ setEffort(START.effort || "medium", { merken: false });
 setOnline(START.online !== false, { merken: false });
 setDenken(START.denken === true, { merken: false });
 setAgents(START.agents || 12, { merken: false });
+
+// 18.0.0: Fast-Modus (nur Normal und Code): weniger Agenten, etwas ungenauer, schneller.
+let fast = false;
+function setFast(on, { merken = true } = {}){
+  fast = !!on;
+  const knopf = $("#btn-fast");
+  knopf.classList.toggle("an", fast);
+  knopf.setAttribute("aria-pressed", fast ? "true" : "false");
+  if (merken) merkeZustand({ fast });
+}
+$("#btn-fast").addEventListener("click", () => setFast(!fast));
+setFast(START.fast === true, { merken: false });
 
 
 
@@ -3723,7 +3744,7 @@ async function ask(text){
     return api("/api/chat", {
       method: "POST", headers: {"Content-Type":"application/json"},
       body: JSON.stringify({
-        message: text, attachments, mode, structured, recheck, effort, agents,
+        message: text, attachments, mode, structured, recheck, effort, agents, fast,
 
 
 
@@ -5085,6 +5106,8 @@ const EN = {
 "Auto-Scroll beim Schreiben": "Auto-scroll while writing",
 "An: Der Chat scrollt mit, während Aquaticy schreibt. Aus: Er bleibt, wo du liest.": "On: the chat scrolls along while Aquaticy writes. Off: it stays where you're reading.",
 "Spracheingabe": "Voice input",
+"Fast-Modus": "Fast mode",
+"Fast-Modus: weniger Agenten, schnellere Antwort": "Fast mode: fewer agents, faster answer",
 "Sprechen statt tippen": "Speak instead of typing",
 "Zuhören beenden": "Stop listening",
 "Ich höre zu …": "Listening …",
@@ -5278,7 +5301,6 @@ const EN = {
 "Stell Aquaticy ein, wie du willst. Alles gilt sofort und wird gespeichert.": "Set up Aquaticy how you like. Everything applies right away and is saved.",
 "‹ Zurück": "‹ Back",
 "Testversion. Nicht für jeden Tag gedacht. Hier kann noch etwas nicht gehen.": "Test version. Not meant for every day. Some things may not work yet.",
-"Test Version": "Test version",
 "Pro sucht gründlicher und braucht länger.": "Pro searches more carefully and takes longer.",
 "KI-Konten": "AI accounts",
 "Einfügen": "Paste",

@@ -4,10 +4,10 @@ import os as _os
 
 _os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-__version__ = "17.3.1"
+__version__ = "18.0.0"
 
 
-__codename__ = ""
+__codename__ = "Server"
 
 
 __stage__ = ""

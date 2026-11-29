@@ -20,6 +20,7 @@ export const DATEN = {
    "medium",
    "high"
   ],
+  "fast": "bool",
   "fontsize": [
    "normal",
    "small",
@@ -1061,8 +1062,8 @@ export const DATEN = {
    "UNKLAR": "nothing solid found"
   }
  },
- "version": "17.3.1",
- "version_label": "17.3.1",
+ "version": "18.0.0",
+ "version_label": "18.0.0 Server",
  "wetterlage": {
   "0": "klar",
   "1": "überwiegend klar",
@@ -1103,6 +1104,7 @@ export const DATEN = {
    "sidebar": ""
   },
   "effort": "medium",
+  "fast": false,
   "fontsize": "normal",
   "lang": "de",
   "load": false,

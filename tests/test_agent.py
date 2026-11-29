@@ -1022,7 +1022,10 @@ def test_ambiguous_messages_ask_the_small_model_with_a_time_limit(
 
     assert planner["model"] == "ollama_chat/qwen3:1.7b"
     assert planner["timeout"] == 20.0
-    assert planner["max_tokens"] <= 200
+    # 17.4.1: Platz je Teilfrage statt fest 200 (das JSON brach ab); fuer eine bleibt es klein.
+    from aquaticy.subagents import planner_tokens
+
+    assert planner["max_tokens"] <= planner_tokens(12) and planner_tokens(1) <= 200
     assert planner["reasoning_effort"] == "disable"
     assert planner["num_ctx"] == 2048
 

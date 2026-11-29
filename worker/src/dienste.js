@@ -9,7 +9,7 @@ import { DATEN } from "./erzeugt.js";
 
 const Q = DATEN.quellen;
 export const KENNUNG = `Aquaticy-Worker/${DATEN.version} `
-  + "(+https://github.com/Evodragon976/Aquaticy-Test)";
+  + "(+https://github.com/Evodragon976/Aquaticy-Server)";
 
 /** Ein JSON-Abruf mit Zeitlimit. Fehler werden zu `null`, nie zu einer Ausnahme. */
 export async function holeJson(url, { sekunden = 8, cache = 300, holen = fetch } = {}) {

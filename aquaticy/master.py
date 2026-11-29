@@ -60,9 +60,11 @@ Regeln:
 - Zerlege nach Sachgebieten, nicht nach Formulierungen. "Cafe A", "Cafe B",
   "Cafe C" sind drei Felder; "gute Cafes", "schoene Cafes" ist zweimal
   dasselbe.
-- Denk an die Seiten, die man leicht vergisst: Preise und Kosten, Erfahrungen
-  und Kritik, aktuelle Aenderungen, offizielle Angaben, Alternativen, Tests,
-  Bedingungen und Einschraenkungen, Anfahrt und Oeffnungszeiten.
+- Die Auftraege schreibst du fuer genau diese Frage, nicht nach einer festen Liste.
+  Denk an die Seiten, die man leicht vergisst -- aber nur die, die zur Frage
+  gehoeren: bei einem Repo etwa Issues und Releases, bei einer Nachricht
+  Hintergrund und Reaktionen, bei einem Produkt Preise und Tests, bei etwas
+  Oertlichem Anfahrt und Oeffnungszeiten.
 - Hoechstens %(strong)d Auftraege darfst du mit "schwer": true markieren. Die
   gehen an die starken Agenten -- nimm dafuer das, was am schwersten zu finden
   ist (kleine oertliche Anbieter ohne Website, Zahlen aus Dokumenten,

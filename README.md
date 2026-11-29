@@ -1,4 +1,4 @@
-# Aquaticy AI 17.3.1
+# Aquaticy AI 18.0.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -27,7 +27,7 @@ $ aquaticy
 > ohne Datenbank und ohne Setup. Repo im Cloudflare-Dashboard verbinden oder
 > `npx wrangler deploy` ausführen, fertig. Mehr in [`worker/README.md`](worker/README.md).
 >
-> [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Test)
+> [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Server)
 >
 > **Vercel-Fassung:** Auf Vercel läuft hier die ganze Oberfläche, siehe [Vercel](#vercel).
 
@@ -110,10 +110,10 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 
 ```bash
 # 1. Installieren
-git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Test.git
-cd Aquaticy-Test
+git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
+cd Aquaticy-Server
 uv tool install --force --reinstall .
-aquaticy --version            # 17.3.1
+aquaticy --version            # 18.0.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -162,7 +162,7 @@ aquaticy "welche Bahnstrecken in NRW sind gerade gesperrt?"
 **Aktualisieren** (im Repo-Ordner):
 
 ```bash
-cd ~/Aquaticy-Test
+cd ~/Aquaticy-Server
 git switch Aquaticy-ai
 git pull --ff-only origin Aquaticy-ai
 uv tool install --force --reinstall .
@@ -170,7 +170,7 @@ aquaticy --version
 ```
 
 `git pull` allein reicht nicht. Erst der `uv`-Befehl installiert die neue Fassung. Mit dem
-[ZIP-Download](https://github.com/Evodragon976/Aquaticy-Test/archive/refs/heads/Aquaticy-ai.zip)
+[ZIP-Download](https://github.com/Evodragon976/Aquaticy-Server/archive/refs/heads/Aquaticy-ai.zip)
 lädst du das ZIP neu und führst `uv tool install --force --reinstall .` im entpackten Ordner aus.
 
 ---
@@ -193,8 +193,8 @@ uv run aquaticy
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
 git clone --branch Aquaticy-ai `
-  https://github.com/Evodragon976/Aquaticy-Test.git
-cd Aquaticy-Test
+  https://github.com/Evodragon976/Aquaticy-Server.git
+cd Aquaticy-Server
 uv tool install --force --reinstall .
 uv tool update-shell        # danach PowerShell neu öffnen
 
@@ -246,7 +246,7 @@ kleineres Modell an. Von Hand: `ollama ps`, `ollama stop <modell>`.
 
 ### Vercel
 
-In diesem Repo (Aquaticy-Test) läuft auf Vercel **die ganze Oberfläche**: Anmeldung, Chats,
+In diesem Repo (Aquaticy-Server) läuft auf Vercel **die ganze Oberfläche**: Anmeldung, Chats,
 Pro und Code, Gedächtnis, Notizen und die Modellwahl (`aquaticy/vercel.py`, eingetragen in
 `pyproject.toml` unter `[tool.vercel]`). Es gelten dieselben Sicherheitsregeln wie in der App.
 
@@ -317,7 +317,7 @@ Blob-Speicher. Es erkennt sie an den Variablen `POSTGRES_URL`, `STORAGE_POSTGRES
 
 **Was auf Vercel fehlt.** Lokale Modelle. Das braucht einen Rechner mit Ollama. Virtual
 machine, WhatsApp und Signal, Server-Verbund, Auto-Upgrading, Coworker und Zuhause & Netz gibt
-es in Aquaticy-Test gar nicht mehr (seit 16.0.0 und 16.0.1). Puffert
+es in Aquaticy-Server gar nicht mehr (seit 16.0.0 und 16.0.1). Puffert
 Vercel die Antwort, kommt sie erst am Stück. Eine Antwort darf höchstens so lange dauern, wie
 Vercel eine Funktion laufen lässt. Ohne verbundene Datenbank gilt: Laufen mehrere Instanzen
 gleichzeitig, gewinnt die zuletzt gespeicherte Sicherung. Global Config (früher Edge Config)
@@ -1004,8 +1004,8 @@ aquaticy remove "name"         # Konto samt Daten löschen
 ## Entwicklung
 
 ```bash
-git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Test.git
-cd Aquaticy-Test
+git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
+cd Aquaticy-Server
 uv venv && uv pip install -c constraints.txt -e ".[browser,dev]"
 
 uv run python tools/pruefung.py            # alles: ruff, mypy, bandit, JavaScript, Tests

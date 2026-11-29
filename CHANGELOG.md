@@ -3,6 +3,37 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.0.0 Server:** Aus Aquaticy-Test wird Aquaticy-Server. Die Agenten suchen, was
+zur Frage passt, es gibt einen Fast-Modus, und im Code-Modus helfen die Agenten auch beim Code.
+
+- **Aquaticy-Server:** Dieses Repo heißt jetzt Aquaticy-Server. Hinter der Versionsnummer steht
+  im Browser und im Terminal „Server“, also „18.0.0 Server“. Die gelbe Plakette „Test Version“
+  ist weg. Die Links zeigen auf github.com/Evodragon976/Aquaticy-Server. Die Live-Seite bleibt
+  unter aquaticy-test.vercel.app erreichbar. Mehrere Konten, Gäste und Tarife gibt es weiter nur
+  hier, in Aquaticy-Ai gibt es seit 18.0.0 genau ein Konto.
+- **Agenten suchen, was zur Frage passt:** Vorher zogen die Agenten fast immer mit demselben
+  Schema los: „Preise, Kosten und Gebühren“, „Erfahrungen, Kritik und bekannte Probleme“,
+  „aktuelle Änderungen“ und so weiter, auch bei einer Frage zu einem GitHub-Repo. Jetzt
+  schreibt Aquaticy die Teilfragen selbst, passend zur Frage, als konkrete Suchanfragen.
+  - Der Planer hatte zu wenig Platz für seine Antwort. Ab sechs Teilfragen brach sie ab, und
+    übrig blieb nur deine Frage. Jetzt wächst der Platz mit der Zahl der Agenten. Bricht eine
+    Antwort trotzdem ab, behält Aquaticy die Teilfragen, die schon ganz dastehen.
+  - Fehlen Teilfragen, füllt Aquaticy mit Blickwinkeln auf, die zum Thema passen: bei Code
+    und Repos etwa README, Issues und Releases, bei einer Person Werdegang und aktuelle Rolle,
+    bei einer Nachricht Hintergrund und Reaktionen. Preise gibt es nur noch bei Produkten und
+    Orten. Aufgefüllt wird mit den Stichwörtern deiner Frage, ohne „bitte“ und „schau dir an“.
+- **Fast-Modus:** Rechts neben der Modellwahl steht ein kleiner Blitz, im Normal- und im
+  Code-Modus. Tippst du darauf, leuchtet er gelb. Dann schickt Aquaticy höchstens zwei Agenten
+  los, jeder macht weniger Schritte, Aquaticy denkt kürzer nach und dreht keine zweite Runde.
+  Die Antwort ist etwas ungenauer, kommt aber schneller. Aquaticy merkt sich den Schalter.
+  Im Pro-Modus und in Secure Pro gibt es ihn nicht.
+- **Code-Modus: Agenten auch für Code:** Sind die Agenten an („Strukturieren“), kann das
+  Hauptmodell im Code-Modus jetzt selbst Helfer losschicken, wenn es sie braucht, und nicht
+  nur zur Recherche. Die Helfer schreiben einzelne Funktionen, Module oder Tests, prüfen Code
+  auf Fehler und Sicherheitslücken oder grenzen einen Fehler ein. Sie sehen weder den Chat
+  noch deine Dateien und ändern nichts. Das Hauptmodell prüft, was
+  sie liefern, und baut es selbst ein.
+
 **Neu in 17.3.1:** Eine Antwort ist auch dann da, wenn du das Fenster vorher zugemacht hast.
 
 - **Fenster zu, Antwort trotzdem da:** Du kannst das Fenster schließen oder das Handy bzw. den

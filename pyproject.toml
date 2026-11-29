@@ -1,6 +1,6 @@
 [project]
 name = "aquaticy"
-version = "17.3.1"
+version = "18.0.0"
 description = "Ein KI-Agent fuer Kommandozeile und Browser, der eigenstaendig das Web durchsucht, Seiten liest und die Ergebnisse ausgewertet zurueckgibt."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -63,7 +63,7 @@ dev = [
 aquaticy = "aquaticy.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Evodragon976/Aquaticy-Test"
+Homepage = "https://github.com/Evodragon976/Aquaticy-Server"
 
 [build-system]
 requires = ["hatchling"]

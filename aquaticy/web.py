@@ -1425,6 +1425,7 @@ class ChatSession:
         effort: str = "",
         online: bool | None = None,
         agents: int | None = None,
+        fast: bool = False,
     ) -> Any:
         """Fuehrt eine Anfrage aus und meldet jeden Zwischenschritt an *emit*.
 
@@ -1527,6 +1528,7 @@ class ChatSession:
                     if isinstance(agent, BuiltinAgent):
                         agent.answer_check_enabled = lambda: (
                             self.settings().legal_guard and self.settings().answer_check)
+                        ask_options["fast"] = bool(fast)
                         if plugin_prompt:
                             ask_options["plugin_prompt"] = plugin_prompt
 
@@ -4842,7 +4844,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         wunsch: dict[str, Any] = {
             name: payload[name]
             for name in (
-                "mode", "effort", "structured", "recheck", "online", "agents"
+                "mode", "effort", "structured", "recheck", "online", "agents", "fast"
             )
             if name in payload
         }
@@ -4873,6 +4875,14 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         online = bool(stand["online"])
         agents = int(stand.get("agents", 12))
         agents = max(1, min(50 if mode == "pro" else 12, agents))
+        # 18.0.0: Fast-Modus -- nur in Normal und Code, nie in Secure Pro. Weniger Agenten,
+        # kurzes Nachdenken, keine zweite Runde. Strukturieren bleibt (sonst gar keine
+        # Agenten), die gemerkten Schalter bleiben, wie sie sind.
+        from aquaticy.agent import FAST_AGENTS, FAST_MODES
+
+        fast = bool(stand.get("fast", False)) and mode in FAST_MODES and not secure
+        if fast:
+            agents, effort, recheck = min(agents, FAST_AGENTS), "low", False
 
         if mode == "code":
             online = True
@@ -4986,6 +4996,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                     effort=effort,
                     online=online,
                     agents=agents,
+                    **({"fast": True} if fast else {}),
                 )
             except Exception as exc:
                 meldung = user_hint(exc)

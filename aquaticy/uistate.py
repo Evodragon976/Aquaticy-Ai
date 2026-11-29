@@ -97,6 +97,7 @@ FIELDS: dict[str, tuple[Any, Any]] = {
     "tracing": (False, bool),
     "load": (False, bool),
     "agents": (12, AGENT_COUNTS),
+    "fast": (False, bool),  # 18.0.0: Blitz neben der Modellwahl
 
     "autoscroll": (True, bool),
     "voice_ok": (False, bool),

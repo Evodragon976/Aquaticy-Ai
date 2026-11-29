@@ -5,7 +5,7 @@ Konten. Sie nutzt dieselbe Oberfläche wie die App (`aquaticy/webui.html`).
 
 ## Online stellen – ohne Setup
 
-**Weg 1: Knopf.** [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Test)
+**Weg 1: Knopf.** [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Server)
 
 **Weg 2: Repo verbinden.** Im Cloudflare-Dashboard *Workers & Pages → Create → Import a
 repository* wählen und dieses Repo nehmen. Alles andere bleibt, wie es ist. Bei jedem Push
