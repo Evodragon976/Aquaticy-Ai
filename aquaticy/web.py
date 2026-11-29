@@ -5022,6 +5022,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "/api/features",
                                   "/api/run", "/api/runstate", "/api/stop", "/api/answer",
                                   "/api/command", "/api/chat-edit", "/api/chatexport"}
+            # 17.3.1: "Antwort gesehen" gilt dem Konto, nicht einem Chat. Auf Vercel kennt eine
+            # andere Instanz den neuen, noch leeren Chat nicht -- dann kam hier 400.
+            chat_route = chat_route and not (self.command == "POST" and route == "/api/runstate")
             _REQUEST.session = base.resolve_chat(
                 self.headers.get("X-Aquaticy-Chat", "") if chat_route else "",
                 neu_erlaubt=route in {"/api/chat", "/api/clear", "/api/open", "/api/chats"})
