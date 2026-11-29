@@ -2810,7 +2810,9 @@ def test_a_normal_account_sees_percent_not_tokens(
     session._settings.quota = Quota(tmp_path / "konten.sqlite3", "k", time.time() - 60)
     session._settings.quota.record(75_000, "m")
     zahlen = json.loads(client("GET", "/api/usage")[1])
-    assert zahlen["stats"] is None
+    # 17.2.1: Auch normale Konten sehen ihre Token (Heute, 7 Tage, Insgesamt). Das Kontingent
+    # selbst bleibt in Prozent -- seine Zaehlung (75000) steht nirgends in der Antwort.
+    assert zahlen["stats"]["chart"]["tokens"] == {"today": 0, "window": 0, "total": 0}
     assert zahlen["limits"]["session"]["percent"] == 25
     assert zahlen["limits"]["week"]["percent"] == 4
     assert "_used" not in zahlen["limits"] and "75000" not in json.dumps(zahlen)
@@ -2874,10 +2876,14 @@ def test_exporting_an_unknown_chat_is_a_404(client) -> None:
 
 
 def test_the_settings_show_the_usage_limits() -> None:
-    """Seit 9.5.14: Sitzung und Woche als Balken in Prozent -- wie bei Claude."""
+    """Seit 9.5.14: Sitzung und Woche als Balken in Prozent -- wie bei Claude.
+
+    17.2.1: Der Abschnitt Nutzung zeigt nur noch Token (Wunsch des Betreibers); die Balken
+    zeichnet zeichneLimits weiter, der Hinweis ab 80 % bleibt, das Limit steht unter Konto."""
     html = web.UI_FILE.read_text(encoding="utf-8")
     assert "<legend>Nutzung</legend>" in html
-    assert 'id="limits"' in html and 'id="zaehler"' in html
+    assert 'id="zaehler"' in html and 'id="usage-chart-btn"' in html
+    assert "function zeichneLimits" in html and 'id="account-tokens"' in html
     assert "function limitZeile" in html and "% genutzt" in html
     assert 'role="progressbar"' in html
     assert 'id="limit-banner"' in html, "der Hinweis ab 80 %"
@@ -2984,8 +2990,8 @@ def test_no_plain_checkbox_is_left_over() -> None:
     angezogen = html.count('<input type="checkbox" role="switch" class="schalter"')
     # 16.0.2 (Aquaticy-Test): Das Haekchen fuer Gemeinsames Lernen ist entfallen.
     # 17.0.0: dazu die Zustimmung beim Gastzugang ("Ohne Anmeldung fortfahren").
-    assert roh == angezogen + 2
-    assert '<input type="checkbox" id="gast-terms">' in html
+    # 17.2.1: Der Gastzugang nimmt die Zustimmung oben -- sein Haekchen ist weg.
+    assert roh == angezogen + 1
     assert '<input type="checkbox" id="auth-terms" required>' in html
     assert 'id="consent-learning"' not in html
 

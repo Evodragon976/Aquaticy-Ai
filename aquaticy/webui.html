@@ -757,6 +757,33 @@ body.dragging::after{animation:fade-in var(--t-fast) var(--ease-out)}
 .kachel .was{font-size:calc(11.5px * var(--fs));color:var(--text-3);margin-top:3px}
 .kachel .dazu{font-size:calc(11.5px * var(--fs));color:var(--text-2);margin-top:5px}
 @media (max-width:520px){.zaehler{grid-template-columns:1fr}}
+.picker-agent{display:grid;gap:5px;padding:10px 16px;border-top:1px solid var(--line-2);
+  font-size:calc(13px * var(--fs))}
+.picker-agent b{font-weight:600}
+.picker-agent .why{font-size:calc(11.5px * var(--fs));color:var(--text-3);line-height:1.35}
+.picker-agent select{width:100%;padding:6px 8px;font-size:calc(13px * var(--fs))}
+.picker-agent .note:empty{display:none}
+.usage-chart{margin-top:14px;display:grid;gap:18px}
+.usage-chart h3{font:600 calc(13px * var(--fs))/1.3 var(--sans);margin:0 0 8px}
+.usage-chart .chart-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:520px){.usage-chart .chart-sum{grid-template-columns:1fr}}
+.usage-chart .chart-top{font-size:calc(13px * var(--fs));color:var(--text-2)}
+.usage-chart .chart-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;
+  align-items:center;font-size:calc(12px * var(--fs));margin:8px 0}
+.usage-chart .chart-name{grid-row:1;grid-column:1;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.usage-chart .chart-row .chart-bar{grid-row:2;grid-column:1 / -1}
+.usage-chart .chart-row .chart-val{grid-row:1;grid-column:2}
+.usage-chart .chart-bar{height:10px;border-radius:5px;background:var(--line-2);overflow:hidden}
+.usage-chart .chart-bar span{display:block;height:100%;border-radius:5px;background:var(--accent)}
+.usage-chart .chart-val{color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.usage-chart .chart-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;
+  align-items:end;height:120px}
+.usage-chart .chart-day{display:flex;flex-direction:column;align-items:center;gap:4px;
+  height:100%;justify-content:flex-end;font-size:calc(10.5px * var(--fs));color:var(--text-3)}
+.usage-chart .chart-col{width:70%;min-height:2px;border-radius:4px 4px 0 0;
+  background:var(--accent)}
+.usage-chart .chart-empty{font-size:calc(12px * var(--fs));color:var(--text-3)}
 
 #membox,#vmbox{z-index:90}
 .merk-sheet{max-width:38rem}
@@ -1007,6 +1034,8 @@ input:focus,select:focus{border-color:var(--accent)}
 .gast-bereich[hidden],[data-kein-gast][hidden],.gast-konto[hidden]{display:none!important}
 .terms-check input{flex:none;margin-top:5px}
 .auth-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.auth-actions .gast-knopf{margin-right:auto}
+.auth-actions .gast-knopf[hidden]{display:none}
 .auth-tabs,.plan-choice{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .auth-tabs button,.plan-choice label{padding:10px;border:1px solid var(--line-2);
   border-radius:10px;text-align:center;background:var(--surface-2);cursor:pointer;margin:0}
@@ -1342,6 +1371,9 @@ html.vv,html.vv body{height:var(--app-h)}
       </div>
       <div class="auth-error" id="auth-error" role="alert"></div>
       <div class="auth-actions">
+        <!-- 17.2.1: links in derselben Reihe; es gilt die Zustimmung oben. -->
+        <button type="button" class="btn gast-knopf" hidden
+                id="gast-los">Ohne Anmeldung fortfahren</button>
         <button type="submit" class="btn primary" id="auth-submit">Konto erstellen</button>
       </div>
     </form>
@@ -1360,15 +1392,6 @@ html.vv,html.vv body{height:var(--app-h)}
     </form>
     <!-- 17.0.0: Ohne Anmeldung fortfahren -- ein Gastkonto nur fuer diesen Tab. -->
     <div class="gast-bereich" id="gast-bereich" hidden>
-      <label class="terms-check">
-        <input type="checkbox" id="gast-terms">
-        <span>Ich stimme der <a href="/privacy" target="_blank"
-          rel="noopener">Datenschutzerklärung</a> und den <a href="/terms" target="_blank"
-          rel="noopener">Nutzungsbedingungen</a> zu.</span>
-      </label>
-      <div class="auth-actions">
-        <button type="button" class="btn" id="gast-los">Ohne Anmeldung fortfahren</button>
-      </div>
       <p class="note">Ohne Konto gilt alles nur in diesem Tab. Schließt du ihn, löscht Aquaticy
         nach wenigen Minuten deine Chats und Einstellungen.</p>
       <div class="auth-error" id="gast-error" role="alert"></div>
@@ -1446,6 +1469,14 @@ html.vv,html.vv body{height:var(--app-h)}
   <div class="picker" id="picker-models" hidden>
     <div class="picker-head" id="picker-head">Modell wählen</div>
     <div class="picker-list" id="model-list"></div>
+    <div class="picker-agent" id="picker-agent">
+      <label for="picker-agent-model"><b>Modell für die Agenten</b></label>
+      <select id="picker-agent-model">
+        <option value="">Automatisch</option>
+      </select>
+      <span class="why">Damit suchen die Agenten für dich. Gilt in jedem Modus.</span>
+      <span class="note" id="picker-agent-note" role="status" aria-live="polite"></span>
+    </div>
     <div class="picker-ctx" id="picker-ctx" hidden>
       <label for="ctx-regler"><b>Kontextfenster</b>
         <span class="ctx-wert" id="ctx-wert"></span></label>
@@ -1776,7 +1807,8 @@ html.vv,html.vv body{height:var(--app-h)}
             <span class="why">Für Fotos und Bilder. Leer lassen: Das Hauptmodell macht es, wenn es Bilder versteht</span></span>
             <input type="text" name="AQUATICY_VISION_MODEL"></label>
           <label><span class="lbl">Modell für die Agenten
-            <span class="why">Wähle eines deiner lokalen Modelle. Automatisch: wie bisher, mit einem Cloud-Modell ein schnelles Modell desselben Anbieters</span></span>
+            <span class="why">Wähle eines deiner Modelle. Das geht auch direkt im Modell-Menü unten
+              im Chat. Automatisch: ein schnelles Modell deines Anbieters</span></span>
             <select name="AQUATICY_SUBAGENT_MODEL" id="agent-model">
               <option value="">Automatisch (wie bisher)</option>
             </select></label>
@@ -1845,7 +1877,7 @@ html.vv,html.vv body{height:var(--app-h)}
       <div class="secnav" id="secnav" role="group" aria-label="Abschnitte"></div>
     </div>
     <form id="settings">
-      <fieldset><legend>Konto</legend>
+      <fieldset id="sec-konto"><legend>Konto</legend>
         <!-- 17.0.0: nur fuer Gaeste -- sie melden sich hier an. -->
         <div class="gast-konto" id="gast-konto" hidden>
           <p class="note">Du nutzt Aquaticy gerade ohne Konto. Alles gilt nur in diesem Tab.
@@ -1898,13 +1930,15 @@ html.vv,html.vv body{height:var(--app-h)}
       </fieldset>
 
       <fieldset id="sec-nutzung"><legend>Nutzung</legend>
-        <p class="lead">Wie viel du fragen kannst, zählt in zwei Zeiträumen: einer
-          <b>Sitzung</b> von fünf Stunden ab deiner ersten Nachricht und einer <b>Woche</b>,
-          die zur Uhrzeit deiner Kontoerstellung neu beginnt. Pro hat deutlich mehr als
-          Normal. Ultra hat kein Limit.</p>
-        <div class="limits" id="limits"></div>
+        <p class="lead">So viele Token hat Aquaticy für dich verbraucht. Ein Token sind etwa
+          drei Zeichen.</p>
         <div class="zaehler" id="zaehler"></div>
-        <div class="note" id="usage-detail"></div>
+        <div class="note" id="usage-detail" role="status"></div>
+        <div class="inline">
+          <button type="button" class="btn" id="usage-chart-btn" aria-expanded="false"
+                  aria-controls="usage-chart">Statistik anzeigen</button>
+        </div>
+        <div class="usage-chart" id="usage-chart" hidden></div>
       </fieldset>
 
       <fieldset><legend>Speicher</legend>
@@ -2140,7 +2174,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.1.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "17.2.1";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -2798,8 +2832,12 @@ function gastMerker(setzen){
 async function gastLos(){
   const fehler = $("#gast-error");
   fehler.textContent = "";
-  if (!$("#gast-terms").checked){
+  // 17.2.1: Es gilt die Zustimmung oben im Formular. Beim Anmelden ist sie versteckt -- dann
+  // zeigt Aquaticy sie, statt still abzulehnen.
+  if (!$("#auth-terms").checked){
+    $("#terms-row").hidden = false;
     fehler.textContent = "Stimm zuerst der Datenschutzerklärung und den Nutzungsbedingungen zu.";
+    $("#auth-terms").focus({ preventScroll: false });
     return;
   }
   $("#gast-los").disabled = true;
@@ -2864,6 +2902,7 @@ async function bootAuth(){
     kontoEinrichten = state.setup_needed === true;
     gastErlaubt = state.guest_allowed === true;
     $("#gast-bereich").hidden = !gastErlaubt;
+    $("#gast-los").hidden = !gastErlaubt;
     if (!state.consent){ showAuth(consentCard); return; }
     if (state.authenticated && state.guest && !gastMerker()){
       // 17.0.0: Der Tab war zu -- der Gast und seine Daten gehen.
@@ -5133,6 +5172,11 @@ const EN = {
 "Guten Tag": "Hello",
 "Ich suche im Web, lese die Seiten und sage dir zu allem die Quelle.": "I search the web, read the pages and tell you the source for everything.",
 "Nutzung ansehen": "View usage",
+"So viele Token hat Aquaticy für dich verbraucht. Ein Token sind etwa drei Zeichen.": "This is how many tokens Aquaticy has used for you. One token is about three characters.",
+"Statistik anzeigen": "Show statistics",
+"Modell für die Agenten": "Model for the agents",
+"Damit suchen die Agenten für dich. Gilt in jedem Modus.": "The agents search for you with this model. Applies in every mode.",
+"Wähle eines deiner Modelle. Das geht auch direkt im Modell-Menü unten im Chat. Automatisch: ein schnelles Modell deines Anbieters": "Choose one of your models. You can also do this in the model menu below the chat. Automatic: a fast model from your provider",
 "Frag etwas …": "Ask something …",
 "Bild oder PDF anhängen": "Attach an image or PDF",
 "Anhängen": "Attach",
@@ -5231,7 +5275,6 @@ const EN = {
 "Vision-Modell": "Vision model",
 "Für Fotos und Bilder. Leer lassen: Das Hauptmodell macht es, wenn es Bilder versteht": "For photos and images. Leave empty: the main model does it if it understands images",
 "Modell für die Agenten": "Model for the agents",
-"Wähle eines deiner lokalen Modelle. Automatisch: wie bisher, mit einem Cloud-Modell ein schnelles Modell desselben Anbieters": "Pick one of your local models. Automatic: as before, with a cloud model a fast model from the same provider",
 "Automatisch (wie bisher)": "Automatic (as before)",
 "Code-Modell": "Code model",
 "Für den Code-Modus. Leer lassen: Aquaticy nimmt das beste Modell, das es hat": "For code mode. Leave empty: Aquaticy takes the best model it has",
@@ -5255,11 +5298,8 @@ const EN = {
 "Ohne Sprachmodell und ohne Schlüssel": "Without a language model and without a key",
 "KI-Schlüssel für NVIDIA NIM und Mistral, GitHub, Wetter, RSS-Feeds und mehr.": "AI keys for NVIDIA NIM and Mistral, GitHub, weather, RSS feeds and more.",
 "in der Modellauswahl.": "in the model picker.",
-"Wie viel du fragen kannst, zählt in zwei Zeiträumen: einer": "How much you can ask is counted in two periods: a",
 "Sitzung": "session",
-"von fünf Stunden ab deiner ersten Nachricht und einer": "of five hours from your first message and a",
 "Woche": "week",
-", die zur Uhrzeit deiner Kontoerstellung neu beginnt. Pro hat deutlich mehr als Normal. Ultra hat kein Limit.": ", which starts again at the time your account was created. Pro has considerably more than Normal. Ultra has no limit.",
 "Art": "Type",
 "täglich": "daily",
 "stündlich": "hourly",
@@ -6394,6 +6434,7 @@ async function openPicker(){
   const list = $("#model-list");
   list.innerHTML = '<div class="picker-foot">Sehe nach …</div>';
   $("#picker-ctx").hidden = true;
+  agentWahlLaden();
   clearTimeout(pickerClosing);
   modelBox.classList.remove("closing");
   modelBox.hidden = false;
@@ -6644,21 +6685,60 @@ document.addEventListener("keydown", (e) => {
 
 const overlay = $("#overlay"), form = $("#settings");
 const modelOverlay = $("#modelbox"), modelForm = $("#model-settings");
-const LOKALE_ANBIETER = ["ollama_chat/", "ollama/", "lm_studio/", "llamafile/",
-  "hosted_vllm/", "openai/", "text-completion-openai/"];
+function agentOptionen(auswahl, modelle, aktuell){
+  // 17.2.1: alle Modelle, die das Konto erreicht -- vorher nur lokale (mit Cloud-Schlüsseln
+  // stand dort nur "Automatisch").
+  auswahl.length = 1;
+  for (const m of modelle){
+    if (typeof m?.id !== "string") continue;
+    auswahl.add(new Option(m.kind ? `${m.label || m.id} · ${m.kind}` : (m.label || m.id), m.id));
+  }
+  if (aktuell && ![...auswahl.options].some(o => o.value === aktuell))
+    auswahl.add(new Option(aktuell, aktuell));
+  auswahl.value = aktuell || "";
+}
 async function agentenModelleLaden(){
-  // 15.7.8: das Modell für die Agenten aus den lokalen Modellen wählen
   const auswahl = $("#agent-model");
   if (!auswahl) return;
-  let modelle = [];
-  try {
-    const daten = await (await api("/api/models?purpose=agents")).json();
-    modelle = (daten.models || []).filter(m => typeof m.id === "string"
-      && LOKALE_ANBIETER.some(p => m.id.startsWith(p)) && !/[:-]cloud$/i.test(m.id));
-  } catch {}
-  auswahl.length = 1;
-  for (const m of modelle) auswahl.add(new Option(m.label || m.id, m.id));
+  let daten = {};
+  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  agentOptionen(auswahl, daten.agent_models || [], daten.agent_model || "");
 }
+let agentWahlStand = 0;
+async function agentWahlLaden(){
+  const auswahl = $("#picker-agent-model");
+  if (!auswahl) return;
+  const nummer = ++agentWahlStand;
+  $("#picker-agent-note").textContent = "";
+  let daten = {};
+  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  if (nummer !== agentWahlStand) return;
+  agentOptionen(auswahl, daten.agent_models || [], daten.agent_model || "");
+}
+$("#picker-agent-model").addEventListener("change", async () => {
+  const auswahl = $("#picker-agent-model"), note = $("#picker-agent-note");
+  const wert = auswahl.value;
+  auswahl.disabled = true;
+  note.className = "note"; note.textContent = sp("Speichere …", "Saving …");
+  try {
+    const res = await api("/api/config", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({AQUATICY_SUBAGENT_MODEL: wert})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || "Das hat nicht geklappt.");
+    note.className = "note ok";
+    note.textContent = wert ? sp(`Die Agenten nehmen jetzt ${wert}.`, `The agents now use ${wert}.`)
+      : sp("Die Agenten wählen ihr Modell wieder selbst.", "The agents pick their model again.");
+    const feld = $("#agent-model");
+    if (feld) agentOptionen(feld, [...auswahl.options].slice(1)
+      .map(o => ({id: o.value, label: o.textContent})), wert);
+  } catch (error){
+    note.className = "note bad";
+    note.textContent = nutzerFehler(error.message);
+    agentWahlLaden();
+  } finally { auswahl.disabled = false; }
+});
 function closeModelSettings(){
   closeOverlay(modelOverlay, () => $("#btn-model").focus({preventScroll:true}));
 }
@@ -7802,28 +7882,153 @@ function zeichneLimits(box, usage, nachladen){
   box.appendChild(fuss);
 }
 
+// 17.2.1: Nutzung zeigt nur noch Token (heute, letzte 7 Tage, insgesamt). Die Grafik darunter
+// zeigt, welches Modell am meisten läuft und wie oft Werkzeuge aufgerufen werden.
+let nutzungDaten = null;
+function zahlKurz(n){
+  try {
+    return new Intl.NumberFormat(sprache === "en" ? "en-US" : "de-DE",
+      { notation: "compact", maximumFractionDigits: 1 }).format(Number(n) || 0);
+  } catch { return String(Number(n) || 0); }
+}
+function zeitraumName(key, tage){
+  if (key === "today") return sp("Heute", "Today");
+  if (key === "window") return sp(`Letzte ${tage} Tage`, `Last ${tage} days`);
+  return sp("Insgesamt", "All time");
+}
+function kachelBauen(wert, was, dazu){
+  const kachel = document.createElement("div");
+  kachel.className = "kachel";
+  kachel.innerHTML = '<div class="wert"></div><div class="was"></div><div class="dazu"></div>';
+  kachel.querySelector(".wert").textContent = wert;
+  kachel.querySelector(".was").textContent = was;
+  kachel.querySelector(".dazu").textContent = dazu;
+  return kachel;
+}
+function balkenZeile(name, prozent, wert){
+  const zeile = document.createElement("div");
+  zeile.className = "chart-row";
+  zeile.innerHTML = '<span class="chart-name"></span><span class="chart-bar" role="img">'
+    + '<span></span></span><span class="chart-val"></span>';
+  zeile.querySelector(".chart-name").textContent = name;
+  zeile.querySelector(".chart-name").title = name;
+  const balken = zeile.querySelector(".chart-bar");
+  balken.setAttribute("aria-label", `${name}: ${wert}`);
+  balken.firstElementChild.style.width = Math.max(0, Math.min(100, Number(prozent) || 0)) + "%";
+  zeile.querySelector(".chart-val").textContent = wert;
+  return zeile;
+}
+function abschnitt(titel){
+  const teil = document.createElement("section");
+  const kopf = document.createElement("h3");
+  kopf.textContent = titel;
+  teil.appendChild(kopf);
+  return teil;
+}
+function leerHinweis(text){
+  const leer = document.createElement("div");
+  leer.className = "chart-empty";
+  leer.textContent = text;
+  return leer;
+}
+function nutzungGrafik(){
+  const box = $("#usage-chart");
+  box.innerHTML = "";
+  const c = nutzungDaten?.stats?.chart;
+  if (!c){
+    box.appendChild(leerHinweis(sp("Noch nichts gezählt.", "Nothing counted yet.")));
+    return;
+  }
+  const summe = document.createElement("div");
+  summe.className = "chart-sum";
+  summe.append(
+    kachelBauen(zahlKurz(c.model_calls), sp("Modellaufrufe", "Model calls"),
+                sp("insgesamt", "all time")),
+    kachelBauen(zahlKurz(c.tool_calls?.total), sp("Werkzeug-Aufrufe", "Tool calls"),
+                sp(`heute ${zahlKurz(c.tool_calls?.today)}`,
+                   `today ${zahlKurz(c.tool_calls?.today)}`)),
+    kachelBauen(String((c.models || []).length), sp("Genutzte Modelle", "Models used"),
+                sp("insgesamt", "all time")));
+  box.appendChild(summe);
+  const modelle = abschnitt(sp("Modelle nach Token", "Models by tokens"));
+  if ((c.models || []).length){
+    const erstes = c.models[0];
+    const oben = document.createElement("p");
+    oben.className = "chart-top";
+    oben.textContent = sp(`Am meisten genutzt: ${erstes.name} (${erstes.share} % der Token)`,
+                          `Used most: ${erstes.name} (${erstes.share} % of tokens)`);
+    modelle.appendChild(oben);
+    for (const m of c.models){
+      modelle.appendChild(balkenZeile(m.name, m.bar,
+        sp(`${zahlKurz(m.tokens)} Token · ${m.calls} Aufrufe`,
+           `${zahlKurz(m.tokens)} tokens · ${m.calls} calls`)));
+    }
+  } else modelle.appendChild(leerHinweis(sp("Noch kein Modell genutzt.", "No model used yet.")));
+  box.appendChild(modelle);
+  const werkzeuge = abschnitt(sp("Werkzeuge nach Aufrufen", "Tools by calls"));
+  if ((c.tools || []).length){
+    for (const w of c.tools){
+      werkzeuge.appendChild(balkenZeile(w.name, w.bar,
+        sp(`${w.calls} Aufrufe · ${w.share} %`, `${w.calls} calls · ${w.share} %`)));
+    }
+  } else werkzeuge.appendChild(leerHinweis(sp("Noch kein Werkzeug aufgerufen.",
+                                              "No tool called yet.")));
+  box.appendChild(werkzeuge);
+  const verlauf = abschnitt(sp(`Token der letzten ${c.window_days} Tage`,
+                               `Tokens of the last ${c.window_days} days`));
+  const spalten = document.createElement("div");
+  spalten.className = "chart-days";
+  for (const t of c.days || []){
+    const tag = document.createElement("div");
+    tag.className = "chart-day";
+    const saeule = document.createElement("div");
+    saeule.className = "chart-col";
+    saeule.style.height = Math.max(0, Math.min(100, Number(t.bar) || 0)) + "%";
+    const datum = /^\d{4}-(\d\d)-(\d\d)$/.exec(t.day || "");
+    const name = datum ? (sprache === "en" ? `${datum[1]}/${datum[2]}`
+                                           : `${datum[2]}.${datum[1]}.`) : "";
+    saeule.title = `${name}: ${zahlKurz(t.tokens)}`;
+    saeule.setAttribute("role", "img");
+    saeule.setAttribute("aria-label", saeule.title);
+    const unten = document.createElement("span");
+    unten.textContent = name;
+    tag.append(saeule, unten);
+    spalten.appendChild(tag);
+  }
+  verlauf.appendChild(spalten);
+  box.appendChild(verlauf);
+}
+$("#usage-chart-btn").addEventListener("click", () => {
+  const box = $("#usage-chart"), knopf = $("#usage-chart-btn");
+  const offen = box.hidden;
+  if (offen) nutzungGrafik();
+  box.hidden = !offen;
+  knopf.setAttribute("aria-expanded", String(offen));
+  knopf.textContent = offen ? sp("Statistik ausblenden", "Hide statistics")
+                            : sp("Statistik anzeigen", "Show statistics");
+});
 async function loadUsage(){
   const box = $("#zaehler"), detail = $("#usage-detail");
   box.innerHTML = "";
   detail.textContent = "";
   let data;
-  try { data = await (await api("/api/usage")).json(); }
-  catch { detail.textContent = "Der Zählerstand ließ sich nicht laden."; return; }
-  zeichneLimits($("#limits"), data.limits, loadUsage);
+  try {
+    const res = await api("/api/usage");
+    data = await res.json();
+    if (!res.ok) throw new Error(data?.error || "");
+  } catch { detail.textContent = sp("Der Zählerstand ließ sich nicht laden.",
+                                    "The usage couldn't be loaded."); return; }
+  nutzungDaten = data;
   zeigeLimitHinweis(data.limits);
-
-
-  for (const k of data.stats?.tiles || []){
-    const kachel = document.createElement("div");
-    kachel.className = "kachel";
-    kachel.innerHTML = '<div class="wert"></div><div class="was"></div>'
-      + '<div class="dazu"></div>';
-    kachel.querySelector(".wert").textContent = k.wert;
-    kachel.querySelector(".was").textContent = k.was;
-    kachel.querySelector(".dazu").textContent = k.dazu;
-    box.appendChild(kachel);
+  const c = data.stats?.chart;
+  for (const z of c?.periods || []){
+    box.appendChild(kachelBauen(sp(`${zahlKurz(z.tokens)} Token`, `${zahlKurz(z.tokens)} tokens`),
+      zeitraumName(z.key, c.window_days),
+      sp(`${zahlKurz(z.tokens_in)} hinein · ${zahlKurz(z.tokens_out)} heraus`,
+         `${zahlKurz(z.tokens_in)} in · ${zahlKurz(z.tokens_out)} out`)));
   }
-  detail.textContent = data.stats?.detail || "";
+  if (!c) detail.textContent = sp("Noch nichts gezählt.", "Nothing counted yet.");
+  if (!$("#usage-chart").hidden) nutzungGrafik();
 }
 
 
@@ -7853,7 +8058,8 @@ $("#limit-banner-open").addEventListener("click", async () => {
   $("#btn-settings").click();
 
   setTimeout(() => {
-    const chip = document.querySelector('#secnav button[data-section="sec-nutzung"]');
+    // 17.2.1: Das Limit in Prozent steht unter Konto (Nutzung zeigt nur noch Token).
+    const chip = document.querySelector('#secnav button[data-section="sec-konto"]');
     if (chip) chip.click();
   }, 350);
 });

@@ -444,17 +444,22 @@ def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
 
     pg.click('#secnav button:has-text("Nutzung")')
     pg.wait_for_timeout(700)
-    grenzen = pg.inner_text("#limits")
-    log.pruefe("Aktuelle Sitzung" in grenzen and "Diese Woche" in grenzen
-               and "% genutzt" in grenzen,
-               f"Nutzung: zwei Balken in Prozent ({grenzen.splitlines()[:1]})")
-    log.pruefe(pg.locator('#limits [role="progressbar"]').count() == 2,
-               "beide als Fortschrittsbalken lesbar (für Screenreader)")
+    # 17.2.1: Nutzung zeigt nur Token -- drei Kacheln, darunter "Statistik anzeigen".
+    kacheln = pg.inner_text("#zaehler")
+    log.pruefe(all(w in kacheln for w in ("Heute", "Letzte 7 Tage", "Insgesamt")),
+               f"Nutzung: Heute, 7 Tage, Insgesamt ({kacheln.splitlines()[:2]})")
+    log.pruefe(pg.locator("#limits").count() == 0, "keine Limit-Balken mehr in der Nutzung")
+    pg.click("#usage-chart-btn")
+    pg.wait_for_selector("#usage-chart:not([hidden])", timeout=5_000)
+    grafik = pg.inner_text("#usage-chart")
+    log.pruefe("Modellaufrufe" in grafik and "Werkzeug-Aufrufe" in grafik
+               and pg.locator("#usage-chart .chart-day").count() == 7,
+               "Statistik: Modelle, Werkzeuge und sieben Tage")
+    log.pruefe(pg.get_attribute("#usage-chart-btn", "aria-expanded") == "true",
+               "der Knopf sagt, dass die Statistik offen ist")
     log.pruefe("%" in pg.inner_text("#account-tokens")
                and "Token" not in pg.inner_text("#account-tokens"),
                f"im Konto steht Prozent: {pg.inner_text('#account-tokens')!r}")
-    log.pruefe(not pg.inner_text("#zaehler").strip(),
-               "Tokenzahlen sieht ein normales Konto nicht")
 
 
     log.pruefe(pg.locator("#pro-system").count() == 0, "es gibt keine Auslastung mehr")

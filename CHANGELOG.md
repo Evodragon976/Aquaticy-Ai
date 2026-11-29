@@ -3,6 +3,33 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 17.2.1:** Nutzung in Token mit Statistik, das Modell für die Agenten in jedem Modus
+und ein einfacherer Gastzugang. Dazu stabilere Werkzeuge.
+
+- **Nutzung:** Unter Einstellungen → Nutzung stehen nur noch deine Token: heute, die letzten
+  7 Tage und insgesamt, jeweils mit „hinein“ und „heraus“. Das sehen jetzt alle Konten, auch
+  Normal und Pro (vorher nur Konten ohne Limit). Die Limit-Balken stehen dort nicht mehr. Dein
+  Limit in Prozent siehst du weiter unter Konto und im Hinweis oben im Chat.
+- **Statistik anzeigen:** Ein Knopf unter den Token zeigt eine Grafik. Du siehst, welches Modell
+  du am meisten nutzt, wie viele Werkzeug-Aufrufe es gab (Websuche, Seiten lesen, Rechnen …) und
+  deine Token der letzten 7 Tage. Gezählt wird nur der Name des Werkzeugs, nie was es bekommt.
+- **Modell für die Agenten:** Steht jetzt direkt im Modell-Menü unten im Chat und gilt in jedem
+  Modus (Normal, Pro, Code). Vorher stand die Wahl nur unter „Modelle und Verbindungen“ und
+  zeigte nur lokale Modelle. Mit Cloud-Schlüsseln (etwa Mistral oder NVIDIA NIM) gab es dort nur
+  „Automatisch“. Jetzt stehen alle Modelle zur Wahl, die dein Konto erreicht. Ein Modell, das
+  dein Konto nicht nutzen darf, lehnt der Server schon beim Speichern ab.
+- **Ohne Anmeldung fortfahren:** Der Knopf steht links neben „Konto erstellen“ bzw. „Anmelden“.
+  Er hat kein eigenes Häkchen mehr: Es gilt die Zustimmung oben im Formular. Fehlt sie, zeigt
+  Aquaticy sie an.
+- **Antwort bricht nicht mehr ab:** Lieferte ein Modell ein halbes Unicode-Zeichen (etwa ein
+  Emoji, das auf zwei Stücke verteilt ankommt), riss die Verbindung zur Seite ab. Danach kam
+  nichts mehr an. Jetzt steht an der Stelle „�“, und die Antwort läuft weiter.
+- **Stabilere Werkzeuge:** Gefunden, indem jedes Werkzeug mit kaputten Angaben aufgerufen wurde:
+  - „Notiz vergessen“ mit einer riesigen Nummer brach ab, statt „gibt es nicht“ zu sagen.
+  - Eine sehr lange Suchanfrage (100 000 Zeichen) brach die Suche ab. Jetzt wird sie gekürzt.
+  - Rief man ein Werkzeug direkt mit halben Unicode-Zeichen auf, brachen Rechner, Suche, Seiten
+    lesen und Orte ab. Über den Chat kam das nicht vor. Jetzt schützt sich jedes Werkzeug selbst.
+
 **Neu in 17.1.1:** Nur Fehler behoben. Jeder Fehler ist nachgestellt und hat einen Test.
 
 - **Schreiben auf Vercel:** Als Gast kam oft „Diesen Chat gibt es nicht mehr.“ oder „Der Chat ließ
