@@ -255,11 +255,17 @@ def agent_model_choices(models: list[dict[str, Any]], settings: Any) -> list[dic
     Modelle). Verknuepfte Konten, Aquaticy Standard (kann keine Werkzeuge) und Cloud-Fassungen
     von Ollama stehen nicht zur Wahl. Was ``model_access`` dem Konto nicht erlaubt, fehlt auch.
     """
+    from aquaticy.config import STANDARD_MODEL_ID
+
     erlaubt = getattr(settings, "model_access", None)
     wahl: list[dict[str, str]] = []
     for model in models:
         kennung = str(model.get("id") or "")
         if not kennung or "/" not in kennung or re.search(r"[:-]cloud$", kennung, re.I):
+            continue
+        # available_models haengt das Hauptmodell an -- ist das Aquaticy Standard (etwa fuer
+        # Gaeste auf Vercel), stand es sonst zur Wahl. Es kann keine Werkzeuge.
+        if kennung == STANDARD_MODEL_ID or kennung.startswith("hosted_vllm/aquaticy-"):
             continue
         if erlaubt is not None:
             try:

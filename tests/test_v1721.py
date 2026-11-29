@@ -143,6 +143,18 @@ def test_the_agent_model_list_offers_cloud_models(
         assert json.loads(client("GET", f"/api/models?mode={modus}")[1])["agent_models"]
 
 
+def test_aquaticy_standard_is_no_agent_model(
+    client, session: web.ChatSession, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    """Live auf Vercel gefunden: Ist Aquaticy Standard das Hauptmodell (Gaeste), haengt
+    available_models es an -- und es stand in der Agenten-Liste. Es kann keine Werkzeuge."""
+    monkeypatch.setattr("aquaticy.local_model.installed_models", lambda base: [])
+    session._settings.model = "aquaticy/standard"
+    daten = json.loads(client("GET", "/api/models?mode=normal")[1])
+    assert "aquaticy/standard" in [m["id"] for m in daten["models"]]
+    assert "aquaticy/standard" not in [m["id"] for m in daten["agent_models"]]
+
+
 def test_the_agent_model_list_respects_model_access(
     client, session: web.ChatSession, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
