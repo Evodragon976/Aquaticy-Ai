@@ -42,9 +42,7 @@ SCHEMAS: tuple[dict[str, Any], ...] = (
            "query"),
     schema("secure_read_advisory", "Liest eine oeffentliche URL aus secure_advisories.", "url"),
 )
-DEFENSE_SCHEMAS: tuple[dict[str, Any], ...] = ()
 LOCAL = frozenset({"secure_knowledge"})
-DEFENSE: frozenset[str] = frozenset()
 ALLOWED = LOCAL | {"secure_advisories", "secure_read_advisory", "ask_user", "calculate",
                    # 15.3.4: das Gedaechtnis gilt auch hier (nur wenn eingeschaltet)
                    "recall_memory", "save_memory", "forget_memory"}

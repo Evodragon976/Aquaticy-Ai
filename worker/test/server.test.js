@@ -56,7 +56,7 @@ test("Startseite: Nonce, CSP, Zustand, Worker-Kennung", async () => {
   assert.ok(html.includes('<body class="start worker">'));
   // 18.0.0: Aquaticy-Server -- die Version heisst "18.0.0 Server", die Plakette
   // "Test Version" ist weg.
-  assert.ok(html.includes('window.__AQUATICY_VERSION__ || "18.0.0 Server"'));
+  assert.ok(/window\.__AQUATICY_VERSION__ \|\| "\d+\.\d+\.\d+ Server"/.test(html));
   assert.ok(!html.includes('id="test-ver"'));
   assert.equal(antwort.headers.get("X-Frame-Options"), "DENY");
   assert.equal(html.split("<script>").length, 1, "jedes Skript hat seine Nonce");

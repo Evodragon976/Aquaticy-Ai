@@ -345,7 +345,6 @@ suchen, was dort schon steht.
 """
 
 
-
 CODE_AGENTS_PROMPT = """
 
 Deine Helfer im Code-Modus (18.0.0). Es stehen %(agents)d Helfer bereit -- nicht nur fuer \
@@ -524,31 +523,10 @@ SMALLTALK_EN = {"danke": "You're welcome!", "abschied": "Goodbye! See you soon."
                 "morgen": "Good morning! How can I help you?"}
 
 
-def standard_chat_reply(question: str, *, frage_offen: bool = False) -> str:
-    """Eine kurze Antwort auf eindeutige Alltagsnachrichten -- ganz ohne Modell.
-
-    Die Antworten stehen in `aquaticy.smalltalk`: viele je Art, zufaellig
-    gewaehlt. Die Muster gelten nur fuer die vollstaendige Nachricht; ein
-    angehaengtes echtes Anliegen wird weiterhin normal beantwortet. Mit
-    *frage_offen* (Aquaticy hat zuletzt selbst gefragt) bleibt ein "ok" eine
-    Antwort im Gespraech und geht an das Modell.
-    """
-    from aquaticy import smalltalk
-
-    return smalltalk.antwort(question, frage_offen=frage_offen)
-
-
 STANDARD_TYPING_SECONDS = 0.018
 
 
 STRONG_LOOKUP_WAIT = 8.0
-
-TRIAGE_PROMPT = (
-    "Entscheide, ob die folgende Nutzernachricht eine Web-Recherche braucht oder nur "
-    "normale Konversation ist (Gruss, Dank, Meinung, Frage an dich selbst, Kommentar "
-    "zum Gespraech). Nachfragen zu einer laufenden Recherche zaehlen als Recherche. "
-    "Antworte mit GENAU einem Wort: RECHERCHE oder CHAT.\n\nNachricht: %s"
-)
 
 
 MEMORY_PROMPT = """\
@@ -753,9 +731,6 @@ def wanted_detail(question: str) -> str:
         if muster.search(text):
             return angabe
     return ""
-
-
-FALLBACK_VISUAL_TRIES = 3
 
 
 ANSWER_URL_RE = re.compile(r"https?://[^\s<>\]\)\"'`]{6,}")
@@ -4455,4 +4430,3 @@ def _parse_spec_json(raw: str) -> dict[str, str]:
     }
 
 
-SpecExtractorType = Callable[[str, str], dict[str, str]]

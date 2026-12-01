@@ -59,9 +59,6 @@ if TYPE_CHECKING:
 RULES_VERSION = "2026-11-02"
 
 
-SETTING_KEY = "AQUATICY_LEGAL_GUARD"
-
-
 UNAVAILABLE = "Rechtsprüfung nicht erreichbar"
 
 

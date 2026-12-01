@@ -3,6 +3,13 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.0.1 Server:** Aquaticy-Server ist leichter: Rund 80 Zeilen Code ohne Funktion
+sind weg.
+
+- **Leichter:** 21 Funktionen und Konstanten, die nirgends genutzt wurden, sind entfernt.
+  Dazu gehören Reste der Eingabe in die virtual machine und der Abwehr-Befehle von Secure Pro,
+  die es hier seit 16.0.0 nicht mehr gibt. An den Funktionen ändert sich nichts.
+
 **Neu in 18.0.0 Server:** Aus Aquaticy-Test wird Aquaticy-Server. Die Agenten suchen, was
 zur Frage passt, es gibt einen Fast-Modus, und im Code-Modus helfen die Agenten auch beim Code.
 

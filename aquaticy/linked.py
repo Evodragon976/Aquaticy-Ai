@@ -54,7 +54,6 @@ PROVIDERS: dict[str, dict[str, str]] = {
                    "prefix": "nvidia_nim/",
                    "get_key": "https://build.nvidia.com/settings/api-keys", "form": "nvapi-…"},
 }
-KEY_NAMES = frozenset(p["key"] for p in PROVIDERS.values())
 
 
 # 16.0.0 (Aquaticy-Test): keine Knoepfe "Mit Google/Apple/Microsoft" mehr beim Schluessel --

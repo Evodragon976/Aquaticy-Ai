@@ -2881,10 +2881,6 @@ def bmi(text: str, englisch: bool = False) -> str:
             "nur ein grober Wert: Muskeln, Alter und Körperbau zählt er nicht mit.")
 
 
-TRINKGELD = re.compile(rf"(?:{ZAHL}\s*%\s*)?trinkgeld.*?{ZAHL}\s*(?:€|eur|euro)?|"
-                       rf"{ZAHL}\s*(?:€|eur|euro)?.*?trinkgeld(?:.*?{ZAHL}\s*%)?")
-
-
 def trinkgeld(text: str) -> str:
     kern = falten(text).replace("€", " € ")
     if "trinkgeld" not in kern:
@@ -3814,14 +3810,6 @@ _EN_ZEIT = re.compile(
     r"\b(?:forecast|weather|what\s+should\s+i\s+wear|what\s+to\s+wear|do\s+i\s+need|"
     r"an?\s+umbrella|will\s+it|is\s+it|how\s+(?:hot|cold|windy|warm)|be|rain|snow(?:ing)?)\b",
     re.IGNORECASE)
-WETTERCODES_EN = {0: "clear ☀️", 1: "mostly clear 🌤️", 2: "partly cloudy ⛅", 3: "overcast ☁️",
-                  45: "fog 🌫️", 48: "freezing fog 🌫️", 51: "light drizzle 🌦️", 53: "drizzle 🌦️",
-                  55: "heavy drizzle 🌧️", 61: "light rain 🌦️", 63: "rain 🌧️",
-                  65: "heavy rain 🌧️", 66: "freezing rain 🌧️", 67: "freezing rain 🌧️",
-                  71: "light snow 🌨️", 73: "snow 🌨️", 75: "heavy snow ❄️", 77: "snow grains 🌨️",
-                  80: "showers 🌦️", 81: "showers 🌧️", 82: "heavy showers ⛈️",
-                  85: "snow showers 🌨️", 86: "heavy snow showers ❄️", 95: "thunderstorm ⛈️",
-                  96: "thunderstorm with hail ⛈️", 99: "thunderstorm with hail ⛈️"}
 QUELLE_WETTER_EN = "\n\nSource: [Open-Meteo](https://open-meteo.com)"
 
 

@@ -2805,16 +2805,6 @@ def _json_int(wert: Any) -> int:
     return int(wert)
 
 
-INPUT_KEYS = frozenset({
-    "Return", "Tab", "BackSpace", "Escape", "Delete", "Up", "Down", "Left", "Right",
-    "Home", "End", "Page_Up", "Page_Down", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+l", "shift+Tab",
-    "F5",
-})
-
-
-MAX_INPUT_CHARS = 1000
-
-
 def _prune_uploads(folder: Path) -> None:
     """Laesst nur die juengsten Dateien liegen."""
     with contextlib.suppress(OSError):
@@ -5365,7 +5355,6 @@ class PublicHandler(Handler):
       Cloudflare. Cookies gehen deshalb nur mit "Secure" raus.
     """
 
-    public_entry = True
 
     def _client_ip(self) -> str:
         import ipaddress

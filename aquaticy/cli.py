@@ -1233,9 +1233,6 @@ def install_browser_command() -> None:
         raise typer.Exit(code=result.returncode)
 
 
-VM_INSTALL_NEIN = "vm-install-abgelehnt"
-
-
 def _ollama_beim_start(settings: Any) -> list[str]:
     """Beim Start von `aquaticy web`: was hat Ollama gerade? (11.3.0 Luna)
 
