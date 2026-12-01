@@ -42,9 +42,6 @@ LOCAL_EMAIL_DOMAIN = "konto.aquaticy.lokal"
 GAST_DOMAIN = "gast.invalid"
 #: So lange gilt ein Gast hoechstens. Danach loescht Aquaticy ihn, auch ohne neuen Aufruf.
 GAST_STUNDEN = 12
-#: So lange gilt eine Gastsitzung noch, wenn der Tab zugeht. Laedt die Seite nur neu, holt
-#: sie sich die volle Zeit gleich zurueck.
-GAST_PAUSE_SEKUNDEN = 120
 #: So viele Gaeste gibt es je Adresse gleichzeitig hoechstens.
 GAST_JE_ADRESSE = 3
 GAST_NAME_RESERVIERT = ("Namen mit „Gast-“ am Anfang sind für Gäste reserviert. "
@@ -965,32 +962,6 @@ class AuthStore:
                            "id": user_id, "password_hash": password_hash,
                            "password_salt": salt}), zaehler)
 
-    def guest_session_pause(self, token: str, *, weiter: bool = False) -> bool:
-        """17.0.0: Der Tab geht zu (oder laedt neu): Die Gastsitzung gilt nur noch kurz.
-
-        Args:
-            weiter: Die Seite ist wieder da. Dann gilt die Sitzung wieder bis GAST_STUNDEN nach
-                dem Anlegen des Gastes, nie laenger.
-
-        Returns: ob eine Gastsitzung geaendert wurde (nur Gaeste, nur gueltige Sitzungen).
-        """
-        if not token:
-            return False
-        jetzt = time.time()
-        with self._lock, self._connect() as conn:
-            row = conn.execute(
-                "SELECT sessions.token_hash, users.created_at FROM sessions "
-                "JOIN users ON users.id = sessions.user_id "
-                "WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.guest != ''",
-                (_secret_hash(token, self._pepper), jetzt)).fetchone()
-            if row is None:
-                return False
-            ende = float(row[1]) + GAST_STUNDEN * 3600
-            if not weiter:
-                ende = min(ende, jetzt + GAST_PAUSE_SEKUNDEN)
-            conn.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?",
-                         (ende, str(row[0])))
-        return True
 
     def expired_guests(self, vorrang_ip: str = "") -> list[str]:
         """17.0.0: Gaeste, die weg sollen: aelter als GAST_STUNDEN oder ohne gueltige Sitzung.

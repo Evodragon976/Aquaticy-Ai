@@ -456,9 +456,6 @@ def looks_like_image(data: bytes) -> bool:
     return bool(image_mime(data))
 
 
-TEXT_TYPES = {".txt", ".md", ".csv", ".json", ".log", ".yaml", ".yml"}
-
-
 KEEP_UPLOADS = 50
 
 
@@ -2366,16 +2363,6 @@ def previous_user_message(session: Any) -> str:
             if inhalt:
                 return inhalt[:2000]
     return ""
-
-
-def job_abuse(account: Any, job: Any, payload: dict[str, Any]) -> None:
-    """Missbrauch in einem Auftrag -> Ai-guard, wie im Chat (9.5.26)."""
-    if AIGUARD is None or account is None:
-        return
-    AIGUARD.record_incident(
-        str(account.id), str(payload.get("art") or ""), payload.get("schwere") or 0,
-        chat=f"auftrag:{getattr(job, 'id', '')}", detail=str(payload.get("art") or ""),
-        enforce=not getattr(account, "ultra", False), text=str(getattr(job, "question", "")))
 
 
 def coworker_abuse(account: Any, kollege: Any, payload: dict[str, Any]) -> None:

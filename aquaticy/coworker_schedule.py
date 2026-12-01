@@ -74,14 +74,6 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 """
 
-MIGRATIONS = {
-    "kind": "TEXT NOT NULL DEFAULT 'research'",
-    "source_url": "TEXT NOT NULL DEFAULT ''",
-    "image_id": "TEXT NOT NULL DEFAULT ''",
-
-    "image_note": "TEXT NOT NULL DEFAULT ''",
-}
-
 
 KINDS = ("research", "visual", "price", "image")
 

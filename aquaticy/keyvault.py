@@ -66,7 +66,6 @@ SLOT_BY_NAME: dict[str, Slot] = {slot.name: slot for slot in SLOTS}
 
 INTERNAL_SECRETS = frozenset({"AQUATICY_GITHUB_TOKEN", "HA_TOKEN", "HA_TOKEN_URL",
                               "GOOGLE_CLIENT_SECRET"})
-MODEL_KEY_NAMES = frozenset(s.name for s in SLOTS if s.art == "modell")
 SEARCH_KEY_NAMES = frozenset(s.name for s in SLOTS if s.art == "suche")
 
 

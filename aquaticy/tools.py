@@ -26,7 +26,6 @@ from typing import Any
 from aquaticy import metering
 from aquaticy.cache import Cache, cache_key
 from aquaticy.config import Settings
-from aquaticy.extract import extract_product, has_spec_heading
 from aquaticy.fetch import Fetcher, load_rules
 from aquaticy.guardrails import SENSITIVE_TOOLS, Guard, event_payload, tool_refusal
 from aquaticy.jsonutil import ohne_surrogate
@@ -4238,8 +4237,9 @@ class Toolbox:
             if aktion == "comment":
                 if not text.strip():
                     return {"error": "comment braucht einen Text (body)."}
-                vorschau = text if len(text) <= 600 else text[:600] + " …"
-                nein = self._confirm(f"In {repo} zu #{nummer} kommentieren?\n{vorschau}")
+                # 18.0.1: der ganze Text -- vorher sah man nur die ersten 600 Zeichen, gepostet
+                # wurden bis zu 20.000. Bestaetigt wird, was wirklich bei GitHub landet.
+                nein = self._confirm(f"In {repo} zu #{nummer} kommentieren?\n{text}")
                 if nein:
                     return {"error": nein}
                 if not gleich_geblieben():
@@ -4431,7 +4431,7 @@ class Toolbox:
                    if any(c["path"].startswith(".github/workflows/") for c in aenderungen)
                    else "")
         return (f"In {repo} auf {'den neuen ' if neu else ''}Branch {branch} committen und "
-                f"pushen ({len(aenderungen)} Dateien)?\nNachricht: {nachricht[:300]}\n"
+                f"pushen ({len(aenderungen)} Dateien)?\nNachricht: {nachricht}\n"
                 + "\n".join(zeilen) + warnung)
 
     def lan_scan(self, subnet: str = "", thorough: bool = False) -> dict[str, Any]:
@@ -4753,10 +4753,3 @@ class Toolbox:
         return {"results": self.subagent_runner(clean)}
 
 
-def looks_like_product_page(html: str, url: str) -> bool:
-    """Kleine Hilfe fuer Tests und den LLM-Fallback."""
-    from selectolax.parser import HTMLParser
-
-    if extract_product(html, url) is not None:
-        return True
-    return has_spec_heading(HTMLParser(html))

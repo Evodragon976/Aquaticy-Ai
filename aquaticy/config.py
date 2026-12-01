@@ -423,7 +423,6 @@ class Settings:
 
     subagents_auto: bool = True
 
-    triage_timeout: float = 5.0
 
     planner_timeout: float = 20.0
 
@@ -900,7 +899,6 @@ def get_settings() -> Settings:
         keep_full_results=_env_int("AQUATICY_KEEP_FULL_RESULTS", 4),
         max_subagents=_env_int("AQUATICY_MAX_SUBAGENTS", 12),
         subagents_auto=_env_bool("AQUATICY_SUBAGENTS_AUTO", True),
-        triage_timeout=float(_env_int("AQUATICY_TRIAGE_TIMEOUT", 5)),
         planner_timeout=float(_env_int("AQUATICY_PLANNER_TIMEOUT", 20)),
         context_tokens=_env_int("AQUATICY_CONTEXT_TOKENS", 16384),
         subagent_model=_env_str("AQUATICY_SUBAGENT_MODEL"),

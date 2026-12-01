@@ -97,8 +97,6 @@ VISION_MODELS: tuple[LocalModel, ...] = (
     LocalModel("moondream", 1.7, 3, "Winzig, für schwache Rechner", tools=False, vision=True),
 )
 
-DEFAULT_VISION_MODEL = VISION_MODELS[0]
-
 
 SUBAGENT_MODELS: tuple[LocalModel, ...] = (
     LocalModel("qwen3:1.7b", 1.4, 3, "Klein und flink, ruft zuverlässig Werkzeuge auf"),
@@ -107,8 +105,6 @@ SUBAGENT_MODELS: tuple[LocalModel, ...] = (
     LocalModel("qwen3:4b", 2.5, 5, "Merklich besser, wenn Platz ist"),
     LocalModel("qwen3:0.6b", 0.5, 2, "Winzig – nur für sehr enge Teilfragen"),
 )
-
-DEFAULT_SUBAGENT_MODEL = SUBAGENT_MODELS[0]
 
 
 class LocalModelError(RuntimeError):
@@ -1146,9 +1142,3 @@ def env_values(model: LocalModel | str, base_url: str = DEFAULT_OLLAMA_URL) -> d
     }
 
 
-def as_json(model: LocalModel) -> str:
-    """Fuer Logs und Tests."""
-    return json.dumps(
-        {"name": model.name, "id": model.model_id, "size_gb": model.size_gb},
-        ensure_ascii=False,
-    )

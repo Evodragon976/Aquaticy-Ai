@@ -12,15 +12,16 @@ from typer.testing import CliRunner
 import aquaticy
 from aquaticy import cli, config, web
 from aquaticy.auth import AuthStore
+from tests.test_version import NUMMER
 
 ROOT = Path(__file__).resolve().parent.parent
 SEITE = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
 
 
 def test_the_version_never_says_server() -> None:
-    assert aquaticy.VERSION_LABEL == "18.0.0"
+    assert aquaticy.VERSION_LABEL == NUMMER
     assert "Server" not in aquaticy.VERSION_LABEL and aquaticy.__codename__ == ""
-    assert 'window.__AQUATICY_VERSION__ || "18.0.0"' in SEITE
+    assert f'window.__AQUATICY_VERSION__ || "{NUMMER}"' in SEITE
 
 
 def test_there_is_no_accounts_setting_any_more(monkeypatch: pytest.MonkeyPatch) -> None:

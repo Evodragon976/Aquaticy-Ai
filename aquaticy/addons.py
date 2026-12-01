@@ -347,9 +347,6 @@ RIGHTS: dict[str, tuple[Recht, ...]] = {
 MESSENGERS = ("whatsapp", "signal")
 
 
-OTHER_MESSENGERS = ("telegram",)
-
-
 RETIRED = ("telegram",)
 
 
@@ -1155,7 +1152,6 @@ def _github_headers(token: str) -> dict[str, str]:
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
-PATH_RE = re.compile(r"^[A-Za-z0-9 _.,@+()/-]{0,400}$")
 GITHUB_ACTIONS = ("ich", "repos", "repo", "issues", "issue", "pulls", "pull", "datei",
                   "commits", "commit", "vergleich", "suche", "baum", "branches", "review")
 MAX_GITHUB_TEXT = 20_000

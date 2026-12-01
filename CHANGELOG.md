@@ -3,6 +3,17 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.0.1:** Eine Sicherheitslücke beim GitHub-Add-on ist behoben, und Aquaticy ist
+leichter: Rund 280 Zeilen Code ohne Funktion sind weg.
+
+- **GitHub: Du bestätigst den ganzen Text.** Beim Kommentieren zeigte die Rückfrage nur die
+  ersten 600 Zeichen. Gepostet wurden aber bis zu 20.000. Was danach stand, sah niemand, bevor
+  es bei GitHub landete. Bei der Commit-Nachricht waren es 300 von bis zu 4.000 Zeichen. Jetzt
+  steht in der Rückfrage der ganze Text, so wie beim Pull Request schon vorher.
+- **Leichter:** 34 Funktionen, Konstanten und Einstellungen, die nirgends genutzt wurden, sind
+  entfernt. Dazu gehören Reste des Gastzugangs (die Pause der Gastsitzung) und die Einstellung
+  `AQUATICY_TRIAGE_TIMEOUT`, die nichts bewirkte. An den Funktionen ändert sich nichts.
+
 **Neu in 18.0.0:** Aquaticy-Ai hat genau ein Konto. Die Agenten suchen, was zur Frage passt,
 es gibt einen Fast-Modus, und im Code-Modus helfen die Agenten auch beim Code.
 

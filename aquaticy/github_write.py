@@ -26,7 +26,6 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_BYTES = 20 * 1024 * 1024
 MAX_TARBALL = 20 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
-MAX_TEXT = 60_000
 WORKFLOWS = ".github/workflows/"
 ACTIONS = ("checkout", "branch", "commit", "push", "pull_request", "comment")
 _BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,200}")
@@ -317,12 +316,6 @@ def download_tarball(client: httpx.Client, headers: dict[str, str], repo: str,
             current_headers = (headers if target.netloc == "api.github.com" else
                                {"User-Agent": headers.get("User-Agent", "aquaticy")})
     raise WriteError("GitHub leitet zu oft weiter.")
-
-
-def _begrenzt(daten: bytes) -> bytes:
-    if len(daten) > MAX_TARBALL:
-        raise WriteError("Das Repo ist größer als 20 MB. Das geht nicht in die VM.")
-    return daten
 
 
 # -- In der VM: auspacken und Aenderungen finden ------------------------------------------------

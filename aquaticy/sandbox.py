@@ -654,19 +654,6 @@ def remove_addon_volume(runtime: Runtime, volume: str) -> bool:
     return "no such volume" in weg.stderr.lower()
 
 
-def addon_volumes(runtime: Runtime, prefix: str) -> list[str]:
-    """Welche Add-on-Datentraeger es fuer ein Konto gibt."""
-    gefunden = _runs(
-        runtime.binary, "volume", "ls", "--quiet", "--filter", f"label={ADDON_LABEL}",
-        timeout=30,
-    )
-    return [
-        zeile.strip()
-        for zeile in gefunden.stdout.splitlines()
-        if zeile.strip().startswith(prefix) and ADDON_VOLUME_RE.fullmatch(zeile.strip())
-    ]
-
-
 class Sandbox:
     """Eine virtual machine: startet auf Bedarf, raeumt sich selbst weg."""
 
@@ -716,13 +703,9 @@ class Sandbox:
         self._volume = ""
         self._lock = threading.RLock()
         self._timer: threading.Timer | None = None
-        self._quota_warned = False
-
         self._over_quota = False
 
         self._quota_ok = True
-
-        self._last_quota_check = 0.0
 
         self.last_used = 0.0
 
@@ -771,7 +754,6 @@ class Sandbox:
             token = uuid.uuid4().hex[:12]
             self._name = f"aquaticy-werkstatt-{token}"
             self._volume = f"aquaticy-werkstatt-{token}"
-            self._quota_warned = False
             self._emit(
                 "vm_start", runtime=runtime.label, image=self.image, user_mode=self.user_mode,
                 internet=self.internet,
@@ -1200,14 +1182,11 @@ class Sandbox:
         """
         if self._quota_ok:
             return
-        self._last_quota_check = time.monotonic()
         voll = self.usage_gb()
         if voll <= self.disk_gb:
             self._over_quota = False
-            self._quota_warned = False
             return
         self._over_quota = True
-        self._quota_warned = True
         result.stderr = (
             f"[virtual machine] {voll} GB belegt, erlaubt sind {self.disk_gb} GB. Der Befehl wurde "
             "abgebrochen bzw. ist gesperrt, bis aufgeräumt ist (rm, einzeln).\n" + result.stderr

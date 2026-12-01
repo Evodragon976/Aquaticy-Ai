@@ -426,4 +426,3 @@ def public(stand: dict[str, Any]) -> dict[str, Any]:
     return {key: wert for key, wert in stand.items() if not key.startswith("_")}
 
 
-UNLIMITED: dict[str, Any] = {"limited": False}
