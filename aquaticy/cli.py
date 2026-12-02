@@ -1397,7 +1397,7 @@ def _pick_local_model(
     console.print(table)
     default_index = str(list(models).index(recommended) + 1)
     answer = typer.prompt("  Auswahl (oder eigener Ollama-Name)", default=default_index).strip()
-    if answer.isdigit() and 1 <= int(answer) <= len(models):
+    if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(models):
         return models[int(answer) - 1].name
     return answer
 
@@ -1766,6 +1766,7 @@ HELP_TEXT = """\
   aquaticy export               Recherchen exportieren
   aquaticy stop                 laufende Aquaticy-Server beenden (auch im Hintergrund)
   aquaticy voice                lokale Sprachnachrichten einrichten; --disable schaltet sie aus
+  aquaticy update               neue Fassung suchen und nach deinem Ja installieren
 """
 
 
@@ -2058,7 +2059,7 @@ def _resolve_image(path: Path) -> Path | None:
             table.add_row(str(index), image.name, when)
         console.print(table)
         answer = typer.prompt("  Welches Bild?", default="1").strip()
-        if not answer.isdigit() or not 1 <= int(answer) <= len(images[:15]):
+        if not (answer.isascii() and answer.isdigit()) or not 1 <= int(answer) <= len(images[:15]):
             console.print("[yellow]Keine gültige Auswahl.[/yellow]")
             return None
         return images[int(answer) - 1]
@@ -2263,7 +2264,7 @@ def _console_ask(question: str, options: list[str]) -> str:
     except (EOFError, KeyboardInterrupt):
         console.print("  [dim]übersprungen[/dim]")
         return ""
-    if options and answer.isdigit() and 1 <= int(answer) <= len(options):
+    if options and answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(options):
         return options[int(answer) - 1]
     return answer
 
@@ -2328,6 +2329,35 @@ def export_command(
     console.print(f"[green]Gespeichert:[/green] {path}")
 
 
+def _update_abgebrochen() -> None:
+    """18.2.2: Brach die Installation ab, kann sie unvollstaendig sein -- das sagen wir."""
+    console.print("[yellow]Das Update brach beim Installieren ab.[/yellow] Aquaticy startet mit "
+                  "dem, was jetzt installiert ist. Läuft etwas nicht, starte das Update noch "
+                  "einmal: [bold]aquaticy update[/bold]")
+
+
+@app.command("update")
+def update_command(
+    yes: bool = typer.Option(False, "--yes", "-y", help="Ohne Rückfrage installieren."),
+) -> None:
+    """Sucht nach einer neuen Fassung und installiert sie nach deinem Ja (18.2.2)."""
+    from aquaticy import startup
+
+    if startup.abgeschaltet():
+        console.print("Updates sind aus (AQUATICY_AUTO_UPDATE=0).")
+        raise typer.Exit(1)
+    try:
+        neu = startup.update_at_start(console, frage=(lambda text: True) if yes else None)
+    except startup.InstallAbgebrochen:
+        _update_abgebrochen()
+        raise typer.Exit(1) from None
+    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
+        console.print("Update nicht möglich. Die vorhandene Version bleibt.")
+        raise typer.Exit(1) from None
+    if neu:
+        console.print("[green]Installiert.[/green] Starte Aquaticy neu, damit es gilt.")
+
+
 def _command_names() -> set[str]:
     """Die Namen aller Unterbefehle – direkt bei Typer erfragt.
 
@@ -2384,10 +2414,13 @@ def main() -> None:
     if (not argv or argv[0] in {"web", "chat"} or argv[0] not in COMMANDS) and (
             not any(arg in {"--help", "-h"} for arg in argv)
             and os.environ.pop("AQUATICY_UPDATED", "") != "1"):
-        from aquaticy.startup import update_at_start
+        from aquaticy.startup import InstallAbgebrochen, update_at_start
 
         try:
             updated = update_at_start(console)
+        except InstallAbgebrochen:
+            _update_abgebrochen()
+            updated = False
         except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
             console.print("Update nicht möglich. Aquaticy startet mit der vorhandenen Version.")
             updated = False

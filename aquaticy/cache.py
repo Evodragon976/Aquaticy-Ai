@@ -787,6 +787,10 @@ class Cache:
         ]
 
     def delete_note(self, note_id: int) -> bool:
+        # 18.2.2: Groesser als SQLite zaehlt -- vorher OverflowError statt "gibt es nicht"
+        # (aquaticy notes --delete 99999999999999999999, /notes delete ...).
+        if not 0 < note_id < 2**63:
+            return False
         with self._connect() as conn, closing(conn.cursor()) as cur:
             cur.execute("DELETE FROM notes WHERE id = ?", (note_id,))
             return cur.rowcount > 0

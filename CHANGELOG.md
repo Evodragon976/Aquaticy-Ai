@@ -3,6 +3,34 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.2.2 Server:** Gemeldete Sicherheitslücken sind geschlossen: Updates und
+Anfragegrenzen. Dazu sind 18 weitere Fehler gefunden und behoben.
+
+- **Updates nur nach deinem Ja:** Vorher installierte Aquaticy jede neue Fassung beim Start
+  sofort, ohne Rückfrage.
+  - Im Terminal kommt jetzt eine Frage (Standard: nein). Ohne Terminal steht nur ein Hinweis
+    da. Installieren geht dann mit `aquaticy update`.
+  - `AQUATICY_AUTO_UPDATE=0` schaltet die Prüfung ganz ab.
+  - Signierte Updates sind vorbereitet (`aquaticy/update_signers`). Ohne Eintrag ist diese
+    Prüfung aus.
+  - Nur Aquaticy selbst wird neu installiert. Bricht die Installation ab, sagt Aquaticy das.
+  - Git fragte bei jedem Start im Terminal nach einem Benutzernamen, wenn es die Update-Quelle
+    nicht fand (Aquaticy-Server gibt es auf GitHub noch nicht). Jetzt fragt Git nie.
+- **Anfragegrenzen:** IPv6 zählt jetzt je /64-Netz. Eine volle Liste sperrt niemanden mehr
+  aus. Die Sperre nach zehn falschen Passwörtern greift immer. Nur wenige Anmeldungen rechnen
+  gleichzeitig ihr Passwort (je 64 MiB).
+- **Weitere Fehler (gefunden und behoben):**
+  - Aquaticy Standard: „2 / 3 als Bruch“, negative Zahlen in binär und hex, der wievielte
+    Tag des Jahres, „10 % von 10 % von 1000“, „nächsten Montag“ und „letzten Sonntag“ (auch
+    auf Englisch), Tage bis Weihnachten oder Ostern in einem bestimmten Jahr, Temperaturen
+    unter dem absoluten Nullpunkt, „1 Yard in Meter“ auf Englisch, „Wie viele Tage hat ein
+    Jahr?“.
+  - Gedächtnis: „Ich heiße dich willkommen“ wurde zum Namen „Dich“. „Ich wohne in einem
+    Haus“ wurde zum Wohnort, „aus dem Staunen nicht heraus“ zur Herkunft.
+  - Terminal: `aquaticy notes --delete` mit einer riesigen Zahl und Zahlen wie „²“ brachen
+    mit einer Fehlermeldung von Python ab.
+  - Englische Oberfläche: Die leere Chatsuche blieb deutsch.
+
 **Neu in 18.1.2 Server:** Im Fast-Modus ist nur noch der Blitz gelb. Dazu ist jede Funktion geprüft,
 und was nicht ging, ist behoben.
 

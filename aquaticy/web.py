@@ -40,7 +40,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from aquaticy import INTERNAL, VERSION_LABEL, __version__, botguard, webview
 from aquaticy import zeit as deutsche_zeit
-from aquaticy.auth import Account, AuthStore, RateLimiter, pro_code_for
+from aquaticy.auth import Account, AuthStore, KdfBusy, RateLimiter, pro_code_for
 from aquaticy.cache import CHAT_KINDS, Cache, chat_kind_of
 from aquaticy.config import (
     DEFAULT_ENV_PATH,
@@ -613,7 +613,9 @@ GAST_NUR_KONTO = "Als Gast geht das nicht. Melde dich an oder leg ein Konto an."
 GAST_ZUSTIMMUNG = "Stimm zuerst der Datenschutzerklärung und den Nutzungsbedingungen zu."
 
 
-LOGIN_FAILS = RateLimiter(attempts=10, window_seconds=15 * 60)
+# 18.2.2: keep_full -- eine Sperre nach 10 falschen Passwoertern laesst sich nicht durch
+# Fluten mit erfundenen Konten verdraengen (vorher griff sie bei voller Liste gar nicht).
+LOGIN_FAILS = RateLimiter(attempts=10, window_seconds=15 * 60, keep_full=True)
 
 
 BOT_FAILS = botguard.Failures()
@@ -1843,7 +1845,8 @@ class ChatSession:
             return f"{cache.clear_notes()} Notizen gelöscht. Der Merkzettel ist leer."
         if wort in ("delete", "del", "löschen", "loeschen", "weg"):
             nummer = rest.strip().lstrip("#")
-            if not nummer.isdigit():
+            # 18.2.2: isascii -- "²" oder "٣" gelten als Ziffer, int() wirft dort ValueError.
+            if not (nummer.isascii() and nummer.isdigit()):
                 return ("Welche Notiz? Zum Beispiel `/notes delete 3` – die Nummer steht "
                         "bei `/notes`.")
             return (f"Notiz {nummer} gelöscht." if cache.delete_note(int(nummer))
@@ -3182,6 +3185,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.responded:
                 with contextlib.suppress(OSError):
                     self._json({"error": str(exc)}, 400)
+        except KdfBusy as exc:
+            # 18.2.2: Zu viele Anmeldungen rechnen gerade ihr Passwort -- 503 statt 500.
+            if not self.responded:
+                with contextlib.suppress(OSError):
+                    self._json({"error": str(exc)}, 503)
         except Exception as exc:
             print(f"  [Fehler] {self.command}: {type(exc).__name__}")
             if not self.responded:

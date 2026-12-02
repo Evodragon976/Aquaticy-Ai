@@ -2201,7 +2201,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.2 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.2.2 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -6157,7 +6157,9 @@ function drawRecents(){
   if (chatQuery && !chats.length){
     const leer = document.createElement("div");
     leer.className = "recents-leer";
-    leer.textContent = `Nichts gefunden zu „${chatQuery}".`;
+    // 18.2.2: sp() -- .recents-leer wird nicht uebersetzt (der Suchbegriff bleibt, wie er ist).
+    leer.textContent = sp(`Nichts gefunden zu „${chatQuery}“.`,
+                          `Nothing found for “${chatQuery}”.`);
     box.appendChild(leer);
     drawnChats = "leer:" + chatQuery;
     return;

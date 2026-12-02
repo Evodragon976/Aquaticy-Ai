@@ -1,0 +1,5 @@
+# 18.2.2: Erlaubte Schluessel fuer signierte Updates (Format von git "allowed signers").
+# Eine Zeile je Schluessel, z. B.:
+#   evodragon ssh-ed25519 AAAAC3Nza... evodragon
+# Steht hier ein Schluessel, installiert Aquaticy nur einen Stand, dessen letzter Commit
+# damit signiert ist (git commit -S mit gpg.format=ssh). Leer: Pruefung nicht aktiv.

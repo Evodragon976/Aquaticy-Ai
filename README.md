@@ -1,4 +1,4 @@
-# Aquaticy AI 18.1.2 Server
+# Aquaticy AI 18.2.2 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -113,7 +113,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
 cd Aquaticy-Server
 uv tool install --force --reinstall .
-aquaticy --version            # 18.1.2 Server
+aquaticy --version            # 18.2.2 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup

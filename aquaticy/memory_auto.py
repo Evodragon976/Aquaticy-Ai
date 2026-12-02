@@ -283,8 +283,21 @@ _MUSTER: list[tuple[str, re.Pattern[str]]] = [
                             r"[A-ZÄÖÜ][a-zäöüß]+)?)", re.IGNORECASE)),
 ]
 
+# 18.2.2: auch Pronomen -- "Ich heisse dich willkommen" merkte sich den Namen "Dich".
 _KEIN_NAME = re.compile(r"(?i)^(?:nicht|kein\w*|so|eigentlich|wirklich|auch|du|sie|er|es|"
-                        r"ein\w*|der|die|das|hier|da|gerade|jetzt|müde|fertig|ok|okay)$")
+                        r"ein\w*|der|die|das|hier|da|gerade|jetzt|müde|fertig|ok|okay|"
+                        r"dich|dir|euch|ihn|ihm|uns|mich|mir|alle|jeden|herzlich)$")
+#: 18.2.2: Kein Ort. "Ich wohne in einem Haus" ergab den Wohnort "einem Haus" -- und der galt
+#: dann als Standard-Ort fuers Wetter.
+_KEIN_ORT = re.compile(r"(?i)^(?:ein|eine|einem|einer|einen|a|an|the)\s|^(?:im\s+)?(?:\d+\.\s*|"
+                       r"ersten\s+|zweiten\s+|dritten\s+|vierten\s+|obersten\s+)?(?:stock|"
+                       r"erdgeschoss|keller|dachgeschoss|obergeschoss|wohnheim|haus)\b|^\d+$")
+#: 18.2.2: Redewendungen und Wege, keine Herkunft ("aus dem Staunen nicht heraus",
+#: "aus dem Urlaub", "aus dem Büro").
+_KEINE_HERKUNFT = re.compile(r"(?i)\b(?:nicht|nie|heraus|raus|zurück|zurueck)\b|^(?:dem|der|den)\s+"
+                             r"(?:staunen|lachen|takt|konzept|bett|urlaub|büro|buero|kino|schule|"
+                             r"arbeit|training|supermarkt|laden|keller|haus|wald|bad|krankenhaus)"
+                             r"\b")
 _KEIN_WERT = re.compile(r"(?i)^(?:es|das|dich|dir|euch|sie|ihn|ihr|it|you|that|this|"
                         r"nichts|alles|so|nicht)$")
 
@@ -330,8 +343,12 @@ def _fakt(slot: str, wert: str, art: str = "") -> Fact | None:
             return None
         return Fact("anrede", f"Möchte mit „{wert}“ angesprochen werden.")
     if slot == "wohnort":
+        if _KEIN_ORT.search(wert):
+            return None
         return Fact("wohnort", f"Wohnt in {wert}.")
     if slot == "herkunft":
+        if _KEINE_HERKUNFT.search(wert):
+            return None
         return Fact("herkunft", f"Kommt ursprünglich aus {wert}.")
     if slot == "beruf":
         return Fact("beruf", f"Arbeitet als {wert}.")

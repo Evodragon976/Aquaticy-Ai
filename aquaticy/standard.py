@@ -533,6 +533,13 @@ def prozente(text: str) -> str:
             return _englisch(f"{schoen(p)} % of {schoen(g)}{e_en} is "
                              f"**{schoen(g * p / 100)}{e_en}**.")
         if kern[treffer.end():].lstrip().startswith(("%", "prozent")):
+            # 18.2.2: "10 % von 10 % von 1000" -- vorher fiel "von 1000" weg ("sind 1 %").
+            weiter = re.match(r"\s*(?:%|prozent)\s+von\s+(-?\d[\d.]*(?:,\d+)?)\b",
+                              kern[treffer.end():])
+            if weiter:
+                basis = zahl(weiter.group(1))
+                return (f"{schoen(p)} % von {schoen(g)} % von {schoen(basis)} sind "
+                        f"**{schoen(basis * g / 100 * p / 100)}**.")
             # 16.4.5: "10 % von 10 %" ist 1 % -- vorher stand dort "sind 1".
             return f"{schoen(p)} % von {schoen(g)} % sind **{schoen(g * p / 100)} %**."
         # 17.1.1: mit Waehrung -- "15 % von 80 €" ergab vorher "sind 12" ohne Euro.
@@ -759,6 +766,10 @@ def einheiten(text: str) -> str:
         celsius = {"c": wert, "f": (wert - 32) * 5 / 9, "k": wert - 273.15}[TEMPERATUR[von]]
         ziel = {"c": celsius, "f": celsius * 9 / 5 + 32, "k": celsius + 273.15}[TEMPERATUR[nach]]
         zeichen = {"c": "°C", "f": "°F", "k": "K"}
+        if celsius < -273.15 - 1e-9:
+            # 18.2.2: "-300 °C in Kelvin" ergab vorher "-26,85 K" -- kaelter als 0 K geht nicht.
+            return (f"{schoen(wert)} {zeichen[TEMPERATUR[von]]} gibt es nicht: Das liegt unter "
+                    "dem absoluten Nullpunkt (-273,15 °C = 0 K = -459,67 °F).")
         return (f"{schoen(wert)} {zeichen[TEMPERATUR[von]]} {'ist' if wert == 1 else 'sind'} "
                 f"**{schoen(ziel)} {zeichen[TEMPERATUR[nach]]}**.")
     if von in EINHEITEN and nach in EINHEITEN and EINHEITEN[von][0] != EINHEITEN[nach][0]:
@@ -911,6 +922,9 @@ def in_einheit(text: str, kern: str, tage: int, heute: date | None = None) -> st
 def tage_text(tage: int, was: str, wann: str = "") -> str:
     wann = f" ({wann})" if wann else ""
     if tage == 0:
+        # 18.2.2: vorher "zum 02.12.2026 ist heute." -- klein und mit "zum" am Satzanfang.
+        if was.startswith("zum "):
+            was = "Der " + was[4:]
         return f"{was}{wann} ist **heute**."
     if tage == 1:
         return f"Bis {was}{wann} ist es noch **1 Tag**."
@@ -1069,6 +1083,21 @@ def _datum_extra(kern: str, jetzt: datetime) -> str:
     return ""
 
 
+def _relativer_wochentag(kern: str, heute: date) -> str:
+    """18.2.2: "naechsten Montag", "kommenden Freitag", "letzten Sonntag" -- als Datum."""
+    relativ = re.search(r"\b(naechste[nrs]?|kommende[nrs]?|letzte[nrs]?|vergangene[nrs]?)\s+("
+                        + "|".join(WOCHENTAG_WORT) + r")\b", kern)
+    if not relativ:
+        return ""
+    nummer = WOCHENTAG_WORT.index(relativ.group(2))
+    if relativ.group(1).startswith(("naechst", "kommend")):
+        tag = heute + timedelta(days=(nummer - heute.weekday() - 1) % 7 + 1)
+        return (f"Nächster {WOCHENTAGE[nummer]} ist der **{tag:%d.%m.%Y}** "
+                f"(KW {tag.isocalendar()[1]}).")
+    tag = heute - timedelta(days=(heute.weekday() - nummer - 1) % 7 + 1)
+    return f"Letzter {WOCHENTAGE[nummer]} war der **{tag:%d.%m.%Y}** (KW {tag.isocalendar()[1]})."
+
+
 def zeit(text: str, jetzt: datetime | None = None) -> str:
     from aquaticy import zeit as zeit_mod
 
@@ -1157,6 +1186,9 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
             return (f"{versatz_.group(1).capitalize()} {versatz_.group(2)} {einheit} {zeitform} "
                     f"**{WOCHENTAGE[tag.weekday()]}, der {tag:%d.%m.%Y}**.")
 
+        # 18.2.2: "Welcher Tag ist naechsten Montag?" nannte vorher das Datum von heute.
+        if _relativer_wochentag(kern, heute):
+            return _relativer_wochentag(kern, heute)
         # "Welches Datum ist morgen?" nannte vorher das Datum von heute.
         # 17.1.0: "heute Morgen" ist heute -- vorher kam das Datum von morgen.
         ohne_morgen = re.sub(r"\b(?:guten|heute)\s+morgen\b", " ", kern)
@@ -1169,6 +1201,8 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
                         f"(KW {tag.isocalendar()[1]}).")
         return (f"Heute ist **{WOCHENTAGE[heute.weekday()]}, der {heute:%d.%m.%Y}** "
                 f"(KW {heute.isocalendar()[1]}).")
+    if re.match(r"(?:und\s+)?wann\s+(?:ist|war)\b", kern) and _relativer_wochentag(kern, heute):
+        return _relativer_wochentag(kern, heute)
     # 16.4.5: "Datum", "Datum heute", "heutiges Datum" -- "Uhrzeit" allein ging schon.
     if re.fullmatch(r"(?:das\s+)?(?:datum(?:\s+(?:heute|von\s+heute))?|heutiges\s+datum|"
                     r"heute(?:\s+ist)?\s+(?:der|den)\s+wievielte)", kern):
@@ -1242,6 +1276,9 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
             tage = calendar.monthrange(jahr, nummer)[1]
             name = ("März" if nummer == 3 else monat.group(1).capitalize())
             return f"Der {name} {jahr} hat **{tage} Tage**."
+    if re.fullmatch(r"wie\s*viele\s+tage\s+hat\s+(?:ein|das)\s+jahr", kern):
+        # 18.2.2: vorher "1 Jahr ist 365,25 Tage" (der Mittelwert aus der Umrechnung).
+        return "Ein Jahr hat **365 Tage**, ein Schaltjahr 366."
     jahr_frage = re.search(r"\bwie\s*viele\s+tage\s+hat\s+(?:das\s+jahr\s+)?(\d{4})\b", kern)
     if jahr_frage and 1 <= int(jahr_frage.group(1)) <= 9999:
         jahr = int(jahr_frage.group(1))
@@ -1251,9 +1288,18 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
         ziele = {"weihnachten": date(heute.year, 12, 24), "heiligabend": date(heute.year, 12, 24),
                  "silvester": date(heute.year, 12, 31), "neujahr": date(heute.year + 1, 1, 1),
                  "ostern": ostern(heute.year)}
+        jahr_ = jahr_aus(kern)
         for name, tag in ziele.items():
             if name in kern:
-                if tag < heute:
+                if jahr_ and 1 <= jahr_ <= 9999:
+                    # 18.2.2: "Wie viele Tage bis Ostern 2028?" rechnete mit Ostern 2027.
+                    tag = (ostern(jahr_) if name == "ostern" else
+                           date(jahr_ + 1, 1, 1) if name == "neujahr" else tag.replace(year=jahr_))
+                    if tag < heute:
+                        tage = (heute - tag).days
+                        return (f"{name.capitalize()} ({tag:%d.%m.%Y}) war vor **{schoen(tage)} "
+                                f"{'Tag' if tage == 1 else 'Tagen'}**.")
+                elif tag < heute:
                     tag = (ostern(heute.year + 1) if name == "ostern"
                            else tag.replace(year=tag.year + 1))
                 anzeige = {"heiligabend": "Heiligabend"}.get(name, name.capitalize())
@@ -1458,6 +1504,12 @@ def anlass(text: str, heute: date) -> str:
                   r"winter)\b|\b(fruehlings|sommer|herbst|winter)beginn\b",
                   lambda t: zeiten[t.group(1) or t.group(2)], kern)
     jahr_genannt = jahr_aus(kern)
+    fest_ = re.search(r"\b(weihnachten|heiligabend|silvester|ostern|neujahr)\b", kern)
+    tage_frage = re.search(r"\b(wie\s*(?:viele|lange)|tage\s+bis|in\s+wie\s*vielen)\b", kern)
+    if jahr_genannt and fest_ and tage_frage:
+        # 18.2.2: "Wie viele Tage bis Weihnachten 2027?" nannte nur das Datum -- die Tage
+        # rechnet zeit().
+        return ""
     if jahr_genannt:
         # "Wann ist Pfingsten 2026?" nannte vorher das naechste Pfingsten.
         for wort, (name, tag) in anlaesse(jahr_genannt).items():
@@ -1920,8 +1972,19 @@ def _tag_im_jahr(kern: str, heute: date) -> str:
         zeitform = "war" if tag < heute else "ist"
         return (f"Der {nummer}. Tag des Jahres {jahr} {zeitform} **{WOCHENTAGE[tag.weekday()]}, "
                 f"der {tag:%d.%m.%Y}**.")
-    if re.search(r"\b(?:der\s+)?wievielte[rn]?\s+tag\s+(?:des\s+jahres|im\s+jahr)\b", kern) and (
-            re.search(r"\bheute\b", kern) or not datum_aus(kern, heute)):
+    # 18.2.2: "Welcher Tag des Jahres ist heute?" nannte nur das Datum, und fuer ein Datum
+    # ("Der wievielte Tag des Jahres ist der 31.12.2028?") gab es gar keine Antwort.
+    frage_nach_nummer = re.search(r"\b(?:(?:der\s+)?wievielte[rn]?|welche[rs]?)\s+tag\s+"
+                                  r"(?:des\s+jahres|im\s+jahr)\b", kern)
+    gemeint = datum_aus(kern, heute) if frage_nach_nummer and not re.search(r"\bheute\b",
+                                                                            kern) else None
+    if gemeint is not None:
+        laenge = 366 if calendar.isleap(gemeint.year) else 365
+        nummer = gemeint.timetuple().tm_yday
+        zeitform = "war" if gemeint < heute else "ist"
+        return (f"Der {gemeint:%d.%m.%Y} {zeitform} der **{nummer}. Tag** des Jahres "
+                f"{gemeint.year} (von {laenge}).")
+    if frage_nach_nummer and (re.search(r"\bheute\b", kern) or not datum_aus(kern, heute)):
         nummer = heute.timetuple().tm_yday
         laenge = 366 if calendar.isleap(heute.year) else 365
         return (f"Heute ist der **{nummer}. Tag** des Jahres {heute.year}. Es bleiben noch "
@@ -3061,8 +3124,19 @@ def _mehr_zahlen(kern: str) -> str:
     if treffer and int(treffer.group(2)):
         a, b = int(treffer.group(1)), int(treffer.group(2))
         return f"{a}/{b} ist **{schoen(a / b, 6)}**."
-    treffer = re.search(r"\b(-?\d{1,6}(?:,\d{1,6})?)\s+(?:als|in)\s+(?:einen\s+)?bruch\b",
-                        kern)
+    # 18.2.2: "6 / 8 als Bruch" -- vorher las die Regel unten nur die 8 ("ist die ganze Zahl 8").
+    treffer = re.search(r"(?<![\w,.])(-?\d{1,6})\s*/\s*(\d{1,6})\s+(?:als|in)\s+(?:einen\s+)?"
+                        r"(?:gekuerzten\s+)?bruch\b", kern)
+    if treffer and int(treffer.group(2)):
+        bruch = fractions.Fraction(int(treffer.group(1)), int(treffer.group(2)))
+        roh = f"{int(treffer.group(1))}/{int(treffer.group(2))}"
+        if bruch.denominator == 1:
+            return f"{roh} ist die ganze Zahl **{bruch.numerator}**."
+        gekuerzt = f"{bruch.numerator}/{bruch.denominator}"
+        return (f"{roh} ist gekürzt **{gekuerzt}**." if gekuerzt != roh
+                else f"**{roh}** lässt sich nicht weiter kürzen.")
+    treffer = re.search(r"(?<![\w,./])(-?\d{1,6}(?:,\d{1,6})?)\s+(?:als|in)\s+(?:einen\s+)?"
+                        r"bruch\b", kern)
     if treffer:
         bruch = fractions.Fraction(treffer.group(1).replace(",", ".")).limit_denominator(10 ** 6)
         if bruch.denominator == 1:
@@ -3243,8 +3317,9 @@ def zahlenkram(text: str, heute: date) -> str:
             return f"{ziffern.upper()} ({name}) ist dezimal **{schoen(int(ziffern, basis))}**."
         except ValueError:
             return f"„{ziffern.upper()}“ ist keine gültige Zahl im System {name}."
-    treffer = re.search(r"\b(\d{1,15})\s+(?:(?:in|als)\s+)?(binaer\w*|dual\w*|hex\w*|oktal\w*)",
-                        kern)
+    # 18.2.2: "-5 in binaer" -- vorher fiel das Minus still weg ("5 ist binaer 101").
+    treffer = re.search(r"(?<![\w-])(-?\d{1,15})\s+(?:(?:in|als)\s+)?(binaer\w*|dual\w*|hex\w*|"
+                        r"oktal\w*)", kern)
     if treffer:
         n, art = int(treffer.group(1)), treffer.group(2)
         if art.startswith(("binaer", "dual")):
@@ -4125,9 +4200,15 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         if text:
             # "Convert 10 miles to km" bekam vorher "10 Miles sind **16,0934 km**".
             # 17.1.0: auch "100 km in miles" -- vorher "100 km sind **62,1371 Miles**".
+            # 18.2.2: "Yard" ist auch ein deutsches Wort -- "1 Yard in Meter" bekam vorher eine
+            # englische Antwort. "meters" (englische Mehrzahl) zeigt Englisch an.
             englisch_gefragt = sprache == "en" or re.search(
                 r"\b(?:to|into)\b|\bhow\s+many\b|\b(?:miles?|degrees?|feet|foot|inch(?:es)?|"
-                r"yards?|pounds?|ounces?|gallons?)\b", kern)
+                r"pounds?|ounces?|gallons?|meters|metres)\b", kern)
+            if englisch_gefragt and "unter dem absoluten Nullpunkt" in text:
+                return re.sub(r"^(.+?) gibt es nicht: .*$", lambda t: _englisch(
+                    f"{t.group(1)} does not exist: it is below absolute zero (-273,15 °C = 0 K "
+                    "= -459,67 °F)."), text)
             # 16.4.5: "1 km2 ist 100 Hektar" -- falten() macht aus "km²" ein "km2".
             text = re.sub(r"\b(k?m|cm|mm|dm)([23])\b",
                           lambda t: t.group(1) + {"2": "²", "3": "³"}[t.group(2)], text)
@@ -4291,7 +4372,11 @@ def englisch_kram(kern: str, heute: date) -> str:
     relativ = (re.fullmatch(r"(?:what|which)\s+(?:day|date)(\s+of\s+the\s+week)?\s+"
                             r"(?:is|was|will\s+be)(?:\s+it)?(?:\s+" + wann_ + r")?(?:\s+now)?",
                             kern)
-               or re.fullmatch(r"what(?:\s+is|'s|s)?()\s+" + wann_ + r"(?:'s|s)?\s+date", kern))
+               or re.fullmatch(r"what(?:\s+is|'s|s|\s+was|\s+will\s+be)?()\s+" + wann_
+                               + r"(?:'s|s)?\s+date", kern)
+               # 18.2.2: "What is the date tomorrow?" bekam nur "Tomorrow: 2026-12-03".
+               or re.fullmatch(r"what(?:\s+is|'s|s|\s+was|\s+will\s+be)?()\s+the\s+date\s+"
+                               + wann_, kern))
     if relativ and (relativ.group(1) or relativ.group(2)):
         wort = re.sub(r"\s+", " ", relativ.group(2) or "today")
         versatz = {"today": 0, "tomorrow": 1, "yesterday": -1, "the day after tomorrow": 2,
@@ -4300,6 +4385,17 @@ def englisch_kram(kern: str, heute: date) -> str:
         verb = "was" if versatz < 0 else "is"
         return (f"{wort[:1].upper()}{wort[1:]} {verb} **{WEEKDAYS[tag.weekday()]}, {tag.day} "
                 f"{MONTHS[tag.month - 1].title()} {tag.year}**.")
+    # 18.2.2: "When is next Friday?", "What day was last Sunday?" -- vorher "Sorry".
+    tage_en = [w.lower() for w in WEEKDAYS]
+    naechst_ = re.search(r"\b(next|coming|last|previous)\s+(" + "|".join(tage_en)
+                         + r")(?:'s)?\b", kern)
+    if naechst_ and re.match(r"(?:when|what|which)\b", kern):
+        nummer = tage_en.index(naechst_.group(2))
+        if naechst_.group(1) in ("next", "coming"):
+            tag = heute + timedelta(days=(nummer - heute.weekday() - 1) % 7 + 1)
+            return f"Next {WEEKDAYS[nummer]} is **{_englisches_datum(tag)}**."
+        tag = heute - timedelta(days=(heute.weekday() - nummer - 1) % 7 + 1)
+        return f"Last {WEEKDAYS[nummer]} was **{_englisches_datum(tag)}**."
     # 16.5.7: "How many days in 2028?" -- "Wie viele Tage hat 2028?" ging schon.
     jahres_frage = re.fullmatch(r"how\s+many\s+days\s+(?:are\s+(?:there\s+)?in\s+|in\s+|does\s+)"
                          r"(?:the\s+year\s+)?(\d{4})(?:\s+have)?", kern)
@@ -4867,12 +4963,14 @@ def englisch_mehr(frage: str, kern: str, holen: Holen, jetzt: datetime) -> str:
         tg_ = betrag_ * satz_ / 100
         return _englisch(f"A {schoen(satz_)} % tip on {schoen(betrag_)}{e} is **{schoen(tg_)}{e}** "
                          f"– {schoen(betrag_ + tg_)}{e} in total.")
-    treffer = re.search(r"\b(\d{1,15})\s+(?:in|to|into)\s+(binary|hex|hexadecimal|octal)\b", kern)
+    # 18.2.2: Mit Vorzeichen -- "-5 in binary" ergab "5 in binary is 101".
+    treffer = re.search(r"(?<![\w-])(-?\d{1,15})\s+(?:in|to|into)\s+(binary|hex|hexadecimal|"
+                        r"octal)\b", kern)
     if treffer:
         n = int(treffer.group(1))
         art = treffer.group(2)
         # 17.1.1: Hex mit Grossbuchstaben wie auf Deutsch ("FF" statt "ff").
-        wert = bin(n)[2:] if art == "binary" else oct(n)[2:] if art == "octal" else f"{n:X}"
+        wert = f"{n:b}" if art == "binary" else f"{n:o}" if art == "octal" else f"{n:X}"
         return f"{n:,} in {'hexadecimal' if art.startswith('hex') else art} is **{wert}**."
     treffer = re.search(r"\b(0x[0-9a-f]+|[01]{2,40})(?:\s+binary)?\s+(?:in|to|into)\s+decimal\b",
                         kern)
