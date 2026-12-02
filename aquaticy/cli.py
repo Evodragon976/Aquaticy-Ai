@@ -385,6 +385,7 @@ def voice_command(disable: bool = typer.Option(False, "--disable", help="Sprache
 
     if disable:
         voice.configure(get_settings().data_dir, False)
+        console.print("Sprachnachrichten sind aus.")  # 18.1.2: vorher ohne Rueckmeldung
     else:
         _setup_voice()
 
@@ -2500,7 +2501,9 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
     if result.error:
         from rich.markup import escape
 
-        console.print(f"[red]Fehler:[/red] {escape(str(result.error))}")
+        from aquaticy.render import ohne_steuerzeichen
+
+        console.print(f"[red]Fehler:[/red] {escape(ohne_steuerzeichen(str(result.error)))}")
         return result
     if result.products:
         from aquaticy.render import print_products

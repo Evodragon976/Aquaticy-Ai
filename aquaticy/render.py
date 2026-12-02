@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -61,6 +62,23 @@ def _domain(url: str) -> str:
     return domain_of(url) or url
 
 
+# 18.1.2: Was im Terminal steht, kommt oft vom Modell oder aus fremden Seiten und Mails.
+# Rich filtert selbst nur BEL, BS, VT, FF und CR. Ein ESC (oder CSI 0x9b) haette Fenstertitel,
+# Links oder den ganzen Bildschirm verstellen koennen. Zeilenumbruch und Tab bleiben.
+_STEUERZEICHEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def ohne_steuerzeichen(wert: Any, _tiefe: int = 0) -> Any:
+    """Entfernt Steuerzeichen aus jedem Text in ``wert`` (auch in Listen und dicts)."""
+    if isinstance(wert, str):
+        return _STEUERZEICHEN.sub("", wert)
+    if _tiefe < 6 and isinstance(wert, dict):
+        return {k: ohne_steuerzeichen(v, _tiefe + 1) for k, v in wert.items()}
+    if _tiefe < 6 and isinstance(wert, list):
+        return [ohne_steuerzeichen(v, _tiefe + 1) for v in wert]
+    return wert
+
+
 class ChatRenderer:
     """Uebersetzt Agenten-Ereignisse in Terminalausgabe.
 
@@ -80,7 +98,7 @@ class ChatRenderer:
     def handle(self, event: str, payload: dict[str, Any]) -> None:
         handler = getattr(self, f"_on_{event}", None)
         if handler is not None:
-            handler(payload)
+            handler(ohne_steuerzeichen(payload))
 
     def _on_model_loading(self, payload: dict[str, Any]) -> None:
         """Der erste Satz an ein oertliches Modell dauert -- das gehoert gesagt.
@@ -385,6 +403,34 @@ class ChatRenderer:
         self._fetch_count = 0
         self._skips.clear()
 
+    def _on_note(self, payload: dict[str, Any]) -> None:
+        """18.1.2: Hinweise (Advisor, AI Council, virtual machine) auch im Terminal."""
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Hinweis] ", "bold yellow"),
+                                         (str(payload.get("text") or ""), "white")))
+
+    def _on_calendar_write(self, payload: dict[str, Any]) -> None:
+        """18.1.2: Was nach dem Ja bei Google geschieht, steht auch im Terminal."""
+        self._flush_reading()
+        was = "Aendere" if payload.get("what") == "aendern" else "Trage ein"
+        self.console.print(Text.assemble(("  [Termine] ", "bold yellow"),
+                                         (f"{was}: {payload.get('summary', '')}", "white")))
+
+    def _on_calendar_written(self, payload: dict[str, Any]) -> None:
+        self.console.print(Text.assemble(("  [Termine] ", "bold green"),
+                                         (f"Eingetragen: {payload.get('summary', '')}", "white")))
+
+    def _on_mail_write(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Mail] ", "bold yellow"),
+                                         (f"Lege Entwurf an: {payload.get('subject', '')}",
+                                          "white")))
+
+    def _on_mail_written(self, payload: dict[str, Any]) -> None:
+        self.console.print(Text.assemble(
+            ("  [Mail] ", "bold green"),
+            (f"Entwurf gespeichert (nicht verschickt): {payload.get('subject', '')}", "white")))
+
     def _on_autosetting(self, payload: dict[str, Any]) -> None:
         wort = {"location": "Standard-Ort", "lang": "Sprache", "country": "Land"}.get(
             str(payload.get("field", "")), str(payload.get("label", "")))
@@ -465,7 +511,7 @@ class ChatRenderer:
             return
         if text.strip():
             self.console.print()
-            self.console.print(Markdown(text))
+            self.console.print(Markdown(ohne_steuerzeichen(text)))
 
 
 def image_backend() -> str:
@@ -588,6 +634,8 @@ def print_products(console: Console, products: list[Product], show_images: bool 
     """Gibt Produktkarten und -- ab zwei Produkten -- eine Vergleichstabelle aus."""
     if not products:
         return
+    # 18.1.2: Name, Preis und Specs stammen aus fremden Shopseiten.
+    products = [p.model_copy(update=ohne_steuerzeichen(p.model_dump())) for p in products[:6]]
     console.print()
     for product in products[:6]:
         if show_images and product.image_url:
@@ -601,7 +649,7 @@ def print_products(console: Console, products: list[Product], show_images: bool 
 def print_visuals(console: Console, visuals: list[dict[str, str]]) -> None:
     """Zeigt geprüfte öffentliche Webcam- und Satellitenbilder im Terminal."""
     for visual in visuals[:6]:
-        url = str(visual.get("url") or "")
+        url = ohne_steuerzeichen(str(visual.get("url") or ""))
         if not url:
             continue
         console.print()

@@ -3,6 +3,26 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.1.2:** Im Fast-Modus ist nur noch der Blitz gelb. Dazu ist jede Funktion geprüft,
+und was nicht ging, ist behoben.
+
+- **Fast-Modus:** Ist er an, ist nur noch der Blitz gelb. Vorher leuchtete der ganze Knopf:
+  gelber Rand, gelblicher Hintergrund und ein Schein drumherum.
+- **Geprüft:** Jede Funktion im Code. Die Testsuite lief mit Messung der Abdeckung. Die
+  Funktionen, die kein Test aufruft, sind gelesen und von Hand ausprobiert: Befehle der
+  Kommandozeile, Ausgaben im Terminal, Proxy, Pfadschutz der virtual machine, AI Council.
+  Dazu bekannte Lücken in den Abhängigkeiten (keine gefunden). Was nicht ging:
+  - **Google-Aktionen im Ablauf:** Termine eintragen oder ändern und Mail-Entwürfe standen
+    weder in der Seite noch im Terminal, obwohl sie nach deinem Ja wirklich geschehen. Jetzt
+    steht dort, was eingetragen oder als Entwurf gespeichert wurde. Ebenso die Profilsuche.
+  - **Hinweise im Terminal:** Meldungen wie die des Advisors oder des AI Council kamen im
+    Terminal nicht an. Jetzt stehen sie dort als „[Hinweis]“.
+  - **`aquaticy voice --disable`** schaltete die Sprachnachrichten aus, sagte aber nichts.
+    Jetzt kommt eine Rückmeldung.
+  - **Steuerzeichen im Terminal:** Text vom Modell, aus Webseiten, Mails oder Shops kam mit
+    Steuerzeichen (ESC) ins Terminal. So ein Zeichen kann den Fenstertitel ändern, Links
+    einschmuggeln oder den Bildschirm löschen. Jetzt fallen Steuerzeichen vorher weg.
+
 **Neu in 18.1.1:** Ein Advisor hilft im Code-Modus, wenn dein Modell festhängt. Lokale
 Modelle lassen sich quantisieren, und die Liste der /-Befehle geht immer nach oben auf.
 

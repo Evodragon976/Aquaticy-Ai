@@ -544,10 +544,9 @@ body.start .slash-liste{max-height:min(320px,36vh)}
   width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
   position:relative}
 .blitz::after{content:"";position:absolute;inset:-7px -3px}
-@media (hover:hover){.blitz:hover{border-color:var(--blitz,#f5b800)}}
-.blitz.an{color:var(--blitz,#f5b800);border-color:var(--blitz,#f5b800);
-  background:color-mix(in srgb, var(--blitz,#f5b800) 16%, transparent);
-  box-shadow:0 0 10px color-mix(in srgb, var(--blitz,#f5b800) 55%, transparent)}
+@media (hover:hover){.blitz:hover{border-color:var(--line-2)}}
+/* 18.1.2: An heisst nur: der Blitz ist gelb -- kein Leuchten, kein Hintergrund, kein Rand. */
+.blitz.an{color:var(--blitz,#f5b800)}
 .blitz.an svg{fill:currentColor}
 .mic{background:transparent;color:var(--text-3);border:1px solid var(--line);border-radius:50%;
   width:30px;height:30px;padding:0;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;
@@ -2917,7 +2916,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.2";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4842,6 +4841,21 @@ async function verfolge(hole, steps, bubble, text){
         sp(`${ev.found} ${ev.found === 1 ? "Termin" : "Termine"}`,
            `${ev.found} ${ev.found === 1 ? "event" : "events"}`)); break;
       case "mail": step(steps, "[Mail]", ev.query); break;
+      // 18.1.2: Was nach deinem Ja bei Google geschieht, steht im Ablauf -- vorher nichts.
+      case "calendar_write": step(steps, "[Termine]", (ev.what === "aendern"
+        ? sp("Ändere: ", "Changing: ") : sp("Trage ein: ", "Adding: ")) + (ev.summary || ""),
+        "warn"); break;
+      case "calendar_written": step(steps, "[Termine]",
+        sp("Eingetragen: ", "Saved: ") + (ev.summary || "")); break;
+      case "mail_write": step(steps, "[Mail]",
+        sp("Lege Entwurf an: ", "Creating draft: ") + (ev.subject || ""), "warn"); break;
+      case "mail_written": step(steps, "[Mail]",
+        sp("Entwurf gespeichert (nicht verschickt): ", "Draft saved (not sent): ")
+        + (ev.subject || "")); break;
+      case "profiles": step(steps, "[Suche]",
+        sp(`Profile von ${ev.name || ""}`, `Profiles of ${ev.name || ""}`)); break;
+      case "profiles_done": step(steps, "[Treffer]",
+        sp(`${ev.hits || 0} Profile gefunden`, `${ev.hits || 0} profiles found`)); break;
       case "mail_done": step(steps, "[Mail]",
         sp(`${ev.found} ${ev.found === 1 ? "Nachricht" : "Nachrichten"}`,
            `${ev.found} ${ev.found === 1 ? "message" : "messages"}`)); break;
