@@ -510,7 +510,8 @@ textarea::placeholder{color:var(--text-3)}
   background:var(--surface);border:1px solid var(--line-2);border-radius:var(--radius-lg);
   box-shadow:var(--shadow);padding:6px}
 
-body.start .slash-liste{top:calc(100% + 8px);bottom:auto}
+/* 18.1.1: Die Liste geht immer nach oben auf -- auch auf dem Startbildschirm. */
+body.start .slash-liste{max-height:min(320px,36vh)}
 .slash-gruppe{font-size:calc(11px * var(--fs));letter-spacing:.08em;text-transform:uppercase;
   color:var(--text-3);padding:6px 10px 2px}
 .slash-item{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;border:0;
@@ -2627,6 +2628,40 @@ html.vv,html.vv body{height:var(--app-h)}
         </div>
         <div class="note" id="council-note"></div>
 
+        <div class="check">
+          <input type="checkbox" role="switch" class="schalter" id="advisor"
+                 name="AQUATICY_ADVISOR">
+          <label for="advisor" style="margin:0">Advisor
+            <span class="why">Nur im Code-Modus. Steckt dein Modell beim Programmieren fest, fragt
+              es ein stärkeres Modell um Rat und setzt dessen Plan selbst um. Dafür geht der
+              Code-Chat mit den Ergebnissen der Werkzeuge an den Anbieter des Advisor-Modells.
+              Deine gespeicherten Schlüssel und Tokens entfernt Aquaticy vorher. Was du selbst
+              eintippst, geht mit.</span></label>
+        </div>
+        <label><span class="lbl">Advisor-Modell
+          <span class="why">Am besten ein stärkeres Modell als dein Hauptmodell. Es wird nur
+            gefragt, wenn es hakt: höchstens zweimal je Antwort.</span></span>
+          <select name="AQUATICY_ADVISOR_MODEL" id="advisor-model">
+            <option value="">Keins</option>
+          </select></label>
+        <div class="note" id="advisor-note"></div>
+
+        <label><span class="lbl">Quantisierung
+          <span class="why">Macht dein lokales Modell kleiner. Es braucht weniger Speicher und
+            antwortet schneller, ist aber etwas ungenauer. Das geht nur mit Ollama und einem
+            Modell in 16 oder 32 Bit. Das Original bleibt.</span></span>
+          <select name="AQUATICY_QUANTIZATION" id="quantisierung">
+            <option value="">Aus</option>
+            <option value="q8_0">8 Bit (q8_0)</option>
+            <option value="q4_K_M">4 Bit (q4_K_M, empfohlen)</option>
+            <option value="q4_K_S">4 Bit, kleiner (q4_K_S)</option>
+          </select></label>
+        <div class="inline">
+          <button type="button" class="btn" id="quant-start">Jetzt quantisieren</button>
+          <button type="button" class="btn" id="quant-use" hidden>Als Hauptmodell nehmen</button>
+          <span class="note" id="quant-note" role="status"></span>
+        </div>
+
         <div class="cluster-box" id="cluster-box">
           <div class="check">
             <input type="checkbox" role="switch" class="schalter" id="cluster-on">
@@ -2882,7 +2917,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.0.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.1";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -5653,6 +5688,21 @@ try {
 
 
 const EN = {
+"Nur im Code-Modus. Steckt dein Modell beim Programmieren fest, fragt es ein stärkeres Modell um Rat und setzt dessen Plan selbst um. Dafür geht der Code-Chat mit den Ergebnissen der Werkzeuge an den Anbieter des Advisor-Modells. Deine gespeicherten Schlüssel und Tokens entfernt Aquaticy vorher. Was du selbst eintippst, geht mit.": "Code mode only. If your model gets stuck while coding, it asks a stronger model for advice and carries out its plan itself. For this, the code chat with the tool results goes to the provider of the advisor model. Aquaticy removes your stored keys and tokens first. What you type yourself goes along.",
+"Advisor-Modell": "Advisor model",
+"Am besten ein stärkeres Modell als dein Hauptmodell. Es wird nur gefragt, wenn es hakt: höchstens zweimal je Antwort.": "Ideally a stronger model than your main model. It is only asked when something is stuck: at most twice per answer.",
+"Keins": "None",
+"Wähl ein Advisor-Modell. Ohne Modell bleibt der Advisor aus.": "Pick an advisor model. Without one, the advisor stays off.",
+"Quantisierung": "Quantization",
+"Macht dein lokales Modell kleiner. Es braucht weniger Speicher und antwortet schneller, ist aber etwas ungenauer. Das geht nur mit Ollama und einem Modell in 16 oder 32 Bit. Das Original bleibt.": "Makes your local model smaller. It needs less memory and answers faster, but is a bit less accurate. This only works with Ollama and a model in 16 or 32 bit. The original stays.",
+"8 Bit (q8_0)": "8 bit (q8_0)",
+"4 Bit (q4_K_M, empfohlen)": "4 bit (q4_K_M, recommended)",
+"4 Bit, kleiner (q4_K_S)": "4 bit, smaller (q4_K_S)",
+"Jetzt quantisieren": "Quantize now",
+"Als Hauptmodell nehmen": "Use as main model",
+"Quantisieren geht nur mit einem lokalen Modell (Ollama).": "Quantizing only works with a local model (Ollama).",
+"Wähl zuerst eine Stufe: 8 Bit oder 4 Bit.": "Pick a level first: 8 bit or 4 bit.",
+"Ab jetzt ist das dein Hauptmodell.": "From now on, this is your main model.",
 "Der Ultra-Code stimmt nicht.": "The Ultra code is wrong.",
 "Mit diesem Gerät bzw. diesen Angaben gibt es hier schon ein Konto — melde dich mit dem vorhandenen an. Hältst du das für einen Irrtum (zum Beispiel zwei Personen im selben Haushalt), wende dich an den Betreiber dieser Installation.": "There's already an account here with this device or these details — sign in with that one. If you think this is a mistake (for example two people in the same household), contact whoever runs this installation.",
 "Das sieht nicht nach einem API-Schlüssel aus (8 bis 400 Zeichen, ohne Leerzeichen).": "That doesn't look like an API key (8 to 400 characters, no spaces).",
@@ -8034,12 +8084,88 @@ buildSectionNav();
 
 
 
+
+// 18.1.1: Advisor -- dieselbe Modellliste wie fuer die Agenten.
+function advisorHinweis(){
+  const an = $("#advisor").checked, modell = $("#advisor-model").value;
+  $("#advisor-note").textContent = an && !modell
+    ? "Wähl ein Advisor-Modell. Ohne Modell bleibt der Advisor aus." : "";
+}
+async function advisorModelleLaden(){
+  const auswahl = $("#advisor-model");
+  const aktuell = auswahl.value;
+  let daten = {};
+  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  agentOptionen(auswahl, daten.agent_models || [], aktuell);
+  advisorHinweis();
+}
+$("#advisor").addEventListener("change", advisorHinweis);
+$("#advisor-model").addEventListener("change", advisorHinweis);
+
+// 18.1.1: Quantisieren -- fragt nur nach, solange es laeuft, die Seite offen und sichtbar ist.
+let quantTimer = 0;
+function quantZeigen(d){
+  const note = $("#quant-note"), nehmen = $("#quant-use");
+  $("#quant-start").disabled = !!d.laeuft || d.lokal === false;
+  nehmen.hidden = !d.fertig || !d.modell;
+  nehmen.dataset.modell = d.modell || "";
+  note.className = "note";
+  if (d.fehler){ note.textContent = d.fehler; note.className = "note bad"; }
+  else if (d.laeuft) note.textContent = (d.ziel ? d.ziel + ": " : "") + (d.status || "…");
+  else if (d.fertig) note.textContent = sp("Fertig: ", "Done: ") + d.modell;
+  else if (d.lokal === false)
+    note.textContent = "Quantisieren geht nur mit einem lokalen Modell (Ollama).";
+  else note.textContent = "";
+  clearTimeout(quantTimer);
+  if (d.laeuft) quantTimer = setTimeout(quantLaden, 2000);
+}
+async function quantLaden(){
+  clearTimeout(quantTimer);
+  if (document.hidden || !overlay.classList.contains("open")) return;
+  let d;
+  try { d = await (await api("/api/quantize")).json(); } catch { return; }
+  if (d && typeof d === "object") quantZeigen(d);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && devGeladen) quantLaden();
+});
+$("#quant-start").addEventListener("click", async () => {
+  const stufe = form.elements["AQUATICY_QUANTIZATION"].value;
+  if (!stufe){ quantZeigen({ fehler: "Wähl zuerst eine Stufe: 8 Bit oder 4 Bit." }); return; }
+  $("#quant-start").disabled = true;
+  let d = {};
+  try {
+    d = await (await api("/api/quantize", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ action: "start", stufe })
+    })).json();
+  } catch {}
+  quantZeigen(d?.ok ? d : { fehler: d?.error || "Das hat nicht geklappt." });
+});
+$("#quant-use").addEventListener("click", async () => {
+  const modell = $("#quant-use").dataset.modell, note = $("#quant-note");
+  if (!modell) return;
+  let d = {};
+  try {
+    d = await (await api("/api/config", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ AQUATICY_MODEL: modell })
+    })).json();
+  } catch {}
+  if (!d?.ok){ note.textContent = d?.error || "Das hat nicht geklappt."; note.className = "note bad"; return; }
+  if (modelForm.elements["AQUATICY_MODEL"]) modelForm.elements["AQUATICY_MODEL"].value = modell;
+  $("#quant-use").hidden = true;
+  note.textContent = "Ab jetzt ist das dein Hauptmodell."; note.className = "note ok";
+  refreshHeader();
+});
 let devGeladen = false;
 let devSichtbar = false;
 new IntersectionObserver((eintraege) => {
   devSichtbar = eintraege.some(e => e.isIntersecting);
   if (!devSichtbar || !overlay.classList.contains("open") || devGeladen) return;
   devGeladen = true;
+  advisorModelleLaden();
+  quantLaden();
 
   if (kontoUltra) verbundLaden(); else verbundZeigen({});
   kontenLaden();

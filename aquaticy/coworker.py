@@ -116,7 +116,8 @@ CATEGORY_OF = {tool: kat for kat in CATEGORIES for tool in kat.tools}
 
 FORBIDDEN = frozenset({
     "change_setting", "ask_user", "create_image", "blender_run", "remember",
-    "research_subtasks", "code_helpers", "inspect_public_visual", "lan_ssh",
+    "research_subtasks", "code_helpers", "ask_advisor", "inspect_public_visual",
+    "lan_ssh",
     # 15.0.0: Ohne Mensch davor aendert ein Coworker nichts bei GitHub und legt keine
     # weiteren Coworker an.
     "github_write", "coworker_create",

@@ -19,7 +19,10 @@ FAEHIGKEITEN = {
     "qwen3:8b": ["completion", "tools", "thinking"],
 }
 
-
+#: 18.1.1: So speichert der Nachbau die Modelle (``details.quantization_level``). Die
+#: 16-Bit-Fassung steht nicht in FAEHIGKEITEN, damit /api/tags und /api/ps gleich bleiben.
+STUFE = {"qwen2.5-coder:14b": "Q4_K_M", "gemma3:4b": "Q4_K_M", "qwen3:8b": "Q4_K_M",
+         "llama3.1:8b-fp16": "F16"}
 
 MODELLINFO = {
     "qwen2.5-coder:14b": {"general.architecture": "qwen2", "qwen2.block_count": 48,
@@ -49,6 +52,10 @@ class Ollama:
         self.installiert: list[str] = list(FAEHIGKEITEN)
 
         self.details: list[dict[str, Any]] = []
+        #: 18.1.1: Jede Anfrage an /api/create; ``create_fehler`` bricht mitten drin ab.
+        self.erstellt: list[dict[str, Any]] = []
+        self.create_fehler = ""
+        self.stufe = dict(STUFE)
         nachbau = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -77,11 +84,30 @@ class Ollama:
                                    or b"{}")
                 name = str(daten.get("model") or "")
                 if self.path == "/api/show":
-                    if nachbau.alt or name not in FAEHIGKEITEN:
+                    if nachbau.alt or name not in nachbau.stufe:
                         self._json(200 if nachbau.alt else 404, {"modelfile": ""})
                     else:
-                        self._json(200, {"capabilities": FAEHIGKEITEN[name],
-                                         "model_info": MODELLINFO.get(name, {})})
+                        self._json(200, {"capabilities": FAEHIGKEITEN.get(name, ["completion"]),
+                                         "model_info": MODELLINFO.get(name, {}),
+                                         "details": {"quantization_level": nachbau.stufe[name]}})
+                    return
+                if self.path == "/api/create":
+                    nachbau.erstellt.append(daten)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.end_headers()
+                    quelle = nachbau.stufe.get(str(daten.get("from")), "?")
+                    zeilen: list[dict[str, Any]] = [
+                        {"status": f"quantizing {quelle} model "
+                                   f"to {str(daten.get('quantize')).upper()}"}]
+                    if nachbau.create_fehler:
+                        zeilen.append({"error": nachbau.create_fehler})
+                    else:
+                        zeilen += [{"status": "writing manifest"}, {"status": "success"}]
+                        nachbau.stufe[name] = str(daten.get("quantize")).upper()
+                        nachbau.installiert.append(name)
+                    for zeile in zeilen:
+                        self.wfile.write((json.dumps(zeile) + "\n").encode())
                     return
                 if self.path != "/api/chat":
                     self._json(200, {"done": True})

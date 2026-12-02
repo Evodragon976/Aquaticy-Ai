@@ -437,6 +437,10 @@ def einloggen(pg: Any, port: int) -> None:
     pg.fill("#auth-password", PASSWORT)
     pg.click("#auth-submit")
     pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    # 18.1.1: Nach dem Anmelden laedt die Seite neu. Alle Fenster des Rundgangs teilen sich das
+    # eine Konto und damit dessen Grenze fuer Anfragen. Ist sie gerade erreicht, kommt die
+    # Seite "Zu viele Anfragen", die nach der Wartezeit (hoechstens 60 s) von selbst neu laedt.
+    pg.wait_for_selector("#btn-settings", state="visible", timeout=75_000)
 
 
 def menue(pg: Any, ziel: str = "") -> None:
@@ -483,15 +487,17 @@ def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
     pg.wait_for_timeout(700)
 
     pg.click('#secnav button:has-text("Nutzung")')
-    pg.wait_for_timeout(700)
     # 17.2.1: Nutzung zeigt nur Token -- drei Kacheln, darunter "Statistik anzeigen".
-    kacheln = pg.inner_text("#zaehler")
+    # 18.1.1: auf die Kacheln warten statt fest 700 ms -- unter Last (volle Testsuite) kamen
+    # sie spaeter, und die Pruefung sah ein leeres Feld.
+    kacheln = warte_auf_text(pg, "#zaehler", "Insgesamt")
     log.pruefe(all(w in kacheln for w in ("Heute", "Letzte 7 Tage", "Insgesamt")),
                f"Nutzung: Heute, 7 Tage, Insgesamt ({kacheln.splitlines()[:2]})")
     log.pruefe(pg.locator("#limits").count() == 0, "keine Limit-Balken mehr in der Nutzung")
     pg.click("#usage-chart-btn")
     pg.wait_for_selector("#usage-chart:not([hidden])", timeout=5_000)
-    grafik = pg.inner_text("#usage-chart")
+    pg.wait_for_selector("#usage-chart .chart-day >> nth=6", timeout=10_000)
+    grafik = warte_auf_text(pg, "#usage-chart", "Werkzeug-Aufrufe")
     log.pruefe("Modellaufrufe" in grafik and "Werkzeug-Aufrufe" in grafik
                and pg.locator("#usage-chart .chart-day").count() == 7,
                "Statistik: Modelle, Werkzeuge und sieben Tage")
@@ -2391,6 +2397,26 @@ def geraet(pg: Any, log: Protokoll, name: str, nummer: str,
         f"nichts steht seitlich ueber ({breite}px breit)",
     )
 
+    # 18.1.1: Die Befehlsliste geht immer nach oben auf -- auch auf dem Startbildschirm.
+    if pg.locator("body.start").count():
+        pg.fill("#input", "")
+        pg.focus("#input")
+        pg.keyboard.type("/")
+        pg.wait_for_selector("#slash-liste:not([hidden])", timeout=5000)
+        liste = pg.locator("#slash-liste").bounding_box()
+        feld = pg.locator("#input").bounding_box()
+        log.pruefe(liste is not None and feld is not None and liste["y"] >= 0
+                   and liste["y"] + liste["height"] <= feld["y"] + 1,
+                   f"die Befehlsliste steht über dem Eingabefeld ({breite}px breit)")
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{nummer}-befehle.png"))
+        pg.locator("#slash-liste .slash-item").first.click()
+        wert = pg.input_value("#input")
+        log.pruefe(wert.startswith("/") and wert.endswith(" ") and len(wert) > 2
+                   and pg.locator("#slash-liste").is_hidden(),
+                   f"ein Klick füllt den Befehl ins Eingabefeld ({wert.strip()})")
+        pg.fill("#input", "")
+
 
     # 18.0.0: bis zu fuenfmal messen -- im vollen Rundgang laeuft die Kopfzeile nach dem
     # Groessenwechsel noch kurz nach, dann trifft die Messung einen Zwischenstand.
@@ -2642,6 +2668,11 @@ def main() -> int:
         if not nur or "normal" in nur:
             normales_konto(browser, port, log, fehler)
             anmeldeschutz(browser, port, log, fehler)
+            # 18.1.1: Das Hauptfenster fragt jede Minute Chats und Coworker ab. Faellt der Takt
+            # in die Sekunden nach dem Loeschen, antwortet der Server zu Recht mit 401 -- und die
+            # Konsole meldete einen Fehler, den es im echten Leben nicht gibt (das Fenster waere
+            # ja abgemeldet). Darum steht es vorher still.
+            seite.goto("about:blank")
             konto_loeschen(browser, port, log, fehler)  # 18.0.0: zuletzt -- danach kein Konto
 
         log.abschnitt("21. Die Konsole")

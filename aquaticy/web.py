@@ -362,6 +362,9 @@ SETTING_KEYS: tuple[str, ...] = (
     "AQUATICY_LEGAL_GUARD",
     "AQUATICY_AUTO_MODEL",
     "AQUATICY_COUNCIL",
+    "AQUATICY_ADVISOR",
+    "AQUATICY_ADVISOR_MODEL",
+    "AQUATICY_QUANTIZATION",
 )
 
 
@@ -375,6 +378,7 @@ NUMBERS: dict[str, tuple[int, int]] = {
 CHOICES: dict[str, tuple[str, ...]] = {
     "AQUATICY_STORAGE_ACCESS": ("off", "read", "write"),
     "AQUATICY_VM_SIZE": ("normal", "plus"),
+    "AQUATICY_QUANTIZATION": ("", "q8_0", "q4_K_M", "q4_K_S"),
 }
 
 
@@ -529,17 +533,25 @@ def user_hint(exc: BaseException) -> str:
     return public_error(text)
 
 
-def error_page(status: int) -> bytes:
-    """Eine Fehlerseite fuer den Browser -- allgemein, im Stil der Oberflaeche."""
+def error_page(status: int, nachladen: int = 0) -> bytes:
+    """Eine Fehlerseite fuer den Browser -- allgemein, im Stil der Oberflaeche.
+
+    Args:
+        nachladen: Sekunden, nach denen die Seite von selbst neu laedt (18.1.1, bei 429).
+    """
     titel, satz = {
         404: ("Diese Seite gibt es nicht.",
               "Vielleicht hat sich ein Tippfehler in die Adresse geschlichen."),
         405: ("Das geht hier nicht.", "Diese Adresse ist nicht zum direkten Aufrufen gedacht."),
+        429: ("Gerade kommen zu viele Anfragen.",
+              f"Die Seite lädt in {max(1, int(nachladen))} Sekunden von selbst neu."),
     }.get(status, ("Da ist etwas schiefgelaufen.",
                    "Bitte versuch es gleich noch einmal. Wenn es so bleibt, lade die Seite "
                    "später neu."))
+    neu = (f'<meta http-equiv="refresh" content="{max(1, int(nachladen))}">\n'
+           if status == 429 and nachladen > 0 else "")
     return f"""<!doctype html><html lang="de"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+{neu}<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fehler – Aquaticy AI</title>
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <style>
@@ -652,6 +664,8 @@ _STRING_SETTINGS = {
     "AQUATICY_STORAGE_ACCESS": "storage_access",
     "GOOGLE_CLIENT_ID": "google_client_id",
     "GOOGLE_CLIENT_SECRET": "google_client_secret",
+    "AQUATICY_ADVISOR_MODEL": "advisor_model",
+    "AQUATICY_QUANTIZATION": "quantization",
 }
 _BOOL_SETTINGS = {
     "AQUATICY_ENABLE_PLAYWRIGHT": "enable_playwright",
@@ -667,6 +681,7 @@ _BOOL_SETTINGS = {
     "AQUATICY_VM_LAN": "vm_lan",
     "AQUATICY_AUTO_MODEL": "auto_model",
     "AQUATICY_COUNCIL": "council",
+    "AQUATICY_ADVISOR": "advisor",
 }
 _INT_SETTINGS = {
     "AQUATICY_SEARCH_VARIANTS": "search_variants",
@@ -3351,6 +3366,9 @@ def current_values() -> dict[str, str]:
         "AQUATICY_LEGAL_GUARD": "true" if settings.legal_guard else "false",
         "AQUATICY_AUTO_MODEL": "true" if settings.auto_model else "false",
         "AQUATICY_COUNCIL": "true" if getattr(settings, "council", False) else "false",
+        "AQUATICY_ADVISOR": "true" if getattr(settings, "advisor", False) else "false",
+        "AQUATICY_ADVISOR_MODEL": str(getattr(settings, "advisor_model", "") or ""),
+        "AQUATICY_QUANTIZATION": str(getattr(settings, "quantization", "") or ""),
     }
 
 
@@ -3659,6 +3677,7 @@ def save_values(payload: dict[str, Any]) -> Path:
         "AQUATICY_VISION_MODEL",
         "AQUATICY_SUBAGENT_MODEL",
         "AQUATICY_CODE_MODEL",
+        "AQUATICY_ADVISOR_MODEL",
     ):
         if values.get(key):
             values[key] = fix_model_id(values[key])
@@ -3669,7 +3688,7 @@ def save_values(payload: dict[str, Any]) -> Path:
             if not model_allowed(values[key], basis):
                 raise ValueError(MODEL_RULE_TEXT)
             zugang = session.settings().model_access
-            if key == "AQUATICY_SUBAGENT_MODEL" and zugang is not None:
+            if key in ("AQUATICY_SUBAGENT_MODEL", "AQUATICY_ADVISOR_MODEL") and zugang is not None:
                 zugang(values[key])  # 17.2.1: gleich beim Speichern, nicht erst beim Lauf
     ha_token = str(payload.get(HA_TOKEN_FIELD, "")).strip()
 
@@ -4877,6 +4896,52 @@ def same_secret(candidate: str, secret: str) -> bool:
     )
 
 
+_QUANT_AUFTRAG: Any = None
+
+
+def _quant_auftrag() -> Any:
+    """Der eine Quantisier-Auftrag des Servers (18.1.1) -- erst beim ersten Gebrauch."""
+    global _QUANT_AUFTRAG
+    if _QUANT_AUFTRAG is None:
+        from aquaticy.quantisierung import Auftrag
+
+        _QUANT_AUFTRAG = Auftrag()
+    return _QUANT_AUFTRAG
+
+
+def _lokales_hauptmodell(settings: Settings) -> str:
+    """Das Hauptmodell, wenn es bei Ollama laeuft -- sonst ""."""
+    from aquaticy.config import provider_of
+
+    modell = str(settings.model or "").strip()
+    return modell if provider_of(modell) in ("ollama", "ollama_chat") else ""
+
+
+def quantisieren_stand(settings: Settings) -> dict[str, Any]:
+    """GET /api/quantize: Stand des Auftrags und ob das Hauptmodell lokal laeuft."""
+    from aquaticy.quantisierung import STUFEN
+
+    return {"ok": True, "lokal": bool(_lokales_hauptmodell(settings)),
+            "hauptmodell": settings.model, "stufe": settings.quantization,
+            "stufen": dict(STUFEN), **_quant_auftrag().zustand()}
+
+
+def quantisieren_starten(settings: Settings, daten: dict[str, Any]) -> dict[str, Any]:
+    """POST /api/quantize: Verkleinert das lokale Hauptmodell. Raises: QuantError."""
+    from aquaticy.quantisierung import QuantError
+
+    if str(daten.get("action") or "") != "start":
+        raise QuantError("Unbekannte Aktion.")
+    modell = _lokales_hauptmodell(settings)
+    if not modell:
+        raise QuantError("Quantisieren geht nur mit einem lokalen Modell (Ollama). Wähl zuerst "
+                         "ein lokales Hauptmodell.")
+    stufe = str(daten.get("stufe") or settings.quantization or "").strip()
+    anbieter, _, name = modell.partition("/")
+    stand = _quant_auftrag().starten(name, stufe, settings.ollama_base(modell), anbieter)
+    return {"ok": True, **stand}
+
+
 class Handler(BaseHTTPRequestHandler):
     """Sehr kleiner Router -- eine Handvoll Endpunkte."""
 
@@ -5301,8 +5366,24 @@ class Handler(BaseHTTPRequestHandler):
                              f"{wann} noch einmal."}, 429)
 
     def _zu_viele(self, sekunden: int) -> None:
-        """429 mit ``Retry-After``: die Seite wartet so lange und fragt dann noch einmal."""
+        """429 mit ``Retry-After``: die Seite wartet so lange und fragt dann noch einmal.
+
+        18.1.1: Laedt ein Mensch die Seite selbst (etwa nach dem Anmelden), bekommt er eine
+        Seite, die nach der Wartezeit von selbst neu laedt -- vorher stand dort roh das JSON.
+        Die Grenze selbst bleibt, wie sie ist.
+        """
         self._retry_after = max(1, min(int(sekunden or 1), 60))
+        if self._wants_page():
+            body = error_page(429, self._retry_after)
+            self.send_response(429)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Retry-After", str(self._retry_after))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+            return
         self._json({"error": "Zu viele Anfragen. Bitte warte kurz."}, 429)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
@@ -5977,6 +6058,8 @@ class Handler(BaseHTTPRequestHandler):
             self._workshop_screen()
         elif route == "/api/prefs":
             self._json(ui_state().read())
+        elif route == "/api/quantize":
+            self._json(quantisieren_stand(SESSION.settings()))
         elif route == "/api/models":
             from aquaticy.system import available_models
 
@@ -6380,6 +6463,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, **SESSION.command(line)})
             except Exception as exc:
                 self._json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
+        elif route == "/api/quantize":
+            from aquaticy.quantisierung import QuantError
+
+            try:
+                self._json(quantisieren_starten(SESSION.settings(), self._read_json()))
+            except QuantError as exc:
+                self._json({"ok": False, "error": str(exc)}, 409)
         elif route == "/api/config":
             try:
                 written = save_values(self._read_json())

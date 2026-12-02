@@ -2404,6 +2404,7 @@ HELP_TEXT = """\
   aquaticy lan                  LAN-Funktionen
   aquaticy install-browser      Browser einrichten
   aquaticy install-model        Lokales Modell einrichten
+  aquaticy quantize [MODELL]    lokales Modell verkleinern (--stufe q4_K_M, --use)
   aquaticy install-vm           Podman für die virtual machine einrichten
   aquaticy account              Dein Konto: anlegen oder Passwort neu setzen
   aquaticy install-messenger    WhatsApp und Signal direkt verbinden (ohne virtual machine)
@@ -2556,6 +2557,44 @@ def _plugin_turn(agent, renderer, line: str, optionen: dict[str, object], stream
                 setattr(agent, feld, wert)
             with contextlib.suppress(Exception):
                 agent._refresh_system()
+
+
+@app.command("quantize")
+def quantize_command(
+    model: str = typer.Argument("", help="Ollama-Modell, z.B. llama3.1:8b-instruct-fp16. "
+                                         "Leer: das lokale Hauptmodell."),
+    stufe: str = typer.Option("", "--stufe", "-s", help="q8_0, q4_K_M oder q4_K_S."),
+    use: bool = typer.Option(False, "--use", help="Die Kopie danach als Hauptmodell nehmen."),
+) -> None:
+    """Verkleinert ein lokales Ollama-Modell (z. B. von 16 auf 4 Bit). Das Original bleibt."""
+    from aquaticy.config import provider_of
+    from aquaticy.quantisierung import QuantError, quantisieren, ziel_name
+
+    settings = get_settings()
+    stufe = (stufe or settings.quantization or "q4_K_M").strip()
+    modell = (model or "").strip()
+    anbieter = "ollama_chat"
+    if not modell:
+        haupt = str(settings.model or "")
+        if provider_of(haupt) not in ("ollama", "ollama_chat"):
+            console.print("[red]Dein Hauptmodell läuft nicht lokal. Nenn ein Ollama-Modell.[/red]")
+            raise typer.Exit(code=1)
+        anbieter, _, modell = haupt.partition("/")
+        basis = settings.ollama_base(haupt)
+    else:
+        basis = _ollama_basis()
+    try:
+        for status in quantisieren(modell, stufe, basis):
+            console.print(f"  {status}")
+    except QuantError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
+    ziel = f"{anbieter}/{ziel_name(modell, stufe)}"
+    console.print(f"[green]Fertig:[/green] {ziel}")
+    if use:
+        write_env_file({"AQUATICY_MODEL": ziel}, find_env_file() or DEFAULT_ENV_PATH)
+        reset_settings_cache()
+        console.print("Ab jetzt ist das dein Hauptmodell.")
 
 
 @app.command("chat")
