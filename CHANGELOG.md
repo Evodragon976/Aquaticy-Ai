@@ -22,6 +22,14 @@ und was nicht ging, ist behoben.
   - **Steuerzeichen im Terminal:** Text vom Modell, aus Webseiten, Mails oder Shops kam mit
     Steuerzeichen (ESC) ins Terminal. So ein Zeichen kann den Fenstertitel ändern, Links
     einschmuggeln oder den Bildschirm löschen. Jetzt fallen Steuerzeichen vorher weg.
+  - **`aquaticy fetch` und `aquaticy search`:** Stand „[/bold]“ im Text einer Seite, brach der
+    Befehl ab. Ein „[link=…]“ legte einen fremden Link ins Terminal. Jetzt steht fremder Text
+    so da, wie er ist. Ebenso bei: Merkzettel, Verlauf, Speicher, Geräte im Heimnetz und der
+    Einladung eines Servers.
+  - **Neu geschriebene Antwort im Terminal:** Fragt Aquaticy nach oder schreibt die Antwort neu,
+    stand die alte Antwort vor der neuen. Jetzt verschwindet die alte.
+  - **Mehr im Terminal:** Die Warnung vor Befehlen in fremdem Text stand nur in der Seite.
+    Ebenso Karte, Vergessen, Messenger, Bild und Gegenprobe. Jetzt stehen sie auch im Terminal.
 
 **Neu in 18.1.1:** Ein Advisor hilft im Code-Modus, wenn dein Modell festhängt. Lokale
 Modelle lassen sich quantisieren, und die Liste der /-Befehle geht immer nach oben auf.

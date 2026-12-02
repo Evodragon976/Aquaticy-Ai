@@ -542,6 +542,26 @@ def _set_up_website(config: object) -> bool:
     return True
 
 
+def _roh(text: object) -> str:
+    """18.1.2: Fremder Text (Webseite, Modell, Geraet im Netz) fuer ``console.print``.
+
+    Kein Rich-Markup, keine Steuerzeichen. Vorher brach ``aquaticy fetch`` an einem "[/bold]"
+    im Seitentext ab (MarkupError), und "[link=...]" legte einen fremden Link ins Terminal.
+    """
+    from rich.markup import escape
+
+    from aquaticy.render import ohne_steuerzeichen
+
+    return escape(ohne_steuerzeichen(str(text if text is not None else "")))
+
+
+def _roh_text(text: object) -> str:
+    """Wie :func:`_roh`, aber fuer ``Text(...)``, das ohnehin kein Markup liest."""
+    from aquaticy.render import ohne_steuerzeichen
+
+    return ohne_steuerzeichen(str(text if text is not None else ""))
+
+
 def _key_hint(key_name: str) -> str:
     return {
         "BRAVE_API_KEY": "https://brave.com/search/api/",
@@ -613,19 +633,19 @@ def search_command(
         box.close()
 
     if payload.get("error"):
-        console.print(f"[red]Fehler:[/red] {payload['error']}")
+        console.print(f"[red]Fehler:[/red] {_roh(payload['error'])}")
         raise typer.Exit(code=1)
 
     results = payload["results"]
     console.print(
-        f"[dim]{len(results)} Treffer für[/dim] [bold]{query}[/bold] "
+        f"[dim]{len(results)} Treffer für[/dim] [bold]{_roh(query)}[/bold] "
         f"[dim]({payload['country']}/{payload['lang']})[/dim]\n"
     )
     for item in results:
-        console.print(f"[cyan]{item['rank']:>2}.[/cyan] [bold]{item['title']}[/bold]")
-        console.print(f"    [blue]{item['url']}[/blue]")
+        console.print(f"[cyan]{item['rank']:>2}.[/cyan] [bold]{_roh(item['title'])}[/bold]")
+        console.print(f"    [blue]{_roh(item['url'])}[/blue]")
         if item["snippet"]:
-            console.print(f"    [dim]{item['snippet'][:220]}[/dim]")
+            console.print(f"    [dim]{_roh(item['snippet'][:220])}[/dim]")
         console.print()
 
 
@@ -649,30 +669,31 @@ def fetch_command(
 
     if not payload.get("ok"):
         console.print(
-            f"[yellow]übersprungen[/yellow] ({payload.get('skipped_reason')}): "
-            f"{payload.get('note', '')}"
+            f"[yellow]übersprungen[/yellow] ({_roh(payload.get('skipped_reason'))}): "
+            f"{_roh(payload.get('note', ''))}"
         )
         raise typer.Exit(code=2)
 
-    console.print(f"[bold]{payload['title']}[/bold]")
+    console.print(f"[bold]{_roh(payload['title'])}[/bold]")
     console.print(
-        f"[dim]{payload['url']} · {payload['domain']} · {payload['word_count']} Wörter "
-        f"· via {payload['via']}[/dim]\n"
+        f"[dim]{_roh(payload['url'])} · {_roh(payload['domain'])} · {payload['word_count']} "
+        f"Wörter · via {_roh(payload['via'])}[/dim]\n"
     )
     if products and payload.get("products"):
         for product in payload["products"]:
-            table = Table(title=product["name"], show_header=False, title_justify="left")
+            table = Table(title=_roh(product["name"]), show_header=False,
+                          title_justify="left")
             table.add_column(style="cyan", no_wrap=True)
             table.add_column()
             for key in ("price", "currency", "rating", "availability", "image_url"):
                 if product.get(key) is not None:
-                    table.add_row(key, str(product[key]))
+                    table.add_row(key, _roh(product[key]))
             for key, value in (product.get("specs") or {}).items():
-                table.add_row(key, value)
+                table.add_row(_roh(key), _roh(value))
             console.print(table)
             console.print()
     text = payload["text"]
-    console.print(text[:chars])
+    console.print(_roh(text[:chars]))
     if len(text) > chars or payload.get("truncated"):
         console.print(f"\n[dim]... gekürzt (insgesamt {len(text)} Zeichen)[/dim]")
 
@@ -1000,7 +1021,7 @@ def notes_command(
         return
     for note in notes:
         when = deutsche_zeit.aus_stempel(note.created_at).strftime("%d.%m.%Y")
-        console.print(f"  [cyan]{note.id:>3}[/cyan]  [dim]{when}[/dim]  {note.text}")
+        console.print(f"  [cyan]{note.id:>3}[/cyan]  [dim]{when}[/dim]  {_roh(note.text)}")
 
 
 @app.command("history")
@@ -1015,9 +1036,9 @@ def history_command(
         return
     for entry in entries:
         when = deutsche_zeit.aus_stempel(entry.created_at).strftime("%d.%m.%Y %H:%M")
-        console.print(f"[dim]{when}[/dim]  [bold]{entry.question}[/bold]")
+        console.print(f"[dim]{when}[/dim]  [bold]{_roh(entry.question)}[/bold]")
         first_line = entry.answer.strip().splitlines()[0] if entry.answer.strip() else ""
-        console.print(f"    [dim]{first_line[:110]}[/dim]")
+        console.print(f"    [dim]{_roh(first_line[:110])}[/dim]")
 
 
 def _altes_aquaticy(port: int) -> None:
@@ -1367,7 +1388,8 @@ def cluster_command() -> None:
     (ordner / "answers").mkdir(parents=True, exist_ok=True)
     for einladung in offen:
         peer = einladung.get("peer") or {}
-        console.print(f"\nServer „{peer.get('name') or '?'}“ ({peer.get('address')}) möchte "
+        console.print(f"\nServer „{_roh(peer.get('name') or '?')}“ "
+                      f"({_roh(peer.get('address'))}) möchte "
                       "diesen Server in seinen Verbund aufnehmen und wird Master.")
         console.print("[dim]Die bisherigen Daten dieses Servers werden gesichert und durch "
                       "die des Verbunds ersetzt.[/dim]")
@@ -1682,7 +1704,8 @@ def lan_command(
         services = ", ".join(dict.fromkeys(device.services)) or ", ".join(
             str(port) for port in device.ports
         )
-        table.add_row(device.address, device.title or device.name or "-", services)
+        table.add_row(_roh(device.address), _roh(device.title or device.name or "-"),
+                      _roh(services))
     console.print(table)
     console.print(f"\n[dim]{len(devices)} Geräte erreichbar.[/dim]")
 
@@ -2778,7 +2801,8 @@ def _describe_image(agent, image: Path) -> str | None:
             "richtet [bold]aquaticy install-model --vision-only[/bold] ein.[/dim]"
         )
         return None
-    console.print(Panel(Text(description), title=Text(f"[Bild] {image.name}"), border_style="cyan"))
+    console.print(Panel(Text(_roh_text(description)), title=Text(f"[Bild] {image.name}"),
+                        border_style="cyan"))
     return f"Auf dem Bild ist Folgendes zu sehen:\n{description}"
 
 
@@ -2893,7 +2917,7 @@ def _show_memory(settings: Settings) -> None:
     table.add_column(style="cyan", no_wrap=True)
     table.add_column()
     for entry in entries:
-        table.add_row(entry.topic or "-", entry.text)
+        table.add_row(_roh(entry.topic or "-"), _roh(entry.text))
     console.print(table)
 
 
