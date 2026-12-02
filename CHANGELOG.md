@@ -4,7 +4,7 @@ Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuer
 Zurück zur [README](README.md).
 
 **Neu in 18.2.2:** Gemeldete Sicherheitslücken sind geschlossen: Updates, Server-Verbund,
-Anfragegrenzen und mehr. Dazu sind 22 weitere Fehler gefunden und behoben.
+Anfragegrenzen und mehr. Dazu sind 19 weitere Fehler gefunden und behoben.
 
 - **Updates nur nach deinem Ja:** Vorher installierte Aquaticy jede neue Fassung beim Start
   sofort, ohne Rückfrage. Wer an das GitHub-Konto kam, hätte so eigenen Code auf jede
@@ -21,8 +21,9 @@ Anfragegrenzen und mehr. Dazu sind 22 weitere Fehler gefunden und behoben.
 - **Server-Verbund:**
   - Beim Koppeln legt sich der Master zuerst auf seinen Schlüssel fest (Commitment). Ein
     Angreifer im Heimnetz kann so keine Schlüssel mehr durchprobieren, bis die Codes passen.
-  - Der eingeladene Server nimmt nur noch mit dem Code an, den der Master zeigt. Vorher
-    reichte „yes“.
+  - Zwei Codes statt einem: Der Master zeigt einen Code, den du auf dem eingeladenen Server
+    eintippst. Vorher reichte dort „yes“. Danach zeigt der eingeladene Server einen zweiten
+    Code, den du auf dem Master eintippst.
   - Zwischen Master und Mitglied gilt nur der Schlüssel aus der Kopplung. Ein Mitglied kann
     sich nicht mehr als Master ausgeben und kein anderes Mitglied abmelden.
   - Melden sich zwei Server mit derselben Kennung, warnt Aquaticy und verbindet nicht.
@@ -37,13 +38,16 @@ Anfragegrenzen und mehr. Dazu sind 22 weitere Fehler gefunden und behoben.
   Absenderadresse vorgeben.
 - **SearXNG:** Ohne eigenes Geheimnis lief SearXNG mit einem leeren Schlüssel. Jetzt startet
   es dann gar nicht. Trag `SEARXNG_SECRET` in `.env` ein. Das Abbild hat eine feste Fassung.
-- **Container:** `/data` und `/work` sind nicht mehr für alle schreibbar (0770 statt 0777).
-  Die Weboberfläche startest du mit `docker compose -f compose.sandbox.yaml up -d`. So steht
-  es jetzt auch auf der Vercel-Seite und in der README.
+- **Container:** Die Weboberfläche startest du mit
+  `docker compose -f compose.sandbox.yaml up -d`. So steht es jetzt auch auf der Vercel-Seite
+  und in der README.
 - **Noch offen:** Chromium läuft im Container weiter ohne eigene Sandbox. Dafür braucht es ein
   Seccomp-Profil, das sich hier nicht im echten Container testen ließ. llama.cpp, cloudflared
   und signal-cli kommen weiter in der neuesten Fassung, mit der Prüfsumme von GitHub. Feste
-  Prüfsummen ließen sich in dieser Umgebung nicht abrufen.
+  Prüfsummen ließen sich in dieser Umgebung nicht abrufen. `/data` und `/work` bleiben 0777:
+  `aquaticy-box` startet mit deiner eigenen Kennung, und 0770 hätte ein neues Daten-Volume
+  dann unbeschreibbar gemacht. Der Weg dafür (`group_add` in Compose) ließ sich hier nicht im
+  Container testen.
 - **Weitere Fehler (gefunden und behoben):**
   - Aquaticy Standard: „2 / 3 als Bruch“, negative Zahlen in binär und hex, der wievielte
     Tag des Jahres, „10 % von 10 % von 1000“, „nächsten Montag“ und „letzten Sonntag“ (auch
@@ -56,8 +60,6 @@ Anfragegrenzen und mehr. Dazu sind 22 weitere Fehler gefunden und behoben.
     mit einer Fehlermeldung von Python ab.
   - Englische Oberfläche: Meldungen des Server-Verbunds und die leere Chatsuche blieben
     deutsch.
-  - Der Server-Verbund fragte die Ping-Antwort des Masters nicht mit dem richtigen Schlüssel
-    ab. Die README nannte nach `git pull` den falschen Container.
 
 **Neu in 18.1.2:** Im Fast-Modus ist nur noch der Blitz gelb. Dazu ist jede Funktion geprüft,
 und was nicht ging, ist behoben.

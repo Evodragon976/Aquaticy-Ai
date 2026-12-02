@@ -314,8 +314,8 @@ def test_unicode_cluster_codes_count_as_failed_pairing_attempts(tmp_path, code):
 
     server = cluster.Cluster(tmp_path)
     server.state["enabled"] = True
-    invitation = cluster.Invite(id="a" * 32, peer={}, status="accepted", code="123456",
-                                created=time.time())
+    invitation = cluster.Invite(id="a" * 32, peer={}, status="accepted", code="654321",
+                                code_back="123456", created=time.time())
     server.invites_out[invitation.id] = invitation
     for attempt in range(cluster.CODE_TRIES):
         with pytest.raises(cluster.ClusterError, match="Code stimmt nicht"):

@@ -77,9 +77,11 @@ def _verbinden(a: cluster.Cluster, b: cluster.Cluster, gefragt: list, neustarts:
     # 18.2.2: Annehmen nur mit dem Code, den der Master zeigt.
     b.answer(einladung.id, True, einladung.code)
     _warte(lambda: einladung.status == "accepted")
+    # 18.2.2: Der Master prueft den zweiten Code -- den zeigt der andere Server.
+    zurueck = eingeladen.code_back
     with pytest.raises(cluster.ClusterError):
-        a.confirm(einladung.id, "000000" if einladung.code != "000000" else "111111")
-    a.confirm(einladung.id, einladung.code)
+        a.confirm(einladung.id, "000000" if zurueck != "000000" else "111111")
+    a.confirm(einladung.id, zurueck)
     _warte(lambda: "b" in neustarts, 20.0)
 
 
@@ -150,10 +152,11 @@ def test_accepted_invitation_expires_before_confirm(tmp_path: Path) -> None:
     server = cluster.Cluster(tmp_path)
     server.state["enabled"] = True
     invitation = cluster.Invite(id="a" * 32, peer={}, status="accepted", code="123456",
+                                code_back="654321",
                                 created=time.time() - cluster.INVITE_SECONDS - 1)
     server.invites_out[invitation.id] = invitation
     with pytest.raises(cluster.ClusterError, match="abgelaufen"):
-        server.confirm(invitation.id, invitation.code)
+        server.confirm(invitation.id, invitation.code_back)
     assert invitation.status == "expired"
     assert server.info is None
 

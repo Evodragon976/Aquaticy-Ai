@@ -219,10 +219,11 @@ def test_magicdns_pairing_pins_ips_and_keeps_encryption_and_confirmation(
         monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: _dns(["8.8.8.8"]))
         b.answer(invitation.id, True, invitation.code)  # 18.2.2: mit dem Code des Masters
         _warte(lambda: invitation.status == "accepted")
-        wrong = "000000" if invitation.code != "000000" else "111111"
+        zurueck = b.invites_in[invitation.id].code_back  # 18.2.2: der Code des anderen Servers
+        wrong = "000000" if zurueck != "000000" else "111111"
         with pytest.raises(cluster.ClusterError, match="Code stimmt nicht"):
             a.confirm(invitation.id, wrong)
-        a.confirm(invitation.id, invitation.code)
+        a.confirm(invitation.id, zurueck)
         _warte(lambda: "b" in restarts, 20)
         assert b.joined and a.joined
         assert b.member(a.node_id)["address"] == ips[0]

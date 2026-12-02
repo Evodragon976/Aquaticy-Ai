@@ -201,7 +201,7 @@ def test_the_cli_answers_with_the_code(verbund: Any, monkeypatch) -> None:  # no
         halt.set()
         faden.join(2)
     assert ergebnis.exit_code == 0, ergebnis.output
-    assert "Angenommen" in ergebnis.output and cluster.format_code(einladung.code) in \
+    assert "Angenommen" in ergebnis.output and cluster.format_code(eingeladen.code_back) in \
         ergebnis.output
     assert eingeladen.status == "accepted"
 
@@ -237,3 +237,32 @@ def test_cluster_messages_have_an_english_text(text: str) -> None:
     """Vorher blieben Meldungen des Verbunds in der englischen Oberflaeche deutsch."""
     seite = (Path(cluster.__file__).parent / "webui.html").read_text(encoding="utf-8")
     assert f'"{text}": "' in seite
+
+
+def test_the_master_does_not_accept_its_own_code(verbund: Any) -> None:  # noqa: F811
+    """Mit nur einem Code tippte man auf dem Master die Zahl ab, die er selbst zeigt. Ein
+    Angreifer, der dem Master "accepted" meldet, bekaeme so das Verbundgeheimnis."""
+    a, b, *_ = verbund
+    einladung, eingeladen = _einladen(a, b)
+    assert einladung.code == eingeladen.code and einladung.code_back == eingeladen.code_back
+    assert einladung.code != einladung.code_back
+    b.answer(einladung.id, True, einladung.code)
+    _warte(lambda: einladung.status == "accepted")
+    with pytest.raises(cluster.ClusterError, match="Code stimmt nicht"):
+        a.confirm(einladung.id, einladung.code)
+    assert not a.joined
+    pending = json.loads((b.dir / "pending.json").read_text())
+    assert pending[0]["code"] == cluster.format_code(eingeladen.code_back), \
+        "der Eingeladene zeigt nach dem Annehmen den zweiten Code"
+    a.confirm(einladung.id, eingeladen.code_back)
+
+
+def test_an_invite_without_a_second_code_accepts_nothing(tmp_path: Path) -> None:
+    server = cluster.Cluster(tmp_path)
+    server.state["enabled"] = True
+    alt = cluster.Invite(id="b" * 32, peer={}, status="accepted", code="123456",
+                         created=cluster._now(), outgoing=True)
+    server.invites_out[alt.id] = alt
+    for eingabe in ("", "123456"):
+        with pytest.raises(cluster.ClusterError, match="Code stimmt nicht"):
+            server.confirm(alt.id, eingabe)

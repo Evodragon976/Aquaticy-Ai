@@ -76,9 +76,12 @@ def test_the_searxng_image_is_pinned() -> None:
 
 # -- Abbild und Anleitung --------------------------------------------------------------------
 
-def test_data_and_work_are_not_world_writable() -> None:
-    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert "chmod 0777" not in dockerfile and "chmod 0770 /data /work" in dockerfile
+def test_the_box_runs_with_the_users_own_id() -> None:
+    """Darum bleibt chmod 0777: aquaticy-box startet mit id -u/-g. 0770 fuer 1000:1000 haette
+    ein neues Daten-Volume fuer jede andere Kennung (Mac: 501) unbeschreibbar gemacht."""
+    box = (ROOT / "aquaticy-box").read_text(encoding="utf-8")
+    assert 'AQUATICY_UID="$(id -u)"' in box
+    assert "chmod 0777 /data /work" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 def test_the_vercel_page_starts_the_web_interface() -> None:

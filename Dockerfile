@@ -30,12 +30,12 @@ RUN apt-get update \
 
 
 
-# 18.2.2: 0770 statt 0777 -- Daten und Schluessel gehoeren dem Konto aquaticy (1000) und seiner
-# Gruppe. Wer AQUATICY_UID aendert, behaelt AQUATICY_GID=1000 oder gibt das Volume mit chown frei.
+# 0777 bleibt (18.2.2 geprueft): aquaticy-box startet mit der eigenen Kennung (id -u/-g, etwa
+# 501:20 auf dem Mac). Mit 0770 waere ein neues Daten-Volume dann nicht beschreibbar.
 RUN useradd --create-home --uid 1000 aquaticy \
     && mkdir -p /data /work /browsers \
     && chown -R aquaticy:aquaticy /data /work /browsers \
-    && chmod 0770 /data /work
+    && chmod 0777 /data /work
 
 WORKDIR /app
 COPY pyproject.toml README.md constraints.txt ./

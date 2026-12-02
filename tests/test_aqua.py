@@ -19,7 +19,7 @@ from tests.test_cluster import _Handler, _paar
 def accepted_invite(server):
     invitation = cluster.Invite(
         id="a" * 32, peer={"node": "c" * 32, "address": "127.0.0.1", "port": 1003},
-        status="accepted", key=b"i" * 32, code="123456",
+        status="accepted", key=b"i" * 32, code="654321", code_back="123456",
     )
     server.invites_out[invitation.id] = invitation
     return invitation
@@ -44,7 +44,7 @@ def test_stale_invitation_cannot_disclose_cluster_key(tmp_path, monkeypatch, sta
     monkeypatch.setattr(server, "start", lambda: None)
     monkeypatch.setattr(server, "broadcast", lambda: None)
     with pytest.raises(cluster.ClusterError):
-        server.confirm(invitation.id, invitation.code)
+        server.confirm(invitation.id, invitation.code_back)
     assert disclosed == [], "ein alter Dialog darf keine Verbunddaten mehr freigeben"
 
 
@@ -66,10 +66,10 @@ def test_parallel_confirmation_joins_only_once(tmp_path, monkeypatch):
     monkeypatch.setattr(master, "start", lambda: None)
     monkeypatch.setattr(master, "broadcast", lambda: None)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(master.confirm, invitation.id, invitation.code)
+        first = pool.submit(master.confirm, invitation.id, invitation.code_back)
         try:
             assert first_sent.wait(5)
-            second = pool.submit(master.confirm, invitation.id, invitation.code)
+            second = pool.submit(master.confirm, invitation.id, invitation.code_back)
             second_sent.wait(0.2)
         finally:
             release.set()

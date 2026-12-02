@@ -285,12 +285,22 @@ def read_frames(chunks: Iterable[bytes], key: bytes, salt: bytes,
 
 
 def pairing_secrets(shared: bytes, invite_id: str, pub_a: bytes, pub_b: bytes
-                    ) -> tuple[bytes, str]:
-    """Aus dem Schluesseltausch: der Verbindungsschluessel und der Code."""
+                    ) -> tuple[bytes, str, str]:
+    """Aus dem Schluesseltausch: der Verbindungsschluessel und zwei Codes.
+
+    18.2.2: Zwei verschiedene Codes. Der erste zeigt der Master, du tippst ihn auf dem
+    eingeladenen Server ein. Den zweiten zeigt der eingeladene Server nach dem Annehmen, du
+    tippst ihn auf dem Master ein. Mit nur einem Code haette man auf dem Master einfach die
+    Zahl abgetippt, die er selbst zeigt -- und das bewiese nichts ueber die Gegenseite.
+    """
     salt = hashlib.sha256(invite_id.encode() + pub_a + pub_b).digest()
     key = _hkdf(shared, salt, "aquaticy-pair-key")
     zahl = int.from_bytes(_hkdf(shared, salt, "aquaticy-pair-code", 8), "big") % 1_000_000
-    return key, f"{zahl:06d}"
+    zurueck = int.from_bytes(_hkdf(shared, salt, "aquaticy-pair-code-back", 8),
+                             "big") % 1_000_000
+    if zurueck == zahl:
+        zurueck = (zahl + 1) % 1_000_000
+    return key, f"{zahl:06d}", f"{zurueck:06d}"
 
 
 def pairing_commit(invite_id: str, pub: bytes) -> bytes:
@@ -812,6 +822,9 @@ class Invite:
     secret: bytes = field(default=b"", repr=False)
 
     own_pub: bytes = b""
+
+    #: 18.2.2: der zweite Code -- zeigt der Eingeladene nach dem Annehmen, der Master prueft ihn.
+    code_back: str = ""
 
     def expire(self) -> None:
         """Auch eine angenommene Einladung ist nur zeitlich begrenzt gueltig."""
@@ -2216,8 +2229,8 @@ class Cluster:
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
         geteilt = privat.exchange(X25519PublicKey.from_public_bytes(fremd))
-        einladung.key, einladung.code = pairing_secrets(geteilt, einladung.id, oeffentlich,
-                                                        fremd)
+        einladung.key, einladung.code, einladung.code_back = pairing_secrets(
+            geteilt, einladung.id, oeffentlich, fremd)
         einladung.peer.update(node=knoten, name=str(antwort.get("name", ""))[:60],
                               version=str(antwort.get("version", ""))[:40])
         with self._lock:
@@ -2275,7 +2288,10 @@ class Cluster:
         if einladung.status != "accepted":
             raise ClusterError("Der andere Server hat noch nicht angenommen.")
         eingabe = _ziffern(code)
-        if not hmac.compare_digest(eingabe.encode("utf-8"), einladung.code.encode("ascii")):
+        # 18.2.2: der Code, den der ANDERE Server zeigt -- nicht der eigene. Ohne zweiten Code
+        # (nie ausgehandelt) passt keine Eingabe, auch keine leere.
+        if not einladung.code_back or not hmac.compare_digest(
+                eingabe.encode("utf-8"), einladung.code_back.encode("ascii")):
             einladung.tries += 1
             if einladung.tries >= CODE_TRIES:
                 einladung.status = "failed"
@@ -2402,8 +2418,8 @@ class Cluster:
                 return {"error": einladung.message}
             geteilt = X25519PrivateKey.from_private_bytes(privat_roh).exchange(
                 X25519PublicKey.from_public_bytes(fremd))
-            einladung.key, einladung.code = pairing_secrets(geteilt, einladung.id, fremd,
-                                                            oeffentlich)
+            einladung.key, einladung.code, einladung.code_back = pairing_secrets(
+                geteilt, einladung.id, fremd, oeffentlich)
             einladung.revealed = True
         self._write_pending()
         if self.hooks.ask is not None:
@@ -2504,7 +2520,7 @@ class Cluster:
     def _write_pending(self) -> None:
         """Offene Anfragen fuer `aquaticy cluster` (wenn kein Terminal offen ist)."""
         with self._lock:
-            offen = [dict(e.public(), code=format_code(e.code) if e.status == "accepted"
+            offen = [dict(e.public(), code=format_code(e.code_back) if e.status == "accepted"
                           else "", tries=e.tries) for e in self.invites_in.values()
                      if e.revealed and e.status in ("pending", "accepted", "failed")
                      and _now() - e.created < INVITE_SECONDS]
@@ -2523,7 +2539,7 @@ class Cluster:
                                         str(daten.get("code", "")))
                 if einladung is not None and einladung.status == "accepted":
                     print(f"  [Verbund] Angenommen. Code für den Master: "
-                          f"{format_code(einladung.code)}")
+                          f"{format_code(einladung.code_back)}")
             with contextlib.suppress(OSError):
                 datei.unlink()
 
@@ -2851,7 +2867,7 @@ class TerminalPrompt:
             print("  Die Anfrage ist inzwischen abgelaufen.")
         elif einladung.status == "accepted":
             print(f"  Angenommen. Gib auf dem einladenden Server diesen Code ein: "
-                  f"{format_code(einladung.code)}")
+                  f"{format_code(einladung.code_back)}")
         elif einladung.status == "failed":
             print("  Dreimal ein falscher Code. Die Server werden nicht verbunden.")
         else:
