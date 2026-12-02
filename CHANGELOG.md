@@ -4,7 +4,7 @@ Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuer
 Zurück zur [README](README.md).
 
 **Neu in 18.2.2 Server:** Gemeldete Sicherheitslücken sind geschlossen: Updates und
-Anfragegrenzen. Dazu sind 18 weitere Fehler gefunden und behoben.
+Anfragegrenzen. Dazu sind 17 weitere Fehler gefunden und behoben.
 
 - **Updates nur nach deinem Ja:** Vorher installierte Aquaticy jede neue Fassung beim Start
   sofort, ohne Rückfrage.
