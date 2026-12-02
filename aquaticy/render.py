@@ -360,7 +360,7 @@ class ChatRenderer:
     def _on_calendar_write(self, payload: dict[str, Any]) -> None:
         """18.1.2: Was nach dem Ja bei Google geschieht, steht auch im Terminal."""
         self._flush_reading()
-        was = "Aendere" if payload.get("what") == "aendern" else "Trage ein"
+        was = "Ändere" if payload.get("what") == "aendern" else "Trage ein"
         self.console.print(Text.assemble(("  [Termine] ", "bold yellow"),
                                          (f"{was}: {payload.get('summary', '')}", "white")))
 
@@ -378,6 +378,59 @@ class ChatRenderer:
         self.console.print(Text.assemble(
             ("  [Mail] ", "bold green"),
             (f"Entwurf gespeichert (nicht verschickt): {payload.get('subject', '')}", "white")))
+
+    def _on_answer_reset(self, payload: dict[str, Any]) -> None:
+        """18.1.2: Aquaticy schreibt die Antwort neu (Rueckfrage, Bildquelle, virtual machine).
+
+        Vorher klebte die alte Antwort im Terminal vor der neuen: "Erste.Zweite."
+        """
+        if self._live is not None:
+            self._live.update(Markdown(""))
+        self._stop_live()
+        self._answer.clear()
+        self._streaming_answer = False
+
+    def _on_injection(self, payload: dict[str, Any]) -> None:
+        """18.1.2: Die Warnung vor Befehlen in fremdem Text stand nur in der Seite."""
+        self._flush_reading()
+        text = ("Eine private Angabe würde nach außen gehen. Aquaticy fragt dich vorher."
+                if "private Angabe nach aussen" in (payload.get("kinds") or [])
+                else "Eine Quelle wollte der KI Befehle geben. Aquaticy hat sie ignoriert.")
+        self.console.print(Text.assemble(("  [Schutz] ", "bold yellow"), (text, "white")))
+
+    def _on_profiles(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Suche] ", "bold cyan"),
+                                         (f"Profile von {payload.get('name', '')}", "white")))
+
+    def _on_places(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        wo = payload.get("where")
+        self.console.print(Text.assemble(
+            ("  [Karte] ", "bold cyan"),
+            (f"{payload.get('what', '')}{' in ' + str(wo) if wo else ''}", "white")))
+
+    def _on_memory_forget(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Vergessen] ", "bold yellow"),
+                                         (str(payload.get("text", "")), "white")))
+
+    def _on_messenger_send(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        name = "Signal" if payload.get("messenger") == "signal" else "WhatsApp"
+        self.console.print(Text.assemble(("  [Messenger] ", "bold yellow"),
+                                         (f"Nachricht über {name} gesendet", "white")))
+
+    def _on_image(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Bild] ", "bold cyan"),
+                                         (str(payload.get("path", "")), "white")))
+
+    def _on_recheck(self, payload: dict[str, Any]) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble(
+            ("  [Gegenprobe] ", "bold cyan"),
+            (f"andere Quellen als die {payload.get('sources', 0)} gelesenen", "white")))
 
     def _on_error(self, payload: dict[str, Any]) -> None:
         self._flush_reading()
