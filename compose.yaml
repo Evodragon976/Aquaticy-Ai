@@ -46,7 +46,8 @@ services:
 
   searxng:
     profiles: [searxng]
-    image: searxng/searxng:latest
+    # 18.2.2: feste Fassung statt :latest (Tag und Digest von Docker Hub).
+    image: searxng/searxng:2026.12.1-21ec6283b@sha256:d33fb80abb0cfc1fcb131d2d6eb85f9de0db11c6b0c37b173f2131611cc5566e
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
@@ -56,7 +57,9 @@ services:
       SEARXNG_BASE_URL: http://localhost:8080/
 
 
-      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      # 18.2.2: Ohne eigenes Geheimnis startet SearXNG nicht ("ultrasecretkey" lehnt es
+      # selbst ab). Vorher war der Wert ohne Eintrag in .env leer: ein LEERER Schluessel.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-ultrasecretkey}
     security_opt:
       - no-new-privileges:true
 

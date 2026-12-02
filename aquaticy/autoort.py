@@ -217,6 +217,7 @@ claude aquaticy internet ordnung betracht zukunft vergangenheit gegenwart summe 
 arbeit kürze ruhe frage betrieb form formen zeit moment jahr jahren woche tag tagen nähe
 umgebung europa asien afrika amerika nordamerika südamerika heute morgen gestern aktuelle
 aktuelles aktuell neue neues beste bestes gute gutes
+höhe hoehe richtung reichweite sicht kraft planung bearbeitung arbeitsweise
 """
 KEIN_ORT = frozenset(_KEIN_ORT_TEXT.split()) | frozenset(LAENDER)
 

@@ -25,11 +25,16 @@
 
 * Gefunden wird nur im eigenen Netz (UDP-Rundruf) und nur, wenn der Schalter
   in den Dev settings an ist.
-* Verbunden wird nur mit Zustimmung: Auf dem eingeladenen Server fragt das
-  Terminal ``yes/no``. Danach zeigt er einen sechsstelligen Code, der auf dem
-  Master eingegeben werden muss. Der Code stammt aus einem Schluesseltausch
-  (X25519) -- wer sich dazwischenschaltet, bekommt einen anderen Code, und die
-  Verbindung kommt nicht zustande.
+* Verbunden wird nur mit Zustimmung auf beiden Seiten (seit 18.2.2): Der Master
+  zeigt einen sechsstelligen Code, den du auf dem eingeladenen Server eingibst.
+  Der zeigt ihn danach, und du gibst ihn auf dem Master ein. Der Code stammt aus
+  einem Schluesseltausch (X25519) mit Commitment: Der Master legt sich zuerst nur
+  auf einen Hash seines Schluessels fest und nennt den Schluessel erst, wenn der
+  andere Server seinen geschickt hat. Wer sich dazwischenschaltet, kann so keine
+  Schluessel durchprobieren, bis die Codes passen.
+* Zwischen Master und Mitglied gilt nur der Schluessel aus der Kopplung (je Paar
+  ein eigener). Ein Mitglied kann sich daher weder als Master noch als ein
+  anderes Mitglied ausgeben.
 * Alles, was zwischen den Servern laeuft, ist mit AES-GCM verschluesselt und
   gegen Wiederholung geschuetzt. Wer den Verbundschluessel nicht hat, kann
   weder mitlesen noch etwas einspielen.
@@ -286,6 +291,16 @@ def pairing_secrets(shared: bytes, invite_id: str, pub_a: bytes, pub_b: bytes
     key = _hkdf(shared, salt, "aquaticy-pair-key")
     zahl = int.from_bytes(_hkdf(shared, salt, "aquaticy-pair-code", 8), "big") % 1_000_000
     return key, f"{zahl:06d}"
+
+
+def pairing_commit(invite_id: str, pub: bytes) -> bytes:
+    """18.2.2: Die Festlegung des Masters auf seinen Schluessel, bevor er ihn nennt."""
+    return hashlib.sha256(b"aquaticy-pair-commit\x00" + invite_id.encode() + b"\x00"
+                          + pub).digest()
+
+
+def _ziffern(code: Any) -> str:
+    return re.sub(r"\D", "", str(code or ""))
 
 
 def format_code(code: str) -> str:
@@ -788,6 +803,16 @@ class Invite:
 
     source: str = ""
 
+    outgoing: bool = False
+
+    commit: bytes = b""
+
+    revealed: bool = True
+
+    secret: bytes = field(default=b"", repr=False)
+
+    own_pub: bytes = b""
+
     def expire(self) -> None:
         """Auch eine angenommene Einladung ist nur zeitlich begrenzt gueltig."""
         if self.status in ("pending", "accepted") and _now() - self.created >= INVITE_SECONDS:
@@ -795,10 +820,14 @@ class Invite:
             self.message = "Die Einladung ist abgelaufen."
 
     def public(self) -> dict[str, Any]:
+        """Was Seite und Terminal sehen. Den Code zeigt nur der Master (18.2.2): Der
+        Eingeladene muss ihn abtippen, sonst wuerde er nur seinen eigenen bestaetigen."""
+        zeigen = self.outgoing and self.status in ("pending", "accepted") and bool(self.code)
         return {"id": self.id, "peer": {k: self.peer.get(k) for k in
                                         ("node", "name", "address", "port", "version")},
                 "status": self.status, "message": self.message,
-                "needs_code": self.status == "accepted"}
+                "needs_code": self.status == "accepted",
+                "code": format_code(self.code) if zeigen else ""}
 
 
 def _now() -> float:
@@ -1024,10 +1053,18 @@ class Cluster:
         if not 0 < port < 65536:
             return
         with self._lock:
+            # 18.2.2: Ankuendigungen sind nicht signiert. Meldet sich dieselbe Kennung von
+            # einer zweiten Adresse, ueberschreiben wir nicht still, sondern warnen.
+            alt = self.discovered.get(knoten)
+            if alt is not None and alt["address"] != adresse \
+                    and _now() - alt["seen"] <= DISCOVERY_TTL:
+                alt["conflict"] = True
+                return
             self.discovered[knoten] = {
                 "node": knoten, "name": str(b.get("name", ""))[:60], "address": adresse,
                 "port": port, "version": str(b.get("version", ""))[:40],
-                "cluster": str(b.get("cluster", ""))[:64], "seen": _now()}
+                "cluster": str(b.get("cluster", ""))[:64], "seen": _now(),
+                "conflict": bool(alt and alt.get("conflict"))}
 
     def found(self) -> list[dict[str, Any]]:
         jetzt = _now()
@@ -1087,6 +1124,21 @@ class Cluster:
         return (absender, str(innen.get("op", "")), args if isinstance(args, dict) else {},
                 nonce, key)
 
+    def _link_for(self, node: str) -> bytes:
+        """18.2.2: Der Schluessel aus der Kopplung zwischen Master und *node* -- sonst leer.
+
+        Den kennen nur diese beiden Server. Unter Mitgliedern gibt es keinen.
+        """
+        if not self.info:
+            return b""
+        if self.is_master:
+            link = self.state.get("links", {}).get(node)
+        elif node == self.master_node():
+            link = self.state.get("link")
+        else:
+            link = None
+        return _unb64(link) if link else b""
+
     def _member_keys(self, node: str) -> list[bytes]:
         """Nur der aktuelle Schluessel darf neue Anfragen authentifizieren.
 
@@ -1094,10 +1146,16 @@ class Cluster:
         damit auch die Kennung eines verbliebenen Mitglieds vortaeuschen.
         Eine Uebergangsfrist wuerde den Widerruf deshalb wieder aushebeln.
         Bereits angenommene Aufrufe beantworten wir mit ihrem erfassten Key.
+
+        18.2.2: Zwischen Master und Mitglied gilt *nur* der Schluessel aus der Kopplung.
+        Vorher reichte der Gruppenschluessel, und "from" ist nur ein Textfeld: Jedes
+        Mitglied konnte sich als Master ausgeben (members, kick, rekey ...) oder beim
+        Master ein anderes Mitglied abmelden (leave).
         """
         if not self.info or self.member(node) is None:
             return []
-        return [self.key]
+        link = self._link_for(node)
+        return [link] if link else [self.key]
 
     def call(self, node: str, op: str, args: dict[str, Any] | None = None,
              timeout: float = 10.0, key: bytes = b"") -> dict[str, Any]:
@@ -1105,7 +1163,7 @@ class Cluster:
         ziel = self.member(node)
         if ziel is None:
             raise ClusterError("Kein Mitglied.")
-        schluessel = key or self.key
+        schluessel = key or self._link_for(node) or self.key
         body, nonce = self._wrap(schluessel, op, args or {})
         antwort = self._transport(ziel, "/cluster/rpc", body, timeout)
         daten = json.loads(unseal(schluessel, antwort, f"reply:{nonce}"))
@@ -1120,16 +1178,20 @@ class Cluster:
             raise ClusterError("Kein Verbund.")
         absender, op, args, nonce, key = self._unwrap(raw, self._member_keys)
         self.last_ok[absender] = _now()
+        link = self._link_for(absender)
+        gekoppelt = bool(link) and hmac.compare_digest(key, link)
         try:
-            ergebnis = self._dispatch(absender, op, args)
+            ergebnis = self._dispatch(absender, op, args, gekoppelt)
         except ClusterError as exc:
             ergebnis = {"error": str(exc)}
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
             ergebnis = {"error": f"{type(exc).__name__} beim Bearbeiten von „{op}“."}
         return seal(key, json.dumps(ergebnis).encode(), f"reply:{nonce}")
 
-    def _dispatch(self, absender: str, op: str, args: dict[str, Any]) -> dict[str, Any]:
-        vom_master = absender == self.master_node()
+    def _dispatch(self, absender: str, op: str, args: dict[str, Any],
+                  gekoppelt: bool = False) -> dict[str, Any]:
+        # 18.2.2: Master ist nur, wer den Schluessel aus der Kopplung mit uns hat.
+        vom_master = absender == self.master_node() and gekoppelt
         if op == "ping":
             if self.is_master:
                 jetzt = _now()
@@ -1179,7 +1241,7 @@ class Cluster:
             return {"files": self._root_files()}
         if op == "rootfile" and self.is_master:
             return self._serve_root(args)
-        if op == "leave" and self.is_master:
+        if op == "leave" and self.is_master and gekoppelt:
             self.remove(absender, notify=False)
             return {"ok": True}
         if op == "rekey" and vom_master:
@@ -1747,7 +1809,8 @@ class Cluster:
                 continue
             if isinstance(antwort.get("load"), dict):
                 self.loads[knoten] = antwort["load"]
-            if knoten == self.master_node() and antwort.get("members"):
+            if knoten == self.master_node() and antwort.get("members") \
+                    and self._link_for(knoten):
                 self._take_members(antwort.get("members"), antwort.get("homes"))
             if not self.joined:
                 return
@@ -2046,7 +2109,7 @@ class Cluster:
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True)
         kennung = secrets.token_hex(4)
-        names = self.call(master, "rootlist", {}, timeout=30.0, key=self.key).get("files", [])
+        names = self.call(master, "rootlist", {}, timeout=30.0).get("files", [])
         if not isinstance(names, list) or SHARED_DB not in names:
             raise ClusterError("Dem Beitritt fehlt die Datenbank des Masters.")
         for name in names:
@@ -2122,15 +2185,21 @@ class Cluster:
                                "„aquaticy web --lan“.")
         family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
         address = resolve_address(address, family=family)
+        with self._lock:
+            if any(v.get("conflict") and v.get("address") == address
+                   for v in self.discovered.values()):
+                raise ClusterError("Unter dieser Kennung melden sich zwei Server. Prüfe dein "
+                                   "Netz, bevor du verbindest.")
         privat = X25519PrivateKey.generate()
         oeffentlich = privat.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-        einladung = Invite(id=secrets.token_hex(16),
+        einladung = Invite(id=secrets.token_hex(16), outgoing=True,
                            peer={"address": address, "port": int(port)})
         ziel = {"address": address, "port": int(port)}
+        # 18.2.2: Erst nur die Festlegung (Hash), den Schluessel nennt der Master erst danach.
         antwort = json.loads(self._transport(ziel, "/cluster/hello", json.dumps({
             "id": einladung.id, "node": self.node_id, "name": self.node["name"],
-            "port": self.port, "version": self.version, "pub": _b64(oeffentlich)}).encode(),
-            10.0))
+            "port": self.port, "version": self.version,
+            "commit": _b64(pairing_commit(einladung.id, oeffentlich))}).encode(), 10.0))
         if antwort.get("error"):
             raise ClusterError(str(antwort["error"]))
         fremd = _unb64(antwort.get("pub"))
@@ -2139,6 +2208,11 @@ class Cluster:
             raise ClusterError("Der andere Server hat ungültig geantwortet.")
         if self.member(knoten) is not None:
             raise ClusterError("Dieser Server ist schon im Verbund.")
+        enthuellt = json.loads(self._transport(ziel, "/cluster/hello-reveal", json.dumps({
+            "id": einladung.id, "pub": _b64(oeffentlich)}).encode(), 10.0))
+        if not isinstance(enthuellt, dict) or enthuellt.get("ok") is not True:
+            raise ClusterError(str((enthuellt or {}).get("error")
+                                   or "Der andere Server hat die Kopplung abgebrochen."))
         from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 
         geteilt = privat.exchange(X25519PublicKey.from_public_bytes(fremd))
@@ -2171,6 +2245,10 @@ class Cluster:
                 einladung.status = "accepted"
                 einladung.message = ("Angenommen. Gib jetzt den Code ein, den der andere "
                                      "Server im Terminal zeigt.")
+            elif status == "failed":
+                einladung.status = "failed"
+                einladung.message = ("Auf dem anderen Server stimmte der Code nicht. Die "
+                                     "Server werden nicht verbunden.")
             elif status in ("denied", "expired"):
                 einladung.status = "denied" if status == "denied" else "expired"
                 einladung.message = ("Der andere Server hat abgelehnt." if status == "denied"
@@ -2196,7 +2274,7 @@ class Cluster:
             raise ClusterError("Die Einladung ist abgelaufen.")
         if einladung.status != "accepted":
             raise ClusterError("Der andere Server hat noch nicht angenommen.")
-        eingabe = re.sub(r"\D", "", str(code or ""))
+        eingabe = _ziffern(code)
         if not hmac.compare_digest(eingabe.encode("utf-8"), einladung.code.encode("ascii")):
             einladung.tries += 1
             if einladung.tries >= CODE_TRIES:
@@ -2249,9 +2327,13 @@ class Cluster:
     def handle_hello(self, payload: dict[str, Any], source_ip: str) -> dict[str, Any]:
         from cryptography.hazmat.primitives.asymmetric.x25519 import (
             X25519PrivateKey,
-            X25519PublicKey,
         )
-        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from cryptography.hazmat.primitives.serialization import (
+            Encoding,
+            NoEncryption,
+            PrivateFormat,
+            PublicFormat,
+        )
 
         if not self.enabled:
             return {"error": "Auf diesem Server ist der Verbund ausgeschaltet."}
@@ -2261,9 +2343,9 @@ class Cluster:
             return {"error": "Nur aus dem eigenen Netz."}
         einladung_id = str(payload.get("id", ""))
         knoten = str(payload.get("node", ""))
-        fremd = _unb64(payload.get("pub"))
+        festlegung = _unb64(payload.get("commit"))
         if not re.fullmatch(r"[0-9a-f]{32}", einladung_id) or not _NODE_RE.fullmatch(knoten) \
-                or len(fremd) != 32:
+                or len(festlegung) != 32:
             return {"error": "Ungültige Einladung."}
         with self._lock:
             offen = [e for e in self.invites_in.values() if e.status == "pending"
@@ -2274,13 +2356,16 @@ class Cluster:
                 return {"error": "Diese Einladung ist schon da."}
         privat = X25519PrivateKey.generate()
         oeffentlich = privat.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-        geteilt = privat.exchange(X25519PublicKey.from_public_bytes(fremd))
-        key, code = pairing_secrets(geteilt, einladung_id, fremd, oeffentlich)
         port = parse_port(payload.get("port"))
-        einladung = Invite(id=einladung_id, key=key, code=code, source=source_ip, peer={
+        # Den Code gibt es erst nach dem Enthuellen (hello_reveal). Bis dahin ist die Anfrage
+        # unsichtbar: keine Rueckfrage im Terminal, nichts in pending.json.
+        einladung = Invite(id=einladung_id, source=source_ip, commit=festlegung,
+                           revealed=False, peer={
             "node": knoten, "name": str(payload.get("name", ""))[:60], "address": source_ip,
-            "port": port,
-            "version": str(payload.get("version", ""))[:40]})
+            "port": port, "version": str(payload.get("version", ""))[:40]})
+        einladung.secret = privat.private_bytes(Encoding.Raw, PrivateFormat.Raw,
+                                                NoEncryption())
+        einladung.own_pub = oeffentlich
         with self._lock:
             current = [e for e in self.invites_in.values() if e.status == "pending"
                        and _now() - e.created < INVITE_SECONDS]
@@ -2289,22 +2374,71 @@ class Cluster:
             if einladung_id in self.invites_in:
                 return {"error": "Diese Einladung ist schon da."}
             self.invites_in[einladung_id] = einladung
+        return {"node": self.node_id, "name": self.node["name"], "version": self.version,
+                "pub": _b64(oeffentlich)}
+
+    def hello_reveal(self, payload: dict[str, Any], source_ip: str) -> dict[str, Any]:
+        """18.2.2: Der Master nennt seinen Schluessel -- er muss zur Festlegung passen."""
+        from cryptography.hazmat.primitives.asymmetric.x25519 import (
+            X25519PrivateKey,
+            X25519PublicKey,
+        )
+
+        with self._lock:
+            einladung = self.invites_in.get(str(payload.get("id", "")))
+            if einladung is None or einladung.source != source_ip or einladung.revealed \
+                    or einladung.status != "pending" or not einladung.secret:
+                return {"error": "Keine offene Einladung."}
+            einladung.expire()
+            if einladung.status != "pending":
+                return {"error": "Die Einladung ist abgelaufen."}
+            fremd = _unb64(payload.get("pub"))
+            privat_roh, oeffentlich = einladung.secret, einladung.own_pub
+            einladung.secret = b""
+            if len(fremd) != 32 or not hmac.compare_digest(
+                    pairing_commit(einladung.id, fremd), einladung.commit):
+                einladung.status = "failed"
+                einladung.message = "Der Schlüssel passt nicht zur Festlegung."
+                return {"error": einladung.message}
+            geteilt = X25519PrivateKey.from_private_bytes(privat_roh).exchange(
+                X25519PublicKey.from_public_bytes(fremd))
+            einladung.key, einladung.code = pairing_secrets(geteilt, einladung.id, fremd,
+                                                            oeffentlich)
+            einladung.revealed = True
         self._write_pending()
         if self.hooks.ask is not None:
             with contextlib.suppress(Exception):
                 self.hooks.ask(einladung.public())
-        return {"node": self.node_id, "name": self.node["name"], "version": self.version,
-                "pub": _b64(oeffentlich)}
+        return {"ok": True}
 
-    def answer(self, invite_id: str, yes: bool) -> Invite | None:
-        """Antwort aus dem Terminal: yes oder no."""
+    def answer(self, invite_id: str, yes: bool, code: str = "") -> Invite | None:
+        """Antwort aus dem Terminal: "no" -- oder Ja mit dem Code, den der Master zeigt.
+
+        18.2.2: Vorher reichte "yes". Dann haette ein Angreifer im Heimnetz, der sich als
+        Master ausgibt, diesen Server in seinen Verbund holen koennen. Jetzt muss der Code
+        vom Master passen; nach drei falschen ist die Einladung verfallen.
+        """
         with self._lock:
             einladung = self.invites_in.get(str(invite_id))
-        if einladung is None or einladung.status != "pending":
-            return einladung
-        einladung.expire()
-        if einladung.status == "pending":
-            einladung.status = "accepted" if yes else "denied"
+            if einladung is None or einladung.status != "pending" or not einladung.revealed:
+                return einladung
+            einladung.expire()
+            if einladung.status == "pending":
+                if not yes:
+                    einladung.status = "denied"
+                elif not _ziffern(code):
+                    einladung.message = "Gib den Code ein, den der Master zeigt."
+                elif hmac.compare_digest(_ziffern(code).encode("utf-8"),
+                                         einladung.code.encode("ascii")):
+                    einladung.status = "accepted"
+                    einladung.message = ""
+                else:
+                    einladung.tries += 1
+                    einladung.message = "Der Code stimmt nicht."
+                    if einladung.tries >= CODE_TRIES:
+                        einladung.status = "failed"
+                        einladung.message = ("Dreimal ein falscher Code — die Einladung ist "
+                                             "verfallen.")
         self._write_pending()
         return einladung
 
@@ -2371,8 +2505,8 @@ class Cluster:
         """Offene Anfragen fuer `aquaticy cluster` (wenn kein Terminal offen ist)."""
         with self._lock:
             offen = [dict(e.public(), code=format_code(e.code) if e.status == "accepted"
-                          else "") for e in self.invites_in.values()
-                     if e.status in ("pending", "accepted")
+                          else "", tries=e.tries) for e in self.invites_in.values()
+                     if e.revealed and e.status in ("pending", "accepted", "failed")
                      and _now() - e.created < INVITE_SECONDS]
         with contextlib.suppress(OSError):
             self._save_json("pending.json", offen)
@@ -2385,7 +2519,8 @@ class Cluster:
         for datei in ordner.glob("*.json"):
             with contextlib.suppress(OSError, ValueError):
                 daten = json.loads(datei.read_text(encoding="utf-8"))
-                einladung = self.answer(str(daten.get("id", "")), daten.get("answer") == "yes")
+                einladung = self.answer(str(daten.get("id", "")), daten.get("answer") == "yes",
+                                        str(daten.get("code", "")))
                 if einladung is not None and einladung.status == "accepted":
                     print(f"  [Verbund] Angenommen. Code für den Master: "
                           f"{format_code(einladung.code)}")
@@ -2427,7 +2562,7 @@ class Cluster:
         import httpx
 
         kopf = [(k, v) for k, v in handler.headers.items() if k.lower() not in _HOP]
-        key = self.key
+        key = self._link_for(str(ziel.get("node", ""))) or self.key
         nonce = secrets.token_hex(12)
         innen = json.dumps({"op": "proxy", "ts": _now(), "n": nonce, "a": {
             "m": handler.command, "p": handler.path, "h": kopf, "b": _b64(body), "u": user,
@@ -2694,24 +2829,31 @@ class TerminalPrompt:
             print("  Kein Terminal zum Antworten – antworte mit:  aquaticy cluster")
             print("=" * 64)
             return
+        einladung = None
         while True:
             try:
-                antwort = input("  Annehmen? [yes/no]: ").strip().lower()
+                antwort = input("  Zum Annehmen gib den Code ein, den der Master zeigt. "
+                                "Ablehnen: no\n  Code: ").strip().lower()
             except (EOFError, OSError):
                 print("  Kein Terminal zum Antworten – antworte mit:  aquaticy cluster")
                 return
-            if antwort in ("yes", "y", "ja", "j", "no", "n", "nein"):
-                break
-            print("  Bitte „yes“ oder „no“ eingeben.")
-        if self.cluster is None:
-            return
-        einladung = self.cluster.answer(str(invite.get("id", "")),
-                                        antwort in ("yes", "y", "ja", "j"))
+            if not antwort:
+                continue
+            if self.cluster is None:
+                return
+            nein = antwort in ("no", "n", "nein")
+            einladung = self.cluster.answer(str(invite.get("id", "")), not nein, antwort)
+            if einladung is not None and einladung.status == "pending" and not nein:
+                print("  Der Code stimmt nicht. Versuch es noch einmal.")
+                continue
+            break
         if einladung is None or einladung.status == "expired":
             print("  Die Anfrage ist inzwischen abgelaufen.")
         elif einladung.status == "accepted":
             print(f"  Angenommen. Gib auf dem einladenden Server diesen Code ein: "
                   f"{format_code(einladung.code)}")
+        elif einladung.status == "failed":
+            print("  Dreimal ein falscher Code. Die Server werden nicht verbunden.")
         else:
             print("  Abgelehnt. Die Server werden nicht verbunden.")
         print("=" * 64)

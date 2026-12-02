@@ -44,14 +44,17 @@ aquaticy</pre>
 <h2>Im Container</h2>
 <pre>git clone {REPOSITORY}
 cd Aquaticy-Ai
-docker compose up -d</pre>
+docker compose -f compose.sandbox.yaml up -d</pre>
+<p>Danach ist die Weboberfläche unter <code>http://127.0.0.1:8765</code> erreichbar.
+Nur den Chat im Terminal startet <code>docker compose run --rm aquaticy</code>.</p>
 <h2>Von unterwegs</h2>
 <p>Über Tailscale oder unter deiner eigenen Domain (Cloudflare-Tunnel, eingebaut). Die Anleitung
 steht in der <a href="{REPOSITORY}#readme">README</a>.</p>
 <hr>
 <p lang="en"><b>English:</b> Only this page runs on Vercel. Aquaticy needs a computer that keeps
 running (your data, coworkers, Secure Pro, messengers, the virtual machine). Install it with
-the commands above; see the <a href="{REPOSITORY}#readme">README</a>.</p>
+the commands above (the web interface then runs at <code>http://127.0.0.1:8765</code>);
+see the <a href="{REPOSITORY}#readme">README</a>.</p>
 </main></body></html>""".encode()
 
 HEADERS = [

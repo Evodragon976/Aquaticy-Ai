@@ -169,7 +169,8 @@ def test_body_truncated_at_eof_is_rejected(http_server, route):
 @pytest.mark.parametrize("stream", ["rotated_key", "truncated", "empty"])
 def test_proxy_requires_complete_reply_with_original_key(tmp_path, monkeypatch, stream):
     home, entrance = _paar(tmp_path, 1001)
-    original_key = entrance.key
+    # 18.2.2: Zum Master geht die Weiterleitung mit dem Schluessel aus der Kopplung.
+    original_key = cluster._unb64(entrance.state["link"])
     handler = _Handler("/api/prefs")
 
     def respond(request):
@@ -183,7 +184,7 @@ def test_proxy_requires_complete_reply_with_original_key(tmp_path, monkeypatch, 
         if stream != "truncated":
             writer.end()
         if stream == "rotated_key":
-            entrance.info["secret"] = cluster._b64(b"n" * 32)
+            entrance.state["link"] = cluster._b64(b"n" * 32)
         return httpx.Response(200, stream=httpx.ByteStream(output.getvalue()),
                               headers={"X-Aquaticy-Salt": cluster._b64(salt)})
 

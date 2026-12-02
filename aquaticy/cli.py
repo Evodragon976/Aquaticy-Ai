@@ -1334,9 +1334,26 @@ def website_remove_command(
                   "auf diesem Rechner (oder mit --lan im Heimnetz).")
 
 
+def _verbund_stand(ordner: Path, einladung: str, datei: Path) -> dict[str, Any]:
+    """Wartet, bis der Server die Antwort *datei* verarbeitet hat (bis 10 s), und liefert den
+    Stand der Einladung aus ``pending.json`` -- ``{}``, wenn der Server nicht reagiert."""
+    import json as _json
+    import time as _time
+
+    for _ in range(20):
+        if not datei.exists():
+            with contextlib.suppress(OSError, ValueError):
+                for e in _json.loads((ordner / "pending.json").read_text(encoding="utf-8")):
+                    if e.get("id") == einladung:
+                        return dict(e)
+            return {"status": "gone"}
+        _time.sleep(0.5)
+    return {}
+
+
 @app.command("cluster")
 def cluster_command() -> None:
-    """Server-Verbund: offene Anfragen zum Verbinden beantworten (yes/no) und Stand zeigen.
+    """Server-Verbund: offene Anfragen zum Verbinden beantworten (Code oder no), Stand zeigen.
 
     Fuer Server ohne offenes Terminal, etwa im Container:
     ``docker compose exec aquaticy aquaticy cluster``.
@@ -1393,31 +1410,36 @@ def cluster_command() -> None:
                       "diesen Server in seinen Verbund aufnehmen und wird Master.")
         console.print("[dim]Die bisherigen Daten dieses Servers werden gesichert und durch "
                       "die des Verbunds ersetzt.[/dim]")
-        while True:
-            antwort = typer.prompt("Annehmen? [yes/no]").strip().lower()
-            if antwort in ("yes", "y", "ja", "j", "no", "n", "nein"):
-                break
-        ja = antwort in ("yes", "y", "ja", "j")
-        datei = ordner / "answers" / f"{_secrets.token_hex(6)}.json"
-        datei.write_text(_json.dumps({"id": einladung.get("id"),
-                                      "answer": "yes" if ja else "no"}), encoding="utf-8")
-        if ja:
-            console.print("Angenommen. Der Code für den Master erscheint gleich im Log des "
-                          "Servers und hier:")
-            import time as _time
+        # 18.2.2: Annehmen nur mit dem Code, den der Master zeigt -- vorher reichte "yes".
+        from aquaticy.cluster import CODE_TRIES
 
-            for _ in range(20):
-                _time.sleep(0.5)
-                with contextlib.suppress(OSError, ValueError):
-                    for e in _json.loads((ordner / "pending.json").read_text(encoding="utf-8")):
-                        if e.get("id") == einladung.get("id") and e.get("code"):
-                            console.print(f"[bold]Code: {e['code']}[/bold]")
-                            break
-                    else:
-                        continue
-                    break
-        else:
-            console.print("Abgelehnt.")
+        for _versuch in range(CODE_TRIES):
+            antwort = typer.prompt("Zum Annehmen gib den Code ein, den der Master zeigt "
+                                   "(ablehnen: no)").strip().lower()
+            nein = antwort in ("no", "n", "nein")
+            datei = ordner / "answers" / f"{_secrets.token_hex(6)}.json"
+            datei.write_text(_json.dumps({"id": einladung.get("id"),
+                                          "answer": "no" if nein else "yes",
+                                          "code": "" if nein else antwort}), encoding="utf-8")
+            if nein:
+                console.print("Abgelehnt.")
+                break
+            stand = _verbund_stand(ordner, str(einladung.get("id")), datei)
+            if stand.get("status") == "accepted":
+                console.print(f"Angenommen. Gib auf dem Master diesen Code ein: "
+                              f"[bold]{_roh(stand.get('code', ''))}[/bold]")
+                break
+            if stand.get("status") == "failed":
+                console.print("[red]Dreimal ein falscher Code. Die Server werden nicht "
+                              "verbunden.[/red]")
+                break
+            if not stand:
+                console.print("Der Server hat nicht geantwortet. Läuft er noch?")
+                break
+            if stand.get("status") == "gone":
+                console.print("Die Anfrage ist abgelaufen.")
+                break
+            console.print("[yellow]Der Code stimmt nicht.[/yellow]")
 
 
 @app.command("google")
@@ -1585,7 +1607,7 @@ def connect_ha_command(
             for index, candidate in enumerate(found, start=1):
                 console.print(f"  [cyan]{index}[/cyan]  {candidate}")
             choice = typer.prompt("Auswahl (oder eigene Adresse)", default="1").strip()
-            if choice.isdigit() and 1 <= int(choice) <= len(found):
+            if choice.isascii() and choice.isdigit() and 1 <= int(choice) <= len(found):
                 url = found[int(choice) - 1]
             else:
                 url = choice
@@ -2061,7 +2083,7 @@ def _pick_local_model(
     console.print(table)
     default_index = str(list(models).index(recommended) + 1)
     answer = typer.prompt("  Auswahl (oder eigener Ollama-Name)", default=default_index).strip()
-    if answer.isdigit() and 1 <= int(answer) <= len(models):
+    if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(models):
         return models[int(answer) - 1].name
     return answer
 
@@ -2433,11 +2455,12 @@ HELP_TEXT = """\
   aquaticy account              Dein Konto: anlegen oder Passwort neu setzen
   aquaticy install-messenger    WhatsApp und Signal direkt verbinden (ohne virtual machine)
   aquaticy export               Recherchen exportieren
-  aquaticy cluster              Server-Verbund: Anfrage annehmen (yes/no)
+  aquaticy cluster              Server-Verbund: Anfrage annehmen (Code vom Master) oder no
   aquaticy website              eigene Domain: Stand, setup, remove
   aquaticy stop                 laufende Aquaticy-Server beenden (auch im Hintergrund)
   aquaticy voice                lokale Sprachnachrichten einrichten; --disable schaltet sie aus
   aquaticy secure-pro           defensive Netzprüfung einrichten; --disable schaltet sie aus
+  aquaticy update               neue Fassung suchen und nach deinem Ja installieren
 """
 
 
@@ -2770,7 +2793,7 @@ def _resolve_image(path: Path) -> Path | None:
             table.add_row(str(index), image.name, when)
         console.print(table)
         answer = typer.prompt("  Welches Bild?", default="1").strip()
-        if not answer.isdigit() or not 1 <= int(answer) <= len(images[:15]):
+        if not (answer.isascii() and answer.isdigit()) or not 1 <= int(answer) <= len(images[:15]):
             console.print("[yellow]Keine gültige Auswahl.[/yellow]")
             return None
         return images[int(answer) - 1]
@@ -2979,7 +3002,7 @@ def _console_ask(question: str, options: list[str]) -> str:
     except (EOFError, KeyboardInterrupt):
         console.print("  [dim]übersprungen[/dim]")
         return ""
-    if options and answer.isdigit() and 1 <= int(answer) <= len(options):
+    if options and answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(options):
         return options[int(answer) - 1]
     return answer
 
@@ -3044,6 +3067,35 @@ def export_command(
     console.print(f"[green]Gespeichert:[/green] {path}")
 
 
+def _update_abgebrochen() -> None:
+    """18.2.2: Brach die Installation ab, kann sie unvollstaendig sein -- das sagen wir."""
+    console.print("[yellow]Das Update brach beim Installieren ab.[/yellow] Aquaticy startet mit "
+                  "dem, was jetzt installiert ist. Läuft etwas nicht, starte das Update noch "
+                  "einmal: [bold]aquaticy update[/bold]")
+
+
+@app.command("update")
+def update_command(
+    yes: bool = typer.Option(False, "--yes", "-y", help="Ohne Rückfrage installieren."),
+) -> None:
+    """Sucht nach einer neuen Fassung und installiert sie nach deinem Ja (18.2.2)."""
+    from aquaticy import startup
+
+    if startup.abgeschaltet():
+        console.print("Updates sind aus (AQUATICY_AUTO_UPDATE=0).")
+        raise typer.Exit(1)
+    try:
+        neu = startup.update_at_start(console, frage=(lambda text: True) if yes else None)
+    except startup.InstallAbgebrochen:
+        _update_abgebrochen()
+        raise typer.Exit(1) from None
+    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
+        console.print("Update nicht möglich. Die vorhandene Version bleibt.")
+        raise typer.Exit(1) from None
+    if neu:
+        console.print("[green]Installiert.[/green] Starte Aquaticy neu, damit es gilt.")
+
+
 def _command_names() -> set[str]:
     """Die Namen aller Unterbefehle – direkt bei Typer erfragt.
 
@@ -3100,10 +3152,13 @@ def main() -> None:
     if (not argv or argv[0] in {"web", "chat"} or argv[0] not in COMMANDS) and (
             not any(arg in {"--help", "-h"} for arg in argv)
             and os.environ.pop("AQUATICY_UPDATED", "") != "1"):
-        from aquaticy.startup import update_at_start
+        from aquaticy.startup import InstallAbgebrochen, update_at_start
 
         try:
             updated = update_at_start(console)
+        except InstallAbgebrochen:
+            _update_abgebrochen()
+            updated = False
         except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
             console.print("Update nicht möglich. Aquaticy startet mit der vorhandenen Version.")
             updated = False

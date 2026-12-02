@@ -14,7 +14,7 @@ import subprocess
 import threading
 import time
 import unicodedata
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
@@ -132,6 +132,34 @@ class Account:
 ARGON_PREFIX = b"argon2id$"
 
 
+class KdfBusy(RuntimeError):
+    """18.2.2: Gerade rechnen schon zu viele Anmeldungen ihr Passwort -- gleich noch einmal."""
+
+
+def _kdf_parallel() -> int:
+    try:
+        wert = int(os.environ.get("AQUATICY_KDF_PARALLEL", "") or 0)
+    except ValueError:
+        wert = 0
+    return wert if 0 < wert <= 64 else max(2, min(8, os.cpu_count() or 2))
+
+
+#: 18.2.2: Jede Anmeldung braucht 64 MiB (Argon2id) und lief ohne Obergrenze gleichzeitig.
+#: Viele parallele Anmeldungen haetten den Speicher des Servers aufgebraucht.
+_KDF_SLOTS = threading.BoundedSemaphore(_kdf_parallel())
+KDF_WAIT_SECONDS = 15.0
+
+
+@contextmanager
+def _kdf_slot() -> Iterator[None]:
+    if not _KDF_SLOTS.acquire(timeout=KDF_WAIT_SECONDS):
+        raise KdfBusy("Gerade melden sich sehr viele an. Versuch es gleich noch einmal.")
+    try:
+        yield
+    finally:
+        _KDF_SLOTS.release()
+
+
 def _argon_params() -> tuple[int, int, int]:
     """(Speicher in KiB, Durchlaeufe, Spuren) -- RFC 9106, zweite Empfehlung.
 
@@ -154,8 +182,10 @@ def _argon_hash(password: str, salt: bytes, pepper: bytes,
     from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
     speicher, durchlaeufe, spuren = params or _argon_params()
-    roh = Argon2id(salt=salt, length=32, iterations=durchlaeufe, lanes=spuren,
-                   memory_cost=speicher, secret=pepper or None).derive(password.encode("utf-8"))
+    with _kdf_slot():
+        roh = Argon2id(salt=salt, length=32, iterations=durchlaeufe, lanes=spuren,
+                       memory_cost=speicher, secret=pepper or None).derive(
+                           password.encode("utf-8"))
     return (ARGON_PREFIX + f"m={speicher},t={durchlaeufe},p={spuren}$".encode()
             + roh.hex().encode("ascii"))
 
@@ -179,15 +209,16 @@ def _password_hash(password: str, salt: bytes) -> bytes:
     Das alte Verfahren (scrypt, bis 9.5.31). Neue Passwoerter nutzen
     :func:`_argon_hash`; alte werden bei der Anmeldung umgeschrieben.
     """
-    return hashlib.scrypt(
-        password.encode("utf-8"),
-        salt=salt,
-        n=2**15,
-        r=8,
-        p=1,
-        dklen=32,
-        maxmem=64 * 1024 * 1024,
-    )
+    with _kdf_slot():
+        return hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=2**15,
+            r=8,
+            p=1,
+            dklen=32,
+            maxmem=64 * 1024 * 1024,
+        )
 
 
 def _secret_hash(value: str, pepper: bytes) -> str:
@@ -398,25 +429,68 @@ def secure_directory(path: Path) -> None:
         )
 
 
-class RateLimiter:
-    """Kleine gleitende Grenze je Client, ohne externe Infrastruktur."""
+def limit_key(key: str) -> str:
+    """18.2.2: Adressen fuer Grenzen zusammenfassen -- IPv6 je /64-Netz, ``::ffff:a.b.c.d`` als
+    IPv4. Vorher zaehlte jede IPv6-Adresse fuer sich: Aus einem /64-Netz (2^64 Adressen, die
+    ein Anschluss meist ganz bekommt) gingen 100 statt 8 Anmeldeversuche pro Minute durch.
+    Alles andere (``konto:...``, ``login:...``) bleibt, wie es ist."""
+    import ipaddress
 
-    def __init__(self, attempts: int = 12, window_seconds: int = 60) -> None:
+    praefix = "ip:" if key.startswith("ip:") else ""
+    roh = key[len(praefix):]
+    try:
+        adresse = ipaddress.ip_address(roh.split("%", 1)[0])
+    except ValueError:
+        return key
+    if isinstance(adresse, ipaddress.IPv6Address) and adresse.ipv4_mapped is not None:
+        adresse = adresse.ipv4_mapped
+    if isinstance(adresse, ipaddress.IPv6Address):
+        text = str(ipaddress.ip_network(f"{adresse}/64", strict=False))
+    else:
+        text = str(adresse)
+    return praefix + text
+
+
+class RateLimiter:
+    """Kleine gleitende Grenze je Client, ohne externe Infrastruktur.
+
+    18.2.2: Ist die Liste voll, wird der am laengsten ruhige Eintrag verdraengt. Vorher wurde
+    jeder *neue* Client abgewiesen: Wer 10.000 Adressen fuellte, sperrte alle anderen aus --
+    auch den Besitzer. Mit ``keep_full=True`` (falsche Passwoerter) bleiben volle Eintraege
+    moeglichst stehen, damit eine Sperre nicht durch Fluten verdraengt wird.
+    """
+
+    def __init__(self, attempts: int = 12, window_seconds: int = 60, *,
+                 keep_full: bool = False) -> None:
         self.attempts = attempts
         self.window = window_seconds
-        self._events: dict[str, deque[float]] = defaultdict(deque)
+        self.keep_full = keep_full
+        self._events: OrderedDict[str, deque[float]] = OrderedDict()
         self._lock = threading.Lock()
 
     SWEEP_AT = 10_000
 
+    def _make_room(self) -> None:
+        """Verdraengt einen Eintrag (Lock gehalten)."""
+        if self.keep_full:
+            for alt, ev in self._events.items():
+                if len(ev) < self.attempts:
+                    del self._events[alt]
+                    return
+        self._events.popitem(last=False)
+
     def allow(self, key: str) -> bool:
+        key = limit_key(key)
         now = time.monotonic()
         with self._lock:
             if len(self._events) >= self.SWEEP_AT:
                 self._sweep(now)
-            if key not in self._events and len(self._events) >= self.SWEEP_AT:
-                return False
-            events = self._events[key]
+            events = self._events.get(key)
+            if events is None:
+                if len(self._events) >= self.SWEEP_AT:
+                    self._make_room()
+                events = self._events[key] = deque()
+            self._events.move_to_end(key)
             while events and now - events[0] >= self.window:
                 events.popleft()
             if len(events) >= self.attempts:
@@ -426,6 +500,7 @@ class RateLimiter:
 
     def full(self, key: str) -> bool:
         """Ist die Grenze fuer *key* gerade erreicht? Zaehlt selbst nichts mit."""
+        key = limit_key(key)
         now = time.monotonic()
         with self._lock:
             events = self._events.get(key)
@@ -437,6 +512,7 @@ class RateLimiter:
 
     def retry_after(self, key: str) -> int:
         """Nach wie vielen Sekunden *key* wieder darf (fuer ``Retry-After``, 11.4.0 Luna)."""
+        key = limit_key(key)
         now = time.monotonic()
         with self._lock:
             events = self._events.get(key)

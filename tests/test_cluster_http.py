@@ -98,11 +98,12 @@ class Server:
                                json=wie_die_app({"email": email, "password": PASSWORD}, client))
         assert response.status_code == status, response.text
 
-    def answer(self, invite_id, answer):
+    def answer(self, invite_id, answer, code=""):
+        # 18.2.2: Annehmen nur mit dem Code, den der Master zeigt.
         folder = self.root / "cluster" / "answers"
         folder.mkdir(exist_ok=True)
         (folder / f"{invite_id}.json").write_text(
-            json.dumps({"id": invite_id, "answer": answer}), encoding="utf-8",
+            json.dumps({"id": invite_id, "answer": answer, "code": code}), encoding="utf-8",
         )
 
     def state(self):
@@ -140,7 +141,8 @@ def test_two_servers_connect_security_and_outage(tmp_path):
                 "action": "confirm", "id": denied["id"], "code": "000000"})
             assert response.status_code == 400
             invite = action(ca, action="invite", address="127.0.0.1", port=b.port)["invites"][-1]
-            b.answer(invite["id"], "yes")
+            assert invite["code"], "der Master zeigt den Code fuer den anderen Server"
+            b.answer(invite["id"], "yes", invite["code"])
             wait_for(lambda: ca.get("/api/cluster").json()["invites"][-1]["status"] == "accepted")
             pending = json.loads((b.root / "cluster" / "pending.json").read_text())
             code = next(p["code"] for p in pending if p["id"] == invite["id"])
@@ -173,7 +175,8 @@ def test_two_servers_connect_security_and_outage(tmp_path):
             for path in ("/cluster/rpc", "/cluster/proxy"):
                 assert cb.post(path, json={"from": "0" * 32, "box": "AAAA"}).status_code == 403
             node_a = json.loads((a.root / "cluster" / "node.json").read_text())["id"]
-            key = _unb64(a.state()["cluster"]["secret"])
+            # 18.2.2: Vom Master zum Mitglied gilt der Schluessel aus der Kopplung.
+            key = _unb64(b.state()["link"])
             inner = json.dumps({"op": "ping", "ts": time.time(),
                                 "n": secrets.token_hex(12), "a": {}}).encode()
             envelope = {"from": node_a, "box": _b64(seal(key, inner, "rpc"))}
@@ -342,7 +345,10 @@ def test_connect_in_browser_preserves_code_during_polling(tmp_path, scenario):
             if scenario == "pending_invitation":
                 assert len(pending) == 1
             invite_id = pending[0]["id"]
-            b.answer(invite_id, "yes")
+            master_code = next(e["code"] for e in ca.get("/api/cluster").json()["invites"]
+                               if e["id"] == invite_id)
+            playwright.expect(page.locator("#cluster-invites")).to_contain_text(master_code)
+            b.answer(invite_id, "yes", master_code)
             field = page.get_by_role("textbox", name="Code vom anderen Server")
             field.wait_for(timeout=15000)
             pending = json.loads(pending_file.read_text())

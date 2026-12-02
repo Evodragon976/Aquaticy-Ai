@@ -123,8 +123,10 @@ def test_f071_login_rate_limits_do_not_grow_without_bound_under_new_client_keys(
     limiter.SWEEP_AT = 2
     monkeypatch.setattr(auth.time, 'monotonic', lambda: 100)
     assert limiter.allow('one') and limiter.allow('two')
-    assert not limiter.allow('three') and len(limiter) == 2
-    assert limiter.allow('one') and not limiter.allow('one')
+    # 18.2.2: Ein neuer Client wird nicht mehr abgewiesen -- eine volle Liste sperrte sonst auch
+    # den Besitzer aus. Die Liste waechst trotzdem nicht ueber SWEEP_AT (der ruhigste geht).
+    assert limiter.allow('three') and len(limiter) == 2
+    assert limiter.allow('three') and not limiter.allow('three') and len(limiter) == 2
 
 
 def test_f072_local_model_setup_uses_the_configured_ollama_endpoint(settings, monkeypatch):

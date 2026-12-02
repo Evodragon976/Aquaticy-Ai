@@ -79,8 +79,18 @@ def test_old_cluster_key_cannot_impersonate_surviving_node(tmp_path, receiver):
                          "box": cluster._b64(cluster.seal(old_key, inner, "rpc"))}).encode()
     with pytest.raises(cluster.ClusterError):
         target.handle_rpc(forged, "127.0.0.1")
+    # 18.2.2: Vom Master zum Mitglied gilt nur noch der Schluessel aus der Kopplung -- auch
+    # der neue Gruppenschluessel reicht dafuer nicht.
+    if receiver == "member":
+        mit_gruppe = json.dumps({"from": master.node_id, "box": cluster._b64(
+            cluster.seal(new_key, inner, "rpc"))}).encode()
+        with pytest.raises(cluster.ClusterError):
+            target.handle_rpc(mit_gruppe, "127.0.0.1")
+        inner = json.dumps({"op": "ping", "ts": time.time(),
+                            "n": secrets.token_hex(12), "a": {}}).encode()
+    gueltig = new_key if receiver == "master" else link
     valid = json.dumps({"from": master.node_id,
-                       "box": cluster._b64(cluster.seal(new_key, inner, "rpc"))}).encode()
+                       "box": cluster._b64(cluster.seal(gueltig, inner, "rpc"))}).encode()
     assert target.handle_rpc(valid, "127.0.0.1")
 
 

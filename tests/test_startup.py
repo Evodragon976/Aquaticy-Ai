@@ -78,7 +78,9 @@ def test_update_checks_fixed_branch_and_installs_only_new_release(tmp_path, monk
         return SimpleNamespace(stdout="", returncode=0)
 
     monkeypatch.setattr(startup.subprocess, "run", run)
-    assert startup.update_at_start(Console()) == (remote == "99.0.0 Luna")
+    # 18.2.2: Installiert wird nur nach einem Ja (vorher sofort und ohne Rueckfrage).
+    assert startup.update_at_start(Console(), frage=lambda text: True) == (
+        remote == "99.0.0 Luna")
     assert startup.REPOSITORY in calls[0] and startup.BRANCH in calls[0]
     installs = [c for c in calls if "install" in c]
     assert bool(installs) == (remote == "99.0.0 Luna")

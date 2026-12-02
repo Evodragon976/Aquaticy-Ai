@@ -135,7 +135,8 @@ def test_f106_encrypted_cluster_proxy_responses_reject_http_compression(monkeypa
     http = httpx.Client(transport=httpx.MockTransport(handle))
     monkeypatch.setattr(cluster, 'read_frames', cluster.read_frames)
     monkeypatch.setattr(httpx, 'Client', lambda **kw: http)
-    peer = SimpleNamespace(key=key, node_id='a' * 32)
+    # 18.2.2: _proxy_once fragt nach dem Schluessel aus der Kopplung (hier keiner).
+    peer = SimpleNamespace(key=key, node_id='a' * 32, _link_for=lambda node: b'')
     handler = SimpleNamespace(headers={}, command='GET', path='/', wfile=io.BytesIO(),
                               responded=False, close_connection=False)
     with pytest.raises(cluster.ClusterError):

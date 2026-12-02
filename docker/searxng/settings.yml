@@ -21,7 +21,9 @@ search:
 server:
 
 
-  secret_key: "bitte-aendern-openssl-rand-hex-32"
+  # 18.2.2: Das Geheimnis kommt aus SEARXNG_SECRET (.env). "ultrasecretkey" lehnt SearXNG ab --
+  # so startet es nie mit einem bekannten Schluessel.
+  secret_key: "ultrasecretkey"
   limiter: false
   image_proxy: false
 

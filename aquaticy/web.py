@@ -43,7 +43,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from aquaticy import INTERNAL, VERSION_LABEL, __version__, botguard, cluster, webview, zeit
 from aquaticy import zeit as deutsche_zeit
-from aquaticy.auth import Account, AuthStore, RateLimiter, pro_code_for
+from aquaticy.auth import Account, AuthStore, KdfBusy, RateLimiter, pro_code_for
 from aquaticy.cache import CHAT_KINDS, Cache, chat_kind_of
 from aquaticy.config import (
     DEFAULT_ENV_PATH,
@@ -627,7 +627,9 @@ WRONG_LOGIN_SINGLE = "Nutzername oder Passwort stimmt nicht."
 AUTH_LIMIT = RateLimiter(attempts=8, window_seconds=60)
 
 
-LOGIN_FAILS = RateLimiter(attempts=10, window_seconds=15 * 60)
+# 18.2.2: keep_full -- eine Sperre nach 10 falschen Passwoertern laesst sich nicht durch
+# Fluten mit erfundenen Konten verdraengen (vorher griff sie bei voller Liste gar nicht).
+LOGIN_FAILS = RateLimiter(attempts=10, window_seconds=15 * 60, keep_full=True)
 
 
 BOT_FAILS = botguard.Failures()
@@ -2109,7 +2111,8 @@ class ChatSession:
             return f"{cache.clear_notes()} Notizen gelöscht. Der Merkzettel ist leer."
         if wort in ("delete", "del", "löschen", "loeschen", "weg"):
             nummer = rest.strip().lstrip("#")
-            if not nummer.isdigit():
+            # 18.2.2: isascii -- "²" oder "٣" gelten als Ziffer, int() wirft dort ValueError.
+            if not (nummer.isascii() and nummer.isdigit()):
                 return ("Welche Notiz? Zum Beispiel `/notes delete 3` – die Nummer steht "
                         "bei `/notes`.")
             return (f"Notiz {nummer} gelöscht." if cache.delete_note(int(nummer))
@@ -5090,6 +5093,11 @@ class Handler(BaseHTTPRequestHandler):
             if not self.responded:
                 with contextlib.suppress(OSError):
                     self._json({"error": str(exc)}, 400)
+        except KdfBusy as exc:
+            # 18.2.2: Zu viele Anmeldungen rechnen gerade ihr Passwort -- 503 statt 500.
+            if not self.responded:
+                with contextlib.suppress(OSError):
+                    self._json({"error": str(exc)}, 503)
         except Exception as exc:
             print(f"  [Fehler] {self.command}: {type(exc).__name__}")
             if not self.responded:
@@ -5190,7 +5198,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, verbund.handle_rpc(daten, direkt), "application/octet-stream")
             elif route == "/cluster/proxy":
                 self._cluster_proxy(verbund, daten, direkt)
-            elif route in ("/cluster/hello", "/cluster/hello-status", "/cluster/hello-join"):
+            elif route in ("/cluster/hello", "/cluster/hello-status", "/cluster/hello-join",
+                           "/cluster/hello-reveal"):
                 if not CLUSTER_HELLO_LIMIT.allow(direkt):
                     self._json({"error": "Zu viele Anfragen."}, 429)
                     return
@@ -5205,6 +5214,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(anfrage, dict):
                     anfrage = {}
                 handler = {"/cluster/hello": verbund.handle_hello,
+                           "/cluster/hello-reveal": verbund.hello_reveal,
                            "/cluster/hello-status": verbund.hello_status,
                            "/cluster/hello-join": verbund.hello_join}[route]
                 self._json(handler(anfrage, direkt))
@@ -7827,6 +7837,11 @@ class _TLSServer(AquaticyServer):
     die Verbindungen annimmt -- ein haengender Client hielte sonst alle auf.
     """
 
+    #: 18.2.2: Nur Verbindungen von Prozessen des eigenen Benutzers (cloudflared ist unser
+    #: Kindprozess). Vorher glaubte der Tunnel-Eingang jedem Prozess auf dem Rechner die
+    #: Absenderadresse in CF-Connecting-IP.
+    nur_eigener_nutzer = False
+
     def __init__(self, address: tuple[str, int], handler: Any, context: Any) -> None:
         self.context = context
         super().__init__(address, handler)
@@ -7837,6 +7852,11 @@ class _TLSServer(AquaticyServer):
     def _serve_connection(self, request: Any, client_address: Any) -> None:
         import ssl
 
+        if self.nur_eigener_nutzer and not eigener_prozess(client_address,
+                                                            self.server_address):
+            with contextlib.suppress(OSError):
+                request.close()
+            return
         try:
             request.settimeout(15)
             request = self.context.wrap_socket(request, server_side=True)
@@ -7846,6 +7866,57 @@ class _TLSServer(AquaticyServer):
                 request.close()
             return
         super()._serve_connection(request, client_address)
+
+
+class _PublicTLSServer(_TLSServer):
+    nur_eigener_nutzer = True
+
+
+def _proc_hex(adresse: str, port: int) -> str | None:
+    """127.0.0.1:8443 in der Schreibweise von /proc/net/tcp (``0100007F:20FB``)."""
+    import ipaddress
+    import struct
+
+    try:
+        ip = ipaddress.ip_address(adresse)
+    except ValueError:
+        return None
+    if ip.version == 4:
+        return f"{struct.unpack('<I', ip.packed)[0]:08X}:{port:04X}"
+    teile = struct.unpack("<IIII", ip.packed)
+    return "".join(f"{t:08X}" for t in teile) + f":{port:04X}"
+
+
+def peer_uid(client: Any, server: Any, proc: Path = Path("/proc/net")) -> int | None:
+    """Unter welchem Benutzer laeuft der Prozess am anderen Ende dieser lokalen Verbindung?
+
+    Liest /proc/net/tcp(6) (nur Linux). None: nicht feststellbar.
+    """
+    with contextlib.suppress(TypeError, ValueError, IndexError):
+        eigen = _proc_hex(str(client[0]), int(client[1]))
+        ziel = _proc_hex(str(server[0]), int(server[1]))
+        if eigen is None or ziel is None:
+            return None
+        for datei in ("tcp", "tcp6"):
+            try:
+                zeilen = (proc / datei).read_text(encoding="ascii").splitlines()[1:]
+            except OSError:
+                continue
+            for zeile in zeilen:
+                felder = zeile.split()
+                if len(felder) > 7 and felder[1] == eigen and felder[2] == ziel:
+                    return int(felder[7])
+    return None
+
+
+def eigener_prozess(client: Any, server: Any) -> bool:
+    """Kommt die Verbindung von einem Prozess dieses Benutzers? Wo das nicht feststellbar
+    ist (kein Linux), bleibt es beim Bisherigen: nur 127.0.0.1."""
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:
+        return True
+    uid = peer_uid(client, server)
+    return uid is None or uid == getuid()
 
 
 class _HomeTLSServer(_TLSServer):
@@ -7921,7 +7992,7 @@ def bind_public(context: Any, port: int) -> ThreadingHTTPServer:
     letzter: OSError | None = None
     for kandidat in port_candidates(port):
         try:
-            return _TLSServer(("127.0.0.1", kandidat), PublicHandler, context)
+            return _PublicTLSServer(("127.0.0.1", kandidat), PublicHandler, context)
         except OSError as exc:
             if exc.errno not in _PORT_BELEGT:
                 raise

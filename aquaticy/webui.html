@@ -2916,7 +2916,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.2";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.2.2";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -6772,6 +6772,36 @@ const EN = {
 "Die Art der Adresse (IPv4 oder IPv6) passt nicht zu diesem Server. Nimm auf allen Servern IPv4 mit --lan oder passende IPv6-Adressen.": "The address type (IPv4 or IPv6) doesn't match this server. Use IPv4 with --lan on all servers, or matching IPv6 addresses.",
 "Schalte den Server-Verbund auch auf dem anderen Server ein.": "Turn on the server cluster on the other server too.",
 "schon in einem Verbund": "already in a cluster",
+"zwei Server mit derselben Kennung": "two servers with the same ID",
+"Nur Server im eigenen Netz lassen sich verbinden.": "Only servers in your own network can be linked.",
+"Keine Adresse im eigenen Netz.": "No address in your own network.",
+"Dafür braucht der Verbund mindestens zwei Server.": "The cluster needs at least two servers for this.",
+"Die Fassung von llama.cpp wählt der Master.": "The master picks the llama.cpp version.",
+"Unbekannte Fassung von llama.cpp.": "Unknown llama.cpp version.",
+"Zu diesem Server fehlt der Schlüssel aus der Kopplung — bitte neu verbinden.": "The pairing key for this server is missing — link it again.",
+"Diesen Server gibt es im Verbund nicht.": "This server is not in the cluster.",
+"Der Server antwortet noch — eine Übernahme ist nicht nötig.": "The server still answers — no takeover needed.",
+"Einladen kann nur der Master des Verbunds.": "Only the cluster master can invite.",
+"Dieser Server ist nur lokal erreichbar. Starte ihn mit „aquaticy web --lan“.": "This server can only be reached locally. Start it with “aquaticy web --lan”.",
+"Der andere Server hat ungültig geantwortet.": "The other server sent an invalid answer.",
+"Dieser Server ist schon im Verbund.": "This server is already in the cluster.",
+"Verbinden kann nur der Master des Verbunds.": "Only the cluster master can link servers.",
+"Diese Einladung gibt es nicht mehr.": "This invitation no longer exists.",
+"Der andere Server hat noch nicht angenommen.": "The other server has not accepted yet.",
+"Der Server-Verbund ist ausgeschaltet.": "The server cluster is turned off.",
+"Gib den Code ein, den der Master zeigt.": "Enter the code the master shows.",
+"Angenommen. Gib jetzt den Code ein, den der andere Server im Terminal zeigt.": "Accepted. Now enter the code the other server shows in its terminal.",
+"Auf dem anderen Server stimmte der Code nicht. Die Server werden nicht verbunden.": "The code was wrong on the other server. The servers will not be linked.",
+"Der andere Server hat abgelehnt.": "The other server declined.",
+"Die Einladung ist abgelaufen.": "The invitation has expired.",
+"Keine Antwort — die Einladung ist abgelaufen.": "No answer — the invitation has expired.",
+"Dreimal ein falscher Code — die Einladung ist verfallen.": "Three wrong codes — the invitation is void.",
+"Verbunden. Der andere Server übernimmt jetzt die Daten.": "Linked. The other server is now taking over the data.",
+"Der Beitritt ist gescheitert.": "Joining failed.",
+"Der Code stimmt nicht.": "The code is wrong.",
+"Unter dieser Kennung melden sich zwei Server. Prüfe dein Netz, bevor du verbindest.": "Two servers report this ID. Check your network before you link.",
+"Der andere Server hat die Kopplung abgebrochen.": "The other server cancelled the pairing.",
+"Der Schlüssel passt nicht zur Festlegung.": "The key does not match its commitment.",
 "Bestätigen": "Confirm",
 "noch nicht bereit": "not ready yet",
 "Das schaltet der Master.": "The master switches this.",
@@ -7130,8 +7160,10 @@ const EN_MUSTER = [
      + "Change your password and sign out everywhere else."],
   [/^Die (\d+) Konten von „(.+)“ übernehmen\?$/, "Take over the $1 accounts of “$2”?"],
   [/^„(.+)“ aus dem Verbund nehmen\?$/, "Remove “$1” from the cluster?"],
-  [/^Warte auf (.+): dort im Terminal mit „yes“ oder „no“ antworten\.$/,
-   "Waiting for $1: answer “yes” or “no” in the terminal there."],
+  [/^Gib auf (.+) im Terminal diesen Code ein: (\d{3} \d{3})\. Danach zeigt er dir einen Code für hier\.$/,
+   "Enter this code in the terminal of $1: $2. It then shows you a code for this page."],
+  [/^Warte auf (.+) …$/, "Waiting for $1 …"],
+  [/^Ein Verbund hat höchstens (\d+) Server\.$/, "A cluster has at most $1 servers."],
   [/^(\d+) von (\d+) Servern\.$/, "$1 of $2 servers."],
   [/^rechnet direkt über seine Grafikkarte mit(?: \(etwa (.+) GB\))?$/,
    (m, gb) => "computes directly on its graphics card" + (gb ? ` (about ${gb} GB)` : "")],
@@ -7330,7 +7362,9 @@ function drawRecents(){
   if (chatQuery && !chats.length){
     const leer = document.createElement("div");
     leer.className = "recents-leer";
-    leer.textContent = `Nichts gefunden zu „${chatQuery}".`;
+    // 18.2.2: sp() -- .recents-leer wird nicht uebersetzt (der Suchbegriff bleibt, wie er ist).
+    leer.textContent = sp(`Nichts gefunden zu „${chatQuery}“.`,
+                          `Nothing found for “${chatQuery}”.`);
     box.appendChild(leer);
     drawnChats = "leer:" + chatQuery;
     return;
@@ -10894,9 +10928,11 @@ function verbundZeigen(d){
   }
   for (const f of kandidaten){
     const darf = !d.joined || d.master;
-    verbundZeile(gefunden, true, `${f.name || "Server"} (${f.address}:${f.port})`,
-                 `Aquaticy ${f.version || "?"}` + (f.cluster ? " · schon in einem Verbund" : ""),
-                 darf && !f.cluster && d.lan ? "Verbinden" : "",
+    // 18.2.2: Melden sich zwei Server mit derselben Kennung, gibt es keinen Knopf.
+    verbundZeile(gefunden, !f.conflict, `${f.name || "Server"} (${f.address}:${f.port})`,
+                 `Aquaticy ${f.version || "?"}` + (f.cluster ? " · schon in einem Verbund" : "")
+                 + (f.conflict ? " · zwei Server mit derselben Kennung" : ""),
+                 darf && !f.cluster && !f.conflict && d.lan ? "Verbinden" : "",
                  async () => { await verbundTun({ action: "invite", address: f.address, port: f.port }); });
   }
   const einladungen = $("#cluster-invites");
@@ -10915,9 +10951,16 @@ function verbundZeigen(d){
     }
     const text = box.firstElementChild;
     const ziel = `${e.peer.name || "Server"} (${e.peer.address})`;
-    text.textContent = e.status === "pending"
-      ? `Warte auf ${ziel}: dort im Terminal mit „yes“ oder „no“ antworten.`
-      : `${ziel}: ${nutzerFehler(e.message)}`;
+    // 18.2.2: Der eingeladene Server nimmt nur mit dem Code an, den dieser Server zeigt.
+    if (e.status === "pending")
+      text.textContent = e.code
+        ? `Gib auf ${ziel} im Terminal diesen Code ein: ${e.code}. Danach zeigt er dir einen Code für hier.`
+        : `Warte auf ${ziel} …`;
+    else {
+      const meldung = document.createElement("span");
+      meldung.textContent = nutzerFehler(e.message);
+      text.replaceChildren(document.createTextNode(`${ziel}: `), meldung);
+    }
     const codeRow = box.querySelector(".code-row");
     if (!e.needs_code && codeRow) codeRow.remove();
     if (e.needs_code && !codeRow){

@@ -26,6 +26,7 @@ class Netz:
         if pfad == "/cluster/rpc":
             return c.handle_rpc(body, quelle)
         handler = {"/cluster/hello": c.handle_hello, "/cluster/hello-status": c.hello_status,
+                   "/cluster/hello-reveal": c.hello_reveal,
                    "/cluster/hello-join": c.hello_join}[pfad]
         return json.dumps(handler(json.loads(body), quelle)).encode()
 
@@ -73,7 +74,8 @@ def _verbinden(a: cluster.Cluster, b: cluster.Cluster, gefragt: list, neustarts:
     assert gefragt and gefragt[0]["peer"]["node"] == a.node_id
     eingeladen = b.invites_in[einladung.id]
     assert eingeladen.code == einladung.code, "beide Seiten kommen auf denselben Code"
-    b.answer(einladung.id, True)
+    # 18.2.2: Annehmen nur mit dem Code, den der Master zeigt.
+    b.answer(einladung.id, True, einladung.code)
     _warte(lambda: einladung.status == "accepted")
     with pytest.raises(cluster.ClusterError):
         a.confirm(einladung.id, "000000" if einladung.code != "000000" else "111111")
@@ -355,6 +357,10 @@ def _paar(tmp_path: Path, port: int) -> tuple[cluster.Cluster, cluster.Cluster]:
                          "port": 1}]}
     for c in (heim, eingang):
         c.state.update(enabled=True, cluster=json.loads(json.dumps(info)), homes={})
+    # 18.2.2: Wie nach einer echten Kopplung -- Master und Mitglied teilen einen Schluessel.
+    paar = cluster._b64(b"p" * 32)
+    heim.state["links"] = {eingang.node_id: paar}
+    eingang.state["link"] = paar
     return heim, eingang
 
 
@@ -411,7 +417,8 @@ def test_proxy_serves_on_home_server(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
         heim.homes[konto.id] = heim.node_id
-        eingang.state["cluster"]["secret"] = cluster._b64(b"f" * 32)
+        # 18.2.2: Zwischen Mitglied und Master gilt der Schluessel aus der Kopplung.
+        eingang.state["link"] = cluster._b64(b"f" * 32)
         h = _Handler("/api/account")
         with pytest.raises(cluster.ClusterError):
             eingang._proxy_once(h, ziel, konto.id, b"", False, "192.168.1.20")

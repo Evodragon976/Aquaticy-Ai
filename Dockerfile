@@ -30,10 +30,12 @@ RUN apt-get update \
 
 
 
+# 18.2.2: 0770 statt 0777 -- Daten und Schluessel gehoeren dem Konto aquaticy (1000) und seiner
+# Gruppe. Wer AQUATICY_UID aendert, behaelt AQUATICY_GID=1000 oder gibt das Volume mit chown frei.
 RUN useradd --create-home --uid 1000 aquaticy \
     && mkdir -p /data /work /browsers \
     && chown -R aquaticy:aquaticy /data /work /browsers \
-    && chmod 0777 /data /work
+    && chmod 0770 /data /work
 
 WORKDIR /app
 COPY pyproject.toml README.md constraints.txt ./

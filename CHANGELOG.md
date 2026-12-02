@@ -3,6 +3,62 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.2.2:** Gemeldete Sicherheitslücken sind geschlossen: Updates, Server-Verbund,
+Anfragegrenzen und mehr. Dazu sind 22 weitere Fehler gefunden und behoben.
+
+- **Updates nur nach deinem Ja:** Vorher installierte Aquaticy jede neue Fassung beim Start
+  sofort, ohne Rückfrage. Wer an das GitHub-Konto kam, hätte so eigenen Code auf jede
+  Installation gebracht.
+  - Im Terminal kommt jetzt eine Frage (Standard: nein). Ohne Terminal, etwa im Container,
+    steht nur ein Hinweis da. Installieren geht dann mit `aquaticy update`.
+  - `AQUATICY_AUTO_UPDATE=0` schaltet die Prüfung ganz ab.
+  - Signierte Updates sind vorbereitet: Trägst du einen SSH-Schlüssel in
+    `aquaticy/update_signers` ein, kommt nur ein Stand mit passender Signatur in Frage. Ohne
+    Eintrag ist diese Prüfung aus.
+  - Nur Aquaticy selbst wird neu installiert, die Abhängigkeiten nur bei Bedarf. Bricht die
+    Installation ab, sagt Aquaticy das ehrlich.
+  - Git fragt nie mehr nach einem Benutzernamen.
+- **Server-Verbund:**
+  - Beim Koppeln legt sich der Master zuerst auf seinen Schlüssel fest (Commitment). Ein
+    Angreifer im Heimnetz kann so keine Schlüssel mehr durchprobieren, bis die Codes passen.
+  - Der eingeladene Server nimmt nur noch mit dem Code an, den der Master zeigt. Vorher
+    reichte „yes“.
+  - Zwischen Master und Mitglied gilt nur der Schlüssel aus der Kopplung. Ein Mitglied kann
+    sich nicht mehr als Master ausgeben und kein anderes Mitglied abmelden.
+  - Melden sich zwei Server mit derselben Kennung, warnt Aquaticy und verbindet nicht.
+  - Wichtig: Alte und neue Fassungen koppeln nicht mehr miteinander. Bring alle Server auf
+    18.2.2. Ein Verbund ohne Schlüssel aus der Kopplung muss neu gekoppelt werden.
+- **Anfragegrenzen:** IPv6 zählt jetzt je /64-Netz. Eine volle Liste sperrt niemanden mehr
+  aus, auch nicht den Besitzer. Die Sperre nach zehn falschen Passwörtern greift immer. Nur
+  wenige Anmeldungen rechnen gleichzeitig ihr Passwort (je 64 MiB). Sonst gibt es „gleich
+  noch einmal“ statt eines Absturzes.
+- **Eigene Domain:** Der Eingang für den Tunnel nimmt unter Linux nur noch Verbindungen von
+  Prozessen deines Benutzers an. Vorher konnte jeder Prozess auf dem Rechner eine falsche
+  Absenderadresse vorgeben.
+- **SearXNG:** Ohne eigenes Geheimnis lief SearXNG mit einem leeren Schlüssel. Jetzt startet
+  es dann gar nicht. Trag `SEARXNG_SECRET` in `.env` ein. Das Abbild hat eine feste Fassung.
+- **Container:** `/data` und `/work` sind nicht mehr für alle schreibbar (0770 statt 0777).
+  Die Weboberfläche startest du mit `docker compose -f compose.sandbox.yaml up -d`. So steht
+  es jetzt auch auf der Vercel-Seite und in der README.
+- **Noch offen:** Chromium läuft im Container weiter ohne eigene Sandbox. Dafür braucht es ein
+  Seccomp-Profil, das sich hier nicht im echten Container testen ließ. llama.cpp, cloudflared
+  und signal-cli kommen weiter in der neuesten Fassung, mit der Prüfsumme von GitHub. Feste
+  Prüfsummen ließen sich in dieser Umgebung nicht abrufen.
+- **Weitere Fehler (gefunden und behoben):**
+  - Aquaticy Standard: „2 / 3 als Bruch“, negative Zahlen in binär und hex, der wievielte
+    Tag des Jahres, „10 % von 10 % von 1000“, „nächsten Montag“ und „letzten Sonntag“ (auch
+    auf Englisch), Tage bis Weihnachten oder Ostern in einem bestimmten Jahr, Temperaturen
+    unter dem absoluten Nullpunkt, „1 Yard in Meter“ auf Englisch, „Wie viele Tage hat ein
+    Jahr?“.
+  - Gedächtnis: „Ich heiße dich willkommen“ wurde zum Namen „Dich“. „Ich wohne in einem
+    Haus“ wurde zum Wohnort, „aus dem Staunen nicht heraus“ zur Herkunft. „Höhe“ galt als Ort.
+  - Terminal: `aquaticy notes --delete` mit einer riesigen Zahl und Zahlen wie „²“ brachen
+    mit einer Fehlermeldung von Python ab.
+  - Englische Oberfläche: Meldungen des Server-Verbunds und die leere Chatsuche blieben
+    deutsch.
+  - Der Server-Verbund fragte die Ping-Antwort des Masters nicht mit dem richtigen Schlüssel
+    ab. Die README nannte nach `git pull` den falschen Container.
+
 **Neu in 18.1.2:** Im Fast-Modus ist nur noch der Blitz gelb. Dazu ist jede Funktion geprüft,
 und was nicht ging, ist behoben.
 

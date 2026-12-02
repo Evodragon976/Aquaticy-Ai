@@ -200,6 +200,7 @@ def test_magicdns_pairing_pins_ips_and_keeps_encryption_and_confirmation(
         if path == "/cluster/rpc":
             return destination.handle_rpc(body, source)
         handler = {"/cluster/hello": destination.handle_hello,
+                   "/cluster/hello-reveal": destination.hello_reveal,
                    "/cluster/hello-status": destination.hello_status,
                    "/cluster/hello-join": destination.hello_join}[path]
         return json.dumps(handler(json.loads(body), source)).encode()
@@ -216,7 +217,7 @@ def test_magicdns_pairing_pins_ips_and_keeps_encryption_and_confirmation(
             a.confirm(invitation.id, invitation.code)
 
         monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: _dns(["8.8.8.8"]))
-        b.answer(invitation.id, True)
+        b.answer(invitation.id, True, invitation.code)  # 18.2.2: mit dem Code des Masters
         _warte(lambda: invitation.status == "accepted")
         wrong = "000000" if invitation.code != "000000" else "111111"
         with pytest.raises(cluster.ClusterError, match="Code stimmt nicht"):
@@ -321,7 +322,8 @@ def test_rpc_and_chat_forward_over_tailnet_ip_with_real_http(tmp_path, monkeypat
         assert account.email.encode() in response
         assert len(calls) == 2
 
-        entrance.state["cluster"]["secret"] = cluster._b64(b"x" * 32)
+        # 18.2.2: Zum Master gilt der Schluessel aus der Kopplung -- ein falscher scheitert.
+        entrance.state["link"] = cluster._b64(b"x" * 32)
         with pytest.raises(cluster.ClusterError):
             entrance.call(home.node_id, "ping")
     finally:

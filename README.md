@@ -1,4 +1,4 @@
-# Aquaticy AI 18.1.2
+# Aquaticy AI 18.2.2
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -122,7 +122,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Ai.git
 cd Aquaticy-Ai
 uv tool install --force --reinstall .
-aquaticy --version            # 18.1.2
+aquaticy --version            # 18.2.2
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -700,9 +700,12 @@ Nach dem Herunterfahren musst du Aquaticy selbst wieder starten.
 `aquaticy web --foreground` startet ausdrücklich im Vordergrund.
 
 Beim Start von Chat oder Weboberfläche prüft Aquaticy den Projekt-Branch auf Updates.
-Neue Versionen werden automatisch installiert und anschließend gestartet.
-Die Updateprüfung braucht Git und eine Internetverbindung.
-Bei lokalen Codeänderungen wird das Update ausgelassen. Bei Fehlern startet die vorhandene Version.
+Eine neue Version wird nur nach deinem Ja installiert (Standard: nein). Ohne Terminal, etwa im
+Container, steht nur ein Hinweis da. Installieren kannst du dann mit `aquaticy update`.
+`AQUATICY_AUTO_UPDATE=0` schaltet die Prüfung ganz ab. Die Updateprüfung braucht Git und eine
+Internetverbindung. Bei lokalen Codeänderungen wird das Update ausgelassen.
+Trägst du einen SSH-Schlüssel in `aquaticy/update_signers` ein, kommt nur ein Stand in Frage,
+dessen letzter Commit damit signiert ist.
 
 **Messenger-Befehle (mobile):** `/switch` zeigt installierte Modelle und die Modelle der
 verfügbaren API-Schlüssel. `/switch Modell` wählt eines nur für diesen Messenger-Chat.
@@ -1296,7 +1299,8 @@ docker compose --profile searxng up -d searxng
 echo 'AQUATICY_SEARCH_BACKEND=searxng' >> .env
 ```
 
-Vorher in `docker/searxng/settings.yml` den `secret_key` ersetzen (`openssl rand -hex 32`).
+Vorher ein eigenes Geheimnis in `.env` eintragen, sonst startet SearXNG nicht:
+`echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env`.
 
 ---
 
@@ -1311,13 +1315,16 @@ Vorher in `docker/searxng/settings.yml` den `secret_key` ersetzen (`openssl rand
 Oder mit Compose:
 
 ```bash
-docker compose run --rm aquaticy
+docker compose -f compose.sandbox.yaml up -d                 # Weboberfläche: http://127.0.0.1:8765
+docker compose run --rm aquaticy                             # nur der Chat im Terminal
 docker compose build aquaticy                                # mit Chromium (Standard)
 AQUATICY_IMAGE_TARGET=slim docker compose build aquaticy     # ohne Chromium, ~700 MB kleiner
 ```
 
-Nach einem `git pull` das Abbild neu bauen (`docker compose build aquaticy`). Ein laufender
-Web-Container braucht danach `docker compose up -d --force-recreate aquaticy`.
+`compose.yaml` startet nur den Chat im Terminal, ohne freigegebenen Port. Die Weboberfläche
+läuft über `compose.sandbox.yaml`. Nach einem `git pull` baust und startest du sie neu mit
+`docker compose -f compose.sandbox.yaml up -d --build`. Den Terminal-Chat baust du mit
+`docker compose build aquaticy` neu.
 
 Der Container trennt das Dateisystem vom Rechner. Noch strenger: `compose.sandbox.yaml`
 (`aquaticy sandbox` zeigt, was offen ist). Das Abbild bringt llama.cpp und `cloudflared` schon
