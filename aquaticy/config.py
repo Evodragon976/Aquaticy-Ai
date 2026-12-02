@@ -439,6 +439,9 @@ class Settings:
     auto_model: bool = False
 
     council: bool = False
+    # 18.1.1: Advisor im Code-Modus (aquaticy/advisor.py)
+    advisor: bool = False
+    advisor_model: str = ""
 
     quota: Any = None
 
@@ -848,6 +851,8 @@ def get_settings() -> Settings:
         answer_check=_env_bool("AQUATICY_ANSWER_CHECK", True),
         auto_model=_env_bool("AQUATICY_AUTO_MODEL", False),
         council=_env_bool("AQUATICY_COUNCIL", False),
+        advisor=_env_bool("AQUATICY_ADVISOR", False),
+        advisor_model=_env_str("AQUATICY_ADVISOR_MODEL"),
         fetch_timeout=float(_env_int("AQUATICY_FETCH_TIMEOUT", 15)),
         cache_ttl_hours=_env_int("AQUATICY_CACHE_TTL_HOURS", 24),
         search_variants=_env_int("AQUATICY_SEARCH_VARIANTS", 3),

@@ -3,6 +3,43 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 18.1.1 Server:** Ein Advisor hilft im Code-Modus, wenn dein Modell festhängt,
+und die Liste der /-Befehle geht immer nach oben auf.
+
+- **Advisor (Dev settings):** Schalte ihn ein und wähl ein Advisor-Modell, am besten ein
+  stärkeres als dein Hauptmodell. Dann arbeitest du mit dem günstigeren Modell. Hängt es beim
+  Programmieren fest, fragt es den Advisor um Rat. Es bekommt einen Plan mit Ursache, Schritten
+  und Prüfung und setzt ihn selbst um.
+  - Das Modell fragt selbst (Werkzeug `ask_advisor`). Scheitern drei Schritte nacheinander,
+    fragt Aquaticy von selbst und hängt den Plan an das letzte Ergebnis.
+  - Höchstens zweimal je Antwort. Nur im Code-Modus, nie in Secure Pro. Ist das
+    Advisor-Modell dasselbe wie das Hauptmodell, bleibt er aus. Der Advisor zählt zur
+    Nutzung deines Kontos wie jedes andere Modell.
+  - Der Advisor führt nichts aus. Sein Plan gilt als fremder Inhalt, nicht als Auftrag.
+    Rückfragen und alle Sicherheitsregeln bleiben. „Abbrechen“ wartet nicht auf ihn.
+  - Datenschutz: Der Code-Chat mit den Ergebnissen der Werkzeuge geht an den Anbieter des
+    Advisor-Modells, gekürzt und ohne Bilder. Deine gespeicherten Schlüssel und Tokens
+    ersetzt Aquaticy vorher durch „[geheim]“. Was du selbst eintippst, geht mit.
+- **/-Befehle:** Tippst du „/“, steht die Liste der Befehle jetzt immer über dem Eingabefeld,
+  auch auf dem Startbildschirm. Vorher klappte sie dort nach unten auf. Ein Klick füllt den
+  Befehl ins Feld.
+- **Keine Quantisierung hier:** Aquaticy-Server läuft auf Vercel ohne Ollama. Lokale Modelle
+  verkleinerst du in Aquaticy-Ai.
+- **Geprüft und behoben:**
+  - **Nur angebotene Werkzeuge laufen.** Das Hauptmodell führte jedes bekannte Werkzeug aus,
+    das es aufrief, auch eines, das gar nicht angeboten war. So lief die Websuche trotz
+    „Online“ aus, und im Code-Modus ging das Gedächtnis. Ein Modell erfindet solche Aufrufe
+    gern, eine Prompt-Injection in einer Datei ebenso. Jetzt gilt wie bei den
+    Recherchehelfern: Was nicht angeboten ist, läuft nicht.
+  - **Teilfragen:** Endete die Antwort des Planers mitten im Text und stand in einer Teilfrage
+    eine „]“ (etwa „Python [3.12]“), fielen alle Teilfragen danach weg.
+  - **Advisor:** Fehlermeldungen des Anbieters gehen ohne Schlüssel an das Arbeitsmodell.
+    Antworten in Teilen (Denken und Text) und halbe Unicode-Zeichen stören den Plan nicht mehr.
+  - **Zu viele Anfragen beim Laden:** Nach dem Anmelden lädt die Seite neu. War die Grenze
+    für Anfragen gerade erreicht, etwa mit mehreren offenen Tabs, stand dort nur eine rohe
+    Fehlerzeile. Jetzt kommt eine Seite, die nach der Wartezeit von selbst neu lädt. Die
+    Grenze selbst bleibt.
+
 **Neu in 18.0.1 Server:** Aquaticy-Server ist leichter: Rund 80 Zeilen Code ohne Funktion
 sind weg.
 

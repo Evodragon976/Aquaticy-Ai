@@ -672,6 +672,28 @@ def plan_subtasks(
 _FERTIGER_TEXT = re.compile(r'"((?:[^"\\\n]|\\.){1,600})"\s*[,\]]')
 
 
+def _array_ende(text: str) -> int:
+    """Wo die Liste endet: die erste ``]`` ausserhalb eines Textes -- -1, wenn keine.
+
+    Review 18.1.1: Vorher galt die erste ``]`` ueberhaupt. Stand eine in einer Teilfrage
+    ("Python [3.12] Neuerungen"), fielen alle Teilfragen danach weg.
+    """
+    im_text = maskiert = False
+    for stelle, zeichen in enumerate(text):
+        if im_text:
+            if maskiert:
+                maskiert = False
+            elif zeichen == "\\":
+                maskiert = True
+            elif zeichen == '"':
+                im_text = False
+        elif zeichen == '"':
+            im_text = True
+        elif zeichen == "]":
+            return stelle
+    return -1
+
+
 def _cut_off_tasks(raw: str) -> list[str]:
     """17.4.1: Die Teilfragen aus einer abgeschnittenen Planer-Antwort retten.
 
@@ -690,7 +712,7 @@ def _cut_off_tasks(raw: str) -> list[str]:
     if klammer == -1 or rest[:klammer].strip() != ":":
         return []
     rest = rest[klammer + 1:]
-    ende = rest.find("]")
+    ende = _array_ende(rest)
     if ende != -1:
         rest = rest[:ende + 1]
     out: list[str] = []

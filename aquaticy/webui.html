@@ -497,7 +497,8 @@ textarea::placeholder{color:var(--text-3)}
   background:var(--surface);border:1px solid var(--line-2);border-radius:var(--radius-lg);
   box-shadow:var(--shadow);padding:6px}
 
-body.start .slash-liste{top:calc(100% + 8px);bottom:auto}
+/* 18.1.1: Die Liste geht immer nach oben auf -- auch auf dem Startbildschirm. */
+body.start .slash-liste{max-height:min(320px,36vh)}
 .slash-gruppe{font-size:calc(11px * var(--fs));letter-spacing:.08em;text-transform:uppercase;
   color:var(--text-3);padding:6px 10px 2px}
 .slash-item{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;border:0;
@@ -2128,6 +2129,24 @@ html.vv,html.vv body{height:var(--app-h)}
         </div>
         <div class="note" id="council-note"></div>
 
+        <div class="check">
+          <input type="checkbox" role="switch" class="schalter" id="advisor"
+                 name="AQUATICY_ADVISOR">
+          <label for="advisor" style="margin:0">Advisor
+            <span class="why">Nur im Code-Modus. Steckt dein Modell beim Programmieren fest, fragt
+              es ein stärkeres Modell um Rat und setzt dessen Plan selbst um. Dafür geht der
+              Code-Chat mit den Ergebnissen der Werkzeuge an den Anbieter des Advisor-Modells.
+              Deine gespeicherten Schlüssel und Tokens entfernt Aquaticy vorher. Was du selbst
+              eintippst, geht mit.</span></label>
+        </div>
+        <label><span class="lbl">Advisor-Modell
+          <span class="why">Am besten ein stärkeres Modell als dein Hauptmodell. Es wird nur
+            gefragt, wenn es hakt: höchstens zweimal je Antwort.</span></span>
+          <select name="AQUATICY_ADVISOR_MODEL" id="advisor-model">
+            <option value="">Keins</option>
+          </select></label>
+        <div class="note" id="advisor-note"></div>
+
       </fieldset>
 
 
@@ -2183,7 +2202,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.0.1 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.1.1 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4937,6 +4956,11 @@ try {
 
 
 const EN = {
+"Nur im Code-Modus. Steckt dein Modell beim Programmieren fest, fragt es ein stärkeres Modell um Rat und setzt dessen Plan selbst um. Dafür geht der Code-Chat mit den Ergebnissen der Werkzeuge an den Anbieter des Advisor-Modells. Deine gespeicherten Schlüssel und Tokens entfernt Aquaticy vorher. Was du selbst eintippst, geht mit.": "Code mode only. If your model gets stuck while coding, it asks a stronger model for advice and carries out its plan itself. For this, the code chat with the tool results goes to the provider of the advisor model. Aquaticy removes your stored keys and tokens first. What you type yourself goes along.",
+"Advisor-Modell": "Advisor model",
+"Am besten ein stärkeres Modell als dein Hauptmodell. Es wird nur gefragt, wenn es hakt: höchstens zweimal je Antwort.": "Ideally a stronger model than your main model. It is only asked when something is stuck: at most twice per answer.",
+"Keins": "None",
+"Wähl ein Advisor-Modell. Ohne Modell bleibt der Advisor aus.": "Pick an advisor model. Without one, the advisor stays off.",
 "Der Ultra-Code stimmt nicht.": "The Ultra code is wrong.",
 "Mit diesem Gerät bzw. diesen Angaben gibt es hier schon ein Konto — melde dich mit dem vorhandenen an. Hältst du das für einen Irrtum (zum Beispiel zwei Personen im selben Haushalt), wende dich an den Betreiber dieser Installation.": "There's already an account here with this device or these details — sign in with that one. If you think this is a mistake (for example two people in the same household), contact whoever runs this installation.",
 "Das sieht nicht nach einem API-Schlüssel aus (8 bis 400 Zeichen, ohne Leerzeichen).": "That doesn't look like an API key (8 to 400 characters, no spaces).",
@@ -6870,12 +6894,30 @@ buildSectionNav();
 
 
 
+
+// 18.1.1: Advisor -- dieselbe Modellliste wie fuer die Agenten.
+function advisorHinweis(){
+  const an = $("#advisor").checked, modell = $("#advisor-model").value;
+  $("#advisor-note").textContent = an && !modell
+    ? "Wähl ein Advisor-Modell. Ohne Modell bleibt der Advisor aus." : "";
+}
+async function advisorModelleLaden(){
+  const auswahl = $("#advisor-model");
+  const aktuell = auswahl.value;
+  let daten = {};
+  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  agentOptionen(auswahl, daten.agent_models || [], aktuell);
+  advisorHinweis();
+}
+$("#advisor").addEventListener("change", advisorHinweis);
+$("#advisor-model").addEventListener("change", advisorHinweis);
 let devGeladen = false;
 let devSichtbar = false;
 new IntersectionObserver((eintraege) => {
   devSichtbar = eintraege.some(e => e.isIntersecting);
   if (!devSichtbar || !overlay.classList.contains("open") || devGeladen) return;
   devGeladen = true;
+  advisorModelleLaden();
   kontenLaden();
 }, { root: form.closest(".sheet") }).observe($("#dev-settings"));
 function fill(values, target = form){

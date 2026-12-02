@@ -2266,6 +2266,26 @@ def geraet(pg: Any, log: Protokoll, name: str, nummer: str,
         f"nichts steht seitlich ueber ({breite}px breit)",
     )
 
+    # 18.1.1: Die Befehlsliste geht immer nach oben auf -- auch auf dem Startbildschirm.
+    if pg.locator("body.start").count():
+        pg.fill("#input", "")
+        pg.focus("#input")
+        pg.keyboard.type("/")
+        pg.wait_for_selector("#slash-liste:not([hidden])", timeout=5000)
+        liste = pg.locator("#slash-liste").bounding_box()
+        feld = pg.locator("#input").bounding_box()
+        log.pruefe(liste is not None and feld is not None and liste["y"] >= 0
+                   and liste["y"] + liste["height"] <= feld["y"] + 1,
+                   f"die Befehlsliste steht über dem Eingabefeld ({breite}px breit)")
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{nummer}-befehle.png"))
+        pg.locator("#slash-liste .slash-item").first.click()
+        wert = pg.input_value("#input")
+        log.pruefe(wert.startswith("/") and wert.endswith(" ") and len(wert) > 2
+                   and pg.locator("#slash-liste").is_hidden(),
+                   f"ein Klick füllt den Befehl ins Eingabefeld ({wert.strip()})")
+        pg.fill("#input", "")
+
 
     treffer = pg.evaluate(
         """() => {

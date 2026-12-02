@@ -126,6 +126,31 @@ CODE_HELPER_SCHEMA: dict[str, Any] = {
     },
 }
 
+# 18.1.1: Der Advisor -- ein staerkeres Modell, das im Code-Modus einen Plan gibt (advisor.py).
+ADVISOR_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "ask_advisor",
+        "description": (
+            "Fragt den Advisor -- ein staerkeres Modell -- um Rat, wenn du beim Programmieren "
+            "feststeckst: ein Fehler kommt immer wieder, ein Ansatz klappt nicht, oder du weisst "
+            "nicht weiter. Der Advisor sieht den bisherigen Code-Chat und gibt "
+            "dir einen Plan mit Schritten. Er fuehrt nichts aus; du setzt den Plan selbst um und "
+            "pruefst ihn. Hoechstens zweimal je Antwort."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "problem": {
+                    "type": "string",
+                    "description": "Ziel, was du versucht hast, und die Fehlermeldung.",
+                }
+            },
+            "required": ["problem"],
+        },
+    },
+}
+
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -660,6 +685,7 @@ UNTRUSTED_SOURCES = frozenset({
     "mail_read",
     "news_tagesschau", "wikipedia", "currency", "holidays",
     "calendar_events", "desktop_look", "desktop_windows", "research_subtasks", "code_helpers",
+    "ask_advisor",
 
     "vm_run", "vm_read", "vm_files", "blender_run", "ha_states", "lan_ssh",
     "secure_status", "secure_scan", "secure_inspect", "secure_advisories", "secure_read_advisory",
@@ -1033,6 +1059,8 @@ class Toolbox:
         self.stats = ToolStats()
 
         self.subagent_runner: Callable[[list[Any]], list[dict[str, Any]]] | None = None
+        # 18.1.1: Setzt der Agent, wenn der Advisor im Code-Modus an ist.
+        self.advisor_runner: Callable[[str], dict[str, Any]] | None = None
 
         self.ask_handler: AskHandler | None = None
         self.secure_mode = False
@@ -2113,6 +2141,11 @@ class Toolbox:
             )
         if name == "research_subtasks":
             return self.research_subtasks(arguments.get("tasks") or [])
+        if name == "ask_advisor":
+            if self.advisor_runner is None:
+                return {"error": "Der Advisor ist aus. Er geht nur im Code-Modus, wenn er in "
+                                 "den Dev settings an ist."}
+            return self.advisor_runner(str(arguments.get("problem") or ""))
         if name == "code_helpers":
             return self.code_helpers(arguments.get("tasks") or [])
         return {"error": f"Unbekanntes Werkzeug '{name}'."}

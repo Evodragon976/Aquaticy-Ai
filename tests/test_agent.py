@@ -1908,9 +1908,11 @@ def test_writing_and_switching_stay_sequential() -> None:
 
 
 def test_a_mixed_round_runs_in_order(
-    monkeypatch: pytest.MonkeyPatch, settings: Settings, toolbox: Toolbox
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, toolbox: Toolbox, tmp_path
 ) -> None:
     """Ein einziger heikler Aufruf in der Runde, und alles laeuft nacheinander."""
+    from aquaticy.cache import Cache
+
     order: list[str] = []
 
     monkeypatch.setattr(
@@ -1933,7 +1935,9 @@ def test_a_mixed_round_runs_in_order(
 
     gefragt: list[str] = []
     toolbox.ask_handler = lambda frage, optionen: gefragt.append(frage) or "ja"
-    agent = Agent(settings, cache=None, toolbox=toolbox)
+    # 18.1.1: Der Merkzettel braucht einen Cache -- ohne ihn wird `remember` nicht angeboten
+    # und seitdem auch nicht ausgefuehrt (tests/test_v1811_review.py).
+    agent = Agent(settings, cache=Cache(tmp_path / "c.sqlite3"), toolbox=toolbox)
     agent.ask("Lies und merk dir was", stream=False)
     assert order == ["fetch", "remember"]
     assert gefragt and "Inhalte aus dem Web" in gefragt[0]
