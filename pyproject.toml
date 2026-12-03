@@ -1,6 +1,6 @@
 [project]
 name = "aquaticy"
-version = "18.2.2"
+version = "19.0.0"
 description = "Ein KI-Agent fuer Kommandozeile und Browser, der eigenstaendig das Web durchsucht, Seiten liest und die Ergebnisse ausgewertet zurueckgibt."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -94,7 +94,8 @@ warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
 
-module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*"]
+module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*",
+          "qiskit", "qiskit.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

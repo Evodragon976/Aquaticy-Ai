@@ -83,13 +83,23 @@ def credentials() -> tuple[str, str] | None:
 
 
 def secret_key() -> bytes | None:
-    """Fernet-Schluessel aus AQUATICY_VERCEL_SECRET -- oder None (dann keine Sicherung)."""
+    """Schluessel (base64url, 32 Byte) aus AQUATICY_VERCEL_SECRET -- oder None (keine Sicherung).
+
+    Bis 18.2.2 ein Fernet-Schluessel; seit 19.0.0 Grundlage fuer AES-256-GCM (:func:`sealer`).
+    """
     geheim = os.environ.get("AQUATICY_VERCEL_SECRET", "")
     if len(geheim) < 32:
         return None
     roh = hashlib.scrypt(geheim.encode("utf-8"), salt=b"aquaticy-vercel-blob-v1",
                          n=2**14, r=8, p=1, dklen=32)
     return base64.urlsafe_b64encode(roh)
+
+
+def sealer(schluessel: bytes) -> Any:
+    """AES-256-GCM fuer die Sicherung (19.0.0); alte Fernet-Sicherungen bleiben lesbar."""
+    from aquaticy.aead import Sealer, fernet_material
+
+    return Sealer([fernet_material(schluessel)], "blob", fernet_keys=[schluessel])
 
 
 def enabled() -> bool:
@@ -231,7 +241,7 @@ def _ablegen(pfad: str, inhalt: bytes, zugang: tuple[str, str], client: Any = No
 
 def restore(data_dir: Path, client: Any = None) -> int:
     """Holt die letzte Sicherung zurueck. Returns: Zahl der Dateien (0: keine Sicherung)."""
-    from cryptography.fernet import Fernet, InvalidToken
+    from aquaticy.aead import TokenError
 
     schluessel, zugang = secret_key(), credentials()
     if not schluessel or not zugang:
@@ -242,21 +252,19 @@ def restore(data_dir: Path, client: Any = None) -> int:
     if antwort.status_code != 200:
         raise BlobError(f"Die Sicherung ließ sich nicht laden (HTTP {antwort.status_code}).")
     try:
-        roh = Fernet(schluessel).decrypt(antwort.content)
-    except InvalidToken as exc:
+        roh = sealer(schluessel).unseal(antwort.content)
+    except TokenError as exc:
         raise BlobError("Die Sicherung passt nicht zu AQUATICY_VERCEL_SECRET.") from exc
     return unpack(roh, data_dir)
 
 
 def save(data_dir: Path, client: Any = None) -> bool:
     """Sichert den Datenordner verschluesselt. False: nicht eingerichtet."""
-    from cryptography.fernet import Fernet
-
     schluessel, zugang = secret_key(), credentials()
     if not schluessel or not zugang:
         return False
     with _LOCK:
-        daten = Fernet(schluessel).encrypt(pack(data_dir))
+        daten = sealer(schluessel).seal(pack(data_dir))
         antwort = _ablegen(PATHNAME, daten, zugang, client)
     if antwort.status_code not in (200, 201):
         raise BlobError(f"Die Sicherung ließ sich nicht speichern (HTTP {antwort.status_code}).")

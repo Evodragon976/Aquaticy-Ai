@@ -3,6 +3,36 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.0 Server:** Aquaticy ist quantensicher verschlüsselt, rechnet selbst
+Quantenaufgaben und zeigt Screenshots von Webseiten im Chat.
+
+- **Quantensichere Verschlüsselung:** Wir haben geprüft, welche Verfahren heute als sicher
+  gelten und noch nicht gebrochen sind (NIST, BSI, Stand Dezember 2026).
+  - **AES-256-GCM statt Fernet (AES-128)** für Speicher-Notizen, eigene API-Schlüssel, die
+    Google-Anmeldung, die Sicherung im Blob-Speicher und den Speicher-Verbund in Postgres. Ein
+    Quantenrechner halbiert grob die Stärke eines AES-Schlüssels (Grover). AES-256 behält so
+    etwa 128 Bit Reserve.
+  - Alles von 18.x bleibt lesbar: alte Sicherungen, Teile und Cache-Einträge. Notizen,
+    Schlüssel und die Google-Anmeldung werden beim Start umgestellt. Teile im Verbund werden
+    erst beim nächsten Ändern neu geschrieben. Sonst könnte eine Instanz mit altem Stand die
+    neuere Fassung einer anderen überschreiben, nur um das Format umzustellen.
+  - Ein Eintrag gilt nur für seinen Zweck: Ein Cache-Eintrag lässt sich nicht als Teil
+    einspielen, ein Google-Token nicht als Notiz lesen.
+  - Ehrlich: Noch nicht quantensicher sind die HTTPS-Zertifikate (ECDSA) und TLS über Pythons
+    OpenSSL 3.0.
+- **Quantenrechnen,** ganz lokal, ohne Konto und ohne Anmeldung: Schaltkreise mit bis zu 12
+  Qubits, Orbitale wasserstoffähnlicher Atome, H₂ mit VQE (−1,13731 Hartree). Die Grafik
+  erscheint im Chat. Der Server rechnet mit einem eingebauten Simulator. Ist Qiskit installiert,
+  nimmt Aquaticy Qiskit. Auch Aquaticy Standard rechnet „Berechne das Wasserstoffatom“,
+  „Rechne H₂ mit VQE“ und „Zeig einen Bell-Zustand“.
+- **Screenshots von Webseiten** im Chat, wenn Playwright mit Chromium installiert ist. Es
+  gelten dieselben Regeln wie beim Lesen: nur öffentliche Adressen, robots.txt, Sperrliste.
+- **Behoben:** Ein falsch geformtes Gatter brach mit einem Typfehler ab. „Was ist ein Atom?“
+  hätte bei Aquaticy Standard eine Rechnung statt der Antwort gezeigt. „Elektronik“ hätte die
+  Quanten-Werkzeuge angeboten.
+- **Angepasste Tests:** Vier Stellen prüften das Fernet-Format (`gAAAA`) im Speicher-Verbund
+  und den Google-Speicher ohne Zweck. Sie prüfen jetzt AES-256-GCM und den Zweck „google“.
+
 **Neu in 18.2.2 Server:** Gemeldete Sicherheitslücken sind geschlossen: Updates und
 Anfragegrenzen. Dazu sind 17 weitere Fehler gefunden und behoben.
 

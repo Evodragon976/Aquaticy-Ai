@@ -1,4 +1,4 @@
-# Aquaticy AI 18.2.2 Server
+# Aquaticy AI 19.0.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -43,6 +43,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - [Benutzung im Terminal](#benutzung-im-terminal)
 - [Die Weboberfläche](#die-weboberfläche)
 - [Konten: Normal, Pro und Ultra](#konten-normal-pro-und-ultra)
+- [Quantenrechnen](#quantenrechnen)
 - [Bestätigung in zwei Schritten](#bestätigung-in-zwei-schritten)
 - [Add-ons](#add-ons)
 - [Speicher](#speicher)
@@ -70,6 +71,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Pro-Modus bis zu 50 gleichzeitig.
 - **Gegenprüfen:** sucht Ergebnisse auf anderen Seiten nach.
 - **Bilder:** Foto anhängen – Aquaticy erkennt, was darauf ist, und sucht danach.
+- **Screenshots von Webseiten** (seit 19.0.0): zeigt eine Seite als Bild im Chat, wenn
+  Playwright mit Chromium installiert ist (auf Vercel nicht).
 - Geht auch ohne Websuche. Dann antwortet Aquaticy aus eigenem Wissen und sagt, wo es veraltet
   sein kann.
 - „Hallo“, „Danke“ oder „Wer bist du?“ beantwortet Aquaticy sofort, ohne Modell.
@@ -96,6 +99,9 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Eigene Dienste zuerst:** Fragst du nach deinen Mails oder Terminen, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
 - **KI-Bilder** und **automatische Modellwahl**.
+- **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
+  das H₂-Molekül mit VQE, mit Grafik im Chat. Ganz lokal, ohne Konto. Siehe
+  [Quantenrechnen](#quantenrechnen).
 
 **Stabil im Betrieb**
 - Port belegt? Aquaticy nimmt den nächsten freien.
@@ -113,7 +119,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
 cd Aquaticy-Server
 uv tool install --force --reinstall .
-aquaticy --version            # 18.2.2 Server
+aquaticy --version            # 19.0.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -304,7 +310,9 @@ Blob-Speicher. Es erkennt sie an den Variablen `POSTGRES_URL`, `STORAGE_POSTGRES
 - Mit einer Datenbank macht sie alles. Mit zweien hält die zweite Profile und Cache.
 - Jeder Teil liegt zusätzlich als Spiegel auf einer zweiten Datenbank. Fällt eine aus, liest
   Aquaticy vom Spiegel.
-- Alles ist mit `AQUATICY_VERCEL_SECRET` verschlüsselt. Die Tabellen liegen im Schema
+- Alles ist mit `AQUATICY_VERCEL_SECRET` verschlüsselt, seit 19.0.0 mit AES-256-GCM (vorher
+  Fernet, AES-128). Alte Teile bleiben lesbar und werden beim nächsten Ändern umgestellt.
+  Die Tabellen liegen im Schema
   `aquaticy`. Die Daten-API von Supabase zeigt dieses Schema nicht.
 - Beim ersten Start übernimmt Aquaticy das alte Gesamtpaket aus dem Blob-Speicher und teilt
   es auf. Das Paket bleibt als alter Stand liegen. Die Teile liegen daneben unter
@@ -588,6 +596,31 @@ mit AES-256-GCM verschlüsselt. Jedes Konto hat einen eigenen Schlüssel, abgele
 (`auth.key`). Sichere `data.key` und `auth.key` nie zusammen mit den Daten. Ohne sie sind die
 Daten nicht mehr lesbar. Der Server braucht den Schlüssel, um mit Chats zu arbeiten. Geschützt
 ist gegen gestohlene Datenbanken und Sicherungen und gegen andere Konten.
+
+**Quantensicher (seit 19.0.0).** Auch Speicher-Notizen, eigene API-Schlüssel, die
+Google-Anmeldung, die Sicherung im Blob-Speicher und der Speicher-Verbund liegen jetzt mit
+AES-256-GCM verschlüsselt. Vorher war es Fernet (AES-128). Alte Einträge bleiben lesbar. Ein
+Quantenrechner halbiert grob die Stärke eines AES-Schlüssels. AES-256 behält so etwa 128 Bit
+Reserve. Ehrlich: Noch nicht quantensicher sind die HTTPS-Zertifikate (ECDSA) und TLS über
+Pythons OpenSSL 3.0.
+
+---
+
+## Quantenrechnen
+
+Aquaticy rechnet kleine Quantenaufgaben selbst, ganz lokal. Du brauchst kein Konto bei IBM
+oder anderswo, und nichts geht in eine Cloud.
+
+- **Schaltkreise:** bis zu 12 Qubits und 300 Gatter, etwa „Simuliere einen Bell-Zustand“.
+- **Atome:** „Zeig mir das 3d-Orbital von Wasserstoff“: das Orbital genau aus der
+  Schrödinger-Gleichung, dazu Energieniveaus und Spektrallinien. Exakt geht das nur mit einem
+  Elektron (H, He⁺, Li²⁺ …). Bei mehr Elektronen sagt Aquaticy das.
+- **H₂-Molekül:** „Rechne H₂ mit VQE“ trifft den genauen Wert (−1,13731 Hartree, 0,735 Å).
+- Auch Aquaticy Standard rechnet das, ohne Sprachmodell.
+
+Der Server rechnet mit einem eingebauten Simulator. Qiskit wäre für eine Vercel-Funktion zu
+groß. Läuft der Server bei dir, nimmt Aquaticy Qiskit, sobald du es installierst
+(`pip install qiskit`). Aquaticy fragt nie nach einem Token.
 
 ---
 

@@ -1287,6 +1287,17 @@ class Agent:
         if self.online:
             extra.extend(addon_schemas_for(self.settings))
 
+        if getattr(self, "_quanten_an", False):
+            from aquaticy.tools import QUANTUM_SCHEMAS
+
+            extra.extend(QUANTUM_SCHEMAS)
+        if self.online and clean_mode(self.mode) != "code" and getattr(
+                self.settings, "enable_playwright", False):
+            # 19.0.0: Screenshots von Webseiten -- im normalen und im Pro-Modus.
+            from aquaticy.tools import SCREENSHOT_SCHEMA
+
+            extra.append(SCREENSHOT_SCHEMA)
+
         extra.append(SETTING_SCHEMA)
 
         if self.toolbox.ask_handler is not None:
@@ -2488,6 +2499,30 @@ class Agent:
             return not staerkstes or staerkstes == STANDARD_MODEL_ID
         return True
 
+    def _standard_quanten(self, question: str, stream: bool) -> AgentResult | None:
+        """19.0.0: Aquaticy Standard rechnet Atome, H2 und einfache Schaltkreise selbst.
+
+        Ohne Sprachmodell: Ein fester Weg liest Atom, Orbital oder Zustand aus der Frage
+        (aquaticy/quanten.py). Die Grafik kommt wie beim Werkzeug in den Chat.
+        """
+        from aquaticy import quanten
+
+        auftrag = quanten.standard_auftrag(own_words(question))
+        if auftrag is None:
+            return None
+        self._system_dirty = True
+        self.max_run = False
+        self._stop = threading.Event()
+        self.toolbox.stats.reset()
+        self._emit("triage", decision="chat", source="standardantwort")
+        ergebnis = self.toolbox.quantum(*auftrag)
+        antwort = quanten.standard_text(auftrag[0], ergebnis,
+                                        getattr(self, "answer_language", "de"))
+        self.messages.append({"role": "user", "content": question})
+        self.messages.append({"role": "assistant", "content": antwort})
+        self._type_out(antwort, stream)
+        return self._finish(AgentResult(answer=antwort), question)
+
     def _standard_answer(self, question: str) -> str:
         """Die Antwort von Aquaticy Standard -- mit dem, was das Gedaechtnis weiss."""
         from aquaticy import standard
@@ -3297,6 +3332,11 @@ class Agent:
         from aquaticy.injection import user_words
 
         self._memory_words = user_words([own_words(question)]).strip()
+        # 19.0.0: Quanten-Werkzeuge nur, wenn es (in diesem Chat) um Quanten geht.
+        from aquaticy.quanten import wanted as _quanten_gewuenscht
+
+        self._quanten_an = getattr(self, "_quanten_an", False) or _quanten_gewuenscht(
+            self._memory_words)
         self._memory_learn(self._memory_words, mode or self.mode)
 
         with contextlib.suppress(Exception):
@@ -3330,6 +3370,10 @@ class Agent:
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
             standard = self._memory_answer(question)
+        if not standard and self._standard_model() and not self.secure_pro:
+            gerechnet = self._standard_quanten(question, stream)
+            if gerechnet is not None:
+                return gerechnet
         if not standard and self._standard_model():
             standard = self._standard_answer(question)
         if standard:

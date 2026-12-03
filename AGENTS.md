@@ -44,6 +44,8 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     Mails und Kalender (dann ohne Websuche), `standard.py` Aquaticy Standard (ohne Modell).
   - `web.py` Server und API, `webui.html` die ganze Oberfläche (HTML, CSS, JS).
   - `cli.py` Kommandozeile, `config.py` Einstellungen.
+  - `quanten.py` Quantenrechnen ganz lokal (Qiskit, wenn installiert, sonst eingebauter
+    Simulator; nie ein Konto). `aead.py` ruhende Daten mit AES-256-GCM.
   - Sicherheit: `netguard.py` (nur öffentliche Ziele), `injection.py`
     (Prompt-Injection), `aiguard.py` (Missbrauch), `guardrails.py` (Recht),
     `auth.py` (Konten), `privacy.py`/`keyvault.py` (Verschlüsselung),

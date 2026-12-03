@@ -211,9 +211,9 @@ def test_everything_in_the_databases_is_encrypted(schluessel: bytes, tmp_path: P
     verbund.cache_setzen("bild", "https://example.org/a.png", b"image/png\nGEHEIMESBILD", 60)
     for db in dbs:
         for _, daten in db.teile.values():
-            assert daten.startswith(b"gAAAA") and b"chat-a1" not in daten
+            assert daten.startswith(b"aq256.") and b"chat-a1" not in daten
         for daten, _ in db.cache.values():
-            assert daten.startswith(b"gAAAA") and b"GEHEIMESBILD" not in daten
+            assert daten.startswith(b"aq256.") and b"GEHEIMESBILD" not in daten
     assert not any("example.org" in name for name in dbs[2].cache), "nur Prüfsummen als Namen"
 
 
@@ -439,7 +439,7 @@ def test_the_blob_store_is_the_main_store_and_the_databases_mirror_it(
     assert set(blob.teile) == {"kern", f"konto/{A}", f"konto/{B}"}
     # Blob und Spiegel tragen dieselbe Fassung und denselben verschluesselten Inhalt.
     for teil, (fassung, daten) in blob.teile.items():
-        assert daten.startswith(b"gAAAA")
+        assert daten.startswith(b"aq256.")
         assert eins.orte(teil)[0].teile[teil] == (fassung, daten)  # type: ignore[attr-defined]
     # Eine zweite Instanz liest den Inhalt aus dem Blob.
     zwei = mit_blob(dbs, blob, schluessel, tmp_path / "zwei")
@@ -855,4 +855,4 @@ def test_the_same_flow_against_real_postgres(schluessel: bytes, tmp_path: Path) 
     assert eins.cache_holen("bild", "u") == b"daten"
     with psycopg.connect(POSTGRES + "vier", autocommit=True) as conn:
         zeilen = conn.execute(f"SELECT name, daten FROM {vv.SCHEMA}.teile").fetchall()
-    assert zeilen and all(bytes(daten).startswith(b"gAAAA") for _, daten in zeilen)
+    assert zeilen and all(bytes(daten).startswith(b"aq256.") for _, daten in zeilen)

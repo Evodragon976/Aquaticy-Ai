@@ -261,10 +261,17 @@ class Verbund:
         spiegel = self.profile[(nummer + 1) % n] if n > 1 else self.konten
         return [haupt] + ([spiegel] if spiegel is not haupt else [])
 
-    def _fernet(self) -> Any:
-        from cryptography.fernet import Fernet
+    def _sealer(self, zweck: str = "verbund") -> Any:
+        """19.0.0: AES-256-GCM (aquaticy/aead.py); alte Fernet-Teile bleiben lesbar.
 
-        return Fernet(self._schluessel)
+        Ein alter Teil wird beim naechsten Aendern neu geschrieben -- nicht schon beim Laden:
+        sonst koennte eine Instanz mit altem Stand die neuere Fassung einer anderen
+        ueberschreiben, nur um das Format umzustellen.
+        """
+        from aquaticy.aead import Sealer, fernet_material
+
+        return Sealer([fernet_material(self._schluessel)], zweck,
+                      fernet_keys=[self._schluessel])
 
     # -- Dateien ----------------------------------------------------------------------------
 
@@ -303,13 +310,12 @@ class Verbund:
 
     def _entpacken(self, teil: str, daten: bytes) -> str:
         """Entpackt einen Teil. Returns: die Pruefsumme seines Archivs."""
-        from cryptography.fernet import InvalidToken
-
         from aquaticy import vercel_blob
+        from aquaticy.aead import TokenError
 
         try:
-            roh = self._fernet().decrypt(bytes(daten))
-        except InvalidToken as fehler:
+            roh = self._sealer().unseal(bytes(daten))
+        except TokenError as fehler:
             raise VerbundFehler(
                 "Ein Teil passt nicht zu AQUATICY_VERCEL_SECRET.") from fehler
         if teil != KERN:
@@ -532,7 +538,7 @@ class Verbund:
                         # Nur Zeitstempel sind neu (etwa nach einem SQLite-Checkpoint).
                         self.stand[teil] = (alt[0], abdruck, pruefsumme)
                         continue
-                    fassung = self._schreiben(teil, bytes(self._fernet().encrypt(roh)))
+                    fassung = self._schreiben(teil, self._sealer().seal(roh))
                 except VerbundFehler as fehler:
                     self.offen.add(teil)
                     self.letzter_fehler = str(fehler)
@@ -632,7 +638,8 @@ class Verbund:
             zeilen = self.cache.ausfuehren(
                 f"SELECT daten FROM {SCHEMA}.cache WHERE schluessel = %s AND ablauf > now()",
                 (self.cache_name(art, was),))
-            return bytes(self._fernet().decrypt(bytes(zeilen[0][0]))) if zeilen else None
+            return (self._sealer("verbund-cache").unseal(bytes(zeilen[0][0]))
+                    if zeilen else None)
         except Exception:
             self._cache_pause = time.monotonic() + CACHE_PAUSE
             return None
@@ -649,7 +656,7 @@ class Verbund:
                 "(%s, %s, %s, now() + make_interval(secs => %s)) ON CONFLICT (schluessel) "
                 "DO UPDATE SET art = EXCLUDED.art, daten = EXCLUDED.daten, "
                 "ablauf = EXCLUDED.ablauf",
-                (name, art[:40], bytes(self._fernet().encrypt(daten)), int(sekunden)))
+                (name, art[:40], self._sealer("verbund-cache").seal(daten), int(sekunden)))
             if int(name[:2], 16) < 6:
                 # Etwa jeder vierzigste Eintrag raeumt Abgelaufenes weg.
                 self.cache.ausfuehren(f"DELETE FROM {SCHEMA}.cache WHERE ablauf <= now()")

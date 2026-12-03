@@ -28,6 +28,49 @@ MAX_KEPT = 200
 KEEP_MARK = "-fest"
 
 
+#: 19.0.0: so viele Pixel hat ein Bild aus der virtual machine hoechstens (Schutz vor
+#: "Dekompressionsbomben": ein kleines PNG, das beim Oeffnen Gigabytes braucht).
+MAX_PIXELS = 40_000_000
+
+
+def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[bytes, str, int, int]:
+    """Prueft ein Rasterbild und schreibt es neu (PNG, grosse Fotos als JPEG).
+
+    Neu geschrieben ist es ein sauberes Bild: ohne EXIF (etwa GPS), ohne angehaengte Daten,
+    ohne zweites Format in derselben Datei. SVG und alles andere ausser Rasterbildern geht nicht.
+
+    Raises:
+        ValueError: kein (unterstuetztes) Bild oder zu gross.
+    """
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    erlaubt = {"PNG", "JPEG", "GIF", "WEBP", "BMP"}
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            if probe.format not in erlaubt:
+                raise ValueError("Nur PNG, JPEG, GIF, WebP oder BMP.")
+            breite, hoehe = probe.size
+            if breite * hoehe > max_pixels:
+                raise ValueError("Das Bild ist zu groß.")
+            probe.verify()
+        with Image.open(io.BytesIO(data)) as bild:
+            bild.seek(0)
+            bild.load()
+            modus = "RGBA" if bild.mode in ("RGBA", "LA", "P", "PA") else "RGB"
+            sauber = bild.convert(modus)
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Das ist kein lesbares Bild.") from exc
+    puffer = io.BytesIO()
+    sauber.save(puffer, format="PNG", optimize=True)
+    if puffer.tell() > 6_000_000 and modus == "RGB":
+        puffer = io.BytesIO()
+        sauber.save(puffer, format="JPEG", quality=85)
+        return puffer.getvalue(), "image/jpeg", breite, hoehe
+    return puffer.getvalue(), "image/png", breite, hoehe
+
+
 def _directory(data_dir: Path | str) -> Path:
     path = Path(data_dir) / "media"
     if path.is_symlink() or path.resolve().parent != Path(data_dir).resolve():

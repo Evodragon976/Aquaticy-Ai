@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -305,6 +306,12 @@ class ChatRenderer:
             f"{_fremd(payload.get('target', ''))}"
         )
 
+    def _on_quanten(self, payload: dict[str, Any]) -> None:
+        """19.0.0: Eine Quanten-Rechnung -- die Grafik liegt im Chat der Seite."""
+        self._flush_reading()
+        detail = shorten(str(payload.get("detail", "")), 70)
+        self.console.print(Text.assemble(("  [Quanten] ", "bold cyan"), (detail, "white")))
+
     def _on_calculate(self, payload: dict[str, Any]) -> None:
         self._flush_reading()
         expression = shorten(payload.get("expression", ""), 70)
@@ -543,18 +550,29 @@ def render_image(console: Console, url: str, width: int = 34) -> bool:
             response = netguard.get(client, url, max_bytes=8_000_000)
         if response.status_code != 200:
             return False
+        return render_image_bytes(console, response.content, width)
+    except Exception:
+        return False
+
+
+def render_image_bytes(console: Console, daten: bytes, width: int = 34) -> bool:
+    """19.0.0: Zeigt ein Bild aus dem Speicher im Terminal (Quanten-Grafik, VM-Bild, ...)."""
+    backend = image_backend()
+    if backend == "none" or not daten:
+        return False
+    try:
         if backend == "term-image":
             from term_image.image import from_file
 
             with tempfile.NamedTemporaryFile(suffix=".img", delete=True) as handle:
-                handle.write(response.content)
+                handle.write(daten)
                 handle.flush()
                 image = from_file(handle.name, width=width)
                 console.print(str(image))
             return True
         if backend == "chafa":
             with tempfile.NamedTemporaryFile(suffix=".img", delete=True) as handle:
-                handle.write(response.content)
+                handle.write(daten)
                 handle.flush()
                 output = subprocess.run(
                     ["chafa", f"--size={width}x{width // 2}", handle.name],
@@ -639,9 +657,27 @@ def print_products(console: Console, products: list[Product], show_images: bool 
         console.print(comparison_table(products[:6]))
 
 
-def print_visuals(console: Console, visuals: list[dict[str, str]]) -> None:
-    """Zeigt geprüfte öffentliche Webcam- und Satellitenbilder im Terminal."""
+#: 19.0.0: Diese Bilder liegen nur im eigenen Bilderordner -- es gibt keine Adresse dafuer.
+EIGENE_BILDER = frozenset({"quanten", "vm_bild", "screenshot", "desktop"})
+
+
+def print_visuals(console: Console, visuals: list[dict[str, str]],
+                  data_dir: Any = None) -> None:
+    """Zeigt geprüfte öffentliche Bilder und eigene Grafiken (seit 19.0.0) im Terminal."""
     for visual in visuals[:6]:
+        if visual.get("kind") in EIGENE_BILDER and visual.get("media_id"):
+            titel = ohne_steuerzeichen(str(visual.get("title") or "Bild"))[:100]
+            geladen = None
+            if data_dir is not None:
+                from aquaticy.media import load_snapshot
+
+                with contextlib.suppress(Exception):
+                    geladen = load_snapshot(data_dir, str(visual["media_id"]))
+            console.print()
+            if not (geladen and render_image_bytes(console, geladen[0])):
+                titel += " – in der Weboberfläche zu sehen"
+            console.print(Text.assemble(("[Bild] ", ""), (titel, "white")))
+            continue
         url = ohne_steuerzeichen(str(visual.get("url") or ""))
         if not url:
             continue

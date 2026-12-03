@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -361,6 +362,96 @@ CALC_SCHEMA: dict[str, Any] = {
 }
 
 
+QUANTUM_CIRCUIT_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "quantum_circuit",
+        "description": (
+            "Rechnet einen Quanten-Schaltkreis lokal (Qiskit, wenn installiert, sonst ein "
+            "eingebauter Simulator; ohne Konto, ohne Cloud). Gibt genaue Wahrscheinlichkeiten, "
+            "Messungen und den Schaltkreis als Text zurück; ein Diagramm erscheint von selbst "
+            "im Chat. Ein Gatter: {\"gate\": \"h\", \"qubits\": [0]}, {\"gate\": \"cx\", "
+            "\"qubits\": [0, 1]}, {\"gate\": \"rx\", \"qubits\": [0], \"params\": [1.5708]}. "
+            "Bei cx, crz, ccx ... kommen die Kontroll-Qubits zuerst. Erlaubt: id h x y z s sdg t "
+            "tdg sx rx ry rz p cx cy cz swap crx cry crz cp ccx. Gemessen werden am Ende alle "
+            "Qubits."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "qubits": {"type": "integer", "description": "1 bis 12."},
+                "gates": {
+                    "type": "array",
+                    "description": "Die Gatter der Reihe nach.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "gate": {"type": "string"},
+                            "qubits": {"type": "array", "items": {"type": "integer"}},
+                            "params": {"type": "array", "items": {"type": "number"},
+                                       "description": "Winkel im Bogenmaß (rx ry rz p crx "
+                                       "cry crz cp)."},
+                        },
+                        "required": ["gate", "qubits"],
+                    },
+                },
+                "shots": {"type": "integer", "description": "Messungen, 1 bis 20000 "
+                          "(Standard 1024)."},
+            },
+            "required": ["qubits", "gates"],
+        },
+    },
+}
+
+QUANTUM_ATOM_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "quantum_atom",
+        "description": (
+            "Berechnet ein Atom oder H2 lokal und zeigt die Grafik im Chat. Atome: exakte "
+            "Orbitale wasserstoffähnlicher Atome (ein Elektron: H, He+, Li2+ ...) mit "
+            "Energieniveaus und Spektrallinien; bei mehreren Elektronen rechnet es das Ion mit "
+            "einem Elektron und sagt das. \"H2\": Grundzustandsenergie des Wasserstoff-"
+            "Moleküls mit VQE (Qiskit oder eingebauter Simulator). Kein Konto, keine Cloud."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "atom": {"type": "string", "description": "Elementsymbol oder Ion, z. B. "
+                         "\"H\", \"He+\", \"Li2+\" -- oder \"H2\" für das Molekül."},
+                "orbital": {"type": "string", "description": "z. B. 1s, 2s, 2p, 2px, 3dz2, "
+                            "3dxy, 4f (Standard 1s)."},
+            },
+            "required": ["atom"],
+        },
+    },
+}
+
+SCREENSHOT_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "screenshot_page",
+        "description": (
+            "Macht einen Screenshot einer öffentlichen Webseite und zeigt ihn dem Nutzer im "
+            "Chat -- wenn er sehen will, wie eine Seite aussieht. Du selbst siehst das Bild "
+            "nicht; für den Inhalt nimm fetch_page."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "Öffentliche http(s)-Adresse."},
+                "full_page": {"type": "boolean", "description": "Die ganze Seite statt nur "
+                              "des sichtbaren Teils (höchstens 6000 Pixel hoch)."},
+            },
+            "required": ["url"],
+        },
+    },
+}
+
+#: 19.0.0: Die Quanten-Werkzeuge bietet der Agent nur an, wenn es um Quanten geht.
+QUANTUM_SCHEMAS = (QUANTUM_CIRCUIT_SCHEMA, QUANTUM_ATOM_SCHEMA)
+
+
 MEMORY_WRITE_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -676,10 +767,12 @@ WORK_TOOLS: dict[str, str] = {
     "fetch_page": "seite", "read_feeds": "seite",
     "news_tagesschau": "suche", "wikipedia": "suche", "currency": "suche",
     "holidays": "suche",
+    "screenshot_page": "seite",
 }
 
 
 UNTRUSTED_SOURCES = frozenset({
+    "screenshot_page",
     "web_search", "search_news", "fetch_page", "inspect_public_visual", "find_profiles",
     "local_places", "github", "github_write", "weather", "read_feeds", "mail_search",
     "mail_read",
@@ -2076,6 +2169,11 @@ class Toolbox:
             return self._addon_call(name, arguments)
         if name == "calculate":
             return self.calculate(expression=str(arguments.get("expression", "")))
+        if name in ("quantum_circuit", "quantum_atom"):
+            return self.quantum(name, arguments)
+        if name == "screenshot_page":
+            return self.screenshot_page(str(arguments.get("url") or ""),
+                                        bool(arguments.get("full_page") is True))
         if name == "remember":
             return self.remember(text=str(arguments.get("text", "")))
         if name == "save_memory":
@@ -2434,6 +2532,91 @@ class Toolbox:
             return {"expression": expression, "result": calculate_pretty(expression)}
         except CalcError as exc:
             return {"expression": expression, "error": str(exc)}
+
+    def screenshot_page(self, url: str, full_page: bool = False) -> dict[str, Any]:
+        """19.0.0: Screenshot einer oeffentlichen Seite -- das Bild geht in den Chat.
+
+        Das Modell bekommt nur Adresse und Groesse, keinen Seitentext: Der Screenshot ist fuer
+        den Nutzer, nicht fuer das Modell.
+        """
+        from aquaticy.media import save_snapshot
+        from aquaticy.models import domain_of
+
+        self._emit("fetch", url=url)
+        bild, fehler = self._fetcher.screenshot(url, full_page=full_page)
+        if bild is None:
+            return {"error": fehler or "Die Seite ließ sich nicht aufnehmen.", "url": url}
+        try:
+            media_id = save_snapshot(self.settings.data_dir, bild.content, bild.content_type)
+        except (OSError, ValueError) as exc:
+            return {"error": str(exc), "url": bild.url}
+        domain = domain_of(bild.url)
+        self.stats.fetched.append(bild.url)
+        self.stats.visuals.append({
+            "kind": "screenshot", "url": bild.url, "source_url": bild.url,
+            "media_id": media_id, "mime_type": bild.content_type,
+            "title": f"Screenshot: {domain}",
+            "captured_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        })
+        return {"url": bild.url, "domain": domain, "bytes": len(bild.content),
+                "grafik": "wird im Chat angezeigt -- beschreibe nicht, was du nicht gesehen hast"}
+
+    def quantum(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """19.0.0: Quantenrechnen ganz lokal (aquaticy/quanten.py) -- die Grafik geht in den Chat.
+
+        Titel und Beschriftung entstehen hier aus geprueften Werten, nie aus dem Text des
+        Modells: Die Seite zeigt sie nur als Text an.
+        """
+        from aquaticy import quanten
+
+        lang = str(getattr(self.settings, "lang", "de") or "de")
+        try:
+            if name == "quantum_circuit":
+                schaltkreis = quanten.run_circuit(arguments.get("qubits"),
+                                                  arguments.get("gates"),
+                                                  arguments.get("shots"), lang=lang)
+                antwort, png = schaltkreis.summary(), schaltkreis.png
+                art = "schaltkreis"
+                titel = (f"Quanten-Schaltkreis · {schaltkreis.qubits} Qubits"
+                         if lang != "en" else
+                         f"Quantum circuit · {schaltkreis.qubits} qubits")
+                detail = f"{schaltkreis.qubits} Qubits, {len(arguments.get('gates') or [])} Gatter"
+            elif str(arguments.get("atom") or "").strip().upper() in ("H2", "H₂"):
+                vqe = quanten.run_h2_vqe(lang=lang)
+                antwort, png, art = vqe.summary(), vqe.png, "molekuel"
+                titel = "H2 · VQE" + (" · Grundzustand" if lang != "en" else " · ground state")
+                detail = f"H2, {vqe.gesamt:.5f} Ha"
+            else:
+                atom = quanten.compute_atom(arguments.get("atom") or "H",
+                                            arguments.get("orbital") or "1s", lang=lang)
+                antwort, png, art = atom.summary(), atom.png, "atom"
+                titel = f"{atom.atom} · Orbital {atom.orbital.name}"
+                detail = titel
+        except quanten.QuantenFehler as exc:
+            return {"error": str(exc)}
+        except Exception as exc:  # pragma: no cover - Rechnen darf den Chat nie abbrechen
+            return {"error": f"Die Rechnung ist gescheitert: {type(exc).__name__}"}
+        media_id = ""
+        if png:
+            from aquaticy.media import save_snapshot
+
+            try:
+                media_id = save_snapshot(self.settings.data_dir, png, "image/png")
+            except (OSError, ValueError):
+                media_id = ""
+        if media_id:
+            self.stats.visuals.append({
+                "kind": "quanten", "media_id": media_id, "mime_type": "image/png",
+                "title": titel, "caption": str(antwort.get("backend") or (
+                    "exakte Lösung (ein Elektron)" if lang != "en"
+                    else "exact solution (one electron)")),
+                "captured_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            })
+            antwort["grafik"] = ("wird im Chat angezeigt -- binde sie nicht selbst ein"
+                                 if lang != "en" else
+                                 "shown in the chat -- do not embed it yourself")
+        self._emit("quanten", action=art, detail=detail[:120], media_id=media_id)
+        return antwort
 
     def remember(self, text: str) -> dict[str, Any]:
         """Notiz auf den dauerhaften Merkzettel des Nutzers schreiben."""
