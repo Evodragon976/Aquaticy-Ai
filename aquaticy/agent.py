@@ -182,7 +182,7 @@ nebeneinander lesen kann. Fehlende Werte als "–", niemals geraten.
 
 WEB_TOOLS = frozenset(
     {"web_search", "fetch_page", "search_news", "local_places", "find_profiles",
-     "inspect_public_visual"}
+     "inspect_public_visual", "screenshot_page"}
 )
 
 

@@ -54,6 +54,20 @@ machine.
   - Bei „Was ist ein Atom?“ hätte Aquaticy Standard eine Rechnung gezeigt statt der Antwort
     aus Wikipedia.
   - Wörter wie „Elektronik“ hätten die Quanten-Werkzeuge angeboten.
+- **Nachtrag (gleiche Fassung):** Der Screenshot ging noch nicht durch alle Schranken von
+  `fetch_page`. Jetzt gilt für ihn dasselbe:
+  - Fragst du nach deinen Mails, Terminen oder deinem Zuhause, gibt es keine Screenshots. Das
+    Web bleibt dann zu.
+  - Steht fremder Text im Gespräch, darf die Adresse keine privaten Angaben enthalten. Sonst
+    fragt Aquaticy dich vorher. Eine Seite könnte sonst bitten, „https://…/?d=<Geheimnis>“
+    aufzunehmen.
+  - Nach privaten GitHub-Inhalten braucht ein Screenshot dein Ja.
+  - Ein Coworker ohne Werkstatt zeigt keine Bilder aus der virtual machine. Das Werkzeug hätte
+    sie sonst gestartet.
+- **Kein Weg zurück zu 18.x:** Hat 19.0.0 einmal gespeichert, liegen Notizen, Schlüssel und die
+  Google-Anmeldung als AES-256-GCM vor. 18.x kann sie nicht lesen. Es zeigt Notizen dann als
+  Zeichensalat und findet die Schlüssel nicht. Sichere den Datenordner vor dem Update, wenn du
+  vielleicht zurück willst.
 - **Angepasste Tests:** Zwei Tests prüften das Fernet-Format und den Google-Speicher ohne
   Zweck. Sie prüfen jetzt AES-256-GCM und den Zweck „google“.
 

@@ -108,7 +108,7 @@ CATEGORIES: tuple[Kategorie, ...] = (
     Kategorie("heimnetz", "Das Heimnetz abfragen", ("lan_scan", "lan_check"),
               options=("fragen", "sperren"), ultra=True),
     Kategorie("werkstatt", "In seiner virtual machine arbeiten",
-              ("vm_run", "vm_write", "vm_read", "vm_files"),
+              ("vm_run", "vm_write", "vm_read", "vm_files", "vm_show_image"),
               options=("erlauben", "sperren"), default="erlauben", ultra=True),
 )
 CATEGORY_OF = {tool: kat for kat in CATEGORIES for tool in kat.tools}
@@ -1088,7 +1088,8 @@ class Session:
         gesperrt = {tool for kat in CATEGORIES if self.cw.rule(kat.key) == "sperren"
                     for tool in kat.tools}
         if not self.vm:
-            gesperrt |= set(CATEGORY_OF) & {"vm_run", "vm_write", "vm_read", "vm_files"}
+            gesperrt |= set(CATEGORY_OF) & {"vm_run", "vm_write", "vm_read", "vm_files",
+                                            "vm_show_image"}
         if not self.cw.sharing_chats:
             gesperrt |= {"recall_memory", "forget_memory"}
         return gesperrt

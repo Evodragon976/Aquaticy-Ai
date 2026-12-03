@@ -3275,7 +3275,8 @@ class Toolbox:
         if not getattr(self, "untrusted_seen", False):
             return None
         if getattr(self, "_github_private", False) and (
-                name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual"}):
+                name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual",
+                                                     "screenshot_page"}):
             import json
 
             data = json.dumps(arguments, ensure_ascii=False)
