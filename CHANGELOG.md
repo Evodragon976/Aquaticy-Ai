@@ -30,6 +30,14 @@ Quantenaufgaben und zeigt Screenshots von Webseiten im Chat.
 - **Behoben:** Ein falsch geformtes Gatter brach mit einem Typfehler ab. „Was ist ein Atom?“
   hätte bei Aquaticy Standard eine Rechnung statt der Antwort gezeigt. „Elektronik“ hätte die
   Quanten-Werkzeuge angeboten.
+- **Nachtrag (gleiche Fassung):** Der Screenshot ging noch nicht durch alle Schranken von
+  `fetch_page`. Jetzt gibt es bei Fragen zu deinen Mails oder Terminen keine Screenshots. Nach
+  fremdem Text darf die Adresse keine privaten Angaben enthalten, sonst fragt Aquaticy vorher.
+  Nach privaten GitHub-Inhalten braucht ein Screenshot dein Ja.
+- **Kein Weg zurück zu 18.x:** Hat 19.0.0 einmal gespeichert, liegen Sicherung, Verbund,
+  Notizen, Schlüssel und die Google-Anmeldung als AES-256-GCM vor. 18.x kann das nicht lesen.
+  Ein Rollback auf ein 18.x-Deployment in Vercel startet deshalb nicht: Die Sicherung „passt
+  nicht zu AQUATICY_VERCEL_SECRET“. Bleib bei 19.0.0 oder neuer.
 - **Angepasste Tests:** Vier Stellen prüften das Fernet-Format (`gAAAA`) im Speicher-Verbund
   und den Google-Speicher ohne Zweck. Sie prüfen jetzt AES-256-GCM und den Zweck „google“.
 
