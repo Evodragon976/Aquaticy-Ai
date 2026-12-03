@@ -376,7 +376,8 @@ def test_the_stored_file_is_json_shaped(store: TokenStore) -> None:
     store.save(Tokens(refresh_token="rt", email="a@b.de"))
     from aquaticy.memory import Cipher
 
-    raw = Cipher(store._key_path).decrypt(store.path.read_text(encoding="utf-8"))
+    datei = store.path.read_text(encoding="utf-8")
+    raw = Cipher(store._key_path, zweck="google").decrypt(datei)
     assert json.loads(raw)["email"] == "a@b.de"
 
 

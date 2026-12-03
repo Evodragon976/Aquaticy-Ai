@@ -2558,7 +2558,8 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
     if show_images and result.visuals:
         from aquaticy.render import print_visuals
 
-        print_visuals(console, result.visuals)
+        print_visuals(console, result.visuals,
+                      getattr(getattr(agent, "settings", None), "data_dir", None))
     console.print()
     return result
 

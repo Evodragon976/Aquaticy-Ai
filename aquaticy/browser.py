@@ -650,6 +650,79 @@ def capture_visual(
         return None
 
 
+#: 19.0.0: Ein ganzer Seiten-Screenshot ist hoechstens so hoch (Pixel).
+MAX_SCREENSHOT_HEIGHT = 6000
+
+
+def screenshot_page(
+    url: str,
+    user_agent: str,
+    timeout: float = 15.0,
+    rules: SiteRules | None = None,
+    full_page: bool = False,
+) -> tuple[bytes, str] | None:
+    """19.0.0: Ein Screenshot einer oeffentlichen Webseite -- fuer den Chat.
+
+    Wie beim Rendern: nur oeffentliche Ziele (guard_context), Consent ablehnen, Overlays weg,
+    keine Downloads, keine Rechte. Zurueck kommen das JPEG und die Adresse, auf der die Seite
+    am Ende stand. ``None``: Playwright fehlt, die Adresse ist nicht oeffentlich oder die
+    Seite laedt nicht.
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return None
+
+    rules = rules or load_rules()
+    timeout_ms = int(max(timeout, 5.0) * 1000)
+    from aquaticy import netguard
+
+    if not netguard.url_allowed(url):
+        return None
+    try:
+        with browser_slot(), sync_playwright() as playwright:
+            browser = launch_browser(playwright, ["--mute-audio"])
+            try:
+                context = browser.new_context(
+                    user_agent=user_agent,
+                    locale="de-DE",
+                    permissions=[],
+                    java_script_enabled=True,
+                    accept_downloads=False,
+                    viewport={"width": 1280, "height": 800},
+                )
+                context.grant_permissions([])
+                context.set_default_timeout(timeout_ms)
+                guard_context(context)
+                page = context.new_page()
+                page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                with contextlib.suppress(Exception):
+                    page.wait_for_load_state("networkidle", timeout=NETWORK_IDLE_TIMEOUT_MS)
+                dismiss_consent(page, rules)
+                with contextlib.suppress(Exception):
+                    page.wait_for_load_state("networkidle", timeout=3_000)
+                remove_overlays(page, rules.overlay_remove_selectors)
+                ziel = str(getattr(page, "url", "") or url)
+                if not netguard.url_allowed(ziel):
+                    return None
+                hoehe = 800
+                if full_page:
+                    with contextlib.suppress(Exception):
+                        hoehe = int(page.evaluate(
+                            "Math.max(document.documentElement.scrollHeight, "
+                            "document.body ? document.body.scrollHeight : 0)") or 800)
+                hoehe = max(200, min(hoehe, MAX_SCREENSHOT_HEIGHT))
+                data = page.screenshot(type="jpeg", quality=80, full_page=full_page,
+                                       clip={"x": 0, "y": 0, "width": 1280, "height": hoehe}
+                                       if full_page else None)
+                context.close()
+                return (bytes(data), ziel) if data else None
+            finally:
+                browser.close()
+    except Exception:
+        return None
+
+
 def _bewerte(vorher: list[dict[str, Any]], nachher: dict[int, dict[str, Any]],
              gleiche: dict[tuple[int, str], int]) -> int:
     """Welcher Kandidat ist das Livebild? Returns: seine Nummer, sonst -1.

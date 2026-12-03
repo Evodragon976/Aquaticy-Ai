@@ -2703,7 +2703,8 @@ html.vv,html.vv body{height:var(--app-h)}
               automatische Suche geht nur im lokalen Netz.</div>
             <div id="cluster-invites"></div>
             <div class="note">Verbinde nur deine eigenen Server. Der andere bekommt eine Kopie aller
-              Daten. Tipp dort im Terminal „yes“. Gib dann hier den Code ein, den er zeigt.</div>
+              Daten. Gib dort im Terminal den Code ein, den du hier siehst. Gib dann hier den Code
+              ein, den er zeigt. Die Kopplung ist quantensicher (X25519 und ML-KEM-1024).</div>
           </div>
         </div>
       </fieldset>
@@ -2916,7 +2917,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "18.2.2";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "19.0.0";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3787,9 +3788,12 @@ function renderResultMedia(bubble, products = [], visuals = []){
 
 
 
-    if (visual?.kind === "desktop" || visual?.kind === "erstellt"){
-      const erstellt = visual.kind === "erstellt";
-      const standard = erstellt ? "KI-Bild" : "Bildschirm der virtual machine";
+    if (["desktop", "erstellt", "quanten", "vm_bild"].includes(visual?.kind)){
+      const erstellt = visual.kind === "erstellt", quanten = visual.kind === "quanten";
+      const vmBild = visual.kind === "vm_bild";
+      const standard = erstellt ? "KI-Bild" : quanten ? sp("Quanten-Grafik", "Quantum chart")
+        : vmBild ? sp("Bild aus der virtual machine", "Image from the virtual machine")
+        : "Bildschirm der virtual machine";
       const id = String(visual.media_id || "");
       if (!id || seen.has(id)) return; seen.add(id);
       const image = resultImage("", visual.caption || visual.title || standard, id);
@@ -3799,15 +3803,18 @@ function renderResultMedia(bubble, products = [], visuals = []){
       const body = document.createElement("div"); body.className = "body";
       const title = document.createElement("div"); title.className = "title";
       title.textContent = visual.title || standard; body.appendChild(title);
-      if (erstellt && visual.caption){
+      if ((erstellt || quanten || vmBild) && visual.caption){
         const text = document.createElement("div"); text.className = "meta";
-        text.textContent = "KI-erstellt · " + visual.caption; body.appendChild(text);
+        text.textContent = (erstellt ? "KI-erstellt · " : quanten
+          ? sp("Gerechnet: ", "Computed: ") : "") + visual.caption;
+        body.appendChild(text);
       }
-      if (erstellt){
+      if (erstellt || quanten || vmBild){
         const holen = document.createElement("a");
-        holen.className = "source"; holen.textContent = "Herunterladen";
+        holen.className = "source"; holen.textContent = sp("Herunterladen", "Download");
         holen.href = "/api/media?id=" + encodeURIComponent(id);
-        holen.download = "aquaticy-ki-bild" + id.slice(id.lastIndexOf("."));
+        holen.download = (quanten ? "aquaticy-quanten" : vmBild ? "aquaticy-vm-bild"
+          : "aquaticy-ki-bild") + id.slice(id.lastIndexOf("."));
         body.appendChild(holen);
       }
       card.appendChild(body); grid.appendChild(card);
@@ -3815,6 +3822,25 @@ function renderResultMedia(bubble, products = [], visuals = []){
     }
     const url = safeHttpUrl(visual?.url);
     if (!url || seen.has(url)) return; seen.add(url);
+    if (visual?.kind === "screenshot"){
+      // 19.0.0: Screenshot einer Webseite -- nur aus dem eigenen Bilderordner, nie fremd geladen.
+      const bild = resultImage("", visual.title || "Screenshot", visual.media_id);
+      if (!bild) return;
+      const karte = document.createElement("article"); karte.className = "result-card visual";
+      karte.appendChild(bild);
+      const inhalt = document.createElement("div"); inhalt.className = "body";
+      const kopf = document.createElement("div"); kopf.className = "title";
+      kopf.textContent = visual.title || "Screenshot"; inhalt.appendChild(kopf);
+      if (visual.captured_text){
+        const wann = document.createElement("div"); wann.className = "why";
+        wann.textContent = sp("Aufgenommen: ", "Captured: ") + visual.captured_text;
+        inhalt.appendChild(wann);
+      }
+      const seite = sourceLink(url, sp("Seite öffnen", "Open page"));
+      if (seite) inhalt.appendChild(seite);
+      karte.appendChild(inhalt); grid.appendChild(karte);
+      return;
+    }
     const card = document.createElement("article"); card.className = "result-card visual";
     const image = resultImage(url, visual.title || "Öffentliches Bild", visual.media_id);
     if (image) card.appendChild(image);
@@ -4756,10 +4782,10 @@ async function verfolge(hole, steps, bubble, text){
       case "desktop": {
         const was = (sprache === "en"
           ? {sieht: "looks", klickt: "clicks", tippt: "types", drueckt: "presses",
-             scrollt: "scrolls", oeffnet: "opens", abgelehnt: "declined",
+             scrollt: "scrolls", oeffnet: "opens", zeigt: "shows", abgelehnt: "declined",
              "nicht bestaetigt": "not confirmed"}
           : {sieht: "sieht", klickt: "klickt", tippt: "tippt", drueckt: "drückt",
-             scrollt: "scrollt", oeffnet: "öffnet", abgelehnt: "abgelehnt",
+             scrollt: "scrollt", oeffnet: "öffnet", zeigt: "zeigt", abgelehnt: "abgelehnt",
              "nicht bestaetigt": "nicht bestätigt"})[ev.action] || ev.action || "";
         const zeile = step(steps, "[Desktop]", `${was}: ${ev.detail || ""}`,
           ev.action === "abgelehnt" || ev.action === "nicht bestaetigt" ? "warn" : "");
@@ -4887,6 +4913,7 @@ async function verfolge(hole, steps, bubble, text){
         if (reading) reading.className = "step warn";
         step(steps, "[Skip]", `${ev.url} — ${ev.reason}`, "warn"); break;
       case "calculate": step(steps, "[Rechne]", ev.expression); break;
+      case "quanten": step(steps, sp("[Quanten]", "[Quantum]"), ev.detail || ""); break;
       case "remember": step(steps, "[Merke]", ev.text); break;
       case "fallback": step(steps, "[Ausweich]", `${ev.source} → ${ev.target}`, "warn"); break;
       case "retry":
@@ -6350,7 +6377,7 @@ const EN = {
 "Bis zu 10 Server teilen sich die Arbeit. Jeder hat alle Daten. Der Server, der einlädt, wird der Haupt-Server.": "Up to 10 servers share the work. Each one has all the data. The server that invites becomes the main server.",
 "Der Server-Verbund gehört zu Ultra.": "The server cluster is part of Ultra.",
 "Server im lokalen Netz": "Servers in the local network",
-"Verbinde nur deine eigenen Server. Der andere bekommt eine Kopie aller Daten. Tipp dort im Terminal „yes“. Gib dann hier den Code ein, den er zeigt.": "Only connect your own servers. The other one gets a copy of all data. Type “yes” in its terminal. Then enter the code it shows here.",
+"Verbinde nur deine eigenen Server. Der andere bekommt eine Kopie aller Daten. Gib dort im Terminal den Code ein, den du hier siehst. Gib dann hier den Code ein, den er zeigt. Die Kopplung ist quantensicher (X25519 und ML-KEM-1024).": "Only connect your own servers. The other one gets a copy of all data. In its terminal, enter the code you see here. Then enter the code it shows here. The pairing is quantum-safe (X25519 and ML-KEM-1024).",
 "Gespeichert": "Saved",
 "Abschnitte": "Sections",
 "Konto": "Account",

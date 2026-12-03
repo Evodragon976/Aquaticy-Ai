@@ -819,6 +819,40 @@ class Fetcher:
         data, mime = captured
         return PublicVisual(url, data, mime) if len(data) <= MAX_VISUAL_BYTES else None
 
+    def screenshot(self, url: str, full_page: bool = False) -> tuple[PublicVisual | None, str]:
+        """19.0.0: Ein Screenshot einer oeffentlichen Seite -- nach denselben Regeln wie Lesen.
+
+        Nur oeffentliche Ziele, robots.txt und die Sperrliste gelten, die Pause je Domain auch.
+        Returns: (Bild, "") oder (None, Grund fuer Menschen).
+        """
+        ziel = (url or "").strip()
+        if not public_web_url(ziel):
+            return None, "Die Adresse ist nicht öffentlich erreichbar."
+        domain = domain_of(ziel)
+        if self._blocked_domain(domain):
+            return None, "Diese Seite lässt keine automatischen Abrufe zu."
+        if self.respect_robots and not self.robots.allows(ziel):
+            return None, "robots.txt erlaubt diesen Abruf nicht."
+        if not self.enable_browser:
+            return None, ("Für Screenshots braucht Aquaticy den Browser (Playwright). "
+                          "Er ist in den Einstellungen aus.")
+        self.throttle.wait(domain)
+        try:
+            from aquaticy.browser import screenshot_page
+
+            aufnahme = screenshot_page(ziel, user_agent=self.user_agent, timeout=self.timeout,
+                                       rules=self.rules, full_page=full_page)
+        except Exception:
+            aufnahme = None
+        if not aufnahme:
+            return None, ("Die Seite ließ sich nicht aufnehmen. Ist Playwright mit Chromium "
+                          "installiert (pip install \"aquaticy[browser]\", playwright install "
+                          "chromium)?")
+        data, endadresse = aufnahme
+        if len(data) > MAX_VISUAL_BYTES:
+            return None, "Der Screenshot ist zu groß."
+        return PublicVisual(endadresse, data, "image/jpeg"), ""
+
     #: So viele Bilder einer Seite werden nacheinander versucht (16.0.0).
     VISUAL_VERSUCHE = 3
 

@@ -13,7 +13,7 @@ auf Entwuerfe wird deshalb zusaetzlich durch die festen API-Pfade erzwungen.
 hinterlegtes Konto existieren die Werkzeuge fuer das Modell gar nicht.
 
 **Die Anmeldedaten bleiben hier.** Access- und Refresh-Token liegen
-verschluesselt im Datenordner (dieselbe Fernet-Schluesseldatei wie beim
+verschluesselt im Datenordner (AES-256-GCM, Schluesseldatei wie beim
 Speicher) und gehen nie an den Browser -- der erfaehrt nur, ob ein Konto
 verbunden ist und welche Adresse es hat.
 
@@ -149,7 +149,7 @@ class TokenStore:
 
         with self._lock:
             if self._cipher_value is None:
-                self._cipher_value = Cipher(self._key_path, self._passphrase)
+                self._cipher_value = Cipher(self._key_path, self._passphrase, "google")
             return self._cipher_value
 
     def load(self) -> Tokens:
@@ -161,7 +161,8 @@ class TokenStore:
                     encrypted = handle.read(MAX_TOKEN_BYTES + 1)
                 if len(encrypted) > MAX_TOKEN_BYTES:
                     return Tokens()
-                raw = self._cipher().decrypt(encrypted.decode("utf-8").strip())
+                token = encrypted.decode("utf-8").strip()
+                raw = self._cipher().decrypt(token)
                 data = loads(raw) if raw else {}
                 if not isinstance(data, dict):
                     return Tokens()
@@ -176,9 +177,14 @@ class TokenStore:
                 if (not math.isfinite(expiry) or expiry < 0 or not isinstance(scopes, list)
                         or any(not isinstance(scope, str) for scope in scopes)):
                     return Tokens()
-                return Tokens(access_token=data.get("access_token", ""),
-                              refresh_token=data.get("refresh_token", ""), expires_at=expiry,
-                              email=data.get("email", ""), scopes=scopes)
+                tokens = Tokens(access_token=data.get("access_token", ""),
+                                refresh_token=data.get("refresh_token", ""), expires_at=expiry,
+                                email=data.get("email", ""), scopes=scopes)
+                if self._cipher().needs_rewrite(token):
+                    # 19.0.0: alte Fernet-Datei (AES-128) gleich auf AES-256-GCM umstellen.
+                    with contextlib.suppress(OSError):
+                        self.save(tokens)
+                return tokens
             except (OSError, ValueError, TypeError, OverflowError):
                 return Tokens()
 

@@ -67,6 +67,8 @@ LEGACY_KEY_SALT = b"aquaticy-ai-memory-v1"
 
 
 FERNET_PREFIX = "gAAAAA"
+#: Marke: alle Notizen sind auf AES-256-GCM umgestellt (19.0.0).
+AES256_MARKE = "memory.aes256"
 
 
 class CipherError(ValueError):
@@ -169,29 +171,32 @@ def load_secret_file(path: Path, factory: Callable[[], bytes], minimum_size: int
 
 
 class Cipher:
-    """Verschluesselt einzelne Textfelder mit Fernet (AES-128 plus HMAC).
+    """Verschluesselt einzelne Textfelder mit AES-256-GCM (seit 19.0.0, aquaticy/aead.py).
 
-    Fernet ist bewusst gewaehlt: fertig gebaut, authentifiziert, kein Spielraum
-    fuer eigene Fehler. Selbst gebastelte Verschluesselung waere hier genau die
-    falsche Sparsamkeit.
+    Bis 18.2.2 war es Fernet (AES-128 plus HMAC). Alte Fernet-Token bleiben lesbar und werden
+    beim naechsten Schreiben umgestellt. Fertig gebaute, authentifizierte Bausteine aus
+    ``cryptography`` -- selbst gebastelte Verschluesselung waere die falsche Sparsamkeit.
+
+    Args:
+        zweck: wofuer (``memory``, ``google``) -- ein Token passt nur zu seinem Zweck.
     """
 
-    def __init__(self, key_path: Path, passphrase: str = "") -> None:
-        from cryptography.fernet import Fernet, MultiFernet
+    def __init__(self, key_path: Path, passphrase: str = "", zweck: str = "memory") -> None:
+        from aquaticy.aead import Sealer, fernet_material
 
         if passphrase:
             salz = _salt_for(key_path.parent)
-            self._fernet = MultiFernet([
-                Fernet(_key_from_passphrase(passphrase, salz)),
-                Fernet(_key_from_passphrase(passphrase, LEGACY_KEY_SALT)),
-            ])
+            schluessel = [_key_from_passphrase(passphrase, salz),
+                          _key_from_passphrase(passphrase, LEGACY_KEY_SALT)]
         else:
-            self._fernet = MultiFernet([Fernet(_key_from_file(key_path))])
+            schluessel = [_key_from_file(key_path)]
+        self._sealer = Sealer([fernet_material(k) for k in schluessel], zweck,
+                              fernet_keys=schluessel)
 
     def encrypt(self, text: str) -> str:
         if not text:
             return ""
-        return self._fernet.encrypt(text.encode("utf-8")).decode("ascii")
+        return self._sealer.encrypt(text)
 
     def decrypt(self, token: str) -> str:
         """Entschluesselt.
@@ -200,29 +205,44 @@ class Cipher:
         sieht nie wie ein Token aus. Ein Token, das sich nicht entschluesseln
         laesst (falsche Passphrase, beschaedigt), wirft ``CipherError``. Bis
         9.5.14 kam dann der Chiffretext als "Text" zurueck: falscher
-        Schluessel, kaputte Daten und alter Klartext sahen gleich aus.
+        Schluessel, kaputte Daten und alter Klartext sahen gleich aus. Das gilt
+        fuer alte (``gAAAAA``) wie neue (``aq256.``) Token.
 
         Raises:
             CipherError: ein Token, das sich nicht lesen laesst.
         """
-        from cryptography.fernet import InvalidToken
+        from aquaticy.aead import TokenError, is_token
 
         if not token:
             return ""
-        if not token.startswith(FERNET_PREFIX):
+        if not is_token(token):
             return token
         try:
-            return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
-        except (InvalidToken, UnicodeDecodeError, ValueError) as exc:
+            return self._sealer.decrypt(token)
+        except TokenError as exc:
             raise CipherError(
                 "Nicht lesbar -- falscher Schlüssel (AQUATICY_MEMORY_KEY?) oder beschädigt."
             ) from exc
 
+    def needs_rewrite(self, token: str) -> bool:
+        """Klartext, altes Format oder alter Schluessel?"""
+        from aquaticy.aead import is_token
+
+        if not token:
+            return False
+        if not is_token(token):
+            return True
+        return self._sealer.needs_rewrite(token.encode("ascii", "replace"))
+
     def rotate(self, token: str) -> str:
-        """Verschluesselt ein Token neu mit dem aktuellen Schluessel (altes Salz -> neues)."""
-        if not token or not token.startswith(FERNET_PREFIX):
-            return self.encrypt(token) if token else ""
-        return self._fernet.rotate(token.encode("ascii")).decode("ascii")
+        """Verschluesselt ein Token neu: aktueller Schluessel, AES-256-GCM.
+
+        Raises:
+            CipherError: ein Token, das sich nicht lesen laesst.
+        """
+        if not token:
+            return ""
+        return self.encrypt(self.decrypt(token))
 
 
 def _key_from_file(path: Path) -> bytes:
@@ -291,6 +311,34 @@ class Memory:
         self._setup()
         if passphrase:
             self._migrate_salt()
+        self._migrate_aes256()
+
+    def _migrate_aes256(self) -> None:
+        """Einmalig: alte Fernet-Notizen (AES-128) auf AES-256-GCM umstellen (19.0.0).
+
+        Die Marke kommt erst, wenn jede Zeile umgestellt ist. Laesst sich eine nicht lesen
+        (falsche Passphrase), bleibt sie, wie sie ist -- beim naechsten Start geht es weiter.
+        """
+        marke = self.data_dir / AES256_MARKE
+        if marke.exists():
+            return
+        offen = 0
+        with closing(self._connect()) as conn, conn:
+            zeilen = conn.execute(
+                "SELECT id, topic, text FROM memory WHERE topic LIKE ? OR text LIKE ?",
+                (FERNET_PREFIX + "%", FERNET_PREFIX + "%")).fetchall()
+            for zeile in zeilen:
+                try:
+                    conn.execute(
+                        "UPDATE memory SET topic = ?, text = ? WHERE id = ?",
+                        (self._cipher.rotate(str(zeile["topic"] or "")),
+                         self._cipher.rotate(str(zeile["text"] or "")), zeile["id"]),
+                    )
+                except CipherError:
+                    offen += 1
+        if not offen:
+            with contextlib.suppress(OSError):
+                marke.write_text("19.0.0\n", encoding="utf-8")
 
     def _migrate_salt(self) -> None:
         """Einmalig: Notizen mit dem alten, festen Salz neu verschluesseln (9.5.15)."""

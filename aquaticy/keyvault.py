@@ -8,7 +8,8 @@ die Add-ons NVIDIA NIM und Mistral. Was dafuer gilt:
   steht nicht in der ``.env`` des Servers, nicht in der Prozessumgebung
   (``os.environ`` gilt fuer alle Konten zugleich!) und nicht in einem
   anderen Profil. Kein Endpunkt nimmt eine fremde Kontokennung entgegen.
-* **Verschluesselt.** Gespeichert wird mit Fernet (AES plus HMAC), mit einem
+* **Verschluesselt.** Gespeichert wird seit 19.0.0 mit AES-256-GCM (vorher Fernet,
+  AES-128 plus HMAC; alte Zeilen werden beim Start umgestellt), mit einem
   Schluessel je Konto, abgeleitet aus einem Geheimnis des Servers
   (``vault.key``) und der Kontokennung. Eine Zeile, die jemand in ein anderes
   Konto umkopiert, laesst sich dort nicht entschluesseln. Wer nur die
@@ -126,9 +127,10 @@ class KeyVault:
 
         abgeleitet = hmac.new(secret, b"aquaticy-keyvault-v1:" + self.account_id.encode(),
                               hashlib.sha256).digest()
-        from cryptography.fernet import Fernet
+        from aquaticy.aead import Sealer
 
-        self._fernet = Fernet(base64.urlsafe_b64encode(abgeleitet))
+        self._sealer = Sealer([abgeleitet], "keyvault:" + self.account_id,
+                              fernet_keys=[base64.urlsafe_b64encode(abgeleitet)])
         self._lock = _lock_for(self.db_path)
         self._setup()
 
@@ -159,16 +161,35 @@ class KeyVault:
             )
 
             bekannt = set(SLOT_BY_NAME) | INTERNAL_SECRETS
-            for zeile in conn.execute("SELECT name FROM api_keys WHERE account_id = ?",
+            for zeile in conn.execute("SELECT name, token FROM api_keys WHERE account_id = ?",
                                       (self.account_id,)).fetchall():
                 if zeile["name"] not in bekannt:
                     conn.execute("DELETE FROM api_keys WHERE account_id = ? AND name = ?",
                                  (self.account_id, zeile["name"]))
+                    continue
+                self._umstellen(conn, zeile["name"], str(zeile["token"]))
+
+    def _umstellen(self, conn: sqlite3.Connection, name: str, token: str) -> None:
+        """19.0.0: eine alte Fernet-Zeile (AES-128) auf AES-256-GCM umstellen.
+
+        Was sich nicht lesen laesst (umkopiert, beschaedigt), bleibt unangetastet.
+        """
+        from aquaticy.aead import TokenError
+
+        roh = token.encode("ascii", "replace")
+        if not self._sealer.needs_rewrite(roh):
+            return
+        try:
+            neu = self._sealer.seal(self._sealer.unseal(roh)).decode("ascii")
+        except TokenError:
+            return
+        conn.execute("UPDATE api_keys SET token = ? WHERE account_id = ? AND name = ?",
+                     (neu, self.account_id, name))
 
     def set(self, name: str, value: str) -> None:
         """Legt einen Schluessel ab (oder ersetzt ihn)."""
         wert = check_key(name, value)
-        token = self._fernet.encrypt(wert.encode("utf-8")).decode("ascii")
+        token = self._sealer.encrypt(wert)
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO api_keys (account_id, name, token, hint, added_at) "
@@ -187,7 +208,7 @@ class KeyVault:
             return
         if not KEY_RE.fullmatch(wert):
             raise VaultError("Das sieht nicht nach einem Zugangsschlüssel aus.")
-        token = self._fernet.encrypt(wert.encode("utf-8")).decode("ascii")
+        token = self._sealer.encrypt(wert)
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO api_keys (account_id, name, token, hint, added_at) "
@@ -198,7 +219,7 @@ class KeyVault:
 
     def secret(self, name: str) -> str:
         """Ein internes Geheimnis im Klartext -- "" wenn keins da ist."""
-        from cryptography.fernet import InvalidToken
+        from aquaticy.aead import TokenError
 
         if name not in INTERNAL_SECRETS:
             return ""
@@ -210,8 +231,8 @@ class KeyVault:
         if zeile is None:
             return ""
         try:
-            return self._fernet.decrypt(str(zeile["token"]).encode("ascii")).decode("utf-8")
-        except (InvalidToken, ValueError, UnicodeError):
+            return self._sealer.decrypt(str(zeile["token"]))
+        except TokenError:
             return ""
 
     def remove(self, name: str) -> bool:
@@ -237,16 +258,15 @@ class KeyVault:
         einfach: lieber kein Schluessel als ein kaputter, der beim Anbieter
         als "falscher Schluessel" ankommt.
         """
-        from cryptography.fernet import InvalidToken
+        from aquaticy.aead import TokenError
 
         gefunden: dict[str, str] = {}
         for zeile in self._rows():
             if zeile["name"] not in SLOT_BY_NAME:
                 continue
             try:
-                gefunden[zeile["name"]] = self._fernet.decrypt(
-                    str(zeile["token"]).encode("ascii")).decode("utf-8")
-            except (InvalidToken, ValueError, UnicodeError):
+                gefunden[zeile["name"]] = self._sealer.decrypt(str(zeile["token"]))
+            except TokenError:
                 continue
         return gefunden
 

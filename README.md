@@ -1,4 +1,4 @@
-# Aquaticy AI 18.2.2
+# Aquaticy AI 19.0.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -38,6 +38,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - [Dein Konto](#dein-konto)
 - [Add-ons](#add-ons)
 - [Virtual machine und User mode](#virtual-machine-und-user-mode)
+- [Quantenrechnen](#quantenrechnen)
 - [Speicher](#speicher)
 - [Coworker](#coworker)
 - [Gmail und Kalender](#gmail-und-kalender)
@@ -69,6 +70,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Gegenprüfen:** sucht Ergebnisse auf anderen Seiten nach.
 - **Bilder:** Foto anhängen – Aquaticy erkennt, was darauf ist, und sucht danach.
 - **Webcams und Satellitenbilder** auf Wunsch.
+- **Screenshots von Webseiten** (seit 19.0.0): „Wie sieht example.org aus?“ zeigt die Seite
+  als Bild im Chat. Im normalen und im Pro-Modus, mit dem eingebauten Browser.
 - Geht auch ohne Websuche. Dann antwortet Aquaticy aus eigenem Wissen und sagt, wo es veraltet
   sein kann.
 - „Hallo“, „Danke“ oder „Wer bist du?“ beantwortet Aquaticy sofort, ohne Modell.
@@ -103,6 +106,9 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Lager, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
 - **KI-Bilder** und **automatische Modellwahl**.
+- **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
+  das H₂-Molekül mit VQE. Die Grafik erscheint im Chat. Alles läuft auf deinem Rechner, ohne
+  Konto und ohne Anmeldung. Siehe [Quantenrechnen](#quantenrechnen).
 - **Server-Verbund** (Ultra): bis zu 10 Server. Sie teilen sich die Nutzer oder rechnen
   gemeinsam an einem großen Modell.
 
@@ -122,7 +128,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Ai.git
 cd Aquaticy-Ai
 uv tool install --force --reinstall .
-aquaticy --version            # 18.2.2
+aquaticy --version            # 19.0.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -347,7 +353,7 @@ aquaticy google                 # Gmail und Kalender verbinden (--aendern: auch 
 aquaticy connect-ha             # Home Assistant verbinden
 aquaticy lan                    # Geräte im eigenen Netz
 aquaticy sandbox                # wie abgeschottet Aquaticy gerade läuft
-aquaticy cluster                # Server-Verbund: Stand, Anfragen mit yes/no beantworten
+aquaticy cluster                # Server-Verbund: Stand, Anfrage mit Code annehmen oder no
 aquaticy list                   # Konten (auch ältere aus Fassungen vor 18.0.0)
 aquaticy remove "name"          # Konto samt Daten löschen (--yes ohne Rückfrage)
 aquaticy ban "name"             # Konto, IP-Adresse oder Kürzel ("#1a2b3c4d") sperren
@@ -560,6 +566,16 @@ mit AES-256-GCM verschlüsselt. Jedes Konto hat einen eigenen Schlüssel, abgele
 (`auth.key`). Sichere `data.key` und `auth.key` nie zusammen mit den Daten. Ohne sie sind die
 Daten nicht mehr lesbar. Der Server braucht den Schlüssel, um mit Chats zu arbeiten. Geschützt
 ist gegen gestohlene Datenbanken und Sicherungen.
+
+**Quantensicher (seit 19.0.0).** Auch Speicher-Notizen, eigene API-Schlüssel und die
+Google-Anmeldung liegen jetzt mit AES-256-GCM verschlüsselt. Vorher war es Fernet (AES-128).
+Alte Einträge bleiben lesbar und werden beim Start umgestellt. Ein Quantenrechner halbiert
+grob die Stärke eines AES-Schlüssels. AES-256 behält so etwa 128 Bit Reserve. Den
+Server-Verbund koppelt Aquaticy mit X25519 und ML-KEM-1024 (FIPS 203) zusammen. Ehrlich: Noch
+nicht quantensicher sind die HTTPS-Zertifikate (Let's Encrypt, ECDSA), TLS über Pythons
+OpenSSL 3.0 (ohne ML-KEM) und die SSH-Signaturen (Ed25519). Den SSH-Schlüsseltausch macht
+OpenSSH ab 9.0 schon hybrid quantensicher. Der Cloudflare-Tunnel nutzt zwischen `cloudflared`
+und Cloudflare schon X25519MLKEM768.
 
 ---
 
@@ -824,6 +840,9 @@ der nächsten virtual machine.
   wieder; `aquaticy install-vm` holt es jederzeit nach. Aus dem Browser lässt sich nichts
   installieren – das entscheidet, wer am Rechner sitzt.
 - Angehängte Dateien liegen unter `eingang`. Alles Erstellte kannst du herunterladen.
+- **Bilder im Chat** (seit 19.0.0): Speichert dein Programm ein Bild unter `/work`, etwa ein
+  Diagramm, zeigt Aquaticy es dir im Chat. Im User mode auch den Bildschirm. Aquaticy prüft
+  jedes Bild und schreibt es neu: nur PNG, JPEG, GIF, WebP und BMP, ohne Metadaten wie GPS.
 - 20 Minuten nach der letzten Nachricht wird die virtual machine gelöscht.
 
 Der **User mode** (Ultra) macht daraus einen kleinen Desktop mit Internet. Aquaticy sieht den
@@ -834,6 +853,33 @@ Passwörter, Zahlungsdaten, Captchas und „Alle akzeptieren“ fasst Aquaticy n
 ```bash
 docker build -f docker/workshop-desktop.Dockerfile -t aquaticy-werkstatt-desktop:local .
 ```
+
+---
+
+## Quantenrechnen
+
+Aquaticy rechnet kleine Quantenaufgaben selbst, ganz lokal. Du brauchst kein Konto bei IBM
+oder anderswo, und nichts geht in eine Cloud.
+
+- **Schaltkreise:** bis zu 12 Qubits und 300 Gatter, etwa „Simuliere einen Bell-Zustand“. Du
+  bekommst die genauen Wahrscheinlichkeiten, Messungen und ein Diagramm.
+- **Atome:** „Zeig mir das 3d-Orbital von Wasserstoff“. Aquaticy rechnet das Orbital genau aus
+  der Schrödinger-Gleichung und zeigt, wo das Elektron wahrscheinlich ist. Dazu kommen die
+  Energieniveaus und Spektrallinien. Exakt geht das nur mit einem Elektron (H, He⁺, Li²⁺ …).
+  Bei mehr Elektronen sagt Aquaticy das und rechnet das Ion mit einem Elektron.
+- **H₂-Molekül:** „Rechne H₂ mit VQE“. Ein Quanten-Algorithmus (VQE) sucht den Grundzustand und
+  trifft den genauen Wert (−1,13731 Hartree bei 0,735 Å, Basis STO-3G).
+- **Ohne Sprachmodell:** Auch Aquaticy Standard rechnet „Berechne das Wasserstoffatom“, „Rechne
+  H₂ mit VQE“ oder „Zeig einen Bell-Zustand“.
+
+Mit **Qiskit** rechnet Aquaticy, sobald es installiert ist:
+
+```bash
+pip install "aquaticy[quantum]"
+```
+
+Ohne Qiskit rechnet ein eingebauter Simulator dasselbe, mit denselben Grenzen. Aquaticy lädt nie
+`qiskit_ibm_runtime` und fragt nie nach einem Token.
 
 ---
 
@@ -1061,14 +1107,17 @@ arbeiten zusammen.
 `aquaticy web`) und den Schalter einschalten. Im lokalen Netz erscheinen die anderen Server
 in der Liste. Über Tailscale trägst du ihre 100.x-Adresse oder ihren vollständigen
 MagicDNS-Gerätenamen (z. B. `server.tail123.ts.net`) und ihren Aquaticy-Port von Hand ein.
-Dann **Verbinden**. Der andere Server fragt
-im Terminal `Annehmen? [yes/no]` und zeigt bei `yes` einen sechsstelligen Code. Den gibst du
-auf dem Master ein. Ohne Terminal: `docker compose exec aquaticy aquaticy cluster`.
+Dann **Verbinden**. Der Master zeigt einen sechsstelligen Code. Den gibst du auf dem anderen
+Server im Terminal ein (ablehnen: `no`). Danach zeigt der andere Server einen zweiten Code.
+Den gibst du auf dem Master ein. Ohne Terminal: `docker compose exec aquaticy aquaticy cluster`.
 
 **Gut zu wissen:** Der neue Server übernimmt die Daten des Verbunds und startet einmal neu.
 Seine alten Daten bleiben unter `cluster/backup-<Zeit>`. Zwischen den Servern ist alles mit
-AES-GCM verschlüsselt (Schlüsseltausch per X25519). Gefunden wird per UDP-Rundruf auf Port 8766
-(`AQUATICY_CLUSTER_PORT`). Im Container dafür `compose.host.yaml` nutzen.
+AES-256-GCM verschlüsselt. Der Schlüsseltausch ist seit 19.0.0 quantensicher: X25519 und
+ML-KEM-1024 (FIPS 203) zusammen. Ältere Fassungen koppeln darum nicht mehr mit 19.0.0. Server,
+die vor 19.0.0 gekoppelt wurden, koppelst du neu, wenn du den Schutz willst. Gefunden wird per
+UDP-Rundruf auf Port 8766 (`AQUATICY_CLUSTER_PORT`). Im Container dafür `compose.host.yaml`
+nutzen.
 
 **Über Tailscale:** Alle Server müssen im selben Tailnet erreichbar sein. Für einen Verbund
 über mehrere Standorte jeden Server über seine Tailscale-Adresse einladen; lokale LAN-Adressen

@@ -32,6 +32,12 @@
   auf einen Hash seines Schluessels fest und nennt den Schluessel erst, wenn der
   andere Server seinen geschickt hat. Wer sich dazwischenschaltet, kann so keine
   Schluessel durchprobieren, bis die Codes passen.
+* Quantensicher (seit 19.0.0): Zum X25519-Tausch kommt ML-KEM-1024 (FIPS 203). Der
+  Verbindungsschluessel stammt aus beiden Geheimnissen. Wer heute mitschneidet und
+  spaeter einen Quantenrechner hat, bricht X25519 -- ML-KEM-1024 aber nach heutigem
+  Wissen nicht. Ohne ML-KEM koppelt Aquaticy nicht (kein stiller Rueckfall auf X25519),
+  darum koppeln 19.0.0 und aeltere Fassungen nicht mehr miteinander. Kopplungen von
+  vor 19.0.0 beruhen nur auf X25519: Wer sie quantensicher will, koppelt neu.
 * Zwischen Master und Mitglied gilt nur der Schluessel aus der Kopplung (je Paar
   ein eigener). Ein Mitglied kann sich daher weder als Master noch als ein
   anderes Mitglied ausgeben.
@@ -284,7 +290,46 @@ def read_frames(chunks: Iterable[bytes], key: bytes, salt: bytes,
     raise ClusterError("Antwort abgeschnitten.")
 
 
-def pairing_secrets(shared: bytes, invite_id: str, pub_a: bytes, pub_b: bytes
+#: 19.0.0: das Verfahren fuer den quantensicheren Teil der Kopplung (FIPS 203).
+PAIR_KEM = "ML-KEM-1024"
+KEM_PUB_BYTES = 1568
+KEM_CT_BYTES = 1568
+
+
+def mlkem() -> Any:
+    """Das Modul fuer ML-KEM -- oder ClusterError, wenn ``cryptography`` es nicht kann.
+
+    Manche Builds von ``cryptography`` nutzen ein altes OpenSSL ohne ML-KEM. Dann koppelt
+    Aquaticy gar nicht: lieber eine klare Meldung als still nur X25519.
+    """
+    try:
+        from cryptography.hazmat.primitives.asymmetric import mlkem as modul
+
+        modul.MLKEM1024PrivateKey.generate()
+    except Exception as exc:
+        raise ClusterError(
+            "Dieses System kann kein ML-KEM (quantensicherer Schlüsseltausch). Aktualisiere "
+            "das Paket cryptography (ab 47) -- ohne ML-KEM koppelt Aquaticy nicht.") from exc
+    return modul
+
+
+def _lp(*teile: bytes) -> bytes:
+    """Jedes Stueck mit seiner Laenge davor -- so verschiebt sich keine Grenze."""
+    return b"".join(len(teil).to_bytes(4, "big") + teil for teil in teile)
+
+
+def pairing_transcript(invite_id: str, pub_master: bytes, pub_invited: bytes,
+                       kem_pub: bytes) -> bytes:
+    """19.0.0: Was beide Seiten vor dem Enthuellen festgelegt haben -- eine Funktion fuer beide.
+
+    Der Chiffretext von ML-KEM gehoert bewusst nicht dazu: Den waehlt der Master erst nach dem
+    Schluessel des anderen. Haengen die Codes davon ab, koennte ein falscher Master so lange
+    neu verkapseln, bis der Code passt.
+    """
+    return b"aquaticy-pair-v2\x00" + _lp(invite_id.encode(), pub_master, pub_invited, kem_pub)
+
+
+def pairing_secrets(shared: bytes, kem_shared: bytes, transcript: bytes, kem_ct: bytes
                     ) -> tuple[bytes, str, str]:
     """Aus dem Schluesseltausch: der Verbindungsschluessel und zwei Codes.
 
@@ -292,14 +337,22 @@ def pairing_secrets(shared: bytes, invite_id: str, pub_a: bytes, pub_b: bytes
     eingeladenen Server ein. Den zweiten zeigt der eingeladene Server nach dem Annehmen, du
     tippst ihn auf dem Master ein. Mit nur einem Code haette man auf dem Master einfach die
     Zahl abgetippt, die er selbst zeigt -- und das bewiese nichts ueber die Gegenseite.
+
+    19.0.0: Der Schluessel kommt aus X25519 **und** ML-KEM-1024 (hybrid). Die Codes kommen
+    nur aus X25519 und dem Festgelegten (:func:`pairing_transcript`). Tauscht jemand den
+    Chiffretext aus, bleiben die Codes gleich, aber die Schluessel passen nicht mehr: Der
+    versiegelte Beitritt scheitert.
     """
-    salt = hashlib.sha256(invite_id.encode() + pub_a + pub_b).digest()
-    key = _hkdf(shared, salt, "aquaticy-pair-key")
-    zahl = int.from_bytes(_hkdf(shared, salt, "aquaticy-pair-code", 8), "big") % 1_000_000
-    zurueck = int.from_bytes(_hkdf(shared, salt, "aquaticy-pair-code-back", 8),
+    if len(shared) != 32 or len(kem_shared) != 32:
+        raise ClusterError("Der Schlüsseltausch ist unvollständig.")
+    salz = hashlib.sha256(transcript).digest()
+    zahl = int.from_bytes(_hkdf(shared, salz, "aquaticy-pair-code", 8), "big") % 1_000_000
+    zurueck = int.from_bytes(_hkdf(shared, salz, "aquaticy-pair-code-back", 8),
                              "big") % 1_000_000
     if zurueck == zahl:
         zurueck = (zahl + 1) % 1_000_000
+    key = _hkdf(shared + kem_shared, hashlib.sha256(transcript + _lp(kem_ct)).digest(),
+                "aquaticy-pair-key-hybrid")
     return key, f"{zahl:06d}", f"{zurueck:06d}"
 
 
@@ -822,6 +875,11 @@ class Invite:
     secret: bytes = field(default=b"", repr=False)
 
     own_pub: bytes = b""
+
+    #: 19.0.0: der ML-KEM-1024-Schluessel des Eingeladenen (Saat, nur im Speicher).
+    kem_secret: bytes = field(default=b"", repr=False)
+
+    kem_pub: bytes = b""
 
     #: 18.2.2: der zweite Code -- zeigt der Eingeladene nach dem Annehmen, der Master prueft ihn.
     code_back: str = ""
@@ -2203,6 +2261,7 @@ class Cluster:
                    for v in self.discovered.values()):
                 raise ClusterError("Unter dieser Kennung melden sich zwei Server. Prüfe dein "
                                    "Netz, bevor du verbindest.")
+        kem = mlkem()
         privat = X25519PrivateKey.generate()
         oeffentlich = privat.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         einladung = Invite(id=secrets.token_hex(16), outgoing=True,
@@ -2221,8 +2280,19 @@ class Cluster:
             raise ClusterError("Der andere Server hat ungültig geantwortet.")
         if self.member(knoten) is not None:
             raise ClusterError("Dieser Server ist schon im Verbund.")
+        # 19.0.0: ohne ML-KEM-Schluessel keine Kopplung -- kein stiller Rueckfall auf X25519.
+        kem_pub = _unb64(antwort.get("kem"))
+        if len(kem_pub) != KEM_PUB_BYTES:
+            raise ClusterError("Der andere Server kann nicht quantensicher koppeln "
+                               "(ML-KEM-1024 fehlt). Aktualisiere ihn auf Aquaticy 19.0.0.")
+        try:
+            kem_geteilt, kem_ct = kem.MLKEM1024PublicKey.from_public_bytes(
+                kem_pub).encapsulate()
+        except ValueError as exc:
+            raise ClusterError("Der andere Server hat ungültig geantwortet.") from exc
         enthuellt = json.loads(self._transport(ziel, "/cluster/hello-reveal", json.dumps({
-            "id": einladung.id, "pub": _b64(oeffentlich)}).encode(), 10.0))
+            "id": einladung.id, "pub": _b64(oeffentlich), "kem_ct": _b64(kem_ct)}).encode(),
+            10.0))
         if not isinstance(enthuellt, dict) or enthuellt.get("ok") is not True:
             raise ClusterError(str((enthuellt or {}).get("error")
                                    or "Der andere Server hat die Kopplung abgebrochen."))
@@ -2230,7 +2300,8 @@ class Cluster:
 
         geteilt = privat.exchange(X25519PublicKey.from_public_bytes(fremd))
         einladung.key, einladung.code, einladung.code_back = pairing_secrets(
-            geteilt, einladung.id, oeffentlich, fremd)
+            geteilt, kem_geteilt, pairing_transcript(einladung.id, oeffentlich, fremd, kem_pub),
+            kem_ct)
         einladung.peer.update(node=knoten, name=str(antwort.get("name", ""))[:60],
                               version=str(antwort.get("version", ""))[:40])
         with self._lock:
@@ -2370,8 +2441,13 @@ class Cluster:
                 return {"error": "Zu viele offene Anfragen."}
             if einladung_id in self.invites_in:
                 return {"error": "Diese Einladung ist schon da."}
+        try:
+            kem_privat = mlkem().MLKEM1024PrivateKey.generate()
+        except ClusterError as exc:
+            return {"error": str(exc)}
         privat = X25519PrivateKey.generate()
         oeffentlich = privat.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        kem_pub = kem_privat.public_key().public_bytes_raw()
         port = parse_port(payload.get("port"))
         # Den Code gibt es erst nach dem Enthuellen (hello_reveal). Bis dahin ist die Anfrage
         # unsichtbar: keine Rueckfrage im Terminal, nichts in pending.json.
@@ -2382,6 +2458,8 @@ class Cluster:
         einladung.secret = privat.private_bytes(Encoding.Raw, PrivateFormat.Raw,
                                                 NoEncryption())
         einladung.own_pub = oeffentlich
+        einladung.kem_secret = kem_privat.private_bytes_raw()
+        einladung.kem_pub = kem_pub
         with self._lock:
             current = [e for e in self.invites_in.values() if e.status == "pending"
                        and _now() - e.created < INVITE_SECONDS]
@@ -2391,7 +2469,7 @@ class Cluster:
                 return {"error": "Diese Einladung ist schon da."}
             self.invites_in[einladung_id] = einladung
         return {"node": self.node_id, "name": self.node["name"], "version": self.version,
-                "pub": _b64(oeffentlich)}
+                "pub": _b64(oeffentlich), "kem": _b64(kem_pub), "kem_alg": PAIR_KEM}
 
     def hello_reveal(self, payload: dict[str, Any], source_ip: str) -> dict[str, Any]:
         """18.2.2: Der Master nennt seinen Schluessel -- er muss zur Festlegung passen."""
@@ -2409,17 +2487,33 @@ class Cluster:
             if einladung.status != "pending":
                 return {"error": "Die Einladung ist abgelaufen."}
             fremd = _unb64(payload.get("pub"))
+            kem_ct = _unb64(payload.get("kem_ct"))
             privat_roh, oeffentlich = einladung.secret, einladung.own_pub
-            einladung.secret = b""
+            kem_roh, kem_pub = einladung.kem_secret, einladung.kem_pub
+            einladung.secret = einladung.kem_secret = b""
             if len(fremd) != 32 or not hmac.compare_digest(
                     pairing_commit(einladung.id, fremd), einladung.commit):
                 einladung.status = "failed"
                 einladung.message = "Der Schlüssel passt nicht zur Festlegung."
                 return {"error": einladung.message}
+            # 19.0.0: Ohne ML-KEM-Chiffretext keine Kopplung (kein Rueckfall auf X25519).
+            if len(kem_ct) != KEM_CT_BYTES or len(kem_roh) != 64:
+                einladung.status = "failed"
+                einladung.message = ("Der Master kann nicht quantensicher koppeln (ML-KEM-1024 "
+                                     "fehlt). Aktualisiere ihn auf Aquaticy 19.0.0.")
+                return {"error": einladung.message}
+            try:
+                kem_geteilt = mlkem().MLKEM1024PrivateKey.from_seed_bytes(
+                    kem_roh).decapsulate(kem_ct)
+            except (ClusterError, ValueError):
+                einladung.status = "failed"
+                einladung.message = "Der quantensichere Schlüsseltausch ist gescheitert."
+                return {"error": einladung.message}
             geteilt = X25519PrivateKey.from_private_bytes(privat_roh).exchange(
                 X25519PublicKey.from_public_bytes(fremd))
             einladung.key, einladung.code, einladung.code_back = pairing_secrets(
-                geteilt, einladung.id, fremd, oeffentlich)
+                geteilt, kem_geteilt, pairing_transcript(einladung.id, fremd, oeffentlich,
+                                                         kem_pub), kem_ct)
             einladung.revealed = True
         self._write_pending()
         if self.hooks.ask is not None:

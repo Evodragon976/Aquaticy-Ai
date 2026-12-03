@@ -3,6 +3,60 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.0:** Aquaticy ist quantensicher verschlüsselt, rechnet selbst Quantenaufgaben
+mit Qiskit und zeigt mehr Bilder im Chat: Screenshots von Webseiten und Bilder aus der virtual
+machine.
+
+- **Quantensichere Verschlüsselung:** Wir haben geprüft, welche Verfahren heute als sicher
+  gelten und noch nicht gebrochen sind (NIST, BSI, Stand Dezember 2026).
+  - **Gespeicherte Daten mit AES-256-GCM:** Speicher-Notizen, eigene API-Schlüssel und die
+    Google-Anmeldung lagen bisher als Fernet (AES-128). Ein Quantenrechner halbiert grob die
+    Stärke eines AES-Schlüssels (Grover). AES-256 behält so etwa 128 Bit Reserve. Alte Einträge
+    bleiben lesbar und werden beim Start umgestellt. Chats, Uploads und Bilder waren schon
+    AES-256-GCM.
+  - Ein Eintrag gilt nur für seinen Zweck: Ein Google-Token lässt sich nicht als Notiz lesen.
+  - **Server-Verbund hybrid:** Der Schlüssel beim Koppeln kommt jetzt aus X25519 **und**
+    ML-KEM-1024 (FIPS 203, die höchste Stufe). Wer heute mitschneidet und später einen
+    Quantenrechner hat, kann X25519 brechen, ML-KEM-1024 nach heutigem Wissen nicht. Fehlt
+    ML-KEM, koppelt Aquaticy gar nicht. Einen stillen Rückfall gibt es nicht.
+  - Wichtig: 19.0.0 koppelt nicht mit älteren Fassungen. Bestehende Kopplungen laufen weiter,
+    beruhen aber nur auf X25519. Für den Quantenschutz koppelst du sie neu.
+  - Warum diese Verfahren: ML-KEM (früher Kyber) ist seit August 2024 Standard, ohne bekannten
+    praktischen Angriff. Das BSI empfiehlt ML-KEM-768/1024 und FrodoKEM, und zwar hybrid mit
+    einem klassischen Verfahren. Von Classic McEliece rät das BSI seit Oktober 2026 für neue
+    Entwicklungen ab. SIKE und Rainbow wurden 2022 gebrochen.
+  - Ehrlich: Noch nicht quantensicher sind die HTTPS-Zertifikate (Let's Encrypt, ECDSA), TLS
+    über Pythons OpenSSL 3.0 und die SSH-Signaturen. Der SSH-Schlüsseltausch ist mit OpenSSH ab
+    9.0 schon hybrid, der Cloudflare-Tunnel nutzt X25519MLKEM768.
+- **Quantenrechnen mit Qiskit,** ganz lokal, ohne Konto und ohne Anmeldung:
+  - Schaltkreise mit bis zu 12 Qubits: genaue Wahrscheinlichkeiten, Messungen, Diagramm.
+  - Atome: Orbitale wasserstoffähnlicher Atome exakt aus der Schrödinger-Gleichung, als Bild,
+    dazu Energieniveaus und Spektrallinien. Bei mehreren Elektronen sagt Aquaticy das ehrlich.
+  - H₂ mit VQE: trifft den genauen Wert (−1,13731 Hartree, STO-3G, 0,735 Å).
+  - Die Grafik erscheint im Chat, zum Herunterladen. Mit `pip install "aquaticy[quantum]"`
+    rechnet Qiskit, sonst ein eingebauter Simulator mit denselben Ergebnissen.
+  - Aquaticy bietet die Werkzeuge nur an, wenn es um Quanten geht. So bleiben andere Anfragen
+    so schnell und günstig wie vorher.
+  - Auch Aquaticy Standard rechnet „Berechne das Wasserstoffatom“, „Rechne H₂ mit VQE“ und
+    „Zeig einen Bell-Zustand“, ohne Sprachmodell.
+- **Bilder im Chat:**
+  - Screenshots von Webseiten im normalen und im Pro-Modus. Es gelten dieselben Regeln wie
+    beim Lesen: nur öffentliche Adressen, robots.txt, Sperrliste.
+  - Code-Modus: Speichert dein Programm ein Bild unter `/work`, zeigt Aquaticy es im Chat. Im
+    User mode auch den Bildschirm der virtual machine.
+  - Jedes Bild aus der virtual machine wird geprüft und neu geschrieben: nur Rasterbilder, kein
+    SVG, keine „Dekompressionsbombe“, keine Metadaten wie GPS.
+  - Im Terminal erscheinen diese Bilder auch, wenn `chafa` installiert ist.
+- **Behoben:**
+  - Seite und README beschrieben das Koppeln noch wie vor 18.2.2 („im Terminal yes tippen“).
+    Richtig ist: Du tippst dort den Code des Masters ein.
+  - Ein falsch geformtes Gatter brach mit einem Typfehler ab statt mit einer klaren Meldung.
+  - Bei „Was ist ein Atom?“ hätte Aquaticy Standard eine Rechnung gezeigt statt der Antwort
+    aus Wikipedia.
+  - Wörter wie „Elektronik“ hätten die Quanten-Werkzeuge angeboten.
+- **Angepasste Tests:** Zwei Tests prüften das Fernet-Format und den Google-Speicher ohne
+  Zweck. Sie prüfen jetzt AES-256-GCM und den Zweck „google“.
+
 **Neu in 18.2.2:** Gemeldete Sicherheitslücken sind geschlossen: Updates, Server-Verbund,
 Anfragegrenzen und mehr. Dazu sind 19 weitere Fehler gefunden und behoben.
 

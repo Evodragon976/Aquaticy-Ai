@@ -1,6 +1,6 @@
 [project]
 name = "aquaticy"
-version = "18.2.2"
+version = "19.0.0"
 description = "Ein KI-Agent fuer Kommandozeile und Browser, der eigenstaendig das Web durchsucht, Seiten liest und die Ergebnisse ausgewertet zurueckgibt."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -46,6 +46,9 @@ dependencies = [
 [project.optional-dependencies]
 voice = ["faster-whisper>=1.2,<2", "numpy>=1.24,<2.4", "av>=18,<19"]
 browser = ["playwright>=1.62.0,<2"]
+# 19.0.0: Quantenrechnen mit Qiskit -- ganz lokal, ohne Konto. Ohne das Extra rechnet ein
+# eingebauter Simulator (aquaticy/quanten.py).
+quantum = ["qiskit>=2.5,<3"]
 # Seit 12.7.8 Terra v2 ist neonize eine feste Abhaengigkeit; der Name bleibt fuer alte Befehle.
 messenger = []
 # 15.8.8: Kein Extra "images" mehr. term-image braucht Pillow < 11, Aquaticy Pillow >= 13 --
@@ -102,7 +105,8 @@ warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
 
-module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*"]
+module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*",
+          "qiskit", "qiskit.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
