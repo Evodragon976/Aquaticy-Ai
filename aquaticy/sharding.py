@@ -927,6 +927,10 @@ class Manager:
             self._sammeln_bis = jetzt + GATHER_SECONDS
         lebendig = [m["node"] for m in v.peers() if v.alive(m["node"])]
         bereit = [n for n in lebendig if _split_ready(v.loads.get(n))]
+        if self.server._proc is not None and not self.server.running():
+            # 19.0.1: abgestuerzt -- erst melden und zaehlen (Pause, MAX_FAILURES). Vorher
+            # startete er alle 3 s neu, ohne Meldung, weil poll() nur bei laufendem Prozess kam.
+            self.server.poll()
         if self.server.running():
             if any(n not in bereit for n in self.server.workers):
                 self.server.stop()

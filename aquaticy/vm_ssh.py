@@ -143,4 +143,6 @@ def vm_command(data: dict[str, Any]) -> str:
     if data["action"] == "inspect":
         return shlex.join(["ssh-keyscan", "-T", "5", "-p", str(data["port"]),
                            "-t", "ed25519,ecdsa,rsa", data["host"]])
-    return shlex.join(["python3", "-c", HELPER, json.dumps(data)])
+    # 19.0.1: -I -- sonst laedt Python Module aus dem Arbeitsordner (etwa eine json.py in /work)
+    # und koennte den bestaetigten Befehl danach noch aendern.
+    return shlex.join(["python3", "-I", "-c", HELPER, json.dumps(data)])

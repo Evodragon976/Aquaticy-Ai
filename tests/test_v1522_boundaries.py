@@ -101,7 +101,8 @@ def test_f26_checkout_respects_the_branch_in_a_github_url(github_case, monkeypat
     box, _, _ = github_case
     box.github_vm_ready = lambda: True
     monkeypatch.setattr(box, "_sandbox", lambda: FakeBox())
-    result = box.call("github_write", {"action": "checkout", "repo": "https://github.com/o/r/tree/dev"})
+    result = box.call("github_write", {"action": "checkout",
+                                       "repo": "https://github.com/o/r/tree/dev"})
     assert result.get("ref") == "dev", result
 
 
@@ -262,13 +263,15 @@ def test_checkout_branch_urls_keep_slashes_in_branch_names(github_case, monkeypa
     monkeypatch.setattr(type(fake), "__call__", reply)
     box.github_vm_ready = lambda: True
     monkeypatch.setattr(box, "_sandbox", lambda: FakeBox())
-    result = box.call("github_write", {"action": "checkout", "repo": "https://github.com/o/r/tree/dev/sub"})
+    result = box.call("github_write", {"action": "checkout",
+                                       "repo": "https://github.com/o/r/tree/dev/sub"})
     assert result.get("ref") == "dev/sub", result
 
 
 def test_a_pull_request_url_cannot_silently_check_out_the_default_branch(github_case):
     box, _, _ = github_case
-    result = box.call("github_write", {"action": "checkout", "repo": "https://github.com/o/r/pull/7"})
+    result = box.call("github_write", {"action": "checkout",
+                                       "repo": "https://github.com/o/r/pull/7"})
     assert "error" in result and "ref" in result["error"]
 
 

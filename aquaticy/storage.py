@@ -76,6 +76,10 @@ def normalize_url(url: str) -> str:
     if (parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment):
         return ""
+    if parsed.netloc.endswith(":"):
+        # 19.0.1: "host:" ohne Zahl -- vorher wurde daraus "http://host::{port}".
+        parsed = parsed._replace(netloc=parsed.netloc.rstrip(":"))
+        url = parsed.geturl()
     if port is None and parsed.scheme == "http" and parsed.hostname:
         url = parsed._replace(netloc=f"{parsed.netloc}:{STORAGE_PORT}").geturl()
     return url
@@ -140,7 +144,7 @@ class Storage:
             raise NotAllowed("Der Zugriff auf die Lagerverwaltung ist abgeschaltet.")
         if method != "GET" and not self.may_write:
             raise NotAllowed(
-                "Aquaticy darf in der Lagerverwaltung nur lesen. Aendern laesst sich das "
+                "Aquaticy darf in der Lagerverwaltung nur lesen. Ändern lässt sich das "
                 "in den Einstellungen unter 'Zuhause & Netz'."
             )
         try:
@@ -183,7 +187,7 @@ class Storage:
         data = self._request("GET", "/api/config")
         if not isinstance(data, dict) or data.get("app") != APP_ID:
             raise StorageError(
-                "Unter dieser Adresse laeuft keine Lagerverwaltung "
+                "Unter dieser Adresse läuft keine Lagerverwaltung "
                 "(die Kennung unter /api/config fehlt)."
             )
         return data
@@ -240,7 +244,7 @@ class Storage:
         if quantity is not None:
             payload["quantity"] = integer(quantity, minimum=0)
         if not payload:
-            raise StorageError("Es wurde nichts zum Aendern angegeben.")
+            raise StorageError("Es wurde nichts zum Ändern angegeben.")
         return _clean(self._request(
             "PATCH", f"/api/items/{integer(item_id, minimum=1)}", json=payload))
 

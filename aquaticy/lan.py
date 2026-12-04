@@ -155,7 +155,7 @@ def container_hint(subnet: str = "") -> str:
     if not inside:
         return ""
     return (
-        "Aquaticy AI laeuft in einem Container und sieht nur dessen eigenes Netz "
+        "Aquaticy AI läuft in einem Container und sieht nur dessen eigenes Netz "
         f"({subnet or address}), nicht dein Heimnetz. Abhilfe: den Container mit "
         "`docker compose -f compose.yaml -f compose.host.yaml` starten "
         "bzw. `--network host` (docker run) -- oder aquaticy direkt auf "
@@ -211,7 +211,7 @@ def parse_subnet(subnet: str) -> ipaddress.IPv4Network:
     if network.num_addresses > MAX_HOSTS:
         raise NotPrivate(
             f"{network} hat {network.num_addresses} Adressen -- das dauert zu lange. "
-            f"Hoechstens {MAX_HOSTS} auf einmal, also etwa ein /24."
+            f"Höchstens {MAX_HOSTS} auf einmal, also etwa ein /24."
         )
     return network
 

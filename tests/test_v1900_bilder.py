@@ -160,8 +160,8 @@ def test_a_screenshot_goes_into_the_chat_and_not_to_the_model(settings: Settings
 
 
 def test_a_failed_screenshot_says_why(settings: Settings) -> None:
-    box = Toolbox(settings, cache=None,
-                  fetcher=Holer(None, "robots.txt erlaubt diesen Abruf nicht."))  # type: ignore[arg-type]
+    holer = Holer(None, "robots.txt erlaubt diesen Abruf nicht.")
+    box = Toolbox(settings, cache=None, fetcher=holer)  # type: ignore[arg-type]
     assert "robots.txt" in box.call("screenshot_page", {"url": "https://example.org"})["error"]
     assert box.stats.visuals == []
 
@@ -274,7 +274,9 @@ def test_the_page_shows_screenshots_only_from_the_own_media_folder() -> None:
     block = block[:block.index("(Array.isArray(products)")]
     assert 'visual?.kind === "screenshot"' in block and '"vm_bild"' in block
     teil = block[block.index('visual?.kind === "screenshot"'):]
-    assert 'resultImage("", visual.title || "Screenshot", visual.media_id)' in teil
+    # 19.0.1: ueber shotId (= visual.media_id), damit doppelt nur dasselbe Bild ist.
+    assert 'const shotId = String(visual.media_id || "");' in teil
+    assert 'resultImage("", visual.title || "Screenshot", shotId)' in teil
     assert "innerHTML" not in block
 
 
@@ -294,7 +296,8 @@ def test_the_terminal_shows_own_pictures(settings: Settings, monkeypatch) -> Non
     assert "H · Orbital 1s" in konsole.file.getvalue()  # type: ignore[attr-defined]
     konsole = Console(file=io.StringIO(), width=100)
     render.print_visuals(konsole, [{"kind": "vm_bild", "media_id": media_id, "title": "x"}])
-    assert "Weboberfläche" in konsole.file.getvalue()  # type: ignore[attr-defined]
+    # 19.0.1: kein Verweis mehr auf die Weboberflaeche -- die kennt die Terminal-Chats nicht.
+    assert "zeigt keine Bilder" in konsole.file.getvalue()  # type: ignore[attr-defined]
 
 
 # -- Nachtrag: dieselben Schranken wie fetch_page --------------------------------------------

@@ -72,7 +72,9 @@ def test_f08_invalid_all_day_dates_are_rejected_before_google_is_called():
 
 @pytest.mark.parametrize("start,end,day", [
     ("2026-11-06T14:00:00+01:00", "2026-11-06T13:00:00+01:00", False),
-    ("2026-11-06", "2026-11-06", True),
+    # 19.0.1: Bei ganzen Tagen ist das Ende der letzte Tag (einschliesslich). Gleicher Tag ist
+    # ein eintaegiger Termin (test_v1901_coworker_github); davor liegen darf das Ende nicht.
+    ("2026-11-06", "2026-11-05", True),
 ])
 def test_f09_calendar_events_must_end_after_they_start(start, end, day):
     with pytest.raises(google.GoogleError):
@@ -153,7 +155,8 @@ def test_mail_html_boilerplate_does_not_hide_a_short_body():
 
 def test_new_safety_checks_keep_valid_values_usable():
     assert homeassistant.check_call("light", "turn_on", "light.desk")["entity_id"] == "light.desk"
-    assert homeassistant.normalize_url("http://home.local:8123/base") == "http://home.local:8123/base"
+    assert (homeassistant.normalize_url("http://home.local:8123/base")
+            == "http://home.local:8123/base")
     assert google._times("2026-11-06", "", True) == (
         {"date": "2026-11-06"}, {"date": "2026-11-07"})
     assert voice.requested("Schicke mir eine Sprachnachricht.")

@@ -28,7 +28,8 @@ TRIGGERS: dict[str, str] = {
     "any": "Es gibt einen neuen Prüfhinweis.",
 }
 
-_IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+# 19.0.1: Ein Punkt am Satzende gehoert nicht zur Adresse ("... bei 192.168.1.20.").
+_IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 _PORT = re.compile(r"\bport\s*(\d+)\b", re.I)
 
 # Reihenfolge zaehlt: das Genaueste zuerst.

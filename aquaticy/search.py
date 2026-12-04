@@ -211,7 +211,7 @@ def _search_open(query: str, options: SearchOptions) -> list[SearchResult]:
     if unknown:
         raise SearchError(
             f"Unbekannte Engine(s): {', '.join(unknown)}. "
-            f"Verfuegbar ohne Key: {', '.join(OPEN_ENGINES)}"
+            f"Verfügbar ohne Key: {', '.join(OPEN_ENGINES)}"
         )
     backend = ",".join(engines) if engines else "auto"
 
@@ -230,8 +230,8 @@ def _search_open(query: str, options: SearchOptions) -> list[SearchResult]:
             raise SearchError(
                 f"Suche fehlgeschlagen: {exc}\n"
                 f"Auch der HTTP/1.1-Ausweichweg war nicht erreichbar: {fallback}. "
-                f"Einzelne Engines lassen sich mit AQUATICY_SEARCH_ENGINES gezielt waehlen "
-                f"(verfuegbar: {', '.join(OPEN_ENGINES)}), oder du nimmst mit "
+                f"Einzelne Engines lassen sich mit AQUATICY_SEARCH_ENGINES gezielt wählen "
+                f"(verfügbar: {', '.join(OPEN_ENGINES)}), oder du nimmst mit "
                 "AQUATICY_SEARCH_BACKEND=searxng eine eigene Instanz."
             ) from exc
 
@@ -256,7 +256,7 @@ def _search_searxng(query: str, options: SearchOptions) -> list[SearchResult]:
     if not base:
         raise SearchError(
             "AQUATICY_SEARXNG_URL fehlt. Trage die Adresse deiner SearXNG-Instanz ein, "
-            "z.B. http://localhost:8080 -- eine eigene laeuft mit "
+            "z.B. http://localhost:8080 -- eine eigene läuft mit "
             "`docker run -p 8080:8080 searxng/searxng`."
         )
 
@@ -425,7 +425,7 @@ def search_web(
     runner = BACKENDS.get((backend or "duckduckgo").lower())
     if runner is None:
         raise SearchError(
-            f"Unbekannte Suchmaschine '{backend}'. Verfuegbar: {', '.join(sorted(BACKENDS))} "
+            f"Unbekannte Suchmaschine '{backend}'. Verfügbar: {', '.join(sorted(BACKENDS))} "
             f"(ohne Key: {', '.join(KEYLESS_BACKENDS)})"
         )
     options = SearchOptions(

@@ -96,7 +96,7 @@ def check_key(name: str, value: str) -> str:
         raise VaultError("Diesen Schlüssel gibt es hier nicht.")
     wert = str(value or "").strip()
     if not wert:
-        raise VaultError("Bitte einen Schlüssel einfügen.")
+        raise VaultError("Füg einen Schlüssel ein.")
     if not KEY_RE.fullmatch(wert):
         raise VaultError(
             "Das sieht nicht nach einem API-Schlüssel aus (8 bis 400 Zeichen, ohne Leerzeichen)."

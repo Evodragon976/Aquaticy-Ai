@@ -143,7 +143,8 @@ def test_cancelling_removes_a_half_finished_link(tmp_path: Path, hub_of) -> None
 
 def test_an_unexpected_error_is_a_clean_500(tmp_path: Path, hub_of) -> None:
     session = session_of(tmp_path)
-    web._native_hub(session).link = lambda m: (_ for _ in ()).throw(KeyError("geheim"))  # type: ignore[method-assign]
+    hub = web._native_hub(session)
+    hub.link = lambda m: (_ for _ in ()).throw(KeyError("geheim"))  # type: ignore[method-assign]
     antwort, status = web.native_action(session, {"action": "link", "id": "whatsapp"})
     assert status == 500 and not antwort["ok"]
 

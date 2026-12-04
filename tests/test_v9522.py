@@ -103,7 +103,8 @@ def box(settings: Settings, tmp_path: Any) -> Toolbox:
     settings.account_email = "anna@example.org"
     box = Toolbox(settings, cache=cache)
     box.ereignisse = []  # type: ignore[attr-defined]
-    box.on_event = lambda name, payload: box.ereignisse.append((name, payload))  # type: ignore[attr-defined]
+    ereignisse = box.ereignisse  # type: ignore[attr-defined]
+    box.on_event = lambda name, payload: ereignisse.append((name, payload))
     return box
 
 

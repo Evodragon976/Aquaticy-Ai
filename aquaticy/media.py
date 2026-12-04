@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -31,6 +32,12 @@ KEEP_MARK = "-fest"
 #: 19.0.0: so viele Pixel hat ein Bild aus der virtual machine hoechstens (Schutz vor
 #: "Dekompressionsbomben": ein kleines PNG, das beim Oeffnen Gigabytes braucht).
 MAX_PIXELS = 40_000_000
+#: 19.0.1: so lang ist die laengste Seite eines Bildes fuer den Chat hoechstens.
+MAX_SEITE = 4096
+
+
+class BildFehler(ValueError):
+    """Ein Bild, das sich nicht zeigen laesst -- die Meldung ist fuer Menschen."""
 
 
 def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[bytes, str, int, int]:
@@ -44,23 +51,32 @@ def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[bytes, st
     """
     import io
 
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image, ImageOps
 
     erlaubt = {"PNG", "JPEG", "GIF", "WEBP", "BMP"}
     try:
         with Image.open(io.BytesIO(data)) as probe:
             if probe.format not in erlaubt:
-                raise ValueError("Nur PNG, JPEG, GIF, WebP oder BMP.")
+                raise BildFehler("Nur PNG, JPEG, GIF, WebP oder BMP.")
             breite, hoehe = probe.size
             if breite * hoehe > max_pixels:
-                raise ValueError("Das Bild ist zu groß.")
+                raise BildFehler("Das Bild ist zu groß.")
             probe.verify()
         with Image.open(io.BytesIO(data)) as bild:
             bild.seek(0)
             bild.load()
-            modus = "RGBA" if bild.mode in ("RGBA", "LA", "P", "PA") else "RGB"
-            sauber = bild.convert(modus)
-    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            # 19.0.1: erst nach der EXIF-Angabe drehen -- sonst lag ein Handyfoto quer, weil
+            # beim Neuschreiben auch die Drehung wegfiel.
+            gedreht = ImageOps.exif_transpose(bild) or bild
+            modus = "RGBA" if gedreht.mode in ("RGBA", "LA", "P", "PA") else "RGB"
+            sauber = gedreht.convert(modus)
+            breite, hoehe = sauber.size
+            # Riesige Bilder fuer den Chat verkleinern: ein 40-MPx-PNG waere sonst 100 MB.
+            sauber.thumbnail((MAX_SEITE, MAX_SEITE))
+    except BildFehler:
+        raise
+    except Exception as exc:
+        # 19.0.1: Pillow wirft bei kaputten Dateien auch struct.error, IndexError, KeyError ...
         raise ValueError("Das ist kein lesbares Bild.") from exc
     puffer = io.BytesIO()
     sauber.save(puffer, format="PNG", optimize=True)
@@ -121,10 +137,11 @@ def save_snapshot(
 
 def _names(directory: Path) -> list[str]:
     return [item.name for item in directory.iterdir()
-            if not item.is_symlink() and item.is_file() and MEDIA_ID.fullmatch(item.name)]
+            if not item.is_symlink() and item.is_file()
+            and MEDIA_ID.fullmatch(item.name)]
 
 
-def _rotate(directory: Path, passt: object, behalten: int) -> None:
+def _rotate(directory: Path, passt: Callable[[str], bool], behalten: int) -> None:
     """Loescht die aeltesten Bilder einer Art ueber *behalten* hinaus."""
     def alter(item: Path) -> float:
         try:
@@ -132,7 +149,7 @@ def _rotate(directory: Path, passt: object, behalten: int) -> None:
         except OSError:
             return 0.0
 
-    bilder = sorted((directory / n for n in _names(directory) if passt(n)),  # type: ignore[operator]
+    bilder = sorted((directory / n for n in _names(directory) if passt(n)),
                     key=alter, reverse=True)
     for old in bilder[behalten:]:
         with suppress(OSError):

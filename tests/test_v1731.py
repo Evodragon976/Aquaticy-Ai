@@ -120,7 +120,8 @@ def test_after_a_restart_the_answer_is_offered_again(
     assert daten["chat"] and daten["interrupted"] is False
 
 
-def test_the_browser_confirms_what_it_showed(client, session: web.ChatSession) -> None:  # noqa: F811
+def test_the_browser_confirms_what_it_showed(
+        client, session: web.ChatSession) -> None:  # noqa: F811
     _frage(client, session)
     kennung = OffeneAntworten(session.settings().db_path).pending()["id"]
     status, daten = client("POST", "/api/runstate", {"seen": kennung})

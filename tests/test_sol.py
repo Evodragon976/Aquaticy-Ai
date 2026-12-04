@@ -37,7 +37,7 @@ def test_technical_errors_become_generic(text: str) -> None:
 @pytest.mark.parametrize("text", [
     "Das Passwort braucht mindestens 12 Zeichen.",
     "Dein Limit ist erreicht. Es setzt sich um 14:00 Uhr zurück.",
-    "Bitte melde dich an.",
+    "Melde dich an.",
 ])
 def test_hints_for_people_stay(text: str) -> None:
     assert web.public_error(text) == text

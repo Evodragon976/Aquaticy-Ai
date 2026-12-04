@@ -195,6 +195,12 @@ def rechnen(text: str) -> str:
     vorbereitet = _rechen_vorbereiten(str(text), kern)
     if vorbereitet is None:
         return "Das wird mir zu groß – Fakultäten rechne ich bis 100 aus."
+    if vorbereitet == KEINE_REELLE:
+        return "Dafür gibt es keine reelle Zahl als Ergebnis."
+    if vorbereitet == NICHT_DEFINIERT:
+        return "Das ist für diese Zahl nicht definiert."
+    if vorbereitet == UNGUELTIG:
+        return ""
     kern = vorbereitet
     funktion = kern != vorher_ and bool(re.search(
         r"\b(?:sin|cos|tan|ln|log|lg|sqrt|pi|logarithmus|sinus|kosinus|cosinus|tangens)\b|π|!",
@@ -238,6 +244,9 @@ def rechnen(text: str) -> str:
         if "reell" in grund:
             # 17.1.1: "(-8)^0,5" ging vorher als Thema zu Wikipedia.
             return "Dafür gibt es keine reelle Zahl als Ergebnis."
+        if "zu lang" in grund:
+            # 19.0.1: "100! + 100!" ging vorher als Thema zu Wikipedia.
+            return "Der Ausdruck ist mir zu lang."
         return ""
     if isinstance(ergebnis, complex) or math.isinf(ergebnis) or math.isnan(ergebnis):
         return "Dafür gibt es keine reelle Zahl als Ergebnis."
@@ -256,8 +265,13 @@ _RECHNEN_EN = {
     "Das wird mir zu groß – so hohe Potenzen rechne ich nicht aus.":
         "That gets too big – I don't calculate powers that high.",
     "Dafür gibt es keine reelle Zahl als Ergebnis.": "There is no real number as a result.",
+    "Das ist für diese Zahl nicht definiert.": "That is undefined for this number.",
+    "Der Ausdruck ist mir zu lang.": "That expression is too long for me.",
 }
 
+
+#: 19.0.1: fuer englische Fragen mit einem Jahr ausserhalb des Kalenders.
+JAHR_AUSSERHALB_EN = "I can only work with years from 1 to 9999."
 
 _FUNKTIONEN = {"sin": lambda x: math.sin(math.radians(x)),
                "cos": lambda x: math.cos(math.radians(x)),
@@ -301,13 +315,29 @@ def _rechen_vorbereiten(original: str, kern: str) -> str | None:
         treffer = re.search(r"\b(sin|cos|tan|ln|log|lg|sqrt)\s*\(([^()]*)\)", kern)
         if not treffer:
             break
+        name = treffer.group(1)
         innen = re.sub(r"\be\b", str(math.e), treffer.group(2))
         try:
-            wert = _FUNKTIONEN[treffer.group(1)](float(calculate(innen)))
+            x = float(calculate(innen))
+        except Exception as fehler:
+            return "(1/0)" if "null" in str(fehler).lower() else UNGUELTIG
+        # 19.0.1: sqrt(-4), ln(0) und tan(90) sind keine Division durch null.
+        if name == "tan" and math.isclose(x % 180, 90):
+            return NICHT_DEFINIERT
+        try:
+            wert = _FUNKTIONEN[name](x)
         except (ValueError, ArithmeticError):
-            return "(1/0)"
-        kern = kern[:treffer.start()] + repr(round(wert, 12)) + kern[treffer.end():]
+            return NICHT_DEFINIERT if x == 0 and name in ("ln", "log", "lg") else KEINE_REELLE
+        # 19.0.1: ohne Exponent ("1.7e-06" fiel durch die Zeichenpruefung).
+        zahl = format(decimal.Decimal(repr(round(wert, 12))), "f")
+        kern = kern[:treffer.start()] + f"({zahl})" + kern[treffer.end():]
     return kern
+
+
+#: 19.0.1: Marken aus _rechen_vorbereiten -- statt "(1/0)" fuer jeden Fehler einer Funktion.
+KEINE_REELLE = "keine-reelle-zahl"
+NICHT_DEFINIERT = "nicht-definiert"
+UNGUELTIG = "ungueltig"
 
 
 PROZENT_VON = re.compile(rf"{ZAHL}\s*(?:%|prozent|percent)\s+(von|aus|of)\s+{ZAHL}")
@@ -549,8 +579,10 @@ def prozente(text: str) -> str:
     treffer = PROZENT_PLUS.search(kern)
     if treffer:
         g, art, p = zahl(treffer.group(1)), treffer.group(2), zahl(treffer.group(3))
-        faktor = 1 + p / 100 if art in ("plus", "+", "zuzueglich") else 1 - p / 100
-        return (f"{schoen(g)} {'plus' if faktor > 1 else 'minus'} {schoen(p)} % sind "
+        plus = art in ("plus", "+", "zuzueglich")
+        faktor = 1 + p / 100 if plus else 1 - p / 100
+        # 19.0.1: das Wort aus der Frage -- "100 plus 0 %" hiess vorher "minus".
+        return (f"{schoen(g)} {'plus' if plus else 'minus'} {schoen(p)} % sind "
                 f"**{schoen(g * faktor)}** (Unterschied: {schoen(abs(g * faktor - g))}).")
     treffer = BRUTTO_NETTO.search(kern)
     if treffer:
@@ -1292,8 +1324,9 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
             if name in kern:
                 if jahr_ and 1 <= jahr_ <= 9999:
                     # 18.2.2: "Wie viele Tage bis Ostern 2028?" rechnete mit Ostern 2027.
+                    # 19.0.1: "Neujahr 2028" ist der 01.01.2028 (vorher 2029).
                     tag = (ostern(jahr_) if name == "ostern" else
-                           date(jahr_ + 1, 1, 1) if name == "neujahr" else tag.replace(year=jahr_))
+                           date(jahr_, 1, 1) if name == "neujahr" else tag.replace(year=jahr_))
                     if tag < heute:
                         tage = (heute - tag).days
                         return (f"{name.capitalize()} ({tag:%d.%m.%Y}) war vor **{schoen(tage)} "
@@ -1408,6 +1441,7 @@ def anlaesse(jahr: int) -> dict[str, tuple[str, date]]:
     erster_mai = date(jahr, 5, 1)
     muttertag = erster_mai + timedelta(days=(6 - erster_mai.weekday()) % 7 + 7)
     erster_nov = date(jahr, 11, 1)
+    buss_und_bettag = date(jahr, 11, 22) - timedelta(days=(date(jahr, 11, 22).weekday() - 2) % 7)
     vierter_do = erster_nov + timedelta(days=(3 - erster_nov.weekday()) % 7 + 21)
     return {
         "valentinstag": ("Valentinstag", date(jahr, 2, 14)),
@@ -1458,12 +1492,10 @@ def anlaesse(jahr: int) -> dict[str, tuple[str, date]]:
                                  "Sachsen-Anhalt)", date(jahr, 1, 6)),
         "dreikoenigstag": ("Heilige Drei Könige (Feiertag in Baden-Württemberg, Bayern und "
                            "Sachsen-Anhalt)", date(jahr, 1, 6)),
-        "buss- und bettag": ("Der Buß- und Bettag (Feiertag nur in Sachsen)",
-                             date(jahr, 11, 22) - timedelta(days=(date(jahr, 11, 22).weekday()
-                                                                  - 2) % 7 or 7)),
-        "buss und bettag": ("Der Buß- und Bettag (Feiertag nur in Sachsen)",
-                            date(jahr, 11, 22) - timedelta(days=(date(jahr, 11, 22).weekday()
-                                                                 - 2) % 7 or 7)),
+        # 19.0.1: der Mittwoch vom 16. bis 22. November. "or 7" schob ihn eine Woche zurueck,
+        # wenn der 22. selbst ein Mittwoch war (2023, 2028, 2034).
+        "buss- und bettag": ("Der Buß- und Bettag (Feiertag nur in Sachsen)", buss_und_bettag),
+        "buss und bettag": ("Der Buß- und Bettag (Feiertag nur in Sachsen)", buss_und_bettag),
         "totensonntag": ("Der Totensonntag", vierter_advent - timedelta(days=28)),
         "ewigkeitssonntag": ("Der Ewigkeitssonntag", vierter_advent - timedelta(days=28)),
         "volkstrauertag": ("Der Volkstrauertag", vierter_advent - timedelta(days=35)),
@@ -2261,6 +2293,9 @@ WAEHRUNG_NAMEN = ((r"\bschweizer\s+franken\b", "franken"), (r"\bus-?\s?dollars?\
                   (r"\bbritische[n]?\s+pfund\b", "pfund"), (r"\bswiss\s+francs?\b", "franken"),
                   (r"\bbritish\s+pounds?\b", "pfund"), (r"\bjapanische[n]?\s+yen\b", "yen"),
                   (r"\bschwedische[n]?\s+kronen?\b", "kronen"),
+                  # 19.0.1: daenische und norwegische Kronen -- vorher immer SEK oder nichts.
+                  (r"\bdaenische[n]?\s+kronen?\b|\bdanish\s+kron(?:e|er)\b", "dkk"),
+                  (r"\bnorwegische[n]?\s+kronen?\b|\bnorwegian\s+kron(?:e|er)\b", "nok"),
                   (r"\bpolnische[n]?\s+zloty\b", "zloty"))
 #: "1,5 Mio Euro": Mio, Millionen, Mrd, Tausend hinter der Zahl.
 WAEHRUNG_MAL = {"tsd": 1e3, "tausend": 1e3, "k": 1e3, "mio": 1e6, "million": 1e6,
@@ -2656,17 +2691,24 @@ def feiertage(jahr: int) -> list[tuple[date, str]]:
         (date(jahr, 12, 26), "2. Weihnachtstag")])
 
 
+#: 19.0.1: nicht mehr nur "einheit" -- "Welche Einheit hat die Kraft?" bekam Feiertage.
 FEIERTAG_NAMEN = {"karfreitag": "Karfreitag", "ostermontag": "Ostermontag",
                   "himmelfahrt": "Christi Himmelfahrt", "vatertag": "Christi Himmelfahrt",
                   "pfingstmontag": "Pfingstmontag", "tag der arbeit": "Tag der Arbeit",
-                  "einheit": "Tag der Deutschen Einheit"}
+                  "deutschen einheit": "Tag der Deutschen Einheit",
+                  "einheitstag": "Tag der Deutschen Einheit"}
+
+
+def _feiertag_genannt(wort: str, kern: str) -> bool:
+    """Als ganzes Wort -- nicht als Teil eines anderen ("Maßeinheit")."""
+    return re.search(rf"\b{re.escape(wort)}\b", kern) is not None
 
 
 def feiertag(text: str, heute: date) -> str:
     kern = falten(text)
     # 17.1.1: "Mariä Himmelfahrt" ist nicht "Christi Himmelfahrt" -- das beantwortet anlass().
     kern = re.sub(r"\bmaria?e?\s+himmelfahrt\b", "mariae-hf", kern)
-    if "feiertag" not in kern and not any(k in kern for k in FEIERTAG_NAMEN):
+    if "feiertag" not in kern and not any(_feiertag_genannt(k, kern) for k in FEIERTAG_NAMEN):
         return ""
     if re.search(r"\b(welche[rs]?\s+(?:wochen)?tag\s+(?:ist|war|wird|faellt)|auf\s+welchen\s+"
                  r"(?:wochen)?tag)\b", kern) and not jahr_aus(kern):
@@ -2712,7 +2754,7 @@ def feiertag(text: str, heute: date) -> str:
         # "Welche Feiertage gibt es 2027?" nannte vorher nur die naechsten drei.
         im_jahr_ = feiertage(jahr_genannt)
         for wort, name in FEIERTAG_NAMEN.items():
-            if wort in kern:
+            if _feiertag_genannt(wort, kern):
                 tag = next(t for t, n in im_jahr_ if n == name)
                 zeitform = "war" if tag < heute else "ist"
                 return (f"{name} {zeitform} {jahr_genannt} am "
@@ -2748,7 +2790,7 @@ def feiertag(text: str, heute: date) -> str:
             zeilen = [f"- **{n}:** {WOCHENTAGE[t.weekday()]}, {t:%d.%m.%Y}" for t, n in im_monat]
             return f"Bundesweite Feiertage im {name} {jahr}:\n" + "\n".join(zeilen)
     for wort, name in FEIERTAG_NAMEN.items():
-        if wort in kern and "wann" in kern:
+        if _feiertag_genannt(wort, kern) and "wann" in kern:
             tag = next(t for t, n in alle if n == name and t >= heute)
             wann = "heute" if tag == heute else in_tagen((tag - heute).days)
             return (f"{name} ist dieses Mal am **{WOCHENTAGE[tag.weekday()]}, {tag:%d.%m.%Y}** – "
@@ -2952,11 +2994,13 @@ def trinkgeld(text: str) -> str:
     kern = falten(text).replace("€", " € ")
     if "trinkgeld" not in kern:
         return ""
-    zahlen = [zahl(z) for z in re.findall(r"\d[\d.,]*", kern)]
     # "10 Prozent" wie "10 %": vorher galt die 10 als Betrag.
     prozent = re.search(r"(\d[\d.,]*)\s*(?:%|prozent\b)", kern)
     satz = zahl(prozent.group(1)) if prozent else 10.0
-    betraege = [z for z in zahlen if not prozent or z != satz]
+    # 19.0.1: nur genau diese Prozentangabe weglassen -- bei "15 % auf 15 Euro" fiel vorher
+    # auch der Betrag weg, weil er gleich gross war.
+    rest = kern[:prozent.start()] + " " + kern[prozent.end():] if prozent else kern
+    betraege = [zahl(z) for z in re.findall(r"\d[\d.,]*", rest)]
     if not betraege:
         return ("Üblich sind in Deutschland etwa 5 bis 10 % Trinkgeld. Nenn mir den Betrag, dann "
                 "rechne ich es aus.")
@@ -3961,7 +4005,12 @@ def mit_ort_en(art: str, ort: str, kern: str, holen: Holen, heute: date) -> str:
         auf, unter = str(t.get("auf") or ""), str(t.get("unter") or "")
         if len(auf) < 16 or len(unter) < 16:
             return f"I don't have sunrise and sunset times for {name} right now."
-        dauer = datetime.fromisoformat(unter) - datetime.fromisoformat(auf)
+        try:
+            dauer = datetime.fromisoformat(unter) - datetime.fromisoformat(auf)
+        except ValueError:
+            # 19.0.1: wie auf Deutsch (sonne_text) -- ohne Tageslaenge statt Fehlertext.
+            return (f"**{name}** · {wort}: the sun rises at **{auf[11:16]}** and sets at "
+                    f"**{unter[11:16]}**." + QUELLE_WETTER_EN)
         std, minuten = divmod(int(dauer.total_seconds()) // 60, 60)
         return (f"**{name}** · {wort}: the sun rises at **{auf[11:16]}** and sets at "
                 f"**{unter[11:16]}**. The day is {std} hours and {minuten} minutes long."
@@ -4347,8 +4396,8 @@ def _en_datum(kern: str, heute: date) -> date | None:
     for muster, reihe in ((r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", "jmt"),
                           (rf"\b({monate})\s+(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?",
                            "mtj"),
-                          (rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({monate})(?:,?\s+(\d{{4}}))?",
-                           "tmj")):
+                          (rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({monate})"
+                           rf"(?:,?\s+(\d{{4}}))?", "tmj")):
         treffer = re.search(muster, kern)
         if not treffer:
             continue
@@ -4422,6 +4471,9 @@ def englisch_kram(kern: str, heute: date) -> str:
         # 16.4.5: "What day of the week is Christmas?" -- vorher "Sorry".
         monat, tag_nr = ziele[anlass_.group(1)]
         jahr_ = int(anlass_.group(2) or heute.year)
+        if not 1 <= jahr_ <= 9999:
+            # 19.0.1: Jahr 0000 brach mit ValueError ab (allgemeiner Fehlertext).
+            return JAHR_AUSSERHALB_EN
         ziel = date(jahr_, monat, tag_nr)
         if not anlass_.group(2) and ziel < heute:
             ziel = date(heute.year + 1, monat, tag_nr)
@@ -4506,6 +4558,8 @@ def englisch_kram(kern: str, heute: date) -> str:
     if treffer:
         # 16.4.5: Muttertag (zweiter Sonntag im Mai, in Deutschland und den USA) -- vorher "Sorry".
         jahr_ = int(treffer.group(1) or heute.year)
+        if not 1 <= jahr_ <= 9998:
+            return JAHR_AUSSERHALB_EN
         erster = date(jahr_, 5, 1)
         tag_ = erster.replace(day=1 + (6 - erster.weekday()) % 7 + 7)
         if not treffer.group(1) and tag_ < heute:

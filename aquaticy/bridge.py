@@ -317,6 +317,9 @@ def _digits(text: str) -> str:
     return re.sub(r"\D", "", text)
 
 
+_OHNE_INLANDSNULL = re.compile(r"^((?:\+|00)\d{1,3})\s*\(0\)")
+
+
 def matches_number(titel: str, eintrag: str) -> bool:
     """Passt der Chat-Titel zu einer Nummer oder einem Namen aus der Liste?
 
@@ -329,6 +332,10 @@ def matches_number(titel: str, eintrag: str) -> bool:
     titel, eintrag = " ".join(str(titel or "").split()), " ".join(str(eintrag or "").split())
     if not titel or not eintrag:
         return False
+    # 19.0.1: "+49 (0) 170 ..." wie in matches_exact_number (16.4.5) -- die "(0)" gehoert mit
+    # Landesvorwahl nicht zur Nummer. Hier fehlte das: Der Eintrag passte nie.
+    eintrag = _OHNE_INLANDSNULL.sub(r"\1", eintrag)
+    titel = _OHNE_INLANDSNULL.sub(r"\1", titel)
     nummer = _digits(eintrag)
     if len(nummer) >= 7 and re.fullmatch(r"[+\d\s()\-./]+", eintrag):
         gesehen = _digits(titel)
@@ -389,7 +396,7 @@ def matches_exact_number(number: str, eintrag: str) -> bool:
     roh = " ".join(str(eintrag or "").split())
     # 16.4.5: Die uebliche Schreibweise "+49 (0) 170 ..." passte vorher nie: Die "(0)" ist die
     # Null der Inlandsvorwahl und gehoert mit Landesvorwahl nicht zur Nummer.
-    roh = re.sub(r"^((?:\+|00)\d{1,3})\s*\(0\)", r"\1", roh)
+    roh = _OHNE_INLANDSNULL.sub(r"\1", roh)
     if not n or not roh or not re.fullmatch(r"[+\d\s()\-./]+", roh):
         return False
     e = re.sub(r"\D", "", roh)
@@ -642,7 +649,15 @@ def to_chat_text(antwort: str, *, wide: bool = False, limit: int = 0,
                    and (char == "\n" or char.isprintable()))
     grenze = limit or MAX_REPLY_CHARS
     if len(text) > grenze:
-        text = text[:grenze].rsplit(" ", 1)[0] + " … (Mehr in der App.)"
+        # 19.0.1: Der Hinweis zaehlt mit (vorher bis zu 21 Zeichen ueber der Grenze). Und nur
+        # nahe am Ende an einem Leerzeichen kuerzen: Eine lange Adresse ohne Leerzeichen liess
+        # sonst fast den ganzen Text verschwinden.
+        rest = " … (Mehr in der App.)"
+        stueck = text[:max(0, grenze - len(rest))]
+        wort = max(stueck.rfind(" "), stueck.rfind("\n"))
+        if wort >= len(stueck) * 4 // 5:
+            stueck = stueck[:wort]
+        text = stueck.rstrip() + rest
     kennung = signature if OWN_SIGNATURE.fullmatch(signature or "") else SIGNATURE
     # Eine eigene Kennung (Secure Pro, Coworker) steht in einer eigenen Zeile (15.0.0).
     trenner = "\n" if signature and kennung == signature else " "

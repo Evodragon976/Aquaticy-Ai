@@ -209,6 +209,10 @@ def normalize_url(url: str) -> str:
     if (parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment):
         return ""
+    if parsed.netloc.endswith(":"):
+        # 19.0.1: "host:" ohne Zahl -- vorher wurde daraus "http://host::{port}".
+        parsed = parsed._replace(netloc=parsed.netloc.rstrip(":"))
+        url = parsed.geturl()
     if port is None and parsed.scheme == "http" and parsed.hostname:
         url = parsed._replace(netloc=f"{parsed.netloc}:{HA_PORT}").geturl()
     return url
@@ -371,7 +375,7 @@ def check_call(domain: str, service: str, entity_id: str = "", data: Any = None)
     verboten = sorted(TARGET_KEYS & set(payload))
     if verboten:
         raise HomeAssistantError(
-            f"Ziele ueber {', '.join(verboten)} gibt es nicht -- bitte einzelne Entitaeten nennen.")
+            f"Ziele über {', '.join(verboten)} gibt es nicht. Nenne einzelne Entitäten.")
     ziele = _entities(entity_id) if entity_id else []
     if "entity_id" in payload:
         ziele += _entities(payload["entity_id"])
@@ -379,11 +383,11 @@ def check_call(domain: str, service: str, entity_id: str = "", data: Any = None)
         raise HomeAssistantError("Nenne die einzelnen Entitäten, die geschaltet werden sollen.")
     for ziel in ziele:
         if not ENTITY_RE.fullmatch(ziel):
-            raise HomeAssistantError(f"'{ziel[:80]}' ist keine Entitaet (bereich.name).")
+            raise HomeAssistantError(f"'{ziel[:80]}' ist keine Entität (bereich.name).")
         if ziel.split(".", 1)[0] != domain:
             raise HomeAssistantError(
                 f"'{ziel}' liegt nicht im Bereich '{domain}' -- {domain}.{service} "
-                "schaltet nur Entitaeten aus diesem Bereich.")
+                "schaltet nur Entitäten aus diesem Bereich.")
     if ziele:
         payload["entity_id"] = ziele[0] if len(ziele) == 1 else ziele
     return payload

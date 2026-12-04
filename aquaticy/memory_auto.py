@@ -140,10 +140,12 @@ def opted_out(text: str) -> bool:
 
 
 # -- Werte saeubern ------------------------------------------------------------------------------
+#: 19.0.1: auch "mit", "bei", "zusammen" -- "Ich wohne in Berlin mit meiner Familie" ergab den
+#: Wohnort "Berlin mit meiner Familie" (und der ging so an die Wettersuche).
 _ENDE = re.compile(
     r"\s*(?:[,.;:!?()\[\]\"„“”]|\s-\s|\s(?:und|aber|oder|weil|denn|doch|also|sondern|"
-    r"wenn|dass|damit|obwohl|seit|bis|was|wie|wo|wer|kannst|könntest|bitte|and|but|or|"
-    r"because|so|can|could|please)\s).*$", re.IGNORECASE | re.DOTALL)
+    r"wenn|dass|damit|obwohl|seit|bis|was|wie|wo|wer|kannst|könntest|bitte|mit|bei|zusammen|"
+    r"and|but|or|because|so|can|could|please|with|together)\s).*$", re.IGNORECASE | re.DOTALL)
 _FUELL = re.compile(r"(?i)^(?:(?:auch|eigentlich|wirklich|total|sehr|echt|so|ja|halt|"
                     r"gerne?|gern|mittlerweile|inzwischen|jetzt|seit\s+kurzem|really|also|"
                     r"actually|now)\s+)+")
@@ -284,9 +286,11 @@ _MUSTER: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 # 18.2.2: auch Pronomen -- "Ich heisse dich willkommen" merkte sich den Namen "Dich".
+# 19.0.1: auch Possessiva -- "Ich heiße Ihre Entscheidung gut" ergab "Ihre Entscheidung".
 _KEIN_NAME = re.compile(r"(?i)^(?:nicht|kein\w*|so|eigentlich|wirklich|auch|du|sie|er|es|"
                         r"ein\w*|der|die|das|hier|da|gerade|jetzt|müde|fertig|ok|okay|"
-                        r"dich|dir|euch|ihn|ihm|uns|mich|mir|alle|jeden|herzlich)$")
+                        r"dich|dir|euch|ihn|ihm|uns|mich|mir|alle|jeden|herzlich|"
+                        r"(?:mein|dein|sein|ihr|unser|eur)(?:e|en|em|er|es)?|euer|diese[nmrs]?)$")
 #: 18.2.2: Kein Ort. "Ich wohne in einem Haus" ergab den Wohnort "einem Haus" -- und der galt
 #: dann als Standard-Ort fuers Wetter.
 _KEIN_ORT = re.compile(r"(?i)^(?:ein|eine|einem|einer|einen|a|an|the)\s|^(?:im\s+)?(?:\d+\.\s*|"

@@ -242,7 +242,10 @@ def analyze(records: list[dict[str, Any]], subnet: str, *, router: str = "",
         if art == "tcp" and record.get("syn") and not record.get("ack"):
             if lokal(src) or lokal(dst):
                 ports_je_ziel[(src, dst)].add(dport)
-                ziele_je_port[(src, dport)].add(dst)
+                if lokal(dst):
+                    # 19.0.1: nur Ziele im Heimnetz ("bei 14 Geraeten"). Vorher zaehlte jede
+                    # Webseite mit -- normales Surfen auf Port 443 galt als Wurm.
+                    ziele_je_port[(src, dport)].add(dst)
                 if dport in LOGIN_PORTS:
                     identity = (src, dst, int(record.get("sport", 0)), dport,
                                 int(record.get("seq", 0)))

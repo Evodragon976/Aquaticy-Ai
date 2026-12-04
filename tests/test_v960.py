@@ -23,7 +23,8 @@ def locked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("route", sorted(web.STATIC_FILES))
-def test_logo_files_are_served_without_login(route: str, port: int, locked: None) -> None:  # noqa: F811
+def test_logo_files_are_served_without_login(
+        route: str, port: int, locked: None) -> None:  # noqa: F811
     status, headers, data = raw_request(port, "GET", route)
     assert status == 200
     assert headers["Content-Type"] == "image/png"

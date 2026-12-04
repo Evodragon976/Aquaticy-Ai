@@ -836,7 +836,22 @@ class Fetcher:
         if not self.enable_browser:
             return None, ("Für Screenshots braucht Aquaticy den Browser (Playwright). "
                           "Er ist in den Einstellungen aus.")
-        self.throttle.wait(domain)
+        import importlib.util
+
+        if importlib.util.find_spec("playwright") is None:
+            return None, ("Für Screenshots braucht Aquaticy Playwright mit Chromium: pip install "
+                          "\"aquaticy[browser]\" und playwright install chromium.")
+        # 19.0.1: Weiterleitungen erst selbst verfolgen -- jede nach Sperrliste und robots.txt
+        # (wie beim Lesen). Vorher folgte der Browser ihnen ungeprueft.
+        try:
+            antwort, grund = self._get_following(ziel)
+            if not grund:
+                ziel = str(antwort.url)
+        except (httpx.HTTPError, netguard.BlockedTarget, netguard.TooLarge, ValueError):
+            grund = ""
+        if grund and grund != "http_error":
+            return None, self._screenshot_grund(grund)
+        self.throttle.wait(domain_of(ziel))
         try:
             from aquaticy.browser import screenshot_page
 
@@ -845,13 +860,28 @@ class Fetcher:
         except Exception:
             aufnahme = None
         if not aufnahme:
-            return None, ("Die Seite ließ sich nicht aufnehmen. Ist Playwright mit Chromium "
-                          "installiert (pip install \"aquaticy[browser]\", playwright install "
-                          "chromium)?")
+            return None, ("Die Seite ließ sich nicht aufnehmen: Sie lud nicht rechtzeitig oder "
+                          "führte zu einer Adresse, die nicht öffentlich ist.")
         data, endadresse = aufnahme
+        # ... und auch nach einer Weiterleitung im Browser (JavaScript): erst pruefen, dann zeigen.
+        if self._blocked_domain(domain_of(endadresse)):
+            return None, self._screenshot_grund("blocked_by_list")
+        if self.respect_robots and endadresse != ziel and not self.robots.allows(endadresse):
+            return None, self._screenshot_grund("robots_disallowed")
         if len(data) > MAX_VISUAL_BYTES:
             return None, "Der Screenshot ist zu groß."
         return PublicVisual(endadresse, data, "image/jpeg"), ""
+
+    @staticmethod
+    def _screenshot_grund(grund: str) -> str:
+        if grund == "blocked_by_list":
+            return "Die Seite leitet zu einer Seite weiter, die keine automatischen Abrufe zulässt."
+        if grund == "robots_unavailable":
+            return ("Die robots.txt der Zielseite war gerade nicht zu bekommen. Versuch es gleich "
+                    "noch einmal.")
+        if "robots" in grund:
+            return "robots.txt der Zielseite erlaubt diesen Abruf nicht."
+        return "Die Seite ließ sich nicht aufnehmen."
 
     #: So viele Bilder einer Seite werden nacheinander versucht (16.0.0).
     VISUAL_VERSUCHE = 3
@@ -868,6 +898,9 @@ class Fetcher:
             if not public_web_url(current):
                 return None, "Die Adresse ist nicht öffentlich erreichbar."
             domain = domain_of(current)
+            if self._blocked_domain(domain):
+                # 19.0.1: auch hier die Sperrliste -- fuer jeden Schritt, wie beim Lesen.
+                return None, "Diese Seite lässt keine automatischen Abrufe zu."
             if self.respect_robots and not self.robots.allows(current):
                 return None, "robots.txt erlaubt diesen Abruf nicht."
             self.throttle.wait(domain)

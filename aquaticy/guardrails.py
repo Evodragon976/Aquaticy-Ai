@@ -237,6 +237,8 @@ GENERIC = Rule(
 SENSITIVE_TOOLS: dict[str, str] = {
     "find_profiles": "sucht öffentliche Profile und Einträge zu einem Namen",
     "inspect_public_visual": "öffnet ein Kamera-, Straßen- oder Satellitenbild",
+    # 19.0.1: wie das Bild einer Webcam -- ein Screenshot zeigt eine fremde Seite im Chat.
+    "screenshot_page": "macht einen Screenshot einer Webseite und zeigt ihn im Chat",
     "mail_draft": "legt im Postfach des Nutzers einen Mail-Entwurf an",
     "create_image": "erstellt ein neues Bild aus einer Beschreibung (KI-Bildmodell)",
 

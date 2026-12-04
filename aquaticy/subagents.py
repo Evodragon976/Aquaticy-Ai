@@ -383,13 +383,13 @@ def topic_of(text: str) -> str:
 
 SOURCES = (
     "in der Karte (OpenStreetMap) statt in der Suchmaschine",
-    "in Verzeichnissen wie Das Oertliche, Gelbe Seiten, 11880, meinestadt.de",
+    "in Verzeichnissen wie Das Örtliche, Gelbe Seiten, 11880, meinestadt.de",
     "auf den Seiten der Betreiber selbst, nicht auf Portalen",
     "auf offiziellen Seiten: Gemeinde, Kreis, Kammer, Verband",
-    "in PDFs und Dokumenten (filetype:pdf): Aushaenge, Programme, Satzungen",
-    "in der oertlichen Presse und in Wochenblaettern",
+    "in PDFs und Dokumenten (filetype:pdf): Aushänge, Programme, Satzungen",
+    "in der örtlichen Presse und in Wochenblättern",
     "in Foren, Gruppen und Kommentaren",
-    "ueber Nachbarseiten: Impressum, Partner, Mitglieder, Links",
+    "über Nachbarseiten: Impressum, Partner, Mitglieder, Links",
 )
 
 SOURCES_BY_TOPIC: dict[str, tuple[str, ...]] = {

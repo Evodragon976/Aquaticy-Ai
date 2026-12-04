@@ -546,7 +546,7 @@ def error_page(status: int, nachladen: int = 0) -> bytes:
         429: ("Gerade kommen zu viele Anfragen.",
               f"Die Seite lädt in {max(1, int(nachladen))} Sekunden von selbst neu."),
     }.get(status, ("Da ist etwas schiefgelaufen.",
-                   "Bitte versuch es gleich noch einmal. Wenn es so bleibt, lade die Seite "
+                   "Versuch es gleich noch einmal. Wenn es so bleibt, lade die Seite "
                    "später neu."))
     neu = (f'<meta http-equiv="refresh" content="{max(1, int(nachladen))}">\n'
            if status == 429 and nachladen > 0 else "")
@@ -988,21 +988,22 @@ def client_ip(direkt: str, forwarded: str = "", real_ip: str = "") -> str:
 
     if not _trusted_proxy(direkt):
         return direkt
-    last = ""
-    for candidate in reversed(forwarded.split(",")) if forwarded.strip() else ():
-        candidate = candidate.strip()
-        try:
-            parsed = ipaddress.ip_address(candidate)
-        except ValueError:
-            break
-        if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
-            parsed = parsed.ipv4_mapped
-        last = str(parsed)
-        if not _trusted_proxy(candidate):
-            return last
-    else:
-        if last:
-            return last
+    if forwarded.strip():
+        last = ""
+        for candidate in reversed(forwarded.split(",")):
+            candidate = candidate.strip()
+            try:
+                parsed = ipaddress.ip_address(candidate)
+            except ValueError:
+                # 19.0.1: Ein kaputter Eintrag heisst nicht "nimm X-Real-IP" -- das kann der
+                # Client selbst mitschicken. Es gilt die letzte sichere Adresse.
+                return last or direkt
+            if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+                parsed = parsed.ipv4_mapped
+            last = str(parsed)
+            if not _trusted_proxy(candidate):
+                return last
+        return last or direkt
     with contextlib.suppress(ValueError):
         if real_ip.strip():
             return str(ipaddress.ip_address(real_ip.strip()))
@@ -1376,7 +1377,7 @@ class ChatSession:
                     if session._agent is not None:
                         session._agent.close()
             if len(owner._chat_sessions) >= 16:
-                raise BadRequest("Zu viele offene Chats. Bitte laufende Antworten abwarten.")
+                raise BadRequest("Zu viele offene Chats. Warte, bis die Antworten fertig sind.")
             session = ChatSession(self.account, self.profile)
             session._owner = owner
             if chat_id:
@@ -4000,7 +4001,7 @@ def addon_action(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
         if action in _RESTARTS_WORKSHOP and addon.programm and session.busy():
             return {"ok": False, "error": (
                 "Gerade arbeitet Aquaticy noch — die virtual machine muss dafür neu starten. "
-                "Bitte gleich noch einmal."
+                "Versuch es gleich noch einmal."
             )}, 409
         hinweis = ""
         qr_token = ""
@@ -4322,8 +4323,13 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
             elif action == "wake":
                 if not kollege.enabled:
                     return {"ok": False, "error": "Erst fortsetzen, dann wecken."}, 400
-                store.wake(kollege.id, "vom Nutzer geweckt")
-                hinweis = f"{kollege.name} legt gleich los."
+                if store.wake(kollege.id, "vom Nutzer geweckt"):
+                    hinweis = f"{kollege.name} legt gleich los."
+                else:
+                    # 19.0.1: Er ruht an einer Grenze (Kontingent, Tagespensum) -- das sagen.
+                    uhr = deutsche_zeit.aus_stempel(kollege.hold_until).strftime("%H:%M")
+                    grund = kollege.wake_reason or "eine Grenze ist erreicht"
+                    hinweis = f"{kollege.name} ruht bis {uhr} Uhr: {grund}."
             elif action == "rules":
                 store.set_rules(kollege.id, payload.get("rules"), settings=settings,
                                 ultra=session.ultra)
@@ -4371,7 +4377,7 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
     except (ValueError, TypeError, OverflowError) as exc:
         return {"ok": False, "error": str(exc)}, 400
     except sqlite3.Error:
-        return {"ok": False, "error": "Das ließ sich nicht speichern. Bitte versuch es gleich "
+        return {"ok": False, "error": "Das ließ sich nicht speichern. Versuch es gleich "
                 "noch einmal."}, 500
     if takt is not None and action in ("create", "message", "wake", "resume"):
         takt.wake()
@@ -4646,7 +4652,7 @@ def workshop_input(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
 
         adresse = str(payload.get("url") or "").strip()
         if not URL_RE.match(adresse) or len(adresse) > 2000:
-            return {"ok": False, "error": "Bitte eine Adresse mit https:// (oder http://)."}, 400
+            return {"ok": False, "error": "Gib eine Adresse mit https:// (oder http://) ein."}, 400
         try:
             fertig = box.desktop("open", "browser", adresse, timeout=90)
         except Exception as exc:
@@ -4678,7 +4684,7 @@ def workshop_input(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
         else:
             return {"ok": False, "error": "art: open, click, type oder key."}, 400
     except (TypeError, ValueError, OverflowError):
-        return {"ok": False, "error": "x und y bitte als Zahlen."}, 400
+        return {"ok": False, "error": "Gib x und y als Zahlen an."}, 400
     except Exception as exc:
         return {"ok": False,
                 "error": f"Die virtual machine antwortet nicht: {type(exc).__name__}"}, 502
@@ -5049,7 +5055,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/auth/logout",
         }
         if AUTH is not None and route.startswith("/api/") and not public and account is None:
-            self._json({"error": "Bitte melde dich an."}, 401)
+            self._json({"error": "Melde dich an."}, 401)
             return
         if (self.command == "POST" and AIGUARD is not None and account is not None
                 and route not in POST_WHEN_BANNED):
@@ -5095,9 +5101,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": str(exc)}, 400)
         except KdfBusy as exc:
             # 18.2.2: Zu viele Anmeldungen rechnen gerade ihr Passwort -- 503 statt 500.
+            # 19.0.1: mit der eigenen Meldung und Retry-After (_json ersetzte jede Meldung ab
+            # 500 durch den allgemeinen Fehlertext).
             if not self.responded:
                 with contextlib.suppress(OSError):
-                    self._json({"error": str(exc)}, 503)
+                    self._retry_after = 5
+                    self._send(503, json.dumps({"error": str(exc)}, ensure_ascii=False).encode(),
+                               "application/json")
         except Exception as exc:
             print(f"  [Fehler] {self.command}: {type(exc).__name__}")
             if not self.responded:
@@ -5124,7 +5134,7 @@ class Handler(BaseHTTPRequestHandler):
                 start_user_scheduler(account)
                 return False
 
-            body = b'{"error": "Bitte gleich noch einmal."}'
+            body = b'{"error": "Versuch es gleich noch einmal."}'
             self.send_response(409)
             self.send_header(cluster.MOVED_HEADER, "moved")
             self.send_header("Content-Type", "application/json")
@@ -5160,7 +5170,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": str(exc)}, 503)
                 return True
             self._json({"error": "Der Heimserver ist gerade nicht erreichbar. "
-                                 "Bitte versuche es später erneut."}, 503)
+                                 "Versuch es später noch einmal."}, 503)
             return True
 
         self.rfile = io.BytesIO(body)
@@ -5362,7 +5372,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if urteil == botguard.CHALLENGE and not mensch_ok:
             self._json({"ok": False, "challenge": botguard.issue("human"),
-                        "error": "Bitte bestätige kurz, dass du ein Mensch bist."}, 428)
+                        "error": "Bestätige kurz, dass du ein Mensch bist."}, 428)
             return False
         return True
 
@@ -5394,12 +5404,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "HEAD":
                 self.wfile.write(body)
             return
-        self._json({"error": "Zu viele Anfragen. Bitte warte kurz."}, 429)
+        self._json({"error": "Zu viele Anfragen. Warte kurz."}, 429)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        if status == 429 and self._retry_after:
+        if status in (429, 503) and self._retry_after:
             self.send_header("Retry-After", str(self._retry_after))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -5879,7 +5889,7 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/account":
             account = self._account()
             if account is None:
-                self._json({"error": "Bitte melde dich an."}, 401)
+                self._json({"error": "Melde dich an."}, 401)
                 return
 
             self._json(
@@ -5905,7 +5915,7 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/account/security":
             account = self._account()
             if account is None or AUTH is None:
-                self._json({"error": "Bitte melde dich an."}, 401)
+                self._json({"error": "Melde dich an."}, 401)
                 return
             self._json({
                 "devices": AUTH.devices(account.id),
@@ -6197,10 +6207,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "Die Kontoverwaltung ist nicht gestartet."}, 503)
                 return
             if self._cookie(CONSENT_COOKIE) != "yes":
-                self._json({"error": "Bitte bestätige zuerst den Datenschutzhinweis."}, 403)
+                self._json({"error": "Bestätige zuerst den Datenschutzhinweis."}, 403)
                 return
             if not AUTH_LIMIT.allow(self._client_ip()):
-                self._json({"error": "Zu viele Anmeldeversuche. Bitte warte eine Minute."}, 429)
+                self._json({"error": "Zu viele Anmeldeversuche. Warte eine Minute."}, 429)
                 return
             payload = self._read_json(limit=AUTH_BODY_BYTES)
 
@@ -6225,14 +6235,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             if route.endswith("register"):
                 if not str(payload.get("username", "")).strip():
-                    self._json({"ok": False, "error": "Bitte wähle einen Nutzernamen."}, 400)
+                    self._json({"ok": False, "error": "Wähle einen Nutzernamen."}, 400)
                     return
                 if payload.get("terms_accepted") is not True and not AUTH.single:
                     self._json(
                         {
                             "ok": False,
                             "error": (
-                                "Bitte stimme den Datenschutz- und "
+                                "Stimme den Datenschutz- und "
                                 "Nutzungsbedingungen ausdrücklich zu."
                             ),
                         },
@@ -6266,10 +6276,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if not self._bot_gate(payload, geraet, neue_kennung):
                     return
-                konto_schluessel = "login:" + str(payload.get("email", "")).strip().lower()
+                # 19.0.1: je Konto, egal in welcher Schreibweise (NFKC, E-Mail statt Name).
+                konto_schluessel = AUTH.login_key(str(payload.get("email", "")))
                 if LOGIN_FAILS.full(konto_schluessel):
                     self._json({"ok": False, "error": (
-                        "Zu viele falsche Passwörter für dieses Konto. Bitte warte "
+                        "Zu viele falsche Passwörter für dieses Konto. Warte "
                         "eine Viertelstunde.")}, 429)
                     return
                 account = AUTH.login(
@@ -6476,6 +6487,14 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/quantize":
             from aquaticy.quantisierung import QuantError
 
+            if not host_feature_owner(SESSION.current() if isinstance(SESSION, SessionProxy)
+                                      else SESSION):
+                # 19.0.1: Quantisieren laeuft auf dem Rechner des Betreibers und belegt den einen
+                # Auftrag -- nur der Besitzer (wie Secure Pro), nicht jedes Konto.
+                self._json({"ok": False, "error": "Nur der Besitzer kann lokale Modelle "
+                                                  "verkleinern."},
+                           403)
+                return
             try:
                 self._json(quantisieren_starten(SESSION.settings(), self._read_json()))
             except QuantError as exc:
@@ -6522,8 +6541,8 @@ class Handler(BaseHTTPRequestHandler):
 
         konto = self._account()
         abgelaufen = ("Diese Rückmeldung von Google gehört zu keiner Anmeldung, die du "
-                      "hier begonnen hast (oder sie ist abgelaufen). Bitte in den "
-                      "Einstellungen neu verbinden.")
+                      "hier begonnen hast (oder sie ist abgelaufen). Verbinde Google "
+                      "in den Einstellungen neu.")
         # 15.5.5: Kommt die Rueckmeldung in einem Browser(-Fenster) an, in dem die Anmeldung
         # nicht begonnen wurde (anderes Geraet, andere Adresse), geht es trotzdem: Die Adresse
         # kopieren und in Aquaticy einfuegen -- dort wird derselbe einmalige state geprueft.
@@ -6551,8 +6570,8 @@ class Handler(BaseHTTPRequestHandler):
             kennung = google_state_take_browser(state, self._cookie(GOOGLE_FLOW_COOKIE))
             konto = AUTH.account(kennung) if kennung else None
             if konto is None:
-                self._google_page(False, "Bitte melde dich zuerst bei Aquaticy an und "
-                                         "verbinde Google dann aus den Einstellungen.")
+                self._google_page(False, "Melde dich zuerst bei Aquaticy an. Verbinde "
+                                         "Google dann in den Einstellungen.")
                 return
             _REQUEST.session = SESSIONS.get(konto)
         self._queue_header(
@@ -6667,7 +6686,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if any(s.chat_id() == session_id and s.has_running_chat()
                     for s in SESSION.chat_sessions()):
                 return {"ok": False, "error": "Dieser Chat antwortet gerade. "
-                        "Bitte erst stoppen, dann löschen.", "code": "busy"}
+                        "Stopp ihn erst, dann lösche ihn.", "code": "busy"}
             removed = cache.delete_chat(session_id)
 
             SESSION.forget_chat(session_id)
@@ -6782,8 +6801,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if not google_state_take(state, getattr(SESSION.account, "id", "") or ""):
                 return {"ok": False, "error": (
                     "Dieser Code gehört zu keiner Anmeldung, die du hier begonnen hast (oder "
-                    "sie ist abgelaufen). Bitte auf „Mit Google verbinden“ klicken und neu "
-                    "zustimmen.")}
+                    "sie ist abgelaufen). Klick auf „Mit Google verbinden“ und stimme neu "
+                    "zu.")}
             if not settings.google_client_id or not settings.google_client_secret:
                 return {
                     "ok": False,
@@ -6907,11 +6926,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if (not eingetippt and settings.ha_token and settings.ha_url
                 and normalize_url(url) != normalize_url(settings.ha_url)):
             return {"ok": False, "error": (
-                "Für eine neue Adresse bitte den Token dazu eintragen — der "
+                "Trag für eine neue Adresse auch den Token ein. Der "
                 "gespeicherte geht nur an die gespeicherte Adresse."
             )}
         if not url or not token:
-            return {"ok": False, "error": "Bitte trag die Adresse und den Zugangsschlüssel ein."}
+            return {"ok": False, "error": "Trag die Adresse und den Zugangsschlüssel ein."}
         if not normalize_url(url):
             return {"ok": False, "error": "Die Adresse ist ungültig."}
         client = HomeAssistant(url, token)
@@ -6991,7 +7010,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         """
         konto = self._account()
         if AUTH is None or konto is None:
-            self._json({"ok": False, "error": "Bitte melde dich an."}, 401)
+            self._json({"ok": False, "error": "Melde dich an."}, 401)
             return
         token = self._cookie(AUTH_COOKIE)
         if route == "/api/account/events-seen":
@@ -7004,7 +7023,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         schluessel = "konto:" + konto.id
         if LOGIN_FAILS.full(schluessel):
             self._json({"ok": False, "error": (
-                "Zu viele falsche Passwörter. Bitte warte eine Viertelstunde.")}, 429)
+                "Zu viele falsche Passwörter. Warte eine Viertelstunde.")}, 429)
             return
         passwort = str(payload.get("password") or "")
         if route == "/api/account/password":
@@ -7909,14 +7928,25 @@ def peer_uid(client: Any, server: Any, proc: Path = Path("/proc/net")) -> int | 
     return None
 
 
-def eigener_prozess(client: Any, server: Any) -> bool:
+_UID_UNBEKANNT_GEMELDET: list[bool] = []
+
+
+def eigener_prozess(client: Any, server: Any, proc: Path = Path("/proc/net")) -> bool:
     """Kommt die Verbindung von einem Prozess dieses Benutzers? Wo das nicht feststellbar
-    ist (kein Linux), bleibt es beim Bisherigen: nur 127.0.0.1."""
+    ist (kein Linux), bleibt es beim Bisherigen: nur 127.0.0.1.
+
+    19.0.1: Unter Linux heisst "nicht feststellbar" jetzt nein. Vorher liess eine fehlende Zeile
+    in /proc/net/tcp jeden lokalen Prozess durch -- samt eigenem CF-Connecting-IP.
+    """
     getuid = getattr(os, "getuid", None)
-    if getuid is None:
+    if getuid is None or not (proc / "tcp").exists():
         return True
-    uid = peer_uid(client, server)
-    return uid is None or uid == getuid()
+    uid = peer_uid(client, server, proc=proc)
+    if uid is None and not _UID_UNBEKANNT_GEMELDET:
+        _UID_UNBEKANNT_GEMELDET.append(True)
+        print("  [Tunnel] Absender einer Verbindung nicht feststellbar (/proc/net/tcp) -- "
+              "abgelehnt.", flush=True)
+    return uid is not None and uid == getuid()
 
 
 class _HomeTLSServer(_TLSServer):

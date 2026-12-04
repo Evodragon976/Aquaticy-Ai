@@ -75,9 +75,10 @@ _WOERTER = {
           "good find show give help explain write need want",
     "fr": "le la les des un une et est sont pas je tu il elle nous vous ils pour dans sur avec "
           "que qui quoi comment pourquoi quand où ou mon ma mes ton ta tes son sa ses ce cette "
-          "ces au aux du de en ne plus très bien merci aujourd hui demain hier quel quelle "
+          "ces au aux du de en ne plus très bien merci aujourd'hui demain hier quel quelle "
           "temps fait c'est qu'est bonjour salut ça va cherche trouver à oui",
     "es": "el la los las un una y es son no yo tú él ella nosotros para con por que qué como cómo "
+          "de en "
           "por porqué cuándo dónde donde mi mis tu tus su sus este esta estos estas del al muy "
           "más pero hoy mañana ayer cuál gracias hay hola hace tiempo busco buscar dime",
     "it": "il lo la i gli le un una e è sono non io tu lui lei noi voi per con su che cosa come "
@@ -219,7 +220,20 @@ umgebung europa asien afrika amerika nordamerika südamerika heute morgen gester
 aktuelles aktuell neue neues beste bestes gute gutes
 höhe hoehe richtung reichweite sicht kraft planung bearbeitung arbeitsweise
 """
-KEIN_ORT = frozenset(_KEIN_ORT_TEXT.split()) | frozenset(LAENDER)
+#: 19.0.1: Woerter, die nach "im"/"in" stehen, aber kein Ort sind ("im Code", "in Blau",
+#: "im Ordner Downloads"). Vorher lernte Aquaticy sie als Standard-Ort.
+_KEIN_ORT_DINGE = """
+code datei dateien ordner verzeichnis tabelle liste dokument dokumente text texte browser
+terminal app apps programm projekt projekte repo repository branch funktion klasse methode
+variable datenbank chat chats mail mails postfach kalender menü menue einstellungen bild bilder
+foto fotos video videos artikel buch film serie spiel netz heimnetz wlan cloud speicher
+schwarz weiß weiss blau rot grün gruen gelb grau braun lila rosa orange pink gold silber
+größe groesse farbe englisch-version deutsch-version downloads dokumentation hilfe fehler
+"""
+KEIN_ORT_WOERTER = frozenset(_KEIN_ORT_TEXT.split()) | frozenset(_KEIN_ORT_DINGE.split())
+#: Stadtstaaten und gleichnamige Hauptstaedte -- als ganzer Name trotzdem ein Ort.
+_STADT_UND_LAND = frozenset({"luxemburg", "singapur", "singapore", "monaco", "san marino"})
+KEIN_ORT = KEIN_ORT_WOERTER | (frozenset(LAENDER) - _STADT_UND_LAND)
 
 
 def _sauber(name: str) -> str:
@@ -235,7 +249,9 @@ def orte_in(text: str) -> list[str]:
         for treffer in muster.finditer(text):
             name = _sauber(treffer.group("ort"))
             erste = name.replace("-", " ").split(" ")[0].casefold()
-            if (len(name) < 3 or name.casefold() in KEIN_ORT or erste in KEIN_ORT
+            # 19.0.1: Das erste Wort darf ein Land sein ("Mexico City") -- nur der ganze Name
+            # nicht. Vorher fiel jede solche Stadt durch.
+            if (len(name) < 3 or name.casefold() in KEIN_ORT or erste in KEIN_ORT_WOERTER
                     or name.casefold() in (g.casefold() for g in gefunden)):
                 continue
             gefunden.append(name)
@@ -332,12 +348,17 @@ def lernen(data_dir: Path | str, text: str, aktuell: dict[str, str]) -> list[dic
                 aenderungen.append({"feld": "lang", "wert": sprache})
                 zustand["auto"]["lang"] = sprache
 
+        neu_gezaehlt: set[str] = set()
         for name in orte_in(text):
             schluessel = name.casefold()
             eintrag = zustand["orte"].setdefault(schluessel, {"name": name, "n": 0})
             eintrag["n"] += 1
+            neu_gezaehlt.add(schluessel)
         if len(zustand["orte"]) > ORT_MAX:
-            behalten = sorted(zustand["orte"].items(), key=lambda p: -p[1]["n"])[:ORT_MAX]
+            # 19.0.1: Bei gleicher Zahl bleibt, was gerade gezaehlt wurde. Vorher flog der neue
+            # Ort (n=1, ganz hinten) sofort wieder raus -- ab 12 Orten lernte Aquaticy keinen mehr.
+            behalten = sorted(zustand["orte"].items(),
+                              key=lambda p: (-p[1]["n"], p[0] not in neu_gezaehlt))[:ORT_MAX]
             zustand["orte"] = dict(behalten)
         rang = sorted(zustand["orte"].values(), key=lambda e: -e["n"])
         if rang and rang[0]["n"] >= ORT_MINDESTENS and (

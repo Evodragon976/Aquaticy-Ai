@@ -80,7 +80,8 @@ def _chat_raw(port: int, cookie: str, text: str) -> tuple[int, list[dict]]:
     return status, _events(daten)
 
 
-def test_a_normal_account_loses_the_vm_for_security_topics(server: tuple[int, Path]) -> None:  # noqa: F811
+def test_a_normal_account_loses_the_vm_for_security_topics(
+        server: tuple[int, Path]) -> None:  # noqa: F811
     port, _ = server
     cookie = _konto(port)
 

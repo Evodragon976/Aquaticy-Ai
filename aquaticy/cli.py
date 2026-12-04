@@ -122,15 +122,16 @@ def setup_command(
         model = local_id
         local_api_base = _ollama_basis()
     else:
-        try:
-            model = MODEL_PRESETS[int(choice) - 1][0]
-        except (ValueError, IndexError):
-            model = MODEL_PRESETS[0][0]
+        # 19.0.1: "0" oder "-1" waehlte per negativem Index stillschweigend ein anderes Modell.
+        wahl = choice.strip()
+        nummer = int(wahl) if wahl.isascii() and wahl.isdigit() else 0
+        model = MODEL_PRESETS[nummer - 1][0] if 1 <= nummer <= len(MODEL_PRESETS) \
+            else MODEL_PRESETS[0][0]
     from aquaticy.web import fix_model_id
 
     corrected = fix_model_id(model)
     if corrected != model:
-        console.print(f"  [dim]Anbieter-Kuerzel ergänzt: {model} -> {corrected}[/dim]")
+        console.print(f"  [dim]Anbieter-Kürzel ergänzt: {_roh(model)} -> {_roh(corrected)}[/dim]")
         model = corrected
     console.print(f"  Modell: [bold cyan]{model}[/bold cyan]")
     model_issue = model_problem(model)
@@ -1413,14 +1414,26 @@ def cluster_command() -> None:
         # 18.2.2: Annehmen nur mit dem Code, den der Master zeigt -- vorher reichte "yes".
         from aquaticy.cluster import CODE_TRIES
 
-        for _versuch in range(CODE_TRIES):
+        versuche = 0
+        while versuche < CODE_TRIES:
             antwort = typer.prompt("Zum Annehmen gib den Code ein, den der Master zeigt "
                                    "(ablehnen: no)").strip().lower()
             nein = antwort in ("no", "n", "nein")
+            if not nein and not any(z.isdigit() for z in antwort):
+                # 19.0.1: "yes" ist kein Code. Der Server zaehlt das nicht als Fehlversuch --
+                # vorher zaehlte es hier, und nach dreimal "yes" war das Terminal fertig.
+                console.print("[yellow]Gib den Code aus Ziffern ein, den der Master "
+                              "zeigt.[/yellow]")
+                continue
+            versuche += 1
             datei = ordner / "answers" / f"{_secrets.token_hex(6)}.json"
-            datei.write_text(_json.dumps({"id": einladung.get("id"),
-                                          "answer": "no" if nein else "yes",
-                                          "code": "" if nein else antwort}), encoding="utf-8")
+            # 19.0.1: erst ganz schreiben, dann umbenennen. Der Server liest jede *.json und
+            # loescht sie danach -- eine halb geschriebene Datei ging samt Code verloren.
+            halb = datei.with_name(datei.name + ".tmp")
+            halb.write_text(_json.dumps({"id": einladung.get("id"),
+                                         "answer": "no" if nein else "yes",
+                                         "code": "" if nein else antwort}), encoding="utf-8")
+            os.replace(halb, datei)
             if nein:
                 console.print("Abgelehnt.")
                 break
@@ -1605,7 +1618,7 @@ def connect_ha_command(
         if found:
             console.print("\n[bold]Gefunden:[/bold]")
             for index, candidate in enumerate(found, start=1):
-                console.print(f"  [cyan]{index}[/cyan]  {candidate}")
+                console.print(f"  [cyan]{index}[/cyan]  {_roh(candidate)}")
             choice = typer.prompt("Auswahl (oder eigene Adresse)", default="1").strip()
             if choice.isascii() and choice.isdigit() and 1 <= int(choice) <= len(found):
                 url = found[int(choice) - 1]
@@ -1624,7 +1637,7 @@ def connect_ha_command(
                 console.print(f"  [yellow]{hint}[/yellow]")
             url = typer.prompt("Adresse", default="homeassistant.local:8123").strip()
     url = normalize_url(url)
-    console.print(f"  Adresse: [bold cyan]{url}[/bold cyan]")
+    console.print(f"  Adresse: [bold cyan]{_roh(url)}[/bold cyan]")
 
     if not token:
         console.print(
@@ -1634,7 +1647,7 @@ def connect_ha_command(
             "Zugriffstokens[/bold]\n"
             "  → [bold]Token erstellen[/bold], Namen vergeben (z.B. Aquaticy AI), kopieren.[/dim]"
         )
-        console.print(f"  [dim]Direkt dorthin: {url}/profile/security[/dim]")
+        console.print(f"  [dim]Direkt dorthin: {_roh(url)}/profile/security[/dim]")
         token = typer.prompt("Token einfügen", hide_input=True).strip()
     if not token:
         console.print("[red]Ohne Token geht es nicht.[/red]")
@@ -1646,14 +1659,15 @@ def connect_ha_command(
             hello = client.ping()
             entities = client.states()
     except HomeAssistantError as exc:
-        console.print(f"\n[red]Fehlgeschlagen:[/red] {exc}")
+        console.print(f"\n[red]Fehlgeschlagen:[/red] {_roh(exc)}")
         raise typer.Exit(code=1) from exc
 
+    # 19.0.1: Name, Fehlertext und Bereiche kommen vom Geraet im Netz -- roh ausgeben.
     counts = client.domains()
-    console.print(f"\n[green]Verbunden mit {hello}[/green]")
+    console.print(f"\n[green]Verbunden mit {_roh(hello)}[/green]")
     console.print(f"  [dim]{len(entities)} Entitäten in {len(counts)} Bereichen:[/dim]")
     top = ", ".join(f"{name} ({number})" for name, number in list(counts.items())[:6])
-    console.print(f"  [dim]{top}[/dim]")
+    console.print(f"  [dim]{_roh(top)}[/dim]")
 
     console.print(
         "\n[bold]Darf Aquaticy AI auch schalten?[/bold]\n"
@@ -2025,7 +2039,7 @@ def _ensure_ollama(assume_yes: bool = False) -> bool:
             return False
         if lm.ollama_binary() is None:
             console.print("[red]Ollama wurde nach der Installation nicht gefunden.[/red] "
-                          "Bitte den Programmpfad prüfen und die Einrichtung erneut starten.")
+                          "Prüf den Programmpfad und starte die Einrichtung neu.")
             return False
         console.print("  [green]Ollama installiert.[/green]")
     else:
@@ -2416,14 +2430,14 @@ HELP_TEXT = """\
   [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (Pro-Modus)
   [cyan]/export html|md|csv[/cyan]  Recherche dieser Sitzung speichern
   [cyan]/image <pfad>[/cyan]        Bild beschreiben lassen und danach recherchieren
-  [cyan]/history[/cyan]             Fruehere Recherchen anzeigen
+  [cyan]/history[/cyan]             Frühere Recherchen anzeigen
   [cyan]/notes[/cyan]               Merkzettel anzeigen; Website: delete <Nr>, clear
-  [cyan]/clear[/cyan]               Gespraechsverlauf verwerfen
+  [cyan]/clear[/cyan]               Gesprächsverlauf verwerfen
   [cyan]/memory[/cyan]              Langzeitspeicher anzeigen
   [cyan]/forget[/cyan]              Langzeitspeicher leeren
-  [cyan]/uploads [clear][/cyan]     Hochgeladenes anzeigen oder löschen
-  [cyan]/help[/cyan]                Diese Uebersicht
-  [cyan]/quit, /exit, /q[/cyan]     Terminal beenden; im Browser Fenster schliessen
+  [cyan]/uploads \\[clear][/cyan]     Hochgeladenes anzeigen oder löschen
+  [cyan]/help[/cyan]                Diese Übersicht
+  [cyan]/quit, /exit, /q[/cyan]     Terminal beenden; im Browser Fenster schließen
   [cyan]/<plugin> <text>[/cyan]     Ein eingeschaltetes Plugin nutzen, z.B. /code-review,
                          /security-review, /github, /wetter (Add-ons)
 
@@ -2444,7 +2458,7 @@ HELP_TEXT = """\
   aquaticy ultra-code           Einrichtungscode für das Konto anzeigen
   aquaticy notes                Notizen verwalten
   aquaticy history              Verlauf anzeigen
-  aquaticy web                  Browseroberflaeche starten
+  aquaticy web                  Browseroberfläche starten
   aquaticy google               Google-Verbindung verwalten
   aquaticy connect-ha           Home Assistant verbinden
   aquaticy lan                  LAN-Funktionen
@@ -2861,27 +2875,28 @@ def _handle_slash(
     elif command == "location":
         agent.set_location(argument)
         console.print(
-            f"[green]Ortsfilter:[/green] {argument}"
+            f"[green]Ortsfilter:[/green] {_roh(argument)}"
             if argument
             else "[green]Ortsfilter aufgehoben.[/green]"
         )
     elif command == "model":
         if not argument:
-            console.print(f"Aktuelles Modell: [bold]{settings.model}[/bold]")
+            console.print(f"Aktuelles Modell: [bold]{_roh(settings.model)}[/bold]")
         else:
             from aquaticy.web import fix_model_id
 
             fixed = fix_model_id(argument)
             problem = model_problem(fixed, settings.route(fixed)[0])
             if problem:
-                console.print(f"[yellow]{problem}[/yellow]")
-                console.print(f"[dim]Weiter mit {settings.model}.[/dim]")
+                console.print(f"[yellow]{_roh(problem)}[/yellow]")
+                console.print(f"[dim]Weiter mit {_roh(settings.model)}.[/dim]")
             else:
                 agent.set_model(fixed)
                 if fixed != argument:
-                    console.print(f"[green]Modell:[/green] {fixed} [dim](Kürzel ergänzt)[/dim]")
+                    console.print(f"[green]Modell:[/green] {_roh(fixed)} "
+                                  "[dim](Kürzel ergänzt)[/dim]")
                 else:
-                    console.print(f"[green]Modell:[/green] {fixed}")
+                    console.print(f"[green]Modell:[/green] {_roh(fixed)}")
     elif command == "export":
         _do_export(turns, argument or "html", settings)
     elif command == "image":
@@ -2907,7 +2922,8 @@ def _handle_slash(
         turns.clear()
         console.print("[green]Verlauf verworfen.[/green]")
     else:
-        console.print(f"[yellow]Unbekannter Befehl '/{command}'.[/yellow] /help zeigt alle.")
+        console.print(f"[yellow]Unbekannter Befehl '/{_roh(command)}'.[/yellow] "
+                      "/help zeigt alle.")
     return False
 
 
@@ -2994,9 +3010,10 @@ def _show_uploads(settings: Settings, argument: str) -> None:
 
 def _console_ask(question: str, options: list[str]) -> str:
     """Rückfrage des Agenten im Terminal stellen."""
-    console.print(f"\n[bold yellow]?[/bold yellow] [bold]{question}[/bold]")
+    # 19.0.1: Frage und Optionen kommen vom Modell -- also roh, ohne Rich-Markup.
+    console.print(f"\n[bold yellow]?[/bold yellow] [bold]{_roh(question)}[/bold]")
     for index, option in enumerate(options, start=1):
-        console.print(f"    [cyan]{index}[/cyan]  {option}")
+        console.print(f"    [cyan]{index}[/cyan]  {_roh(option)}")
     hint = "Zahl oder eigene Antwort" if options else "Antwort"
     try:
         answer = console.input(f"  [dim]{hint} (Enter = überspringen):[/dim] ").strip()
@@ -3125,7 +3142,7 @@ SUBCOMMAND_LIKE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
 
 def _unknown_command(name: str) -> None:
     """Meldet einen unbekannten Unterbefehl, statt ihn ans LLM zu schicken."""
-    console.print(f"[red]Unbekannter Befehl '{name}'.[/red]")
+    console.print(f"[red]Unbekannter Befehl '{_roh(name)}'.[/red]")
     close = difflib.get_close_matches(name, sorted(COMMANDS), n=2, cutoff=0.5)
     if close:
         console.print("Meintest du: " + ", ".join(f"[bold]{item}[/bold]" for item in close))

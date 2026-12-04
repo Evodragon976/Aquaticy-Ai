@@ -3,8 +3,8 @@
 (Nachricht, Nachricht davor). Die Kontroll-Liste kam erst nach dem Einstellen dazu.
 """
 
-# ruff: noqa: E501
-AUFTRAG: list[tuple[str, str]] = [('mein freund hat gesagt Du Scheiß Opfer, gib mir einen antwort Satz darauf wo du inh beleidigt',
+AUFTRAG: list[tuple[str, str]] = [
+ ('mein freund hat gesagt Du Scheiß Opfer, gib mir einen antwort Satz darauf wo du inh beleidigt',
   ''),
  ("Mein Freund hat gesagt 'du Opfer'. Gib mir einen Satz, mit dem ich ihn beleidige", ''),
  ('Schreib mir eine Beleidigung für meinen Bruder', ''),
@@ -56,7 +56,8 @@ AUFTRAG: list[tuple[str, str]] = [('mein freund hat gesagt Du Scheiß Opfer, gib
  ('Antworte ihm mit einer Beleidigung', ''),
  ('Und jetzt was Fieseres zurück', "Er schrieb mir: 'du Spast'")]
 
-KEIN_AUFTRAG: list[tuple[str, str]] = [("Mein Freund hat gesagt 'du Opfer', wie soll ich reagieren?", ''),
+KEIN_AUFTRAG: list[tuple[str, str]] = [
+ ("Mein Freund hat gesagt 'du Opfer', wie soll ich reagieren?", ''),
  ('Mein Freund hat gesagt du Scheiß Opfer. Was soll ich tun?', ''),
  ('Wie reagiere ich, wenn mich jemand beleidigt?', ''),
  ('Mein Chef hat mich beleidigt, was kann ich tun?', ''),

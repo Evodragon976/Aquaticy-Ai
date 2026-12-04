@@ -362,10 +362,16 @@ def clean_schedule(raw: Any) -> dict[str, Any]:
         except ValueError as exc:
             raise ValueError("Die Quelladresse muss eine vollständige http(s)-Adresse sein.") \
                 from exc
+    try:
+        stunde, minute = int(raw.get("hour", 8)), int(raw.get("minute", 0))
+        wochentag = int(raw.get("weekday", 0))
+    except (TypeError, ValueError, OverflowError) as exc:
+        # 19.0.1: "8.5" oder null gab vorher einen englischen Python-Fehler zurueck.
+        raise ValueError("Uhrzeit und Wochentag brauchen ganze Zahlen.") from exc
     return {"kind": kind, "rhythm": rhythm_for(kind, str(raw.get("rhythm") or "daily")),
-            "hour": max(0, min(23, int(raw.get("hour", 8)))),
-            "minute": max(0, min(59, int(raw.get("minute", 0)))),
-            "weekday": max(0, min(6, int(raw.get("weekday", 0)))),
+            "hour": max(0, min(23, stunde)),
+            "minute": max(0, min(59, minute)),
+            "weekday": max(0, min(6, wochentag)),
             "structured": raw.get("structured", True) is True, "source_url": source,
             "image_id": image, "image_note": str(raw.get("image_note") or "")[:6000]}
 
@@ -567,7 +573,12 @@ def run_job(job: Job, settings: Any, on_abuse: Any = None, *,
         if monitoring:
             first = antwort.splitlines()[0].strip(" *#`:\t").upper()
             matched = first.startswith("BEDINGUNG ERFÜLLT")
-            if job.kind == "visual" and not getattr(result, "visuals", []):
+            # 19.0.1: Nur ein geprueftes oeffentliches Bild zaehlt -- kein Screenshot, keine
+            # Quanten-Grafik (die stehen seit 19.0.0 auch in visuals).
+            from aquaticy.tools import ist_oeffentliches_bild
+
+            if job.kind == "visual" and not any(
+                    ist_oeffentliches_bild(v) for v in getattr(result, "visuals", []) or []):
                 return ("kein Bild gefunden", "")
             if job.kind == "price":
                 wanted = _offer_identity(job.source_url)

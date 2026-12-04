@@ -758,7 +758,7 @@ class Settings:
             adresse, schluessel = endpoint()
             if not adresse:
                 raise ValueError("Das auf den Server-Verbund verteilte Modell läuft gerade "
-                                 "nicht. Wähle bitte ein anderes Modell.")
+                                 "nicht. Wähle ein anderes Modell.")
             return {"api_base": adresse, "api_key": schluessel or NO_KEY}
         kwargs: dict[str, object] = {}
         gleich = provider_of(model) == provider_of(self.api_base_for or self.model) or (

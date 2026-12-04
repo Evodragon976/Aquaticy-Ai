@@ -213,10 +213,13 @@ class Runtime:
 
 def _runs(binary: str, *args: str, timeout: float = 8.0) -> subprocess.CompletedProcess[str]:
     """Ruft die Laufzeit auf -- ohne Shell, damit nichts interpretiert wird."""
+    # 19.0.1: UTF-8 mit Ersatzzeichen -- eine Binaerdatei, ein halb abgeschnittenes Zeichen
+    # oder ein Dateiname aus einem Windows-ZIP warf vorher einen UnicodeDecodeError.
     return subprocess.run(
         [binary, *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
     )
@@ -612,7 +615,7 @@ def ensure_addon_volume(runtime: Runtime, volume: str, image: str) -> None:
         SandboxUnavailable: Wenn das nicht geht.
     """
     if not ADDON_VOLUME_RE.fullmatch(volume):
-        raise SandboxUnavailable(f"Ungueltiger Name fuer einen Add-on-Datentraeger: {volume}")
+        raise SandboxUnavailable(f"Ungültiger Name für einen Add-on-Datenträger: {volume}")
     da = _runs(runtime.binary, "volume", "inspect", volume, timeout=20)
     if da.returncode != 0:
         made = _runs(
@@ -620,7 +623,7 @@ def ensure_addon_volume(runtime: Runtime, volume: str, image: str) -> None:
         )
         if made.returncode != 0:
             raise SandboxUnavailable(
-                "Datentraeger fuers Add-on liess sich nicht anlegen: " + made.stderr.strip()[:300]
+                "Datenträger fürs Add-on ließ sich nicht anlegen: " + made.stderr.strip()[:300]
             )
     prepared = _runs(
         runtime.binary,
@@ -639,7 +642,7 @@ def ensure_addon_volume(runtime: Runtime, volume: str, image: str) -> None:
         if short_name_problem(prepared.stderr):
             raise SandboxUnavailable(missing_image_text(runtime, image))
         raise SandboxUnavailable(
-            "Datentraeger fuers Add-on liess sich nicht vorbereiten: "
+            "Datenträger fürs Add-on ließ sich nicht vorbereiten: "
             + prepared.stderr.strip()[:300]
         )
 
@@ -742,9 +745,9 @@ class Sandbox:
             if runtime is None:
                 raise SandboxUnavailable(
                     "Auf diesem Rechner gibt es keine Abschottung, der ich fremden "
-                    "Code anvertrauen wuerde. Installiere Podman (ohne Wurzelrechte) "
-                    "oder Docker; am besten zusaetzlich gVisor. Auf dem Rechner "
-                    "selbst fuehre ich nichts aus."
+                    "Code anvertrauen würde. Installiere Podman (ohne Wurzelrechte) "
+                    "oder Docker; am besten zusätzlich gVisor. Auf dem Rechner "
+                    "selbst führe ich nichts aus."
                 )
             self.runtime = runtime
             self._check_nested_network()
@@ -784,9 +787,9 @@ class Sandbox:
             return
         if not Path("/dev/net/tun").exists():
             raise SandboxUnavailable(
-                "Im eingeschlossenen Start braucht der User mode das Geraet /dev/net/tun, "
+                "Im eingeschlossenen Start braucht der User mode das Gerät /dev/net/tun, "
                 "damit die virtual machine ins Internet kann. Freigeben in compose.sandbox.yaml "
-                "(Abschnitt 'devices', dort erklaert) und neu starten -- oder den User "
+                "(Abschnitt 'devices', dort erklärt) und neu starten -- oder den User "
                 "mode ausschalten."
             )
 
@@ -803,7 +806,7 @@ class Sandbox:
                      self._volume, timeout=20)
         if made.returncode != 0:
             raise SandboxUnavailable(
-                "Datentraeger liess sich nicht anlegen: " + made.stderr.strip()[:300]
+                "Datenträger ließ sich nicht anlegen: " + made.stderr.strip()[:300]
             )
 
         prepared = _runs(
@@ -821,7 +824,7 @@ class Sandbox:
         )
         if prepared.returncode != 0:
             raise SandboxUnavailable(
-                "Die virtual machine liess sich nicht vorbereiten: " + prepared.stderr.strip()[:300]
+                "Die virtual machine ließ sich nicht vorbereiten: " + prepared.stderr.strip()[:300]
             )
 
     def _run_flags(self) -> list[str]:
@@ -937,7 +940,7 @@ class Sandbox:
                 hilfe = " " + missing_image_text(runtime, self.image)
                 started.stderr = "Das Abbild ist nicht da."
             raise SandboxUnavailable(
-                "Die virtual machine liess sich nicht starten: "
+                "Die virtual machine ließ sich nicht starten: "
                 + started.stderr.strip()[:300] + hilfe
             )
 
@@ -961,7 +964,7 @@ class Sandbox:
         )
         if gesetzt.returncode != 0 or "gesperrt" not in gesetzt.stdout:
             raise SandboxUnavailable(
-                "Die Netzsperre fuers Heimnetz liess sich nicht einrichten -- ohne sie "
+                "Die Netzsperre fürs Heimnetz ließ sich nicht einrichten -- ohne sie "
                 "startet die virtual machine mit Internet nicht. " + gesetzt.stderr.strip()[:300]
             )
         regeln = _runs(
@@ -976,7 +979,7 @@ class Sandbox:
         ]
         if regeln.returncode != 0 or fehlt:
             raise SandboxUnavailable(
-                "Die Netzsperre fuers Heimnetz ist unvollstaendig (es fehlt: "
+                "Die Netzsperre fürs Heimnetz ist unvollständig (es fehlt: "
                 + (", ".join(fehlt) or "die Regelliste")
                 + ") -- ohne sie startet die virtual machine mit Internet nicht."
             )
@@ -1018,7 +1021,7 @@ class Sandbox:
         """
         if not self.user_mode:
             raise SandboxUnavailable(
-                "Die virtual machine laeuft nicht im User mode -- den schaltet der Nutzer in "
+                "Die virtual machine läuft nicht im User mode -- den schaltet der Nutzer in "
                 "den Einstellungen unter 'virtual machine' ein."
             )
         if start:
@@ -1026,7 +1029,7 @@ class Sandbox:
         elif self._name and self._running():
             name = self._name
         else:
-            raise SandboxUnavailable("Die virtual machine laeuft gerade nicht.")
+            raise SandboxUnavailable("Die virtual machine läuft gerade nicht.")
         runtime = self.runtime
         assert runtime is not None
         done = subprocess.run(
@@ -1082,7 +1085,7 @@ class Sandbox:
             grund = (done.stderr or b"").decode("utf-8", "replace").strip()[:300]
             raise SandboxUnavailable("Kein Bildschirmfoto bekommen. " + grund)
         if len(bild) > MAX_SHOT_BYTES:
-            raise SandboxUnavailable("Das Bildschirmfoto ist unplausibel gross.")
+            raise SandboxUnavailable("Das Bildschirmfoto ist unplausibel groß.")
         return bild
 
     def _running(self) -> bool:
@@ -1494,6 +1497,8 @@ def sweep(runtime: Runtime | None = None) -> int:
 
 _shared: dict[str, Sandbox] = {}
 _review_boxes: weakref.WeakSet[Sandbox] = weakref.WeakSet()
+#: 19.0.1: eigene Boxen nur fuer SSH ins Heimnetz (je Kontoprofil).
+_ssh_boxes: dict[str, Sandbox] = {}
 _shared_lock = threading.Lock()
 _shared_registered = False
 
@@ -1546,6 +1551,42 @@ def shared(settings: Any = None, on_event: Any = _KEEP) -> Sandbox:
         return box
 
 
+def ssh_box(settings: Any = None, on_event: Any = _KEEP) -> Sandbox:
+    """19.0.1: Eine eigene virtual machine nur fuer SSH ins Heimnetz.
+
+    Der private Schluessel liegt in /work/.ssh dieser Box. vm_run, vm_read und vm_write
+    erreichen nur die gemeinsame Box. Vorher lag der Schluessel dort: Code aus vm_run kam ohne
+    das Ja vor jedem SSH-Befehl an die freigegebenen Geraete -- oder schickte den Schluessel
+    ins Internet.
+    """
+    global _shared_registered
+    data_dir = getattr(settings, "data_dir", None)
+    key = str(Path(data_dir).resolve()) if data_dir else "__default__"
+    with _shared_lock:
+        if not _shared_registered:
+            atexit.register(_stop_shared)
+            _shared_registered = True
+        box = _ssh_boxes.get(key)
+        if box is None:
+            box = Sandbox(
+                image=getattr(settings, "vm_desktop_image", "") or DESKTOP_IMAGE,
+                user_mode=False,
+                internet=True,
+                lan=True,
+                headless=True,
+                idle_minutes=int(
+                    getattr(settings, "vm_idle_minutes", IDLE_MINUTES) or IDLE_MINUTES
+                ),
+                memory_mb=int(getattr(settings, "vm_memory_mb", MEMORY_MB) or MEMORY_MB),
+                disk_gb=int(getattr(settings, "vm_disk_gb", DISK_GB) or DISK_GB),
+                cpus=int(getattr(settings, "vm_cpus", CPUS) or CPUS),
+            )
+            _ssh_boxes[key] = box
+        if on_event is not _KEEP:
+            box.on_event = on_event
+        return box
+
+
 def _addon_mounts(settings: Any) -> dict[str, str]:
     """Die Datentraeger der eingeschalteten Add-ons dieses Kontos."""
     if settings is None:
@@ -1592,7 +1633,7 @@ def review_box(settings: Any, on_event: Any = None) -> Sandbox:
 def _stop_shared() -> None:
     """Beim Beenden des Programms: alle Werkstaetten gehen mit."""
     with _shared_lock:
-        boxes = [*list(_shared.values()), *list(_review_boxes)]
+        boxes = [*list(_shared.values()), *list(_review_boxes), *list(_ssh_boxes.values())]
     for box in boxes:
         box.stop("Programm beendet")
 
@@ -1603,8 +1644,11 @@ def forget_shared(settings: Any = None) -> None:
     key = str(Path(data_dir).resolve()) if data_dir else ""
     with _shared_lock:
         boxes = [_shared.pop(key)] if key and key in _shared else []
+        if key and key in _ssh_boxes:
+            boxes.append(_ssh_boxes.pop(key))
         if not key:
-            boxes = list(_shared.values())
+            boxes = [*list(_shared.values()), *list(_ssh_boxes.values())]
             _shared.clear()
+            _ssh_boxes.clear()
         for box in boxes:
             box.stop("neu aufgebaut")

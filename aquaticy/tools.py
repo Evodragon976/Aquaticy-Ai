@@ -864,7 +864,8 @@ CALENDAR_ADD_SCHEMA: dict[str, Any] = {
                 "start": {"type": "string", "description": "Anfang, ISO-8601."},
                 "end": {
                     "type": "string",
-                    "description": "Ende, ISO-8601. Leer = eine Stunde.",
+                    "description": ("Ende, ISO-8601. Leer = eine Stunde. Bei ganzen Tagen "
+                                    "der letzte Tag (einschliesslich)."),
                 },
                 "description": {"type": "string", "description": "Notiz zum Termin."},
                 "location": {"type": "string", "description": "Ort."},
@@ -891,7 +892,8 @@ CALENDAR_EDIT_SCHEMA: dict[str, Any] = {
                 "event_id": {"type": "string", "description": "Kennung aus calendar_events."},
                 "summary": {"type": "string"},
                 "start": {"type": "string", "description": "Neuer Anfang, ISO-8601."},
-                "end": {"type": "string", "description": "Neues Ende, ISO-8601."},
+                "end": {"type": "string", "description": "Neues Ende, ISO-8601. Bei ganzen "
+                        "Tagen der letzte Tag (einschliesslich)."},
                 "description": {"type": "string"},
                 "location": {"type": "string"},
                 "whole_day": {"type": "boolean"},
@@ -1898,8 +1900,20 @@ def page_cache_seconds(page: PageResult) -> int | None:
 MAX_QUERY_CHARS = 400
 
 
+def ist_oeffentliches_bild(visual: Any) -> bool:
+    """19.0.1: Ein geprueftes oeffentliches Bild (Webcam, Satellit) -- keine eigene Grafik.
+
+    Screenshots, Quanten-Grafiken und Bilder aus der virtual machine stehen auch in
+    ``stats.visuals``, zaehlen aber nicht als gefundene Bildquelle.
+    """
+    return isinstance(visual, dict) and visual.get("kind", "public_visual") == "public_visual"
+
+
 class Toolbox:
     """Fuehrt die Tool-Calls des Agenten aus."""
+
+    #: 19.0.1: die Antwortsprache ("de"/"en") -- der Agent setzt sie (set_answer_language).
+    answer_language = ""
 
     def __init__(
         self,
@@ -1976,6 +1990,8 @@ class Toolbox:
         self._storage_client: Any = None
 
         self._sandbox_box: Any = None
+        #: 19.0.1: eigene Box fuer lan_ssh (der Schluessel liegt nicht in der von vm_run).
+        self._ssh_box: Any = None
 
         self.on_settings_changed: Any = None
 
@@ -2792,6 +2808,16 @@ class Toolbox:
             self._sandbox_box.on_event = self._emit_pair
         return self._sandbox_box
 
+    def _ssh_sandbox(self) -> Any:
+        """19.0.1: Die Box fuer SSH ins Heimnetz -- getrennt von der fuer vm_run."""
+        from aquaticy import sandbox as werkstatt
+
+        if self._ssh_box is None:
+            self._ssh_box = werkstatt.ssh_box(self.settings, on_event=self._emit_pair)
+        else:
+            self._ssh_box.on_event = self._emit_pair
+        return self._ssh_box
+
     def _emit_pair(self, event: str, payload: dict[str, Any]) -> None:
         """Die virtual machine meldet als (Name, Nutzlast) -- der Rest als Schlagworte."""
         if self.on_event:
@@ -2849,7 +2875,7 @@ class Toolbox:
             return {"error": "SSH braucht eine eingeschaltete VM und beide Heimnetz-Freigaben."}
         try:
             data = vm_ssh.prepare(**arguments)
-            box = self._sandbox()
+            box = self._ssh_sandbox()
             if not box.lan or not box.netz_offen:
                 return {"error": "Diese VM hat keine Heimnetz-Freigabe."}
             name = box.ensure()
@@ -4005,16 +4031,19 @@ class Toolbox:
         from aquaticy.media import save_snapshot
         from aquaticy.models import domain_of
 
-        self._emit("fetch", url=url)
+        # 19.0.1: eigenes Ereignis -- vorher zaehlte die Seite "[Lese] 1 Seite" mit.
+        self._emit("screenshot", url=url)
         bild, fehler = self._fetcher.screenshot(url, full_page=full_page)
         if bild is None:
-            return {"error": fehler or "Die Seite ließ sich nicht aufnehmen.", "url": url}
+            fehler = fehler or "Die Seite ließ sich nicht aufnehmen."
+            self._emit("skip", url=url, reason=fehler)
+            return {"error": fehler, "url": url}
         try:
             media_id = save_snapshot(self.settings.data_dir, bild.content, bild.content_type)
         except (OSError, ValueError) as exc:
             return {"error": str(exc), "url": bild.url}
         domain = domain_of(bild.url)
-        self.stats.fetched.append(bild.url)
+        # 19.0.1: nicht in stats.fetched -- das Modell hat die Seite nicht gelesen.
         self.stats.visuals.append({
             "kind": "screenshot", "url": bild.url, "source_url": bild.url,
             "media_id": media_id, "mime_type": bild.content_type,
@@ -4073,7 +4102,9 @@ class Toolbox:
         """
         from aquaticy import quanten
 
-        lang = str(getattr(self.settings, "lang", "de") or "de")
+        # 19.0.1: die Antwortsprache, nicht die Suchsprache (settings.lang).
+        lang = "en" if str(self.answer_language or getattr(self.settings, "lang", "de")
+                           or "de").lower().startswith("en") else "de"
         try:
             if name == "quantum_circuit":
                 schaltkreis = quanten.run_circuit(arguments.get("qubits"),

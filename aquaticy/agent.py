@@ -32,7 +32,7 @@ from aquaticy.guardrails import (
     refusal_text,
     rules_prompt,
 )
-from aquaticy.injection import wrap_block
+from aquaticy.injection import user_words, wrap_block
 from aquaticy.jsonutil import loads as bounded_json
 from aquaticy.jsonutil import ohne_surrogate
 from aquaticy.jsonutil import raw_decode as bounded_decode
@@ -68,6 +68,7 @@ from aquaticy.tools import (
     EventHook,
     Toolbox,
     addon_schemas_for,
+    ist_oeffentliches_bild,
     vm_schemas_for,
 )
 
@@ -2246,6 +2247,8 @@ class Agent:
         self.clarified: list[tuple[str, str]] = []
         # Ein neuer Chat beginnt ohne "vorher ging es um Mails" (13.0.1 Luna).
         self._eigene_davor: tuple[str, ...] = ()
+        # 19.0.1: ... und ohne Quanten-Werkzeuge aus dem vorigen Chat.
+        self._quanten_an = False
         if new_chat:
             self.session_id = new_session_id()
 
@@ -2274,7 +2277,10 @@ class Agent:
         from aquaticy.ownservices import own_sources
 
         letzte = next((q for q, _ in reversed(turns) if q), "")
-        self._eigene_davor = own_sources(letzte)
+        self._eigene_davor = own_sources(user_words([own_words(letzte)]).strip())
+        from aquaticy.quanten import wanted as _quanten_gewuenscht
+
+        self._quanten_an = any(_quanten_gewuenscht(own_words(q)) for q, _ in turns if q)
 
     def remember_clarified(self, pairs: Any) -> None:
         """Nimmt geklaerte Angaben auf: (Rueckfrage, Antwort des Nutzers) (11.4.0 Luna).
@@ -2836,6 +2842,8 @@ class Agent:
     def set_answer_language(self, language: str) -> None:
         """Sprache der Antworten (9.5.25): "de" oder "en" -- aus dem Design-Fenster."""
         sprache = "en" if str(language or "").lower() == "en" else "de"
+        # 19.0.1: Auch Grafiken und Titel der Werkzeuge folgen der Antwortsprache.
+        self.toolbox.answer_language = sprache
         if sprache != getattr(self, "answer_language", "de"):
             self.answer_language = sprache
             self._refresh_system()
@@ -2937,12 +2945,17 @@ class Agent:
         auftrag = quanten.standard_auftrag(own_words(question))
         if auftrag is None:
             return None
+        # 19.0.1: Dieselben Schranken wie fuer das Modell -- Freigaben im Messenger, Regeln
+        # eines Coworkers. Sperrt eine davon, antwortet Aquaticy Standard wie sonst.
+        pruefung = getattr(self.toolbox, "gate", None)
+        if pruefung is not None and pruefung(auftrag[0], dict(auftrag[1])) is not None:
+            return None
         self._system_dirty = True
         self.max_run = False
         self._stop = threading.Event()
         self.toolbox.stats.reset()
         self._emit("triage", decision="chat", source="standardantwort")
-        ergebnis = self.toolbox.quantum(*auftrag)
+        ergebnis = self.toolbox.call(auftrag[0], dict(auftrag[1]))
         antwort = quanten.standard_text(auftrag[0], ergebnis,
                                         getattr(self, "answer_language", "de"))
         self.messages.append({"role": "user", "content": question})
@@ -3803,9 +3816,12 @@ class Agent:
 
         # Folgefragen zur eigenen Post (13.0.1 Luna): "schick mir den ganzen Text der zweiten".
         davor = tuple(getattr(self, "_eigene_davor", ()) or ())
+        # 19.0.1: nur die eigenen Worte -- ein Anhang ("hast du meine Mail bekommen?") machte
+        # sonst eine Postfach-Frage daraus, und ein langer Anhang (ueber 300 Zeichen) liess
+        # "Welche Termine habe ich morgen?" als normale Frage ins Web.
         self._eigene: tuple[str, ...] = (
             () if self._plugin_turn or self.secure_pro or self._github_review_target
-            else followup_sources(question, davor))
+            else followup_sources(user_words([own_words(question)]).strip(), davor))
         self._eigene_davor = self._eigene
         self._ausweich_model = ""
         learning = getattr(self, "learning", None)
@@ -3817,8 +3833,6 @@ class Agent:
         question, gewuenscht_max = strip_max(question)
         self._memory_question = question
         # Nur die eigenen Worte: keine Anhaenge, keine fremden Bloecke, kein Ortsfilter.
-        from aquaticy.injection import user_words
-
         self._memory_words = user_words([own_words(question)]).strip()
         # 19.0.0: Quanten-Werkzeuge nur, wenn es (in diesem Chat) um Quanten geht.
         from aquaticy.quanten import wanted as _quanten_gewuenscht
@@ -3828,8 +3842,6 @@ class Agent:
         self._memory_learn(self._memory_words, mode or self.mode)
 
         with contextlib.suppress(Exception):
-            from aquaticy.injection import user_words
-
             self.toolbox.user_said = user_words(
                 [str(m.get("content") or "") for m in self.messages
                  if m.get("role") == "user" and isinstance(m.get("content"), str)]
@@ -4787,7 +4799,7 @@ class Agent:
             self.visual_sources
             and self.online
             and clean_mode(self.mode) != "code"
-            and not self.toolbox.stats.visuals
+            and not any(ist_oeffentliches_bild(v) for v in self.toolbox.stats.visuals)
             and not self.toolbox.stats.questions
         )
 

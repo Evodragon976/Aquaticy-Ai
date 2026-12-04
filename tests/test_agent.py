@@ -163,7 +163,8 @@ def test_done_event_contains_product_cards_and_public_images(
 ) -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     product = Product(
-        name="Laptop 14", url="https://shop.example/laptop", image_url="https://img.example/laptop.jpg",
+        name="Laptop 14", url="https://shop.example/laptop",
+        image_url="https://img.example/laptop.jpg",
         price="999", currency="EUR", specs={"RAM": "16 GB"}, source_domain="shop.example",
     )
     visual = {
@@ -2721,7 +2722,7 @@ def test_a_missing_runtime_is_an_answer_not_a_crash(
     monkeypatch.setattr("aquaticy.sandbox.find_runtime", lambda: None)
     antwort = toolbox.vm_run("echo hallo")
     assert "error" in antwort
-    assert "fuehre ich nichts aus" in antwort["error"]
+    assert "führe ich nichts aus" in antwort["error"]
 
 
 def test_blender_run_writes_the_script_before_running_it(toolbox: Toolbox) -> None:
@@ -2775,7 +2776,7 @@ def test_blender_run_without_a_runtime_is_an_answer_not_a_crash(
     monkeypatch.setattr("aquaticy.sandbox.find_runtime", lambda: None)
     antwort = toolbox.blender_run("bpy.ops.mesh.primitive_cube_add()")
     assert "error" in antwort
-    assert "fuehre ich nichts aus" in antwort["error"]
+    assert "führe ich nichts aus" in antwort["error"]
 
 
 

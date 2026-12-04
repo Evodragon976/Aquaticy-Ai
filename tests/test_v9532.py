@@ -381,7 +381,8 @@ def test_the_security_page_shows_only_my_own_data(server: tuple[int, Path]) -> N
     assert sicht["last_address"] in ("127.0.0.1", "")
 
 
-def test_deleting_the_account_needs_password_and_word(server: tuple[int, Path]) -> None:  # noqa: F811
+def test_deleting_the_account_needs_password_and_word(
+        server: tuple[int, Path]) -> None:  # noqa: F811
     port, _ = server
     keks = _registrieren(port, "loesch1")
     status, antwort = _post(port, "/api/account/delete",

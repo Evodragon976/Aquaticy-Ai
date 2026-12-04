@@ -143,7 +143,9 @@ def test_the_server_refuses_a_cloud_model(tmp_path: Path, ollama: Ollama,
     assert ollama.erstellt == []
 
 
-def test_the_api_answers(client) -> None:  # noqa: F811
+def test_the_api_answers(client, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    # 19.0.1: Quantisieren darf nur der Besitzer (test_v1901_netz_web prueft die Sperre).
+    monkeypatch.setattr(web, "host_feature_owner", lambda sitzung: True)
     status, body = client("GET", "/api/quantize")
     assert status == 200 and json.loads(body)["lokal"] is False
     status, body = client("POST", "/api/quantize", {"action": "start", "stufe": "q8_0"})

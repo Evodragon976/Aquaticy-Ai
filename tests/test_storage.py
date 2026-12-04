@@ -198,7 +198,7 @@ def test_a_change_by_zero_is_refused() -> None:
 
 def test_an_edit_without_any_field_is_refused() -> None:
     client = Storage("192.168.1.5", access="write", client=_client(_ok({})))
-    with pytest.raises(StorageError, match="nichts zum Aendern"):
+    with pytest.raises(StorageError, match="nichts zum Ändern"):
         client.update_item(5)
 
 

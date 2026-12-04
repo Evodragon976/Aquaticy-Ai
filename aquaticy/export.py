@@ -165,7 +165,9 @@ def download_images(turns: list[Turn], directory: Path, timeout: float = 15.0) -
                         target.unlink(missing_ok=True)
                         raise
                     mapping[url] = target.name
-                except httpx.HTTPError:
+                except (httpx.HTTPError, httpx.InvalidURL, OSError):
+                    # 19.0.1: Eine kaputte Bildadresse ("https://[::1") oder eine volle Platte
+                    # liess vorher den ganzen Export abstuerzen -- jetzt fehlt nur dieses Bild.
                     continue
     return mapping
 
@@ -184,6 +186,29 @@ def _md_url(target: str) -> str:
     return quote(target, safe="/:?#[]@!$&'*+,;=%~._-")
 
 
+_SKRIPT_SCHEMA = (r"<?\s*(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t"
+                  r"|d\s*a\s*t\s*a|f\s*i\s*l\s*e)\s*:")
+_LINK_ZIEL = re.compile(r"\]\(\s*" + _SKRIPT_SCHEMA, re.I)
+_VERWEIS_ZIEL = re.compile(r"^(\s{0,3}\[[^\]\n]+\]:\s*)" + _SKRIPT_SCHEMA, re.I | re.M)
+_CODE_TEIL = re.compile(r"(```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`)", re.S)
+
+
+def _md_block(text: object) -> str:
+    """19.0.1: Frage und Antwort fuer die Markdown-Datei -- Markdown bleibt, HTML nicht.
+
+    Die Antwort stammt vom Modell, das fremde Seiten liest. Vorher stand sie roh in der
+    Datei: ``<img src=x onerror=...>`` oder ``[Klick](javascript:...)`` liefen in einem
+    Markdown-Betrachter, der HTML zeigt. Jetzt beginnt ausserhalb von Code kein HTML-Tag
+    mehr, und Links mit Skript-Schema zeigen ins Leere.
+    """
+    teile = _CODE_TEIL.split(str(text or ""))
+    for nummer in range(0, len(teile), 2):  # gerade Teile: ausserhalb von Code
+        stueck = _LINK_ZIEL.sub("](#", teile[nummer])
+        stueck = _VERWEIS_ZIEL.sub(r"\1#", stueck)
+        teile[nummer] = re.sub(r"<(?=[A-Za-z/!?])", r"\\<", stueck)
+    return "".join(teile)
+
+
 def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> str:
     """Markdown mit Bild-Links."""
     image_map = image_map or {}
@@ -192,9 +217,9 @@ def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> s
     lines.append("")
 
     for turn in turns:
-        lines.append(f"## {turn.question}")
+        lines.append(f"## {_md_block(' '.join(str(turn.question or '').split()))}")
         lines.append("")
-        lines.append(turn.answer.strip())
+        lines.append(_md_block(turn.answer.strip()))
         lines.append("")
 
         for product in turn.products:
@@ -208,7 +233,7 @@ def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> s
             if product.rating is not None:
                 lines.append(f"- **Bewertung:** {product.rating}")
             if product.availability:
-                lines.append(f"- **Verfuegbarkeit:** {_md_text(product.availability)}")
+                lines.append(f"- **Verfügbarkeit:** {_md_text(product.availability)}")
             for key, value in product.specs.items():
                 lines.append(f"- **{_md_text(key)}:** {_md_text(value)}")
             label = product.source_domain or safe_link(product.url) or 'Quelle'
@@ -227,9 +252,9 @@ def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> s
                 lines.append(f"- [{_md_text(title)}]({target})")
             lines.append("")
         if turn.skipped:
-            lines.append("**Uebersprungen:**")
+            lines.append("**Übersprungen:**")
             for url, reason in turn.skipped.items():
-                lines.append(f"- {url} — {reason}")
+                lines.append(f"- {_md_text(url)} — {_md_text(reason)}")
             lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
@@ -363,7 +388,7 @@ def to_html(turns: list[Turn], image_map: dict[str, str] | None = None) -> str:
             items = "".join(
                 f"<li>{_e(url)} — {_e(reason)}</li>" for url, reason in turn.skipped.items()
             )
-            parts.append(f'<p class="skip">Uebersprungen:</p><ul class="skip">{items}</ul>')
+            parts.append(f'<p class="skip">Übersprungen:</p><ul class="skip">{items}</ul>')
         parts.append("</section>")
 
     parts.append("</body></html>")
@@ -441,7 +466,7 @@ def export(
     """
     fmt = (fmt or "").lower().lstrip(".")
     if fmt not in FORMATS:
-        raise ValueError(f"Unbekanntes Format '{fmt}'. Moeglich: {', '.join(FORMATS)}")
+        raise ValueError(f"Unbekanntes Format '{fmt}'. Möglich: {', '.join(FORMATS)}")
     if not turns:
         raise ValueError("Es gibt noch nichts zu exportieren.")
 

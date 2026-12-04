@@ -3,6 +3,84 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.1:** Nur Fehler und Sicherheitslücken behoben. Wir haben mit /code-review und
+/security-review gesucht, bis 100 echte Funde beisammen waren. Jeder Fund ist nachgestellt
+und hat einen Test, der auf 19.0.0 scheitert. Kandidaten, die sich nicht nachstellen ließen
+oder Absicht sind, zählen nicht.
+
+- **Sicherheit:**
+  - SSH ins Heimnetz hat eine eigene virtual machine. Vorher lag der SSH-Schlüssel in der
+    virtual machine von `vm_run`: Code dort kam ohne das Ja vor jedem Befehl an deine Geräte.
+  - „Welche Termine habe ich morgen?“ mit einem langen Anhang galt als normale Frage und
+    durfte ins Web. Jetzt zählen für Postfach, Kalender und Haus nur deine eigenen Worte.
+  - Screenshots folgten Weiterleitungen ungeprüft: Eine erlaubte Seite konnte auf eine
+    gesperrte Seite oder eine mit robots.txt-Verbot weiterleiten. Jetzt gilt jeder Schritt,
+    auch eine Weiterleitung im Browser. Dasselbe gilt jetzt für Bilder von Webseiten.
+  - Screenshots liefen ohne Rechtsprüfung und standen Coworkern offen. Jetzt nicht mehr.
+  - Aquaticy Standard rechnete Quantenaufgaben an den Freigaben vorbei (Messenger, Coworker).
+  - Die Sperre nach falschen Passwörtern ließ sich mit anderen Schreibweisen umgehen
+    („ADMIN“, „ａｄｍｉｎ“, die E-Mail statt des Namens). Jetzt zählt sie je Konto.
+  - Modelle verkleinern (Quantisieren) durfte jedes Konto. Jetzt nur der Besitzer.
+  - Der Tunnel-Eingang ließ eine Verbindung durch, wenn ihr Absender nicht feststellbar war.
+  - Eine kaputte X-Forwarded-For-Zeile ließ die Adresse aus X-Real-IP gelten. Die kann der
+    Absender selbst setzen.
+  - Text vom Modell oder von Geräten im Heimnetz konnte im Terminal als Rich-Markup wirken
+    (falsche Links, Abbruch). Betroffen: Rückfragen, Slash-Befehle, Home Assistant.
+  - Der Markdown-Export übernahm Frage, Antwort und übersprungene Adressen roh. HTML und
+    `javascript:`-Links wirkten dann in manchen Markdown-Programmen.
+  - Die Vorprüfung für /security-review übersah SQL-Injection in f-Strings mit drei
+    Anführungszeichen.
+  - Der Verbund löschte beim Aufräumen auch fremde Trigger, deren Name zufällig passte.
+- **Quanten und Bilder (aus 19.0.0):** „Atomkraftwerk“, „Atomausstieg“ oder „Energie“ lösten
+  eine Quantenrechnung aus. Die Quanten-Werkzeuge blieben nach einem neuen Chat an. Grafiken
+  folgten der Suchsprache statt der Antwortsprache. Ein Screenshot zählte als gelesene Seite,
+  ein zweiter Screenshot derselben Seite fehlte. Kaputte Bilder brachen mit einem Fehler von
+  Pillow ab, Fotos verloren ihre Drehung. Ein fehlgeschlagener Screenshot riet immer, Playwright
+  zu installieren.
+- **Aquaticy Standard:** Wurzel aus −4, ln(0) und tan(90°) hießen „durch null“. sin(0,0001)
+  bekam keine Antwort. „Einheit“ galt als Feiertag. „Tage bis Neujahr 2028“ zählte bis 2029.
+  Buß- und Bettag lag in manchen Jahren eine Woche zu früh. Dänische und norwegische Kronen
+  wurden schwedische. Große Ergebnisse bekamen erfundene Ziffern. 15 % Trinkgeld auf 15 Euro
+  verlor den Betrag. „100 plus 0 %“ hieß „minus“. „123“ galt als Verbindungstest.
+- **Gedächtnis und Standard-Ort:** „Ich wohne in Berlin mit meiner Familie“ wurde zum Wohnort
+  „Berlin mit meiner Familie“. „Ich heiße Ihre Entscheidung gut“ wurde zum Namen. „im Code“
+  oder „in Blau“ galten als Ort, Mexico City nicht. Ab zwölf Orten lernte Aquaticy keinen neuen
+  mehr.
+- **Coworker:** Mit User mode war jeder Schritt in der virtual machine gesperrt („Netzrechte
+  geändert“). Ein Zeitplan aus einer alten Migration ließ sich nicht speichern. Ein Fehler beim
+  Chat-Eintrag ließ einen erledigten Auftrag immer wieder laufen. „Jetzt arbeiten“ sagte „legt
+  gleich los“, auch wenn der Coworker an einer Grenze ruhte. Bei jedem Öffnen konnte die ganze
+  Datenbank neu geschrieben werden (VACUUM).
+- **Messenger:** „+49 (0) 170 …“ in der Liste passte nie. Coworker-Nachrichten lagen über der
+  Grenze, und eine lange Adresse ohne Leerzeichen ließ fast den ganzen Text verschwinden.
+- **GitHub:** Bestimmte Dateien eines großen Pull Requests wurden nur auf Seite 1 gesucht.
+  Verdeckte Schlüssel verschoben Zeilennummern. Eine sehr lange Zeile ließ das Lesen auf der
+  Stelle treten. Der Rückfall bei „nicht gefunden“ schickte Anfragen ohne Takt. Der Hinweis zum
+  Token und zu /github sagten noch „nur lesend“.
+- **Weitere Fehler:** Ganztägige Termine endeten einen Tag zu früh. Zwei Klicks starteten zwei
+  Installationen desselben Add-ons. „haus.local:“ wurde zu „http://haus.local::8123“. Ein
+  abgestürzter llama-server startete alle 3 Sekunden neu, ohne Meldung. Ein stummer Proxy
+  verhinderte den Rückfall auf die nächste Adresse. Der Export brach an einer kaputten
+  Bildadresse ab. „0“ oder „-1“ wählte bei der Einrichtung ein anderes Modell. „yes“ zählte beim
+  Koppeln als falscher Code. Der englische Knopf „Prüfen“ hieß „Checking“.
+- **Secure Pro:** Eine langsame ClamAV-Prüfung warf den ganzen Durchgang weg, auch alle
+  Netzbefunde. Normales Surfen galt als Wurm. Eine IP-Adresse am Satzende („… bei
+  192.168.1.20.“) wurde nicht erkannt.
+- **virtual machine:** Eine Binärdatei oder ein Dateiname aus einem Windows-ZIP brachen das
+  Lesen ab.
+- **Einfache Sprache:** Rund 40 Hinweise ohne „bitte“. Sichtbare Texte mit echten Umlauten, auch
+  in den Fehlermeldungen der virtual machine und den Aufträgen der Agenten („Das Örtliche“).
+- **Verworfen (nicht gezählt):** Sprachnachrichten waren schon begrenzt. Dass Coworker mit
+  „Auf Befehl ohne Rückfrage“ ohne Rückfrage Termine eintragen, ist Absicht. Dass ausführbare
+  Dateien beim GitHub-Commit ihr Recht verlieren, ließ sich nicht nachstellen.
+- **Noch offen (gemeldet, nicht in 19.0.1):** Die Abwehr „IP sperren“ schützt Router und
+  diesen Rechner nur, wenn ein Router gespeichert ist. Sie fragt aber immer vorher. Der
+  iptables-Rückfall setzt eine Sperre doppelt und nur für IPv4. Die virtual machine für
+  Installationen stoppt nach 20 Minuten auch mitten in einem langen Download. „im Lager
+  Buchenwald“, „Mach mir eine Liste der besten Fernseher“ und „Gibt es Termine am Samstag beim
+  Bürgeramt?“ landen bei den eigenen Diensten statt im Web. Diese Fälle brauchen größere
+  Änderungen an viel getesteten Mustern.
+
 **Neu in 19.0.0:** Aquaticy ist quantensicher verschlüsselt, rechnet selbst Quantenaufgaben
 mit Qiskit und zeigt mehr Bilder im Chat: Screenshots von Webseiten und Bilder aus der virtual
 machine.

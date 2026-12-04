@@ -637,6 +637,7 @@ class Watcher:
             return []
         folder = config.get("folder", "")
         target = Path(folder) if folder else None
+        result: subprocess.CompletedProcess[str] | None = None
         if target and (not target.is_dir() or target.resolve() != target):
             befund("Der freigegebene Dateiordner wurde verschoben oder ersetzt. "
                    "Die Dateiprüfung ist nicht erfolgt. Gib den Ordner erneut frei.",
@@ -645,12 +646,20 @@ class Watcher:
             befund("ClamAV fehlt. Die freigegebene Dateiprüfung ist nicht erfolgt. "
                    "Installiere ClamAV erneut.", "error", WICHTIG)
         elif target:
-            result = subprocess.run(
-                ["clamscan", "--recursive", "--infected", "--no-summary",
-                 "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
-                 "--max-filesize=20M", "--max-scansize=100M", "--max-files=10000",
-                 str(target)], capture_output=True, text=True,
-                timeout=120, check=False)
+            try:
+                result = subprocess.run(
+                    ["clamscan", "--recursive", "--infected", "--no-summary",
+                     "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
+                     "--max-filesize=20M", "--max-scansize=100M", "--max-files=10000",
+                     str(target)], capture_output=True, text=True,
+                    timeout=120, check=False)
+            except (subprocess.TimeoutExpired, OSError):
+                # 19.0.1: Vorher warf das den ganzen Durchgang weg -- auch alle Netzbefunde,
+                # und neue Geraete oder Ports fielen nie auf, solange der Ordner gross war.
+                result = None
+                befund("Die ClamAV-Prüfung dauerte zu lange oder brach ab. Es liegt kein "
+                       "sauberes Ergebnis vor.", "error", WICHTIG)
+        if result is not None:
             with _CONFIG_LOCK:
                 if self.stop_event.is_set() or config_token(read(self.directory)) != token:
                     return []

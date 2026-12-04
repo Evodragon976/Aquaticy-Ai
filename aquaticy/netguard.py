@@ -290,13 +290,18 @@ def upstream_proxy() -> tuple[str, int, str] | None:
     if teile.scheme != "http" or not teile.hostname:
         raise ProxySetupError(
             "AQUATICY_PROXY wird nicht unterstützt (nur http://host:port) -- kein Abruf.")
+    try:
+        proxy_port = teile.port
+    except ValueError as exc:
+        # 19.0.1: ":99999" oder ":abc" -- vorher ein roher ValueError bei jedem Abruf.
+        raise ProxySetupError("AQUATICY_PROXY hat einen ungültigen Port -- kein Abruf.") from exc
     anmeldung = ""
     if teile.username:
         import base64
 
         roh = f"{unquote(teile.username)}:{unquote(teile.password or '')}".encode()
         anmeldung = base64.b64encode(roh).decode("ascii")
-    return teile.hostname, teile.port or 3128, anmeldung
+    return teile.hostname, proxy_port or 3128, anmeldung
 
 
 def _connect_request(adresse: str, port: int, anmeldung: str) -> bytes:
@@ -386,6 +391,14 @@ class _GuardedBackend(httpcore.SyncBackend):
                 if not stueck:
                     break
                 kopf += stueck
+        except (httpcore.ReadTimeout, httpcore.WriteTimeout) as exc:
+            # 19.0.1: als Verbindungsfehler -- dann probiert connect_tcp die naechste Adresse
+            # (vorher brach ein stummer Proxy den ganzen Abruf ab).
+            stream.close()
+            raise httpcore.ConnectTimeout(str(exc) or "Proxy antwortet nicht.") from exc
+        except (httpcore.ReadError, httpcore.WriteError) as exc:
+            stream.close()
+            raise httpcore.ConnectError(str(exc) or "Proxy-Verbindung abgebrochen.") from exc
         except Exception:
             stream.close()
             raise

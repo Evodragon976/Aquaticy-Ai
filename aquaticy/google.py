@@ -442,7 +442,7 @@ class Google:
                     if current.refresh_token == previous.refresh_token and not current.stale:
                         return current.access_token
                     raise NotConnected(
-                        "Die Verbindung zu Google hat sich geändert. Versuch es bitte noch einmal.")
+                        "Die Verbindung zu Google hat sich geändert. Versuch es noch einmal.")
         return tokens.access_token
 
     def _get(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -741,12 +741,14 @@ def _times(start: str, end: str, whole_day: bool) -> tuple[dict[str, str], dict[
     first = _start_time(start, whole_day)
     try:
         if "date" in first:
+            # 19.0.1: Bei ganzen Tagen ist das Ende der letzte Tag (einschliesslich). Google
+            # will den Tag danach -- vorher endete "Urlaub bis 24.12." am 23.12., und ein
+            # Termin mit gleichem Anfang und Ende wurde abgelehnt.
             begin = datetime.fromisoformat(first["date"])
-            finish = datetime.fromisoformat(str(end).strip()[:10]) if end else \
-                begin + timedelta(days=1)
-            if finish <= begin:
+            letzter = datetime.fromisoformat(str(end).strip()[:10]) if end else begin
+            if letzter < begin:
                 raise ValueError("Ende vor Anfang")
-            return first, {"date": finish.date().isoformat()}
+            return first, {"date": (letzter + timedelta(days=1)).date().isoformat()}
         begin = _calendar_datetime(first["dateTime"])
         finish = _calendar_datetime(end) if end else begin + timedelta(hours=1)
         if finish <= begin:
@@ -766,9 +768,10 @@ def _end_time(end: str, whole_day: bool) -> dict[str, str]:
     """Formatiert eine einzelne PATCH-Endzeit ohne den Start anzufassen."""
     value = str(end).strip()
     if whole_day or (len(value) == 10 and "T" not in value):
-        try:
-            return {"date": datetime.fromisoformat(value[:10]).date().isoformat()}
-        except ValueError as exc:
+        try:  # 19.0.1: letzter Tag einschliesslich -> Google: der Tag danach
+            return {"date": (datetime.fromisoformat(value[:10]) + timedelta(days=1))
+                    .date().isoformat()}
+        except (ValueError, OverflowError) as exc:
             raise GoogleError(f"Mit '{end}' kann der Kalender nichts anfangen.") from exc
     try:
         return {"dateTime": _calendar_datetime(value).isoformat()}
@@ -780,12 +783,17 @@ def _event(item: dict[str, Any]) -> dict[str, Any]:
     start = item.get("start") or {}
     end = item.get("end") or {}
     whole_day = "date" in start
+    ende = str(end.get("dateTime") or end.get("date") or "")
+    if whole_day and end.get("date"):
+        # 19.0.1: Google nennt den Tag nach dem Ende -- gezeigt wird der letzte Tag.
+        with contextlib.suppress(ValueError, OverflowError):
+            ende = (datetime.fromisoformat(ende[:10]) - timedelta(days=1)).date().isoformat()
     return {
 
         "id": str(item.get("id", "")),
         "summary": str(item.get("summary", "(ohne Titel)")),
         "start": str(start.get("dateTime") or start.get("date") or ""),
-        "end": str(end.get("dateTime") or end.get("date") or ""),
+        "end": ende,
         "whole_day": whole_day,
         "location": str(item.get("location", "")),
         "description": str(item.get("description", ""))[:500],

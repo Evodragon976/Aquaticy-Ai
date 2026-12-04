@@ -45,12 +45,12 @@ def ssh_box(settings):
     settings.lan_enabled = True
     toolbox = Toolbox(settings)
     box = Box()
-    toolbox._sandbox_box = box
+    toolbox._ssh_box = box  # 19.0.1: SSH hat eine eigene Box (nicht die von vm_run)
     toolbox.ssh_allowed = lambda: True
     try:
         yield toolbox, box
     finally:
-        toolbox._sandbox_box = None
+        toolbox._ssh_box = None
         toolbox.close()
 
 
@@ -81,8 +81,9 @@ def test_shell_quoting_does_not_interpret_remote_command_on_host_or_vm_shell():
     command = "printf '%s' 'quoted'; echo $(whoami)"
     data = vm_ssh.prepare(**(run_args() | {"command": command}))
     args = shlex.split(vm_ssh.vm_command(data))
-    assert args[:3] == ["python3", "-c", vm_ssh.HELPER]
-    assert json.loads(args[3])["command"] == command
+    # 19.0.1: mit -I -- keine Module aus dem Arbeitsordner (test_v1901_weitere).
+    assert args[:4] == ["python3", "-I", "-c", vm_ssh.HELPER]
+    assert json.loads(args[4])["command"] == command
     compile(vm_ssh.HELPER, "vm-ssh-helper", "exec")
 
 

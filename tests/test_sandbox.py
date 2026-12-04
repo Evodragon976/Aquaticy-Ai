@@ -137,7 +137,7 @@ def test_without_a_runtime_nothing_runs_on_the_computer(monkeypatch: pytest.Monk
     sandkasten = werkstatt.Sandbox()
     with pytest.raises(werkstatt.SandboxUnavailable) as gescheitert:
         sandkasten.ensure()
-    assert "fuehre ich nichts aus" in str(gescheitert.value)
+    assert "führe ich nichts aus" in str(gescheitert.value)
 
 
 
@@ -508,7 +508,7 @@ def test_a_failing_lock_script_means_no_user_mode(monkeypatch: pytest.MonkeyPatc
 def test_the_script_saying_locked_is_not_enough(monkeypatch: pytest.MonkeyPatch) -> None:
     """Das Skript meldet "gesperrt" -- nachgelesen wird trotzdem."""
     fake = UserModeRun(regeln="-P OUTPUT ACCEPT\n")
-    with pytest.raises(werkstatt.SandboxUnavailable, match="unvollstaendig"):
+    with pytest.raises(werkstatt.SandboxUnavailable, match="unvollständig"):
         _user_box(monkeypatch, fake).ensure()
 
 
@@ -620,6 +620,6 @@ def test_a_restart_without_the_lock_takes_the_workshop_down(
 def test_a_look_from_outside_starts_no_workshop(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = UserModeRun()
     sandkasten = _user_box(monkeypatch, fake)
-    with pytest.raises(werkstatt.SandboxUnavailable, match="laeuft gerade nicht"):
+    with pytest.raises(werkstatt.SandboxUnavailable, match="läuft gerade nicht"):
         sandkasten.screenshot(start=False)
     assert not any("--detach" in aufruf for aufruf in fake.aufrufe), "nichts gestartet"

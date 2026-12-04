@@ -256,7 +256,8 @@ def test_the_java_build_without_java_says_what_to_do(
     http = _github({"signal-cli-0.13.12.tar.gz": _tar({"x/bin/signal-cli": SKRIPT})})
     with pytest.raises(mi.InstallError, match="Java ab Version 21"):
         mi.install_signal_cli(tmp_path / "daten", http=http, java=0)
-    assert len(http.abrufe) == 1, "Das Archiv wird gar nicht erst geladen"  # type: ignore[attr-defined]
+    abrufe = http.abrufe  # type: ignore[attr-defined]
+    assert len(abrufe) == 1, "Das Archiv wird gar nicht erst geladen"
 
 
 @pytest.mark.parametrize("fehler", ["weg", "html", "tag"])

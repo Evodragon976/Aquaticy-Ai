@@ -248,11 +248,11 @@ def normalize_email(email: str) -> str:
     value = (email or "").strip().lower()
     if (len(value) > 254 or not EMAIL_RE.fullmatch(value)
             or any(ord(char) < 32 or ord(char) == 127 for char in value)):
-        raise ValueError("Bitte gib eine gültige E-Mail-Adresse ein.")
+        raise ValueError("Gib eine gültige E-Mail-Adresse ein.")
     try:
         value.encode("utf-8")
     except UnicodeError as exc:
-        raise ValueError("Bitte gib eine gültige E-Mail-Adresse ein.") from exc
+        raise ValueError("Gib eine gültige E-Mail-Adresse ein.") from exc
     return value
 
 
@@ -845,7 +845,7 @@ class AuthStore:
                                (account.id,)).fetchone()
         if current is None or not hmac.compare_digest(
                 account._credential, self._credential_for(current)):
-            raise ValueError("Das Passwort wurde inzwischen geändert. Bitte melde dich neu an.")
+            raise ValueError("Das Passwort wurde inzwischen geändert. Melde dich neu an.")
 
     def register(
         self,
@@ -884,7 +884,7 @@ class AuthStore:
         validate_password(password)
         if not terms_accepted or not terms_version.strip():
             raise ValueError(
-                "Bitte stimme den Datenschutz- und Nutzungsbedingungen ausdrücklich zu."
+                "Stimme den Datenschutz- und Nutzungsbedingungen ausdrücklich zu."
             )
         plan = (plan or "normal").strip().lower()
         if plan not in ("normal", "pro", "ultra"):
@@ -1217,22 +1217,22 @@ class AuthStore:
                 return None
             neues_salz = secrets.token_bytes(16)
             upgraded = _argon_hash(password, neues_salz, self._pepper)
+            updated, current, gelesen = 0, row, False
             with suppress(sqlite3.Error), self._lock, self._connect() as conn:
                 updated = conn.execute(
                     "UPDATE users SET password_hash=?, password_salt=? WHERE id=? "
                     "AND password_hash=? AND password_salt=?",
                     (upgraded, neues_salz, row["id"], gespeichert, salz)).rowcount
-                if not updated:
-                    current = conn.execute("SELECT * FROM users WHERE id=?",
-                                           (row["id"],)).fetchone()
-
-                    if current is None or not _argon_verify(
-                            password, bytes(current["password_salt"]), self._pepper,
-                            bytes(current["password_hash"])):
-                        return None
-                    row = current
-                else:
-                    row = conn.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
+                current = conn.execute("SELECT * FROM users WHERE id=?",
+                                       (row["id"],)).fetchone()
+                gelesen = True
+            # 19.0.1: Argon2 (bis zu Sekunden) laeuft ausserhalb der Sperre -- sonst warten
+            # alle anderen Konten-Aufrufe so lange.
+            if gelesen and not updated and (current is None or not _argon_verify(
+                    password, bytes(current["password_salt"]), self._pepper,
+                    bytes(current["password_hash"]))):
+                return None
+            row = current if current is not None else row
         return self._account(row)
 
     def verify_password(self, account: Account, password: str) -> bool:
@@ -1251,7 +1251,7 @@ class AuthStore:
                                    (account.id,)).fetchone()
             if current is None or not hmac.compare_digest(
                     account._credential, self._credential_for(current)):
-                raise ValueError("Das Passwort wurde inzwischen geändert. Bitte melde dich neu an.")
+                raise ValueError("Das Passwort wurde inzwischen geändert. Melde dich neu an.")
             if self.single and self._owner_id(conn) != account.id:
                 raise ValueError("Mit dem Einzelkonto meldet sich nur das eine Konto an.")
             conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
@@ -1413,6 +1413,31 @@ class AuthStore:
             return None
         konto = self.authenticate(eins.email, password)
         return konto if konto is not None and konto.id == eins.id else None
+
+    def login_key(self, name: str) -> str:
+        """19.0.1: Der Schluessel fuer die Sperre nach falschen Passwoertern -- je Konto.
+
+        Vorher zaehlte "login:" + name.lower(). "admin", "ａｄｍｉｎ", "𝐚𝐝𝐦𝐢𝐧" und die
+        E-Mail-Adresse waren dann je eine eigene Sperre, obwohl ``login`` sie alle demselben
+        Konto zuordnet. Jetzt zaehlt dieselbe Vergleichsform wie beim Anmelden.
+        """
+        wanted = " ".join(str(name or "").split())
+        if self.single:
+            eins = self.owner()
+            if eins is not None and wanted and (
+                    name_key(wanted) == name_key(eins.username)
+                    or name_key(wanted) == name_key(eins.email)):
+                return "konto:" + eins.id
+            return "login:" + name_key(wanted)
+        with suppress(ValueError):
+            return "login:" + normalize_email(wanted)  # dieselbe Form wie authenticate()
+        konto = None
+        with suppress(ValueError):  # Anmelden geht auch mit dem Nutzernamen (16.0.1)
+            konto = self.account_by_name(wanted) if wanted else None
+        if konto is not None and konto.email:
+            with suppress(ValueError):
+                return "login:" + normalize_email(konto.email)
+        return "login:" + name_key(wanted)
 
     def choose_owner(self, name: str) -> Account:
         """Kommandozeile am Rechner: Ein vorhandenes Konto wird das eine Konto (Ultra).

@@ -38,7 +38,8 @@ def test_installed_local_models_remain_selectable_beside_cloud_recommendations(m
     assert view["field"] == ("AQUATICY_MODEL" if mode == "normal" else "AQUATICY_CODE_MODEL")
 
 
-def test_web_model_selection_returns_ollama_from_a_v1_base(client, session, monkeypatch):  # noqa: F811
+def test_web_model_selection_returns_ollama_from_a_v1_base(
+        client, session, monkeypatch):  # noqa: F811
     session._settings.model = "ollama_chat/qwen3:8b"
     session._settings.api_base = "http://localhost:11434/v1"
     monkeypatch.setattr(local_model.httpx, "stream", get_stream(lambda url, **kw: httpx.Response(

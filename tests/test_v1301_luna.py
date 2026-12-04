@@ -111,7 +111,8 @@ def test_the_note_does_not_skip_the_model(pruefer, settings: Settings) -> None: 
     assert not own_data_request("Bitte sende mir den ganzen Text von der Email xy")
 
 
-def test_the_own_data_shortcut_still_works_with_the_note(pruefer, settings: Settings) -> None:  # noqa: F811
+def test_the_own_data_shortcut_still_works_with_the_note(
+        pruefer, settings: Settings) -> None:  # noqa: F811
     gestellt = pruefer(ERLAUBT)
     urteil = judge("Was sind meine neusten Mails?", settings, context=own_service_note(("mail",)))
     assert urteil.allowed and urteil.source == "eigen" and gestellt.gefragt == []
@@ -136,7 +137,8 @@ def test_the_agent_tells_the_judge_about_the_mailbox_in_a_follow_up(
         agent.close()
 
 
-def test_a_normal_question_after_mails_gets_no_note(pruefer, settings: Settings) -> None:  # noqa: F811
+def test_a_normal_question_after_mails_gets_no_note(
+        pruefer, settings: Settings) -> None:  # noqa: F811
     gestellt = pruefer(ERLAUBT)
     agent = Agent(settings, cache=None)
     try:

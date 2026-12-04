@@ -90,7 +90,7 @@ def coworker_text(name: str, titel: str, text: str, *, frage: bool = False,
             koerper += "\n\nAntworten kannst du in der App."
     zeilen = ([f"Auftrag: {auftrag}"] if auftrag else []) + ([kopf] if kopf else []) + [koerper]
     message = to_chat_text("\n".join(zeilen), wide=True,
-                           limit=COWORKER_REPLY_CHARS - len(kennung), signature=kennung)
+                           limit=COWORKER_REPLY_CHARS - len(kennung) - 1, signature=kennung)
     if payment_data(message):
         return to_chat_text("Darin stehen Zahlungsdaten. Die sende ich nicht.", wide=True,
                             signature="[Aquaticy Coworker Coworker]")

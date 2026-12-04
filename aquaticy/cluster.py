@@ -296,12 +296,18 @@ KEM_PUB_BYTES = 1568
 KEM_CT_BYTES = 1568
 
 
+_MLKEM_GEPRUEFT: list[Any] = []
+
+
 def mlkem() -> Any:
     """Das Modul fuer ML-KEM -- oder ClusterError, wenn ``cryptography`` es nicht kann.
 
     Manche Builds von ``cryptography`` nutzen ein altes OpenSSL ohne ML-KEM. Dann koppelt
-    Aquaticy gar nicht: lieber eine klare Meldung als still nur X25519.
+    Aquaticy gar nicht: lieber eine klare Meldung als still nur X25519. 19.0.1: Die Probe mit
+    einem Wegwerf-Schluessel laeuft nur einmal (vorher bei jedem Aufruf, auch unter der Sperre).
     """
+    if _MLKEM_GEPRUEFT:
+        return _MLKEM_GEPRUEFT[0]
     try:
         from cryptography.hazmat.primitives.asymmetric import mlkem as modul
 
@@ -309,7 +315,8 @@ def mlkem() -> Any:
     except Exception as exc:
         raise ClusterError(
             "Dieses System kann kein ML-KEM (quantensicherer Schlüsseltausch). Aktualisiere "
-            "das Paket cryptography (ab 47) -- ohne ML-KEM koppelt Aquaticy nicht.") from exc
+            "das Paket cryptography (ab 50) -- ohne ML-KEM koppelt Aquaticy nicht.") from exc
+    _MLKEM_GEPRUEFT.append(modul)
     return modul
 
 
@@ -360,6 +367,14 @@ def pairing_commit(invite_id: str, pub: bytes) -> bytes:
     """18.2.2: Die Festlegung des Masters auf seinen Schluessel, bevor er ihn nennt."""
     return hashlib.sha256(b"aquaticy-pair-commit\x00" + invite_id.encode() + b"\x00"
                           + pub).digest()
+
+
+def _objekt(antwort: Any) -> dict[str, Any]:
+    """19.0.1: Eine Antwort muss ein JSON-Objekt sein -- eine Liste brach sonst mit
+    AttributeError ab statt mit einer klaren Meldung."""
+    if not isinstance(antwort, dict):
+        raise ClusterError("Der andere Server hat ungültig geantwortet.")
+    return antwort
 
 
 def _ziffern(code: Any) -> str:
@@ -545,7 +560,8 @@ class SharedDb:
                 else:
                     conn.execute("UPDATE _cluster_flag SET v=0")
                 vorhanden = {str(r[0]) for r in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE '_cl_%'")}
+                    "SELECT name FROM sqlite_master WHERE type='trigger' AND "
+                    "name LIKE '\\_cl\\_%' ESCAPE '\\'")}
                 gewollt = self._wanted(conn)
                 arten = {"i": ("INSERT", None, "NEW"), "u": ("UPDATE", "OLD", "NEW"),
                          "d": ("DELETE", "OLD", None)}
@@ -584,7 +600,7 @@ class SharedDb:
             try:
                 for (name,) in conn.execute(
                         "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE "
-                        "'_cl_%'").fetchall():
+                        "'\\_cl\\_%' ESCAPE '\\'").fetchall():
                     conn.execute(f"DROP TRIGGER IF EXISTS {_ident(name)}")
                 for tabelle in ("_cluster_log", "_cluster_flag", "_cluster_cursor"):
                     conn.execute(f"DROP TABLE IF EXISTS {tabelle}")
@@ -1623,8 +1639,8 @@ class Cluster:
             raise ClusterError("Tunnel öffnet nur der Master.")
         link = self.state.get("links", {}).get(node)
         if not link:
-            raise ClusterError("Zu diesem Server fehlt der Schlüssel aus der Kopplung — "
-                               "bitte neu verbinden.")
+            raise ClusterError("Zu diesem Server fehlt der Schlüssel aus der Kopplung. "
+                               "Verbinde ihn neu.")
         schluessel = _unb64(link)
         zufall = os.urandom(16)
         body, _ = self._wrap(schluessel, "tunnel", {"c": _b64(zufall)})
@@ -2268,10 +2284,10 @@ class Cluster:
                            peer={"address": address, "port": int(port)})
         ziel = {"address": address, "port": int(port)}
         # 18.2.2: Erst nur die Festlegung (Hash), den Schluessel nennt der Master erst danach.
-        antwort = json.loads(self._transport(ziel, "/cluster/hello", json.dumps({
+        antwort = _objekt(json.loads(self._transport(ziel, "/cluster/hello", json.dumps({
             "id": einladung.id, "node": self.node_id, "name": self.node["name"],
             "port": self.port, "version": self.version,
-            "commit": _b64(pairing_commit(einladung.id, oeffentlich))}).encode(), 10.0))
+            "commit": _b64(pairing_commit(einladung.id, oeffentlich))}).encode(), 10.0)))
         if antwort.get("error"):
             raise ClusterError(str(antwort["error"]))
         fremd = _unb64(antwort.get("pub"))
@@ -2324,6 +2340,8 @@ class Cluster:
                                                      10.0))
             except (OSError, ValueError, ClusterError):
                 continue
+            if not isinstance(antwort, dict):
+                continue  # 19.0.1: sonst starb der Beobachter still (AttributeError)
             status = str(antwort.get("status", ""))
             if status == "accepted":
                 einladung.status = "accepted"
@@ -2388,8 +2406,8 @@ class Cluster:
         info["version"] = int(info.get("version", 0)) + 1
         paket = seal(einladung.key, json.dumps({"cluster": info}).encode(), "join")
         ziel = {"address": einladung.peer["address"], "port": einladung.peer["port"]}
-        antwort = json.loads(self._transport(ziel, "/cluster/hello-join", json.dumps({
-            "id": einladung.id, "box": _b64(paket)}).encode(), 15.0))
+        antwort = _objekt(json.loads(self._transport(ziel, "/cluster/hello-join", json.dumps({
+            "id": einladung.id, "box": _b64(paket)}).encode(), 15.0)))
         if not antwort.get("box"):
             einladung.status = "failed"
             einladung.message = str(antwort.get("error") or "Der Beitritt ist gescheitert.")
