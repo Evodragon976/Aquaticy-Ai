@@ -165,7 +165,7 @@ def _en():
 
 @pytest.mark.parametrize("text", [
     "Die Herkunft der Anfrage stimmt nicht.", "Das Passwort stimmt nicht.",
-    "Diesen Chat gibt es nicht mehr.", "Zu viele Anmeldeversuche. Bitte warte eine Minute.",
+    "Diesen Chat gibt es nicht mehr.", "Zu viele Anmeldeversuche. Warte eine Minute.",
     "Noch nichts zu exportieren — stell erst eine Frage.",
 ])
 def test_error_messages_of_the_server_have_english(text):

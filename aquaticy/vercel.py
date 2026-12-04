@@ -137,9 +137,12 @@ def start() -> str:
         _prepare_env()
         from aquaticy import vercel_blob, vercel_verbund
 
-        verbund = vercel_verbund.aus_umgebung(HOME)
         uebernahme = False
+        verbund = None
         try:
+            # 19.0.1: im try -- ein kaputter Blob-Token warf hier vorher bei jeder Anfrage einen
+            # rohen 500, ohne Pause und ohne Meldung.
+            verbund = vercel_verbund.aus_umgebung(HOME)
             # 16.1.3: Erst im Speicher-Verbund nachsehen. Ist er noch leer, kommt der Stand
             # einmalig aus dem Blob-Speicher und geht danach in die Datenbanken.
             if verbund is None or not verbund.start_laden():

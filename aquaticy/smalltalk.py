@@ -629,7 +629,8 @@ ARTEN: tuple[Art, ...] = (
     ),
     Art(
         "test",
-        _m(r"test|teste|testing|test\s*test|test\s*1\s*2\s*3|1\s*2\s*3|eins\s+zwei\s+drei|ping|"
+        # 19.0.1: "1 2 3" nur mit Leerzeichen -- die Zahl 123 ist eine Antwort, kein Test.
+        _m(r"test|teste|testing|test\s*test|test\s*1\s*2\s*3|1\s+2\s+3|eins\s+zwei\s+drei|ping|"
            r"hallo\s+test|funktionierst\s+du|bist\s+du\s+da|bist\s+du\s+online|"
            r"hörst\s+du\s+mich|hoerst\s+du\s+mich"),
         (

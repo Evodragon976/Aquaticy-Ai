@@ -564,7 +564,8 @@ def test_image_in_the_browser_only_reads_own_uploads(
     (eigen / "123-stuhl.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     gesehen: list[str] = []
     agent = FakeAgent([("done", {"tool_calls": 0})])
-    agent.describe_image = lambda path: gesehen.append(str(path)) or "ein Stuhl"  # type: ignore[attr-defined]
+    agent.describe_image = (  # type: ignore[attr-defined]
+        lambda path: gesehen.append(str(path)) or "ein Stuhl")
     session._agent = agent
     session.account = Account(id="a1", email="a@example.org", plan="normal", created_at=0.0)
     for pfad in (str(fremd / "privat.png"), str(fremd), "../../anderes-konto/uploads/privat.png",
@@ -583,7 +584,8 @@ def test_image_refuses_a_file_that_is_no_picture(
     geheim = tmp_path / ".env"
     geheim.write_text("OPENAI_API_KEY=sk-geheim")
     agent = FakeAgent()
-    agent.describe_image = lambda path: pytest.fail("darf nicht ans Modell")  # type: ignore[attr-defined]
+    agent.describe_image = (  # type: ignore[attr-defined]
+        lambda path: pytest.fail("darf nicht ans Modell"))
     session._agent = agent
     _, body = client("POST", "/api/chat", {"message": f"/image {geheim}"})
     events = sse_events(body)
@@ -1972,7 +1974,8 @@ def test_a_leftover_ollama_base_is_ignored_in_the_probe(
     client(
         "POST",
         "/api/probe",
-        {"AQUATICY_MODEL": "mistral/mistral-large-latest", "AQUATICY_API_BASE": "http://localhost:11434"},
+        {"AQUATICY_MODEL": "mistral/mistral-large-latest",
+         "AQUATICY_API_BASE": "http://localhost:11434"},
     )
     assert seen["base"] == ""
 

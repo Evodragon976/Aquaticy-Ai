@@ -2201,7 +2201,7 @@ const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#
 let busy = false;
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "19.0.0 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "19.0.1 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3203,10 +3203,12 @@ function renderResultMedia(bubble, products = [], visuals = []){
       return;
     }
     const url = safeHttpUrl(visual?.url);
-    if (!url || seen.has(url)) return; seen.add(url);
     if (visual?.kind === "screenshot"){
       // 19.0.0: Screenshot einer Webseite -- nur aus dem eigenen Bilderordner, nie fremd geladen.
-      const bild = resultImage("", visual.title || "Screenshot", visual.media_id);
+      // 19.0.1: doppelt ist nur dasselbe Bild, nicht dieselbe Seite (Ausschnitt und ganze Seite).
+      const shotId = String(visual.media_id || "");
+      if (!url || !shotId || seen.has(shotId)) return; seen.add(shotId);
+      const bild = resultImage("", visual.title || "Screenshot", shotId);
       if (!bild) return;
       const karte = document.createElement("article"); karte.className = "result-card visual";
       karte.appendChild(bild);
@@ -3223,6 +3225,7 @@ function renderResultMedia(bubble, products = [], visuals = []){
       karte.appendChild(inhalt); grid.appendChild(karte);
       return;
     }
+    if (!url || seen.has(url)) return; seen.add(url);
     const card = document.createElement("article"); card.className = "result-card visual";
     const image = resultImage(url, visual.title || "Öffentliches Bild", visual.media_id);
     if (image) card.appendChild(image);
@@ -4208,6 +4211,7 @@ async function verfolge(hole, steps, bubble, text){
           ? sp("1 Seite …", "1 page …")
           : sp(`${readCount} Seiten …`, `${readCount} pages …`);
         break;
+      case "screenshot": step(steps, sp("[Bildschirmfoto]", "[Screenshot]"), ev.url || ""); break;
       case "skip":
         if (reading) reading.className = "step warn";
         step(steps, "[Skip]", `${ev.url} — ${ev.reason}`, "warn"); break;
@@ -5002,11 +5006,11 @@ const EN = {
 "Der Ultra-Code stimmt nicht.": "The Ultra code is wrong.",
 "Mit diesem Gerät bzw. diesen Angaben gibt es hier schon ein Konto — melde dich mit dem vorhandenen an. Hältst du das für einen Irrtum (zum Beispiel zwei Personen im selben Haushalt), wende dich an den Betreiber dieser Installation.": "There's already an account here with this device or these details — sign in with that one. If you think this is a mistake (for example two people in the same household), contact whoever runs this installation.",
 "Das sieht nicht nach einem API-Schlüssel aus (8 bis 400 Zeichen, ohne Leerzeichen).": "That doesn't look like an API key (8 to 400 characters, no spaces).",
-"Bitte einen Schlüssel einfügen.": "Paste a key.",
+"Füg einen Schlüssel ein.": "Paste a key.",
 "Der Einrichtungscode stimmt nicht. Er steht im Terminal, in dem Aquaticy läuft.": "The setup code is wrong. You'll find it in the terminal where Aquaticy is running.",
 "Auf diesem Rechner gibt es schon ein Konto. Melde dich damit an. Weitere Konten gibt es nur mit dem Kontensystem (aquaticy setup).": "There's already an account on this computer. Sign in with it. More accounts are only possible with the account system (aquaticy setup).",
 "Nutzername oder Passwort stimmt nicht.": "Username or password is wrong.",
-"Bitte gib eine gültige E-Mail-Adresse ein.": "Enter a valid email address.",
+"Gib eine gültige E-Mail-Adresse ein.": "Enter a valid email address.",
 "Das Passwort darf höchstens 128 Zeichen lang sein.": "The password can be at most 128 characters long.",
 "Wähle ein normales, ein Pro- oder ein Ultra-Konto.": "Choose a Normal, Pro or Ultra account.",
 "Der Pro-Code stimmt nicht.": "The Pro code is wrong.",
@@ -5053,15 +5057,20 @@ const EN = {
 "nicht gefunden": "not found",
 "kein Befehl": "no command",
 "Die Anzeige ist hier gekürzt — die vollständige Antwort steht in den letzten Chats.": "This view is shortened — the full answer is in your recent chats.",
-"Dieser Chat antwortet gerade. Bitte erst stoppen, dann löschen.": "This chat is answering right now. Stop it first, then delete it.",
-"Dieser Code gehört zu keiner Anmeldung, die du hier begonnen hast (oder sie ist abgelaufen). Bitte auf „Mit Google verbinden“ klicken und neu zustimmen.": "This code doesn't belong to a sign-in you started here (or it has expired). Click “Connect with Google” and agree again.",
+"Dieser Chat antwortet gerade. Stopp ihn erst, dann lösche ihn.": "This chat is answering right now. Stop it first, then delete it.",
+"Dieser Code gehört zu keiner Anmeldung, die du hier begonnen hast (oder sie ist abgelaufen). Klick auf „Mit Google verbinden“ und stimme neu zu.": "This code doesn't belong to a sign-in you started here (or it has expired). Click “Connect with Google” and agree again.",
 "Trag erst Client-ID und Client-Secret ein. Dann klick auf „Verbinden“. Ohne beides kann Google den Code nicht einlösen.": "First enter the client ID and client secret. Then click “Connect”. Without both, Google can't redeem the code.",
 "Trag erst Client-ID und Client-Secret ein. Dann klick auf „Verbinden“. Ohne beides kann Google die Anmeldung nicht abschließen.": "First enter the client ID and client secret. Then click “Connect”. Without both, Google can't finish the sign-in.",
-"Zu viele falsche Passwörter für dieses Konto. Bitte warte eine Viertelstunde.": "Too many wrong passwords for this account. Wait a quarter of an hour.",
-"Bitte bestätige kurz, dass du ein Mensch bist.": "Quickly confirm that you're a human.",
-"Bitte bestätige zuerst den Datenschutzhinweis.": "Confirm the privacy notice first.",
-"Bitte stimme den Datenschutz- und Nutzungsbedingungen ausdrücklich zu.": "Explicitly agree to the privacy policy and terms of use.",
-"Bitte wähle einen Nutzernamen.": "Choose a username.",
+"Zu viele falsche Passwörter für dieses Konto. Warte eine Viertelstunde.": "Too many wrong passwords for this account. Wait a quarter of an hour.",
+"Bestätige kurz, dass du ein Mensch bist.": "Quickly confirm that you're a human.",
+"Bestätige zuerst den Datenschutzhinweis.": "Confirm the privacy notice first.",
+"Stimme den Datenschutz- und Nutzungsbedingungen ausdrücklich zu.": "Explicitly agree to the privacy policy and terms of use.",
+"Wähle einen Nutzernamen.": "Choose a username.",
+"Melde dich an.": "Sign in to continue.",
+"Dieses Token darf auch schreiben. Aquaticy ändert bei GitHub nur etwas, wenn du es im Add-on erlaubst, und fragt vor jedem Schritt. Auf den Haupt-Branch schreibt es nie. Sicherer ist ein Token mit nur Leserechten.": "This token may also write. Aquaticy only changes something on GitHub if you allow it in the add-on, and it asks before every step. It never writes to the main branch. A token with read rights only is safer.",
+"Zu viele offene Chats. Warte, bis die Antworten fertig sind.": "Too many open chats. Wait until the answers are done.",
+"Zu viele Anfragen. Warte kurz.": "Too many requests. Wait a moment.",
+"Das Passwort wurde inzwischen geändert. Melde dich neu an.": "The password has been changed in the meantime. Sign in again.",
 "Das Passwort stimmt nicht.": "The password is wrong.",
 "Der Speicher ist abgeschaltet.": "Memory is turned off.",
 "Der Verbrauch ließ sich nicht lesen.": "The usage couldn't be read.",
@@ -5077,8 +5086,8 @@ const EN = {
 "Noch keine Recherchen im Verlauf.": "No research in the history yet.",
 "Noch nichts zu exportieren — stell erst eine Frage.": "Nothing to export yet — ask a question first.",
 "Nutze Status oder Prüfen im Secure-Pro-Chat.": "Use Status or Check in the Secure Pro chat.",
-"Zu viele Anmeldeversuche. Bitte warte eine Minute.": "Too many sign-in attempts. Wait a minute.",
-"Zu viele falsche Passwörter. Bitte warte eine Viertelstunde.": "Too many wrong passwords. Wait a quarter of an hour.",
+"Zu viele Anmeldeversuche. Warte eine Minute.": "Too many sign-in attempts. Wait a minute.",
+"Zu viele falsche Passwörter. Warte eine Viertelstunde.": "Too many wrong passwords. Wait a quarter of an hour.",
 "Gilt nur für die Rechts-Leitplanken und dein Konto. Immer bleibt: keine Bezahlschranken, Logins oder Captchas umgehen, robots.txt beachten, bei Google nie senden oder löschen, keine Schadsoftware, keine Bilder, die echte Menschen bloßstellen.": "Applies only to the legal guardrails and your account. Always in place: no bypassing paywalls, logins or captchas, respect robots.txt, never send or delete at Google, no malware, no images that expose real people.",
 "Suche, Denken, Strukturieren und mehr": "Search, thinking, structuring and more",
 "Was mit deinen Daten passiert, steht im": "What happens to your data? See",
@@ -5118,7 +5127,6 @@ const EN = {
 
 
 
-"Prüfen": "Check",
 "Secure-Pro-Chat öffnen": "Open Secure Pro chat",
 "Sprachnachrichten zuerst im Terminal mit aquaticy voice einrichten.": "First set up voice messages in the terminal with aquaticy voice.",
 "Erneut versuchen": "Try again",
@@ -5195,9 +5203,9 @@ const EN = {
 "Ansehen": "View",
 "Das war ich": "That was me",
 "Hinweis": "Notice",
-"Die Verbindung zu Google hat sich geändert. Versuch es bitte noch einmal.": "The connection to Google has changed. Please try again.",
+"Die Verbindung zu Google hat sich geändert. Versuch es noch einmal.": "The connection to Google has changed. Try again.",
 "Diese Mail oder diesen Termin finde ich nicht.": "I can't find this email or appointment.",
-"Bitte bestätigen": "Please confirm",
+"Kurz bestätigen": "Confirm",
 "↻ Erneut versuchen": "↻ Try again",
 "Noch kein Gerät.": "No device yet.",
 "Dein Passwort": "Your password",
@@ -5259,6 +5267,7 @@ const EN = {
 "Die E-Mail mit dem Code ließ sich gerade nicht verschicken. Versuch es gleich noch einmal.": "The email with the code couldn't be sent right now. Try again in a moment.",
 "Die Anmeldung geht gerade nicht. Versuch es gleich noch einmal.": "Signing in isn't possible right now. Try again in a moment.",
 "Wir haben dir gerade schon mehrere Codes geschickt. Warte eine Viertelstunde und versuch es dann noch einmal.": "We've just sent you several codes. Wait 15 minutes, then try again.",
+"Du hast heute schon sehr viele Codes bekommen. Versuch es morgen wieder.": "You've already received a lot of codes today. Try again tomorrow.",
 "Diese Anmeldung ist abgelaufen. Melde dich neu an.": "This sign-in has expired. Sign in again.",
 "Der Code ist abgelaufen oder wurde zu oft falsch eingegeben. Melde dich neu an.": "The code has expired or was entered wrong too often. Sign in again.",
 "Der Code stimmt nicht. Du hast noch einen Versuch.": "The code is wrong. You have one attempt left.",
@@ -5956,7 +5965,7 @@ const EN_MUSTER = [
    "That's a key from $1 — paste it into the add-on $2."],
   [/^(.+) hat keinen Schalter\. Zum Abschalten deinstallieren — dann ist auch der Schlüssel weg\.$/,
    "$1 has no switch. Uninstall it to turn it off — the key goes with it."],
-  [/^(.+) lehnt den Schlüssel ab — bitte prüfen\.$/, "$1 rejects the key — please check it."],
+  [/^(.+) lehnt den Schlüssel ab\. Prüf ihn\.$/, "$1 rejects the key. Check it."],
   [/^(.+): Limit gerade erreicht oder kein Guthaben\.$/, "$1: limit reached or no credit left."],
   [/^(.+) ist nicht erreichbar \((.+)\)\.$/, "$1 can't be reached ($2)."],
   [/^(.+) antwortet mit Fehler (\d+)\.$/, "$1 answers with error $2."],
@@ -7179,7 +7188,7 @@ function hinweis(text, title = "Hinweis"){
   return guardDialog({ title, text, ok: "OK" });
 }
 function frage(title, text = "", ok = "Löschen", cancel = "Abbrechen"){
-  return guardDialog({ title, text, ok, cancel, head: "Bitte bestätigen" });
+  return guardDialog({ title, text, ok, cancel, head: "Kurz bestätigen" });
 }
 $("#guard-ok").addEventListener("click", () => guardSchliessen(true));
 $("#guard-cancel").addEventListener("click", () => guardSchliessen(false));
@@ -8370,8 +8379,8 @@ $("#save-model").addEventListener("click", async () => {
   } catch (error){
     note.className = "note bad";
     note.textContent = savedOnServer ? sp(
-      "Gespeichert. Der aktuelle Stand ließ sich gerade nicht laden. Bitte öffne dieses Fenster erneut.",
-      "Saved. The current settings could not be loaded. Please reopen this window.")
+      "Gespeichert. Der aktuelle Stand ließ sich gerade nicht laden. Öffne dieses Fenster neu.",
+      "Saved. The current settings could not be loaded. Reopen this window.")
       : nutzerFehler(error.message);
   } finally { button.disabled = false; }
 });

@@ -118,7 +118,9 @@ def calculate(expression: str) -> float:
 def calculate_pretty(expression: str) -> str:
     """Ergebnis als String, ganzzahlig ohne Nachkommastellen."""
     value = calculate(expression)
-    if isinstance(value, float) and value.is_integer():
+    # 19.0.1: nur bis 2**53 ganz ausschreiben -- darueber erfand int() Ziffern
+    # (1000**12/1 -> 1000000000000000042420637374017961984 statt 1e+36).
+    if isinstance(value, float) and value.is_integer() and abs(value) < 2 ** 53:
         return str(int(value))
     if isinstance(value, float):
         return repr(value)

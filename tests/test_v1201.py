@@ -64,7 +64,8 @@ def test_answers_and_offers_stay_text(text: str) -> None:
 
 
 
-def _gefragt(toolbox: Toolbox, antwort: str = "Lilienthal") -> list[tuple[str, list[str]]]:  # noqa: F811
+def _gefragt(toolbox: Toolbox,  # noqa: F811
+             antwort: str = "Lilienthal") -> list[tuple[str, list[str]]]:
     liste: list[tuple[str, list[str]]] = []
 
     def handler(frage: str, optionen: Any = None) -> str:

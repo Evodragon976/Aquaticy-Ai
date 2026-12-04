@@ -519,7 +519,7 @@ def error_page(status: int, nachladen: int = 0) -> bytes:
         429: ("Gerade kommen zu viele Anfragen.",
               f"Die Seite lädt in {max(1, int(nachladen))} Sekunden von selbst neu."),
     }.get(status, ("Da ist etwas schiefgelaufen.",
-                   "Bitte versuch es gleich noch einmal. Wenn es so bleibt, lade die Seite "
+                   "Versuch es gleich noch einmal. Wenn es so bleibt, lade die Seite "
                    "später neu."))
     neu = (f'<meta http-equiv="refresh" content="{max(1, int(nachladen))}">\n'
            if status == 429 and nachladen > 0 else "")
@@ -917,21 +917,22 @@ def client_ip(direkt: str, forwarded: str = "", real_ip: str = "") -> str:
 
     if not _trusted_proxy(direkt):
         return direkt
-    last = ""
-    for candidate in reversed(forwarded.split(",")) if forwarded.strip() else ():
-        candidate = candidate.strip()
-        try:
-            parsed = ipaddress.ip_address(candidate)
-        except ValueError:
-            break
-        if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
-            parsed = parsed.ipv4_mapped
-        last = str(parsed)
-        if not _trusted_proxy(candidate):
-            return last
-    else:
-        if last:
-            return last
+    if forwarded.strip():
+        last = ""
+        for candidate in reversed(forwarded.split(",")):
+            candidate = candidate.strip()
+            try:
+                parsed = ipaddress.ip_address(candidate)
+            except ValueError:
+                # 19.0.1: Ein kaputter Eintrag heisst nicht "nimm X-Real-IP" -- das kann der
+                # Client selbst mitschicken. Es gilt die letzte sichere Adresse.
+                return last or direkt
+            if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+                parsed = parsed.ipv4_mapped
+            last = str(parsed)
+            if not _trusted_proxy(candidate):
+                return last
+        return last or direkt
     with contextlib.suppress(ValueError):
         if real_ip.strip():
             return str(ipaddress.ip_address(real_ip.strip()))
@@ -1229,7 +1230,7 @@ class ChatSession:
                     if session._agent is not None:
                         session._agent.close()
             if len(owner._chat_sessions) >= 16:
-                raise BadRequest("Zu viele offene Chats. Bitte laufende Antworten abwarten.")
+                raise BadRequest("Zu viele offene Chats. Warte, bis die Antworten fertig sind.")
             session = ChatSession(self.account, self.profile)
             session._owner = owner
             if chat_id:
@@ -3143,7 +3144,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/auth/guest/end",
         }
         if AUTH is not None and route.startswith("/api/") and not public and account is None:
-            self._json({"error": "Bitte melde dich an."}, 401)
+            self._json({"error": "Melde dich an."}, 401)
             return
         if (self.command == "POST" and AIGUARD is not None and account is not None
                 and route not in POST_WHEN_BANNED):
@@ -3187,9 +3188,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": str(exc)}, 400)
         except KdfBusy as exc:
             # 18.2.2: Zu viele Anmeldungen rechnen gerade ihr Passwort -- 503 statt 500.
+            # 19.0.1: mit der eigenen Meldung und Retry-After (_json ersetzte jede Meldung ab
+            # 500 durch den allgemeinen Fehlertext).
             if not self.responded:
                 with contextlib.suppress(OSError):
-                    self._json({"error": str(exc)}, 503)
+                    self._retry_after = 5
+                    self._send(503, json.dumps({"error": str(exc)}, ensure_ascii=False).encode(),
+                               "application/json")
         except Exception as exc:
             print(f"  [Fehler] {self.command}: {type(exc).__name__}")
             if not self.responded:
@@ -3268,7 +3273,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if urteil == botguard.CHALLENGE and not mensch_ok:
             self._json({"ok": False, "challenge": botguard.issue("human"),
-                        "error": "Bitte bestätige kurz, dass du ein Mensch bist."}, 428)
+                        "error": "Bestätige kurz, dass du ein Mensch bist."}, 428)
             return False
         return True
 
@@ -3300,12 +3305,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "HEAD":
                 self.wfile.write(body)
             return
-        self._json({"error": "Zu viele Anfragen. Bitte warte kurz."}, 429)
+        self._json({"error": "Zu viele Anfragen. Warte kurz."}, 429)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        if status == 429 and self._retry_after:
+        if status in (429, 503) and self._retry_after:
             self.send_header("Retry-After", str(self._retry_after))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -3645,7 +3650,7 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/account":
             account = self._account()
             if account is None:
-                self._json({"error": "Bitte melde dich an."}, 401)
+                self._json({"error": "Melde dich an."}, 401)
                 return
 
             self._json(
@@ -3671,7 +3676,7 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/account/security":
             account = self._account()
             if account is None or AUTH is None:
-                self._json({"error": "Bitte melde dich an."}, 401)
+                self._json({"error": "Melde dich an."}, 401)
                 return
             self._json({
                 "devices": AUTH.devices(account.id),
@@ -3894,10 +3899,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "Die Kontoverwaltung ist nicht gestartet."}, 503)
                 return
             if self._cookie(CONSENT_COOKIE) != "yes":
-                self._json({"error": "Bitte bestätige zuerst den Datenschutzhinweis."}, 403)
+                self._json({"error": "Bestätige zuerst den Datenschutzhinweis."}, 403)
                 return
             if not AUTH_LIMIT.allow(self._client_ip()):
-                self._json({"error": "Zu viele Anmeldeversuche. Bitte warte eine Minute."}, 429)
+                self._json({"error": "Zu viele Anmeldeversuche. Warte eine Minute."}, 429)
                 return
             payload = self._read_json(limit=AUTH_BODY_BYTES)
 
@@ -3921,14 +3926,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             if route.endswith("register"):
                 if not str(payload.get("username", "")).strip():
-                    self._json({"ok": False, "error": "Bitte wähle einen Nutzernamen."}, 400)
+                    self._json({"ok": False, "error": "Wähle einen Nutzernamen."}, 400)
                     return
                 if payload.get("terms_accepted") is not True and not AUTH.single:
                     self._json(
                         {
                             "ok": False,
                             "error": (
-                                "Bitte stimme den Datenschutz- und "
+                                "Stimme den Datenschutz- und "
                                 "Nutzungsbedingungen ausdrücklich zu."
                             ),
                         },
@@ -3962,10 +3967,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if not self._bot_gate(payload, geraet, neue_kennung):
                     return
-                konto_schluessel = "login:" + AUTH.login_key(str(payload.get("email", "")))
+                konto_schluessel = AUTH.login_key(str(payload.get("email", "")))
                 if LOGIN_FAILS.full(konto_schluessel):
                     self._json({"ok": False, "error": (
-                        "Zu viele falsche Passwörter für dieses Konto. Bitte warte "
+                        "Zu viele falsche Passwörter für dieses Konto. Warte "
                         "eine Viertelstunde.")}, 429)
                     return
                 account = AUTH.login(
@@ -4157,8 +4162,8 @@ class Handler(BaseHTTPRequestHandler):
 
         konto = self._account()
         abgelaufen = ("Diese Rückmeldung von Google gehört zu keiner Anmeldung, die du "
-                      "hier begonnen hast (oder sie ist abgelaufen). Bitte in den "
-                      "Einstellungen neu verbinden.")
+                      "hier begonnen hast (oder sie ist abgelaufen). Verbinde Google "
+                      "in den Einstellungen neu.")
         # 15.5.5: Kommt die Rueckmeldung in einem Browser(-Fenster) an, in dem die Anmeldung
         # nicht begonnen wurde (anderes Geraet, andere Adresse), geht es trotzdem: Die Adresse
         # kopieren und in Aquaticy einfuegen -- dort wird derselbe einmalige state geprueft.
@@ -4186,8 +4191,8 @@ class Handler(BaseHTTPRequestHandler):
             kennung = google_state_take_browser(state, self._cookie(GOOGLE_FLOW_COOKIE))
             konto = AUTH.account(kennung) if kennung else None
             if konto is None:
-                self._google_page(False, "Bitte melde dich zuerst bei Aquaticy an und "
-                                         "verbinde Google dann aus den Einstellungen.")
+                self._google_page(False, "Melde dich zuerst bei Aquaticy an. Verbinde "
+                                         "Google dann in den Einstellungen.")
                 return
             _REQUEST.session = SESSIONS.get(konto)
         self._queue_header(
@@ -4302,7 +4307,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if any(s.chat_id() == session_id and s.has_running_chat()
                     for s in SESSION.chat_sessions()):
                 return {"ok": False, "error": "Dieser Chat antwortet gerade. "
-                        "Bitte erst stoppen, dann löschen.", "code": "busy"}
+                        "Stopp ihn erst, dann lösche ihn.", "code": "busy"}
             removed = cache.delete_chat(session_id)
 
             SESSION.forget_chat(session_id)
@@ -4377,8 +4382,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if not google_state_take(state, getattr(SESSION.account, "id", "") or ""):
                 return {"ok": False, "error": (
                     "Dieser Code gehört zu keiner Anmeldung, die du hier begonnen hast (oder "
-                    "sie ist abgelaufen). Bitte auf „Mit Google verbinden“ klicken und neu "
-                    "zustimmen.")}
+                    "sie ist abgelaufen). Klick auf „Mit Google verbinden“ und stimme neu "
+                    "zu.")}
             if not settings.google_client_id or not settings.google_client_secret:
                 return {
                     "ok": False,
@@ -4594,10 +4599,10 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
 
         zf = _zwei_faktor()
         if AUTH is None or zf is None:
-            self._json({"ok": False, "error": "Bitte melde dich an."}, 401)
+            self._json({"ok": False, "error": "Melde dich an."}, 401)
             return
         if not AUTH_LIMIT.allow(self._client_ip()):
-            self._json({"error": "Zu viele Anmeldeversuche. Bitte warte eine Minute."}, 429)
+            self._json({"error": "Zu viele Anmeldeversuche. Warte eine Minute."}, 429)
             return
         payload = self._read_json(limit=AUTH_BODY_BYTES)
         if AIGUARD is not None:
@@ -4642,7 +4647,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         konto = self._account()
         zf = _zwei_faktor()
         if AUTH is None or konto is None or zf is None:
-            self._json({"ok": False, "error": "Bitte melde dich an."}, 401)
+            self._json({"ok": False, "error": "Melde dich an."}, 401)
             return
         if konto.guest:
             # 17.0.0: Ein Gast hat keine E-Mail-Adresse fuer den Code.
@@ -4672,7 +4677,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                 schluessel = "konto:" + konto.id
                 if LOGIN_FAILS.full(schluessel):
                     self._json({"ok": False, "error": (
-                        "Zu viele falsche Passwörter. Bitte warte eine Viertelstunde.")}, 429)
+                        "Zu viele falsche Passwörter. Warte eine Viertelstunde.")}, 429)
                     return
                 passwort = str(payload.get("password") or "")
                 if not 0 < len(passwort) <= 128 or not zf.ausschalten(konto, passwort, sprache):
@@ -4704,7 +4709,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             self._json({"ok": False, "error": "Im Einzelkonto gibt es keinen Gastzugang."}, 403)
             return
         if self._cookie(CONSENT_COOKIE) != "yes":
-            self._json({"error": "Bitte bestätige zuerst den Datenschutzhinweis."}, 403)
+            self._json({"error": "Bestätige zuerst den Datenschutzhinweis."}, 403)
             return
         adresse = self._client_ip()
         if not AUTH_LIMIT.allow(adresse) or not GAST_LIMIT.allow(adresse):
@@ -4778,7 +4783,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         """
         konto = self._account()
         if AUTH is None or konto is None:
-            self._json({"ok": False, "error": "Bitte melde dich an."}, 401)
+            self._json({"ok": False, "error": "Melde dich an."}, 401)
             return
         token = self._cookie(AUTH_COOKIE)
         if konto.guest and route in {"/api/account/password", "/api/account/wipe",
@@ -4796,7 +4801,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         schluessel = "konto:" + konto.id
         if LOGIN_FAILS.full(schluessel):
             self._json({"ok": False, "error": (
-                "Zu viele falsche Passwörter. Bitte warte eine Viertelstunde.")}, 429)
+                "Zu viele falsche Passwörter. Warte eine Viertelstunde.")}, 429)
             return
         passwort = str(payload.get("password") or "")
         if route == "/api/account/password":

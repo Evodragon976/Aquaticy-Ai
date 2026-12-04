@@ -692,7 +692,8 @@ CALENDAR_ADD_SCHEMA: dict[str, Any] = {
                 "start": {"type": "string", "description": "Anfang, ISO-8601."},
                 "end": {
                     "type": "string",
-                    "description": "Ende, ISO-8601. Leer = eine Stunde.",
+                    "description": ("Ende, ISO-8601. Leer = eine Stunde. Bei ganzen Tagen "
+                                    "der letzte Tag (einschliesslich)."),
                 },
                 "description": {"type": "string", "description": "Notiz zum Termin."},
                 "location": {"type": "string", "description": "Ort."},
@@ -719,7 +720,8 @@ CALENDAR_EDIT_SCHEMA: dict[str, Any] = {
                 "event_id": {"type": "string", "description": "Kennung aus calendar_events."},
                 "summary": {"type": "string"},
                 "start": {"type": "string", "description": "Neuer Anfang, ISO-8601."},
-                "end": {"type": "string", "description": "Neues Ende, ISO-8601."},
+                "end": {"type": "string", "description": "Neues Ende, ISO-8601. Bei ganzen "
+                        "Tagen der letzte Tag (einschliesslich)."},
                 "description": {"type": "string"},
                 "location": {"type": "string"},
                 "whole_day": {"type": "boolean"},
@@ -1135,6 +1137,9 @@ MAX_QUERY_CHARS = 400
 
 class Toolbox:
     """Fuehrt die Tool-Calls des Agenten aus."""
+
+    #: 19.0.1: die Antwortsprache ("de"/"en") -- der Agent setzt sie (set_answer_language).
+    answer_language = ""
 
     def __init__(
         self,
@@ -2543,16 +2548,19 @@ class Toolbox:
         from aquaticy.media import save_snapshot
         from aquaticy.models import domain_of
 
-        self._emit("fetch", url=url)
+        # 19.0.1: eigenes Ereignis -- vorher zaehlte die Seite "[Lese] 1 Seite" mit.
+        self._emit("screenshot", url=url)
         bild, fehler = self._fetcher.screenshot(url, full_page=full_page)
         if bild is None:
-            return {"error": fehler or "Die Seite ließ sich nicht aufnehmen.", "url": url}
+            fehler = fehler or "Die Seite ließ sich nicht aufnehmen."
+            self._emit("skip", url=url, reason=fehler)
+            return {"error": fehler, "url": url}
         try:
             media_id = save_snapshot(self.settings.data_dir, bild.content, bild.content_type)
         except (OSError, ValueError) as exc:
             return {"error": str(exc), "url": bild.url}
         domain = domain_of(bild.url)
-        self.stats.fetched.append(bild.url)
+        # 19.0.1: nicht in stats.fetched -- das Modell hat die Seite nicht gelesen.
         self.stats.visuals.append({
             "kind": "screenshot", "url": bild.url, "source_url": bild.url,
             "media_id": media_id, "mime_type": bild.content_type,
@@ -2570,7 +2578,9 @@ class Toolbox:
         """
         from aquaticy import quanten
 
-        lang = str(getattr(self.settings, "lang", "de") or "de")
+        # 19.0.1: die Antwortsprache, nicht die Suchsprache (settings.lang).
+        lang = "en" if str(self.answer_language or getattr(self.settings, "lang", "de")
+                           or "de").lower().startswith("en") else "de"
         try:
             if name == "quantum_circuit":
                 schaltkreis = quanten.run_circuit(arguments.get("qubits"),

@@ -84,9 +84,10 @@ ORBITAL_FORMEN: dict[str, tuple[int, str]] = {
 
 
 #: Klingt die Frage nach Quanten, Atomen oder Qiskit? Dann bietet der Agent die Werkzeuge an.
+#: 19.0.1: "quant" traf auch Quantität/quantity, "atom" auch Atomkraft und Atommüll.
 QUANTEN_RE = re.compile(
-    r"quant|qubit|qiskit|\batom|orbital|wasserstoff|hydrogen|elektron(?!ik)|electron(?!ic)"
-    r"|molek|molecul"
+    r"quant(?:en|um)|qubit|qiskit|atom(?:e|s|en)?\b|orbital|wasserstoff|hydrogen"
+    r"|elektron(?!ik)|electron(?!ic)|molek[üu]l|molecul"
     r"|\bh2\b|h₂|\bvqe\b|superposition|verschr[aä]nk|entangl|bell[- ]?zustand|bell state"
     r"|\bghz\b|grover|hadamard|schr[oö]e?dinger|energieniveau|energy level|spektrallinie"
     r"|spectral line|balmer|lyman", re.IGNORECASE)
@@ -928,6 +929,9 @@ _NAMEN_ATOM = {
     "sauerstoff": "O", "oxygen": "O",
 }
 _H2 = re.compile(r"\bh2\b|h₂|wasserstoff[- ]?molek|hydrogen molecule|\bvqe\b", re.IGNORECASE)
+#: 19.0.1: Ein blosses "H2" ist noch keine VQE-Rechnung ("H2 fuer die Brennstoffzelle").
+_H2_RECHNUNG = re.compile(r"\bvqe\b|grundzustand|ground state|bindungsenergie|binding energy"
+                          r"|quant(?:en|um)|qiskit|hartree|molek[üu]l|molecul", re.IGNORECASE)
 _ORBITAL_IN_TEXT = re.compile(r"\b([1-6])\s*-?\s*([spdf])(x2-y2|xy|xz2|yz2|xz|yz|z2|z3|x|y|z)?"
                               r"(?=[\s-]*orbital|\b)", re.IGNORECASE)
 _ION_IN_TEXT = re.compile(r"(?<![A-Za-z])(He|Li|Be|B|C|N|O|F|Ne)(\d?)\+")
@@ -935,13 +939,14 @@ _BELL = re.compile(r"bell[- ]?(?:zustand|state|paar|pair)", re.IGNORECASE)
 _GHZ = re.compile(r"\bghz\b", re.IGNORECASE)
 _SUPER = re.compile(r"superposition|überlagerung|ueberlagerung", re.IGNORECASE)
 _QUBITS = re.compile(r"\b(\d{1,2})\s*qubits?\b", re.IGNORECASE)
-_ATOM_WORT = re.compile(r"atom|orbital|energieniveau|energy level|spektrallinie|balmer"
-                        r"|lyman", re.IGNORECASE)
+_ATOM_WORT = re.compile(r"atom(?:e|s|en)?\b|orbital|energieniveau|energy level|spektrallinie"
+                        r"|balmer|lyman", re.IGNORECASE)
 #: Ohne Wunsch nach Rechnung oder Bild bleibt es bei der ueblichen Antwort: "Was ist ein Atom?"
 #: beantwortet Wikipedia besser als eine Rechnung zum Wasserstoff.
-_RECHNEN = re.compile(r"berechn|rechne|zeig|zeichne|simulier|darstell|visualisier|plott|male"
-                      r"|compute|calculate|show|draw|simulate|plot|visuali[sz]e|energie|energy"
-                      r"|grundzustand|ground state", re.IGNORECASE)
+#: 19.0.1: ohne "male" (normalerweise) und ohne "energie" (Energie eines Kraftwerks).
+_RECHNEN = re.compile(r"berechn|\brechne|\bzeig|\bzeichne|simulier|darstell|visualisier"
+                      r"|\bplott|\bcompute|\bcalculate|\bshow\b|\bdraw\b|\bsimulate|\bplot\b"
+                      r"|visuali[sz]e|grundzustand|ground state", re.IGNORECASE)
 
 
 def standard_auftrag(frage: str) -> tuple[str, dict[str, Any]] | None:
@@ -956,7 +961,7 @@ def standard_auftrag(frage: str) -> tuple[str, dict[str, Any]] | None:
     if not _RECHNEN.search(text) and not orbital and not _QUBITS.search(text) \
             and not re.search(r"\bvqe\b", text, re.IGNORECASE):
         return None
-    if _H2.search(text):
+    if _H2.search(text) and _H2_RECHNUNG.search(text):
         return "quantum_atom", {"atom": "H2"}
     if _BELL.search(text):
         return "quantum_circuit", {"qubits": 2, "gates": [["h", 0], ["cx", 0, 1]],

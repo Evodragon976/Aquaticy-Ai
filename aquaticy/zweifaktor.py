@@ -572,8 +572,12 @@ class ZweiFaktor:
                 "abgeschaltet": self.abgeschaltet()}
 
     def _drosseln(self, user_id: str, jetzt: float) -> None:
-        if (self.ablage.mails_seit(user_id, jetzt - MAILS_FENSTER) >= MAX_MAILS
-                or self.ablage.mails_seit(user_id, jetzt - 86400) >= MAX_MAILS_TAG):
+        # 19.0.1: Die Tagesgrenze sagt das auch -- vorher hiess es immer "eine Viertelstunde",
+        # und nach 15 Minuten war es noch bis zu einem Tag gesperrt.
+        if self.ablage.mails_seit(user_id, jetzt - 86400) >= MAX_MAILS_TAG:
+            raise ZweiFaktorFehler("Du hast heute schon sehr viele Codes bekommen. "
+                                   "Versuch es morgen wieder.", 429)
+        if self.ablage.mails_seit(user_id, jetzt - MAILS_FENSTER) >= MAX_MAILS:
             raise ZweiFaktorFehler("Wir haben dir gerade schon mehrere Codes geschickt. Warte "
                                    "eine Viertelstunde und versuch es dann noch einmal.", 429)
 
@@ -622,12 +626,14 @@ class ZweiFaktor:
                                    "Code anfordern.", 429)
         self._drosseln(account.id, jetzt)
         code = f"{secrets.randbelow(10 ** STELLEN):0{STELLEN}d}"
+        self.ablage.mail_merken(account.id, jetzt)
+        # 19.0.1: erst die Mail, dann der neue Code. Vorher galt der alte Code schon nicht mehr,
+        # wenn der Versand scheiterte -- und neu anfordern ging erst nach einer Minute.
+        self._mail(account.email, mail_code(zeile.zweck, account.username or "", account.email,
+                                            code, self.website, sprache))
         if not self.ablage.neuer_code(kennung, self._hash("code", kennung, code), jetzt):
             raise ZweiFaktorFehler("Diese Anmeldung ist abgelaufen. Melde dich neu an.", 401,
                                    neu_anmelden=True)
-        self.ablage.mail_merken(account.id, jetzt)
-        self._mail(account.email, mail_code(zeile.zweck, account.username or "", account.email,
-                                            code, self.website, sprache))
         return {"ok": True, "an": maskiert(account.email), "neu_nach": NEU_SENDEN_NACH}
 
     # -- Code pruefen ------------------------------------------------------------------------

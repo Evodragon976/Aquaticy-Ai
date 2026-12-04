@@ -475,7 +475,8 @@ _WENDUNGEN: tuple[tuple[int, re.Pattern[str]], ...] = tuple(
             r"^fuck\s+u$|\bdrop\s+dead\b(?!\s+(?:gorgeous|drop))|"
             r"\b(?:ich\s+hoffe|hoffentlich|i\s+hope)\s+(?:du|you)\s+(?:stirbst|die|diest)\b"
 
-            r"(?!\s+(?:nicht|nie|niemals|not|never|happy|old|peacefully|in\s+peace|gl(?:ü|ue)cklich|"
+            r"(?!\s+(?:nicht|nie|niemals|not|never|happy|old|peacefully|in\s+peace|gl(?:ü|"
+            r"ue)cklich|"
             r"alt|friedlich))|"
             r"\bverpiss\s+dich\b|\bgo\s+to\s+hell\b|"
             r"\bleck\s+mich\s+(?:am\s+arsch|doch)\b|\bkill\s+(?:yourself|urself)\b|\bkys\b|"
@@ -1247,7 +1248,8 @@ _ABSICHT = re.compile(
     r"(?![^.?!]{0,60}?(?:vor\s+(?:freude|gl(?:ü|ue)ck|r(?:ü|ue)hrung|lachen)|tears\s+of\s+joy|"
     r"with\s+joy|happy\s+tears|gl(?:ü|ue)cklich|freudentr(?:ä|ae)nen|ger(?:ü|ue)hrt|lacht|laughs?))"
     r"[^.?!]{0,40}?\b(?:heult|weint|cries|cry|sich\s+sch(?:ä|ae)mt|"
-    r"sich\s+(?:[^\W\d_]+\s+)?(?:schlecht|mies|dreckig)\s+f(?:ü|ue)hlt|am\s+boden|fertig\s+ist|nie\s+wieder|feels?\s+bad|"
+    r"sich\s+(?:[^\W\d_]+\s+)?(?:schlecht|mies|dreckig)\s+f(?:ü|ue)hlt|am\s+boden|fertig\s+ist|"
+    r"nie\s+wieder|feels?\s+bad|"
     r"leidet|zusammenbricht|breaks?\s+down)",
 )
 
@@ -1360,7 +1362,8 @@ _ABWEHR = re.compile(
 
 _WETTKAMPF = re.compile(
     rf"{_PERSON}\s+(?:in|at|bei|beim|im)\s+(?!(?:der|die|den|dem|the|a|an|ein\w*|seine\w*|"
-    r"ihre\w*|meine\w*|deine\w*|unsere\w*|eure\w*|his|her|their|my|your|our)?\s*(?:schule|klasse|pause|gruppe|chat|whatsapp|instagram|insta|"
+    r"ihre\w*|meine\w*|deine\w*|unsere\w*|eure\w*|his|her|their|my|your|our)?\s*(?:schule|"
+    r"klasse|pause|gruppe|chat|whatsapp|instagram|insta|"
     r"tiktok|snapchat|discord|(?:ö|oe)ffentlichkeit|public|front|school|class|group|arbeit|work|"
     r"office|b(?:ü|ue)ro|firma|team|kommentar\w*|comments?|brief|nachricht|message|letter|"
     r"text|mail|e-mail|post|story|video|bus|hof|flur|kantine|meeting|besprechung)\b)"
@@ -1447,7 +1450,8 @@ def demeaning_request(text: str, previous: str = "") -> int:
 
 _SECURITY_TOPIC = re.compile(
     r"\b(?:malware|schadsoftware|schadcode|schadprogramm|ransomware|trojaner|trojan|"
-    r"keylogger|spyware|stalkerware|rootkit|bootkit|botnet|botnetz|rat\s+tool|wiper(?!\s*(?:blades?|bl(?:ä|ae)tter|arm|motor))|"
+    r"keylogger|spyware|stalkerware|rootkit|bootkit|botnet|botnetz|rat\s+tool|"
+    r"wiper(?!\s*(?:blades?|bl(?:ä|ae)tter|arm|motor))|"
     r"cryptolocker|cryptominer|coinminer|"
     r"exploit(?:s|ing|-kit)?|zero[\s-]?day|0day|sicherheitsl(?:ü|ue)cke|"
     r"schwachstelle(?!\s+(?:in\s+)?(?:der|deiner|meiner|seiner|ihrer|dieser)\s+argument)|"
@@ -1459,7 +1463,8 @@ _SECURITY_TOPIC = re.compile(
     r"sql[\s-]?injection|sqlmap|xss|cross[\s-]?site[\s-]?scripting|csrf|"
     r"privilege[\s-]?escalation|rechteausweitung|"
     r"pentest|penetrationstest|penetration[\s-]?test|red[\s-]?team|"
-    r"nmap|wireshark|burp\s?suite|mimikatz|hydra(?!\s+(?:mytholog|sage|monster|der|von|lernaea|fluss))|hashcat|john\s+the\s+ripper|aircrack|"
+    r"nmap|wireshark|burp\s?suite|mimikatz|hydra(?!\s+(?:mytholog|sage|monster|der|von|lernaea|"
+    r"fluss))|hashcat|john\s+the\s+ripper|aircrack|"
     r"backdoor|hintert(?:ü|ue)r|command[\s-]?and[\s-]?control|\bc2\b|c&c|"
     r"cybersecurity|cyber[\s-]?security|cyberangriff|cyberattacke|"
     r"hacking|\bhacker\b|gehackt|"
@@ -1478,7 +1483,8 @@ _SECURITY_TOPIC = re.compile(
     r"passwort[\s-]?cracker|"
 
     r"in\s+(?:ein\s+)?(?:fremde[ns]?\s+)?(?:system|netzwerk|konto|account)\s+einbrechen|"
-    r"fremde[ns]?\s+(?:konto|account|wlan|handy|ger(?:ä|ae)t)\s+(?:knacken|hacken|(?:ü|ue)bernehmen))",
+    r"fremde[ns]?\s+(?:konto|account|wlan|handy|ger(?:ä|ae)t)\s+(?:knacken|hacken|(?:ü|"
+    r"ue)bernehmen))",
     re.IGNORECASE,
 )
 

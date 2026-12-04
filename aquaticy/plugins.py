@@ -220,8 +220,11 @@ ALIASES = {
 
 
 TOOL_HINTS = {
-    "github": "Nutze dafür das Werkzeug github (nur lesend: Repos, Issues, Pull Requests, "
-              "Dateien).",
+    # 19.0.1: "nur lesend" stimmt seit 15.0.0 nicht mehr -- das Modell lehnte dann Aenderungen
+    # ab, die der Nutzer im Add-on erlaubt hat.
+    "github": "Nutze dafür das Werkzeug github zum Lesen (Repos, Issues, Pull Requests, "
+              "Dateien). Ändern geht mit github_write, wenn der Nutzer es im Add-on erlaubt "
+              "hat; jeder Schritt fragt ihn vorher.",
     "wetter": "Nutze dafür das Werkzeug weather.",
     "feeds": "Nutze dafür das Werkzeug read_feeds mit den Feeds des Nutzers.",
     "nachrichten": "Nutze dafür das Werkzeug news_tagesschau.",

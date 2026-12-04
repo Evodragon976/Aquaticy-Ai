@@ -125,15 +125,16 @@ def setup_command(
         model = local_id
         local_api_base = _ollama_basis()
     else:
-        try:
-            model = MODEL_PRESETS[int(choice) - 1][0]
-        except (ValueError, IndexError):
-            model = MODEL_PRESETS[0][0]
+        # 19.0.1: "0" oder "-1" waehlte per negativem Index stillschweigend ein anderes Modell.
+        wahl = choice.strip()
+        nummer = int(wahl) if wahl.isascii() and wahl.isdigit() else 0
+        model = MODEL_PRESETS[nummer - 1][0] if 1 <= nummer <= len(MODEL_PRESETS) \
+            else MODEL_PRESETS[0][0]
     from aquaticy.web import fix_model_id
 
     corrected = fix_model_id(model)
     if corrected != model:
-        console.print(f"  [dim]Anbieter-Kuerzel ergänzt: {model} -> {corrected}[/dim]")
+        console.print(f"  [dim]Anbieter-Kürzel ergänzt: {_roh(model)} -> {_roh(corrected)}[/dim]")
         model = corrected
     console.print(f"  Modell: [bold cyan]{model}[/bold cyan]")
     model_issue = model_problem(model)
@@ -1339,7 +1340,7 @@ def _ensure_ollama(assume_yes: bool = False) -> bool:
             return False
         if lm.ollama_binary() is None:
             console.print("[red]Ollama wurde nach der Installation nicht gefunden.[/red] "
-                          "Bitte den Programmpfad prüfen und die Einrichtung erneut starten.")
+                          "Prüf den Programmpfad und starte die Einrichtung neu.")
             return False
         console.print("  [green]Ollama installiert.[/green]")
     else:
@@ -1730,14 +1731,14 @@ HELP_TEXT = """\
   [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (Pro-Modus)
   [cyan]/export html|md|csv[/cyan]  Recherche dieser Sitzung speichern
   [cyan]/image <pfad>[/cyan]        Bild beschreiben lassen und danach recherchieren
-  [cyan]/history[/cyan]             Fruehere Recherchen anzeigen
+  [cyan]/history[/cyan]             Frühere Recherchen anzeigen
   [cyan]/notes[/cyan]               Merkzettel anzeigen; Website: delete <Nr>, clear
-  [cyan]/clear[/cyan]               Gespraechsverlauf verwerfen
+  [cyan]/clear[/cyan]               Gesprächsverlauf verwerfen
   [cyan]/memory[/cyan]              Langzeitspeicher anzeigen
   [cyan]/forget[/cyan]              Langzeitspeicher leeren
-  [cyan]/uploads [clear][/cyan]     Hochgeladenes anzeigen oder löschen
-  [cyan]/help[/cyan]                Diese Uebersicht
-  [cyan]/quit, /exit, /q[/cyan]     Terminal beenden; im Browser Fenster schliessen
+  [cyan]/uploads \\[clear][/cyan]     Hochgeladenes anzeigen oder löschen
+  [cyan]/help[/cyan]                Diese Übersicht
+  [cyan]/quit, /exit, /q[/cyan]     Terminal beenden; im Browser Fenster schließen
   [cyan]/<plugin> <text>[/cyan]     Ein eingeschaltetes Plugin nutzen, z.B. /code-review,
                          /security-review, /github, /wetter (Add-ons)
 
@@ -1758,7 +1759,7 @@ HELP_TEXT = """\
   aquaticy ultra-code           Ultra-Registrierungscode anzeigen
   aquaticy notes                Notizen verwalten
   aquaticy history              Verlauf anzeigen
-  aquaticy web                  Browseroberflaeche starten
+  aquaticy web                  Browseroberfläche starten
   aquaticy google               Google-Verbindung verwalten
   aquaticy install-browser      Browser einrichten
   aquaticy install-model        Lokales Modell einrichten
@@ -2127,27 +2128,28 @@ def _handle_slash(
     elif command == "location":
         agent.set_location(argument)
         console.print(
-            f"[green]Ortsfilter:[/green] {argument}"
+            f"[green]Ortsfilter:[/green] {_roh(argument)}"
             if argument
             else "[green]Ortsfilter aufgehoben.[/green]"
         )
     elif command == "model":
         if not argument:
-            console.print(f"Aktuelles Modell: [bold]{settings.model}[/bold]")
+            console.print(f"Aktuelles Modell: [bold]{_roh(settings.model)}[/bold]")
         else:
             from aquaticy.web import fix_model_id
 
             fixed = fix_model_id(argument)
             problem = model_problem(fixed, settings.route(fixed)[0])
             if problem:
-                console.print(f"[yellow]{problem}[/yellow]")
-                console.print(f"[dim]Weiter mit {settings.model}.[/dim]")
+                console.print(f"[yellow]{_roh(problem)}[/yellow]")
+                console.print(f"[dim]Weiter mit {_roh(settings.model)}.[/dim]")
             else:
                 agent.set_model(fixed)
                 if fixed != argument:
-                    console.print(f"[green]Modell:[/green] {fixed} [dim](Kürzel ergänzt)[/dim]")
+                    console.print(f"[green]Modell:[/green] {_roh(fixed)} "
+                                  "[dim](Kürzel ergänzt)[/dim]")
                 else:
-                    console.print(f"[green]Modell:[/green] {fixed}")
+                    console.print(f"[green]Modell:[/green] {_roh(fixed)}")
     elif command == "export":
         _do_export(turns, argument or "html", settings)
     elif command == "image":
@@ -2173,7 +2175,8 @@ def _handle_slash(
         turns.clear()
         console.print("[green]Verlauf verworfen.[/green]")
     else:
-        console.print(f"[yellow]Unbekannter Befehl '/{command}'.[/yellow] /help zeigt alle.")
+        console.print(f"[yellow]Unbekannter Befehl '/{_roh(command)}'.[/yellow] "
+                      "/help zeigt alle.")
     return False
 
 
@@ -2256,9 +2259,10 @@ def _show_uploads(settings: Settings, argument: str) -> None:
 
 def _console_ask(question: str, options: list[str]) -> str:
     """Rückfrage des Agenten im Terminal stellen."""
-    console.print(f"\n[bold yellow]?[/bold yellow] [bold]{question}[/bold]")
+    # 19.0.1: Frage und Optionen kommen vom Modell -- also roh, ohne Rich-Markup.
+    console.print(f"\n[bold yellow]?[/bold yellow] [bold]{_roh(question)}[/bold]")
     for index, option in enumerate(options, start=1):
-        console.print(f"    [cyan]{index}[/cyan]  {option}")
+        console.print(f"    [cyan]{index}[/cyan]  {_roh(option)}")
     hint = "Zahl oder eigene Antwort" if options else "Antwort"
     try:
         answer = console.input(f"  [dim]{hint} (Enter = überspringen):[/dim] ").strip()
@@ -2387,7 +2391,7 @@ SUBCOMMAND_LIKE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
 
 def _unknown_command(name: str) -> None:
     """Meldet einen unbekannten Unterbefehl, statt ihn ans LLM zu schicken."""
-    console.print(f"[red]Unbekannter Befehl '{name}'.[/red]")
+    console.print(f"[red]Unbekannter Befehl '{_roh(name)}'.[/red]")
     close = difflib.get_close_matches(name, sorted(COMMANDS), n=2, cutoff=0.5)
     if close:
         console.print("Meintest du: " + ", ".join(f"[bold]{item}[/bold]" for item in close))

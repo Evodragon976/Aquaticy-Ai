@@ -145,7 +145,8 @@ def test_done_event_contains_product_cards_and_public_images(
 ) -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     product = Product(
-        name="Laptop 14", url="https://shop.example/laptop", image_url="https://img.example/laptop.jpg",
+        name="Laptop 14", url="https://shop.example/laptop",
+        image_url="https://img.example/laptop.jpg",
         price="999", currency="EUR", specs={"RAM": "16 GB"}, source_domain="shop.example",
     )
     visual = {

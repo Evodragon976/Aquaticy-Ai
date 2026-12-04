@@ -60,7 +60,7 @@ def test_sign_in_and_registration_messages_have_english() -> None:
     texte = [
         _fehler(auth.validate_password, "x" * 200),
         _fehler(auth.validate_password, "kurz"),
-        "Bitte gib eine gültige E-Mail-Adresse ein.",
+        "Gib eine gültige E-Mail-Adresse ein.",
         "Wähle ein normales, ein Pro- oder ein Ultra-Konto.", "Der Pro-Code stimmt nicht.",
         "Mit diesen Angaben lässt sich kein neues Konto anlegen. Hast du schon eins? Dann melde "
         "dich an — sonst wähle einen anderen Nutzernamen.",

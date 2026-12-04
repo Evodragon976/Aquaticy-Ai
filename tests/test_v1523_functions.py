@@ -86,7 +86,8 @@ def test_f07_html_mail_keeps_line_breaks_and_paragraphs():
 
 
 def test_f08_end_only_calendar_patches_preserve_all_day_dates():
-    assert google._end_time("2026-11-07", False) == {"date": "2026-11-07"}
+    # 19.0.1: bleibt ein Datum; der letzte Tag zaehlt mit, Google bekommt den Tag danach.
+    assert google._end_time("2026-11-07", False) == {"date": "2026-11-08"}
 
 
 @pytest.mark.skipif(not _browser_da(), reason="Playwright oder Browser fehlen")

@@ -58,7 +58,9 @@ def test_f08_invalid_all_day_dates_are_rejected_before_google_is_called():
 
 @pytest.mark.parametrize("start,end,day", [
     ("2026-11-06T14:00:00+01:00", "2026-11-06T13:00:00+01:00", False),
-    ("2026-11-06", "2026-11-06", True),
+    # 19.0.1: Bei ganzen Tagen ist das Ende der letzte Tag (einschliesslich). Gleicher Tag ist
+    # ein eintaegiger Termin (test_v1901_github_google); davor liegen darf das Ende nicht.
+    ("2026-11-06", "2026-11-05", True),
 ])
 def test_f09_calendar_events_must_end_after_they_start(start, end, day):
     with pytest.raises(google.GoogleError):

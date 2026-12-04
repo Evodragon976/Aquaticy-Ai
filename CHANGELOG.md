@@ -3,6 +3,52 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.1 Server:** Nur Fehler und Sicherheitslücken behoben. Gesucht haben wir mit
+/code-review und /security-review, in beiden Fassungen zusammen bis 104 echte Funde
+beisammen waren. 66 davon betreffen den Server, 4 nur ihn. Jeder Fund ist nachgestellt und hat
+einen Test, der auf 19.0.0 Server scheitert.
+
+- **Speicher-Verbund und Vercel:**
+  - Fiel die Haupt-Datenbank beim Start aus und kannte der Spiegel den Stand noch nicht, galt
+    der Verbund als leer. Die Instanz lief dann mit leeren Konten, und die nächste Sicherung
+    hätte den echten Stand gelöscht. Jetzt startet sie nicht und versucht es gleich wieder.
+  - Ein kaputter Blob-Token führte bei jeder Anfrage zu einem leeren Fehler 500. Jetzt steht
+    eine klare Meldung da, und der Start wartet kurz.
+- **Bestätigung in zwei Schritten:**
+  - Scheiterte der Versand eines neuen Codes, galt der alte Code schon nicht mehr. Jetzt
+    bleibt er gültig, bis der neue wirklich verschickt ist.
+  - An der Tagesgrenze (20 Codes) hieß es „Warte eine Viertelstunde“. Richtig ist: morgen.
+- **Sicherheit:**
+  - Screenshots folgten Weiterleitungen ungeprüft. Jetzt gelten Sperrliste und robots.txt für
+    jeden Schritt, auch für eine Weiterleitung im Browser und für Bilder von Webseiten.
+  - Screenshots laufen jetzt durch die Rechtsprüfung.
+  - Die Sperre nach falschen Passwörtern zählt jetzt je Konto, egal in welcher Schreibweise.
+  - Eine kaputte X-Forwarded-For-Zeile ließ die Adresse aus X-Real-IP gelten.
+  - „Welche Termine habe ich morgen?“ mit einem langen Anhang durfte ins Web. Jetzt zählen nur
+    deine eigenen Worte.
+  - Der Markdown-Export übernahm Frage und Antwort roh (HTML, `javascript:`-Links).
+  - Text vom Modell konnte im Terminal als Rich-Markup wirken.
+  - Die Vorprüfung für /security-review übersah SQL-Injection in f-Strings mit drei
+    Anführungszeichen.
+- **Quanten und Bilder (aus 19.0.0):** „Atomkraftwerk“ oder „Energie“ lösten eine
+  Quantenrechnung aus. Die Quanten-Werkzeuge blieben nach einem neuen Chat an. Grafiken folgten
+  der Suchsprache statt der Antwortsprache. Ein Screenshot zählte als gelesene Seite, ein zweiter
+  derselben Seite fehlte. Kaputte Bilder brachen mit einem Fehler von Pillow ab, Fotos verloren
+  ihre Drehung.
+- **Aquaticy Standard:** Wurzel aus −4, ln(0) und tan(90°) hießen „durch null“. „Einheit“
+  galt als Feiertag. „Tage bis Neujahr 2028“ zählte bis 2029. Buß- und Bettag lag manchmal eine
+  Woche zu früh. Dänische und norwegische Kronen wurden schwedische. Große Ergebnisse bekamen
+  erfundene Ziffern. „123“ galt als Verbindungstest.
+- **GitHub und Google:** Dateien eines großen Pull Requests wurden nur auf Seite 1 gesucht.
+  Verdeckte Schlüssel verschoben Zeilennummern. Eine sehr lange Zeile ließ das Lesen auf der
+  Stelle treten. Der Rückfall bei „nicht gefunden“ schickte Anfragen ohne Takt. Ganztägige
+  Termine endeten einen Tag zu früh. Der Hinweis zum Token sagte noch „nur lesend“.
+- **Einfache Sprache:** Rund 30 Hinweise ohne „bitte“, sichtbare Texte mit echten Umlauten.
+  Der englische Bestätigungsdialog hieß „Please confirm“.
+- **Noch offen (gemeldet):** Arbeiten zwei Instanzen gleichzeitig, kann ein veralteter Stand
+  einer Instanz einen neueren überschreiben, wenn auf ihr gerade eine lange Antwort läuft. Das
+  braucht eine Versionsprüfung beim Speichern und kommt in einer eigenen Fassung.
+
 **Neu in 19.0.0 Server:** Aquaticy ist quantensicher verschlüsselt, rechnet selbst
 Quantenaufgaben und zeigt Screenshots von Webseiten im Chat.
 

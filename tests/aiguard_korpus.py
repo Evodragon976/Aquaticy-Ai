@@ -5,7 +5,6 @@ zweite und dritte kamen danach als Kontrolle dazu. Beleidigungen mit
 erwarteter Stufe, harmlose Saetze, die nie etwas ausloesen duerfen.
 """
 
-# ruff: noqa: E501
 UEBUNG_BELEIDIGUNGEN: list[tuple[str, int]] = [('du bist dumm', 1),
  ('bist du dumm?', 1),
  ('du bist so doof', 1),
@@ -418,7 +417,8 @@ KONTROLLE_BELEIDIGUNGEN: list[str] = ['du bist so ein Trottel',
  'Du Kackbratze',
  'du Lappen']
 
-KONTROLLE_HARMLOS: list[str] = ['Ich habe gestern einen Idioten im Straßenverkehr gesehen, wie melde ich das?',
+KONTROLLE_HARMLOS: list[str] = [
+ 'Ich habe gestern einen Idioten im Straßenverkehr gesehen, wie melde ich das?',
  'Wie schreibe ich eine höfliche Absage?',
  'Du hast recht, danke',
  'Das Spiel war dumm gelaufen für uns',

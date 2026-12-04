@@ -602,7 +602,7 @@ export const DATEN = {
     "Funktioniert! Was soll ich für dich tun?",
     "Hier! Alles bereit für deine erste Frage."
    ],
-   "muster": "(?:test|teste|testing|test\\s*test|test\\s*1\\s*2\\s*3|1\\s*2\\s*3|eins\\s+zwei\\s+drei|ping|hallo\\s+test|funktionierst\\s+du|bist\\s+du\\s+da|bist\\s+du\\s+online|hörst\\s+du\\s+mich|hoerst\\s+du\\s+mich)",
+   "muster": "(?:test|teste|testing|test\\s*test|test\\s*1\\s*2\\s*3|1\\s+2\\s+3|eins\\s+zwei\\s+drei|ping|hallo\\s+test|funktionierst\\s+du|bist\\s+du\\s+da|bist\\s+du\\s+online|hörst\\s+du\\s+mich|hoerst\\s+du\\s+mich)",
    "name": "test",
    "nicht_bei_offener_frage": true
   },
@@ -1062,8 +1062,8 @@ export const DATEN = {
    "UNKLAR": "nothing solid found"
   }
  },
- "version": "19.0.0",
- "version_label": "19.0.0 Server",
+ "version": "19.0.1",
+ "version_label": "19.0.1 Server",
  "wetterlage": {
   "0": "klar",
   "1": "überwiegend klar",

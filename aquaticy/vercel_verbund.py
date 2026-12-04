@@ -390,7 +390,6 @@ class Verbund:
                 gilt nur, wenn mindestens eine Datenbank das auch gesagt hat.
         """
         orte = self.orte(teil) + self._andere(teil)
-        geantwortet = False
         fehler: VerbundFehler | None = None
         spalten = "version, ''::bytea" if nur_fassung else "version, daten"
         for db in orte:
@@ -401,12 +400,14 @@ class Verbund:
                 fehler = exc
                 melde(f"{exc} Ich versuche es beim Spiegel.")
                 continue
-            geantwortet = True
             if zeilen:
                 if db not in self.orte(teil):
                     self._fundort[teil] = db
                 return int(zeilen[0][0]), bytes(zeilen[0][1])
-        if not geantwortet and fehler is not None:
+        if fehler is not None:
+            # 19.0.1: "Gibt es nicht" gilt nur, wenn JEDE gefragte Datenbank geantwortet hat.
+            # Vorher reichte ein leerer Spiegel, waehrend der Hauptort ausfiel: Die Instanz lief
+            # dann mit leeren Konten, und die naechste Sicherung loeschte den echten Stand.
             raise fehler
         return None
 

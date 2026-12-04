@@ -142,7 +142,7 @@ RULES: tuple[Rule, ...] = (
             r"(?:[fF][\"']|\"[^\"]*\"\s*(?:%|\+|\.format\b)|'[^']*'\s*(?:%|\+|\.format\b)))|"
             r"\.(?:query|exec)\s*\(\s*(?:\"" + _SQL + r"[^\"]*\"|'" + _SQL + r"[^']*')"
             r"\s*(?:%|\+|\.format\b)|"
-            r"[fF]\"" + _SQL + r"[^\"]*\{|[fF]'" + _SQL + r"[^']*\{|"
+            r"[fF]\"(?:\"\")?" + _SQL + r"[^\"]*\{|[fF]'(?:'')?" + _SQL + r"[^']*\{|"
             r"`" + _SQL + r"[^`]*\$\{|"
             r"\"" + _SQL + r"[^\"]*\"\s*(?:\+\s*\w|\.\s*\$)|"
             r"'" + _SQL + r"[^']*'\s*(?:\+\s*\w|\.\s*\$)|"
@@ -315,6 +315,7 @@ RULES: tuple[Rule, ...] = (
 )
 
 _COMMENT = re.compile(r"^\s*(?:#|//|/?\*|<!--|--\s)")
+_TEXT_ANFANG = re.compile(r"^\s*(?:[rRuUbB]|[rR][bB]|[bB][rR])?(?:\"\"\"|\'\'\')")
 _FILE_HEAD = re.compile(r"^\[(?:Datei|PDF) ([^\],]+)[^\]]*\]\s*$")
 _WRAP_END = re.compile(r"^\[Ende [^\]]*\]\s*$")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+#.-]*)")
@@ -521,7 +522,11 @@ def _scan_unit(unit: Unit) -> list[Hint]:
         for zeichen in ('"""', "'''"):
             if im_text in ("", zeichen) and zeile.count(zeichen) % 2 == 1:
                 im_text = "" if im_text else zeichen
-        kommentar = war_text or bool(im_text) or bool(_COMMENT.match(zeile))
+        # 19.0.1: Nur eine Zeile, die mit den drei Anfuehrungszeichen BEGINNT, ist Text
+        # (Docstring). 'cur.execute(f"""' ist Code -- vorher galt sie als Kommentar, und SQL
+        # in f-Strings mit drei Anfuehrungszeichen fiel durch.
+        oeffnet_text = bool(im_text) and not war_text and bool(_TEXT_ANFANG.match(zeile))
+        kommentar = war_text or oeffnet_text or bool(_COMMENT.match(zeile))
         geheim = _secrets_in(zeile)
         if geheim:
             schluessel = "CWE-798:" + geheim

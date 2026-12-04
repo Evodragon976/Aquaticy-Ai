@@ -15,6 +15,9 @@ MAX_RESPONSE = 4 * 1024 * 1024
 MAX_FILE = 400_000
 PAGE_SIZE = 20
 REVIEW_FILES = 6
+#: Gesuchte Dateien eines Pull Requests: bis zu 10 Seiten zu 100 (der Abruf hat 30
+#: Anfragen fuer alles).
+PR_FILE_PAGES = 10
 REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 SHA = re.compile(r"[0-9a-fA-F]{40,64}")
 SOURCE = frozenset({".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".rb",
@@ -43,7 +46,13 @@ def target(repo: str, ref: str = "", path: str = "", number: Any = None
     text = str(repo or "").strip().rstrip("/")
     from_url = "://" in text
     if from_url:
-        url = urlsplit(text)
+        try:
+            url = urlsplit(text)
+        except ValueError:
+            # 19.0.1: "https://[github.com/o/r" -- vorher ein roher ValueError (bei addons
+            # als "Ungültige Seite, Zeile oder Dateiliste", bei github_write auf Englisch).
+            raise GitHubError("Nutze eine HTTPS-Adresse von github.com oder besitzer/name.") \
+                from None
         if (url.scheme != "https" or url.netloc.lower() != "github.com"
                 or url.username or url.password):
             raise GitHubError("Nutze eine HTTPS-Adresse von github.com oder besitzer/name.")
@@ -232,22 +241,28 @@ def diagnose(client: httpx.Client, repo: str, headers: dict[str, str]) -> dict[s
     return info
 
 
+#: Was str.splitlines als Zeilenende nimmt.
+_ZEILENENDEN = "\r\n\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
 def redact(text: str) -> str:
     from aquaticy.review_scan import mask_secrets
 
     lines = []
     key = False
     for line in text.splitlines(keepends=True):
+        # 19.0.1: das echte Zeilenende behalten ("\r", "\r\n", Seitenvorschub ...). Vorher
+        # kam nur "\n" wieder dazu -- Zeilen mit "\r" verklebten, die Nummern verrutschten.
+        ende = line[len(line.rstrip(_ZEILENENDEN)):]
         if re.search(r"-----BEGIN .*PRIVATE KEY", line):
             key = True
         if key:
-            lines.append("[Privater Schlüssel verdeckt]" + ("\n" if line.endswith("\n") else ""))
+            lines.append("[Privater Schlüssel verdeckt]" + ende)
             if re.search(r"-----END .*PRIVATE KEY", line):
                 key = False
         else:
             if re.fullmatch(r"[ +\-]?[A-Za-z0-9+/]{40,}={0,2}\s*", line):
-                lines.append("[Mögliches Schlüsselmaterial verdeckt]"
-                             + ("\n" if line.endswith("\n") else ""))
+                lines.append("[Mögliches Schlüsselmaterial verdeckt]" + ende)
             else:
                 lines.append(mask_secrets(line))
     return "".join(lines)
@@ -397,13 +412,22 @@ def review(hole: Callable[..., Any], repo: str, ref: str, path: str, page: int,
             if public_only and source_info.get("private") is not False:
                 raise GitHubError("Der Quell-Fork ist nicht als öffentlich freigegeben.")
             result["privat"] = result["privat"] or source_info.get("private") is not False
-        data = hole(f"/repos/{repo}/pulls/{number}/files", per_page=REVIEW_FILES, page=page)
-        result.update(commit=commit, base_commit=base_commit, pull=number, next_page=page + 1
-                      if len(data) == REVIEW_FILES else None)
+        if paths:
+            # 19.0.1: Gesuchte Dateien auf allen Seiten suchen -- vorher nur unter den ersten
+            # REVIEW_FILES Dateien der Seite; alles dahinter galt als "nicht im PR".
+            gesucht, data = set(paths), []
+            for seite in range(1, PR_FILE_PAGES + 1):
+                teil = hole(f"/repos/{repo}/pulls/{number}/files", per_page=100, page=seite)
+                data += [e for e in teil if isinstance(e, dict) and e.get("filename") in gesucht]
+                if len(teil) < 100 or len(data) >= len(gesucht):
+                    break
+            weiter = None
+        else:
+            data = hole(f"/repos/{repo}/pulls/{number}/files", per_page=REVIEW_FILES, page=page)
+            weiter = page + 1 if len(data) == REVIEW_FILES else None
+        result.update(commit=commit, base_commit=base_commit, pull=number, next_page=weiter)
         entries = [{"path": e.get("filename", ""), "patch": e.get("patch"),
                     "status": e.get("status")} for e in data]
-        if paths:
-            entries = [e for e in entries if e["path"] in paths]
     else:
         commit, tree_sha = snapshot(hole, repo, ref or str(info.get("default_branch") or "HEAD"))
         data = hole(f"/repos/{repo}/git/trees/{tree_sha}", recursive="1")
@@ -481,11 +505,17 @@ def bound(result: dict[str, Any], limit: int) -> dict[str, Any]:
         text = parent[key][:len(parent[key]) // 2]
         if key == "text" and "start_line" in parent:
             boundary = text.rfind("\n")
+            start = parent["start_line"]
             if boundary >= 0:
                 text = text[:boundary + 1]
-            start = parent["start_line"]
-            parent["next_line"] = start + text.count("\n")
-            parent["end_line"] = start + len(text.splitlines()) - 1
+                parent["next_line"] = start + text.count("\n")
+                parent["end_line"] = start + len(text.splitlines()) - 1
+            else:
+                # 19.0.1: Schon die erste Zeile ist zu lang (minifiziert). Vorher war
+                # next_line == start_line -- die naechste Anfrage lieferte dasselbe, endlos.
+                parent["next_line"] = start + 1
+                parent["end_line"] = start
+                parent["zeile_gekuerzt"] = start
             parent["gekuerzt"] = True
         parent[key] = text
         result["gekuerzt"] = True

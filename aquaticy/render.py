@@ -22,18 +22,18 @@ from aquaticy.models import Product
 
 SKIP_LABELS: dict[str, str] = {
     "blocked_by_list": "auf der Blockerliste",
-    "blocked_bot_wall": "Bot-Pruefung",
+    "blocked_bot_wall": "Bot-Prüfung",
     "consent_required": "Zustimmung erforderlich",
     "paywall": "Bezahlschranke",
     "robots_disallowed": "per robots.txt gesperrt",
-    "timeout": "Zeitueberschreitung",
+    "timeout": "Zeitüberschreitung",
     "http_error": "Serverfehler",
     "empty": "kein Inhalt",
     "unsupported_content_type": "kein HTML",
     "network_error": "Netzwerkfehler",
-    "invalid_url": "ungueltige URL",
-    "not_public": "keine oeffentliche Adresse",
-    "too_large": "zu gross",
+    "invalid_url": "ungültige URL",
+    "not_public": "keine öffentliche Adresse",
+    "too_large": "zu groß",
 }
 
 
@@ -111,7 +111,7 @@ class ChatRenderer:
         self.console.print(
             Text.assemble(
                 ("  [Modell] ", "bold cyan"),
-                ("wird noch geladen -- der erste Satz dauert deshalb laenger ...", "white"),
+                ("wird noch geladen -- der erste Satz dauert deshalb länger ...", "white"),
             )
         )
 
@@ -169,6 +169,12 @@ class ChatRenderer:
     def _on_fetch(self, payload: dict[str, Any]) -> None:
         self._fetch_count += 1
         self._update_reading()
+
+    def _on_screenshot(self, payload: dict[str, Any]) -> None:
+        """19.0.1: Ein Screenshot ist kein gelesener Text -- eigene Zeile statt [Lese]."""
+        self._flush_reading()
+        self.console.print(Text.assemble(("  [Bildschirmfoto] ", "bold cyan"),
+                                         (_domain(payload.get("url", "")), "white")))
 
     def _on_skip(self, payload: dict[str, Any]) -> None:
         reason = skip_label(str(payload.get("reason", "")))
@@ -243,29 +249,29 @@ class ChatRenderer:
         anzahl = int(payload.get("count", 0) or 0)
         self.console.print(
             Text.assemble(
-                ("  [Pruefer] ", "bold magenta"),
-                (f"{anzahl} pruefen mit, waehrend die anderen suchen", "white"),
+                ("  [Prüfer] ", "bold magenta"),
+                (f"{anzahl} prüfen mit, während die anderen suchen", "white"),
             )
         )
 
     def _on_check(self, payload: dict[str, Any]) -> None:
         self._flush_reading()
         self.console.print(
-            f"  [magenta][Pruefer][/magenta] [dim]prueft: "
+            f"  [magenta]\\[Prüfer][/magenta] [dim]prüft: "
             f"{_fremd(shorten(payload.get('task', ''), 62))}[/dim]"
         )
 
     def _on_check_done(self, payload: dict[str, Any]) -> None:
         self._flush_reading()
         urteile = {
-            "BESTAETIGT": ("bestaetigt", "green"),
+            "BESTAETIGT": ("bestätigt", "green"),
             "ABWEICHUNG": ("Abweichung gefunden", "yellow"),
             "UNKLAR": ("nichts Belastbares", "dim"),
         }
-        text, farbe = urteile.get(str(payload.get("verdict", "")), ("geprueft", "dim"))
+        text, farbe = urteile.get(str(payload.get("verdict", "")), ("geprüft", "dim"))
         self.console.print(
             Text.assemble(
-                ("  [Pruefer] ", "bold magenta"),
+                ("  [Prüfer] ", "bold magenta"),
                 (shorten(payload.get("task", ""), 52), "white"),
                 (f"  {text}", farbe),
             )
@@ -276,9 +282,9 @@ class ChatRenderer:
         geprueft = int(payload.get("checked", 0) or 0)
         abweichungen = int(payload.get("deviations", 0) or 0)
         text = (
-            f"{geprueft} Teilergebnisse gegengeprueft, {abweichungen} mit Abweichung"
+            f"{geprueft} Teilergebnisse gegengeprüft, {abweichungen} mit Abweichung"
             if abweichungen
-            else f"{geprueft} Teilergebnisse gegengeprueft, keine Widersprueche"
+            else f"{geprueft} Teilergebnisse gegengeprüft, keine Widersprüche"
         )
         self.console.print(Text.assemble(("  [Gegenprobe] ", "bold green"), (text, "white")))
 
@@ -608,7 +614,7 @@ def product_card(product: Product) -> Panel:
     if product.rating is not None:
         table.add_row("Bewertung", _fremd(product.rating))
     if product.availability:
-        table.add_row("Verfuegbar", Text(product.availability))
+        table.add_row("Verfügbar", Text(product.availability))
     for key, value in list(product.specs.items())[:12]:
         table.add_row(Text(key), Text(value))
     table.add_row("Quelle", Text(product.source_domain, style="dim"))
@@ -675,7 +681,9 @@ def print_visuals(console: Console, visuals: list[dict[str, str]],
                     geladen = load_snapshot(data_dir, str(visual["media_id"]))
             console.print()
             if not (geladen and render_image_bytes(console, geladen[0])):
-                titel += " – in der Weboberfläche zu sehen"
+                # 19.0.1: Vorher hiess es "in der Weboberflaeche zu sehen" -- die Weboberflaeche
+                # kennt die Chats des Terminals aber nicht.
+                titel += " – dieses Terminal zeigt keine Bilder (mit chafa geht es)"
             console.print(Text.assemble(("[Bild] ", ""), (titel, "white")))
             continue
         url = ohne_steuerzeichen(str(visual.get("url") or ""))

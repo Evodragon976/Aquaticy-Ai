@@ -206,12 +206,18 @@ def make_room(data_dir: Path | str) -> int:
         if used_bytes(ordner, fresh=True) - entfernbar > ziel:
             forget(ordner)
             return max(0, vorher - used_bytes(ordner, fresh=True))
+    # 19.0.1: einmal messen, dann mitrechnen -- vorher lief vor jeder einzelnen Loeschung eine
+    # volle Messung des Profils (quadratisch, und alle Schreibzugriffe warteten).
+    forget(ordner)
+    belegt = used_bytes(ordner, fresh=True)
     for dateien in stufen:
         for datei in dateien:
-            if genug():
+            if belegt <= ziel:
                 break
             with contextlib.suppress(OSError):
+                groesse = datei.stat().st_size
                 datei.unlink()
+                belegt -= groesse
     forget(ordner)
     return max(0, vorher - used_bytes(ordner, fresh=True))
 

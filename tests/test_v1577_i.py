@@ -30,7 +30,8 @@ def test_f077_invalid_feed_addresses_are_rejected_without_persisting(settings, u
 
 
 def test_f078_foreign_feed_namespaces_do_not_replace_the_article_title():
-    feed = b'''<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+    feed = b'''<feed xmlns="http://www.w3.org/2005/Atom"
+    xmlns:media="http://search.yahoo.com/mrss/">
     <entry><title>Article</title><media:title>Photo credit</media:title>
     <link href="https://example.org/article"/><media:link href="https://example.org/photo"/>
     </entry></feed>'''

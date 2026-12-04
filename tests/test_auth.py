@@ -159,4 +159,5 @@ def test_an_old_single_account_logs_in_by_username_in_the_account_system(tmp_pat
     assert neu.login("Louis", "falsch und trotzdem lang genug") is None
     assert neu.login("niemand", "eine sehr lange Passphrase") is None
     assert neu.login(konto.email, "eine sehr lange Passphrase") == konto
-    assert neu.login_key("LOUIS") == neu.login_key(konto.email.upper()) == konto.email
+    # 19.0.1: Der Schluessel hat jetzt eine Vorsilbe ("login:", im Einzelkonto "konto:").
+    assert neu.login_key("LOUIS") == neu.login_key(konto.email.upper()) == "login:" + konto.email

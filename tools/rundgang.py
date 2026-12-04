@@ -527,7 +527,8 @@ def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -
     log.pruefe("rundgangxxxx" not in pg.content(), "der Schlüssel steht nirgends auf der Seite")
     pg.locator('.addon[data-id="mistral"] button', has_text="Schlüssel entfernen").click()
     pg.wait_for_selector("#guardbox.open", state="visible")
-    log.pruefe("bitte bestätigen" in pg.inner_text("#guard-head").lower(),
+    # 19.0.1: Der Titel heisst "Kurz bestätigen" (Einfache Sprache: ohne "bitte").
+    log.pruefe("kurz bestätigen" in pg.inner_text("#guard-head").lower(),
                "Entfernen fragt im eigenen Fenster nach")
     pg.click("#guard-ok")
     pg.wait_for_selector('.addon[data-id="mistral"] .addon-konto input[type=password]',

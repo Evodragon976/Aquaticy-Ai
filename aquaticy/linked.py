@@ -97,7 +97,7 @@ def _http(client: httpx.Client | None) -> httpx.Client:
 
 def _fehler(antwort: httpx.Response, anbieter: str) -> LinkError:
     if antwort.status_code in (401, 403):
-        return LinkError(f"{anbieter} lehnt den Schlüssel ab — bitte prüfen.")
+        return LinkError(f"{anbieter} lehnt den Schlüssel ab. Prüf ihn.")
     if antwort.status_code == 429:
         return LinkError(f"{anbieter}: Limit gerade erreicht oder kein Guthaben.")
     return LinkError(f"{anbieter} antwortet mit Fehler {antwort.status_code}.")

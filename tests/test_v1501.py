@@ -38,7 +38,8 @@ def test_commits_of_a_moved_repo_follow_the_redirect() -> None:
     gesehen: list[httpx.Request] = []
     routes = {
         "/repos/alt/Aquaticy-Ai/commits": httpx.Response(
-            301, headers={"location": "https://api.github.com/repositories/42/commits?per_page=20"}),
+            301, headers={"location":
+                          "https://api.github.com/repositories/42/commits?per_page=20"}),
         "/repositories/42/commits": [{"sha": SHA, "commit": {"message": "Fix", "author": {}}}],
     }
     with _client(routes, gesehen) as client:

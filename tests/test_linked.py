@@ -244,7 +244,7 @@ def test_web_link_needs_the_addon_and_stores_the_key_only_when_accepted(
     addons.mark_installed(_settings(tmp_path, {}), "mistral")
 
     def abgelehnt(provider: str, key: str) -> dict[str, Any]:
-        raise linked.LinkError("Mistral lehnt den Schlüssel ab — bitte prüfen.")
+        raise linked.LinkError("Mistral lehnt den Schlüssel ab. Prüf ihn.")
 
     monkeypatch.setattr(linked, "inspect", abgelehnt)
     antwort, status = web.linked_action({"action": "link", "provider": "mistral",

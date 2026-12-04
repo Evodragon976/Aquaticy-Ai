@@ -308,7 +308,7 @@ def set_rights(settings: Any, addon_id: str, werte: Any) -> dict[str, str]:
     if not (load_state(settings).get(addon.id) or {}).get("installed"):
         raise AddOnError(f"{addon.name} ist nicht installiert.")
     if not isinstance(werte, dict) or not werte:
-        raise AddOnError("Rechte bitte als {Name: Wert}.")
+        raise AddOnError("Gib die Rechte als {Name: Wert} an.")
     katalog = {recht.key: recht for recht in RIGHTS.get(addon.id, ())}
     neu = rights_of(settings, addon.id)
     for key, wert in werte.items():
@@ -674,8 +674,10 @@ def github_login(
     warnung = ""
     if any(recht in {"repo", "delete_repo", "admin:org", "workflow", "write:packages"}
            for recht in rechte):
-        warnung = ("Dieses Token darf auch schreiben. Aquaticy nutzt es nur lesend — sicherer "
-                   "ist trotzdem ein Token mit nur Leserechten.")
+        # 19.0.1: "nutzt es nur lesend" stimmt seit 15.0.0 (github_write) nicht mehr.
+        warnung = ("Dieses Token darf auch schreiben. Aquaticy ändert bei GitHub nur etwas, "
+                   "wenn du es im Add-on erlaubst, und fragt vor jedem Schritt. Auf den "
+                   "Haupt-Branch schreibt es nie. Sicherer ist ein Token mit nur Leserechten.")
     return {"who": login, "warning": warnung}
 
 
@@ -732,7 +734,7 @@ def set_feeds(settings: Any, feeds: Any) -> list[str]:
     if isinstance(feeds, str):
         feeds = feeds.splitlines()
     if not isinstance(feeds, list):
-        raise AddOnError("Feeds bitte als Liste von Adressen.")
+        raise AddOnError("Gib die Feeds als Liste von Adressen an.")
     sauber: list[str] = []
     for roh in feeds:
         adresse = str(roh or "").strip()
@@ -912,15 +914,20 @@ def github_call(
     cache: dict[str, Any] = {}
     requests = 0
 
-    def hole(pfad: str, *, _fresh: bool = False, **params: Any) -> Any:
+    def zaehlen(anzahl: int = 1) -> None:
+        """Jede Anfrage zaehlt und wartet ihren Takt ab -- auch die des Rueckfalls (19.0.1)."""
         nonlocal requests
+        if requests + anzahl > 30:
+            raise github_repo.GitHubError("Zu viele Abrufe. Grenze die Prüfung ein.")
+        requests += anzahl
+        for _ in range(anzahl):
+            _takt("api.github.com")
+
+    def hole(pfad: str, *, _fresh: bool = False, **params: Any) -> Any:
         schluessel = json.dumps([pfad, params], sort_keys=True)
         if schluessel in cache and not _fresh:
             return cache[schluessel]
-        if requests >= 30:
-            raise github_repo.GitHubError("Zu viele Abrufe. Grenze die Prüfung ein.")
-        requests += 1
-        _takt("api.github.com")
+        zaehlen()
         parameter = {k: v for k, v in params.items() if v not in ("", None)}
         try:
             cache[schluessel] = github_repo.request(client, pfad, _github_headers(token),
@@ -928,9 +935,11 @@ def github_call(
         except github_repo.Missing:
             # 15.0.1: Ein oeffentliches Repo geht auch ohne Token (wenn das Token es nicht
             # sieht, etwa weil es einem anderen Konto gehoert). Sonst: die genaue Ursache.
-            if not repo or not pfad.startswith(f"/repos/{repo}"):
+            # 19.0.1: genau dieses Repo -- "/repos/a/bar-fork" beginnt auch mit "/repos/a/bar".
+            if not repo or not (pfad == f"/repos/{repo}" or pfad.startswith(f"/repos/{repo}/")):
                 raise
             ohne = {k: v for k, v in _github_headers(token).items() if k != "Authorization"}
+            zaehlen()
             try:
                 cache[schluessel] = github_repo.request(client, pfad, ohne, parameter)
             except github_repo.GitHubError:
@@ -938,6 +947,7 @@ def github_call(
                 # kein Rechteproblem (etwa ref "main", wenn der Standard-Branch anders heisst).
                 if pfad != f"/repos/{repo}":
                     daten: Any = None
+                    zaehlen()
                     with contextlib.suppress(github_repo.GitHubError, httpx.HTTPError,
                                              ValueError):
                         daten = github_repo.request(client, f"/repos/{repo}",
@@ -946,6 +956,7 @@ def github_call(
                         raise github_repo.Missing(github_repo.missing_in_repo(
                             repo, str(daten.get("default_branch") or ""), pfad,
                             parameter)) from None
+                zaehlen(2)  # diagnose fragt /user und die Einladungen
                 info = github_repo.diagnose(client, repo, _github_headers(token))
                 raise github_repo.Missing(github_repo.missing_reason(
                     repo, info["login"], token, scopes=info["scopes"],
