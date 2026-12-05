@@ -6459,6 +6459,9 @@ class Handler(BaseHTTPRequestHandler):
 
             self._json({"ok": OffeneAntworten(SESSION.settings().db_path).seen(kennung)})
         elif route == "/api/stop":
+            # 19.0.2: Die Oberflaeche schickt die Kennung des Laufs mit (fuer Vercel). Hier gibt
+            # es nur eine Instanz -- den Koerper trotzdem lesen, damit die Verbindung sauber bleibt.
+            self._read_json(limit=AUTH_BODY_BYTES)
             self._json({"ok": SESSION.stop()})
         elif route == "/api/answer":
             text = str(self._read_json().get("text", "")).strip()[:MAX_MESSAGE_CHARS]

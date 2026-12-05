@@ -82,6 +82,7 @@ import threading
 import time
 import uuid
 import weakref
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -706,6 +707,8 @@ class Sandbox:
         self._volume = ""
         self._lock = threading.RLock()
         self._timer: threading.Timer | None = None
+        # 19.0.2: Wie viele Befehle gerade laufen -- solange raeumt der Ruhe-Timer nicht auf.
+        self._beschaeftigt = 0
         self._over_quota = False
 
         self._quota_ok = True
@@ -1056,12 +1059,15 @@ class Sandbox:
         name = self.ensure()
         runtime = self.runtime
         assert runtime is not None
-        return _runs(
-            runtime.binary,
-            "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
-            "aquaticy-addons", *args,
-            timeout=max(10, int(timeout)),
-        )
+        with self._arbeitet():
+            fertig = _runs(
+                runtime.binary,
+                "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
+                "aquaticy-addons", *args,
+                timeout=max(10, int(timeout)),
+            )
+        self.touch()
+        return fertig
 
     def screenshot(
         self, *, grid: bool = False, mark: tuple[int, int] | None = None, start: bool = True,
@@ -1126,13 +1132,14 @@ class Sandbox:
             waechter = threading.Thread(target=self._watch_disk, args=(stop,), daemon=True)
             waechter.start()
         try:
-            done = _runs_capped(
-                runtime.binary,
-                "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
-                "sh", "-c", command,
+            with self._arbeitet():
+                done = _runs_capped(
+                    runtime.binary,
+                    "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
+                    "sh", "-c", command,
 
-                timeout=limit + 5,
-            )
+                    timeout=limit + 5,
+                )
             out, cut_out = _cut(done.stdout)
             err, cut_err = _cut(done.stderr, MAX_OUTPUT // 2)
             result = RunResult(
@@ -1401,7 +1408,24 @@ class Sandbox:
         self._timer.start()
 
     def _idle_out(self) -> None:
+        with self._lock:
+            if self._beschaeftigt > 0:
+                # 19.0.2: Ein Befehl laeuft noch (etwa eine Installation mit grossem Download).
+                # Vorher loeschte der Timer die Box nach 20 Minuten mitten darin.
+                self._touch_locked()
+                return
         self.stop("seit 20 Minuten unbenutzt")
+
+    @contextlib.contextmanager
+    def _arbeitet(self) -> Iterator[None]:
+        """19.0.2: Haelt den Ruhe-Timer an, solange ein Befehl laeuft."""
+        with self._lock:
+            self._beschaeftigt += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._beschaeftigt -= 1
 
     def stop(self, reason: str = "aufgeräumt") -> None:
         """Loescht Behaelter und Datentraeger -- ohne Rueckstand."""

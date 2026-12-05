@@ -32,32 +32,61 @@ _FIREWALL_ACTIVE = ("command -v firewall-cmd >/dev/null 2>&1 && "
                     "sudo -n firewall-cmd --state >/dev/null 2>&1")
 
 
+def _iptables(regel: str, block: bool, *, v6: bool) -> str:
+    """19.0.2: Der Rueckfall ohne ufw/firewalld -- nie doppelt, beim Aufheben ganz weg.
+
+    Vorher legte jede Sperre eine neue Regel an (``-I`` ohne ``-C``), und Aufheben loeschte nur
+    eine davon: Das Geraet blieb gesperrt. Ports gelten mit *v6* auch fuer IPv6 (ip6tables,
+    wenn vorhanden) -- sonst blieb der Port ueber IPv6 offen.
+    """
+    tabellen = ["iptables"] + (["ip6tables"] if v6 else [])
+    teile = []
+    for tabelle in tabellen:
+        if block:
+            befehl = (f"sudo -n {tabelle} -C INPUT {regel} 2>/dev/null || "
+                      f"sudo -n {tabelle} -I INPUT {regel}")
+        else:
+            befehl = f"while sudo -n {tabelle} -D INPUT {regel} 2>/dev/null; do :; done"
+        if tabelle == "ip6tables":
+            befehl = f"if command -v ip6tables >/dev/null 2>&1; then {befehl}; fi"
+        teile.append(befehl)
+    # Beim Sperren zaehlt jeder Schritt: scheitert iptables, darf ip6tables das nicht verdecken.
+    return (" && " if block else "; ").join(teile)
+
+
+def _ufw_einfuegen(regel: str) -> str:
+    """19.0.2: ``ufw insert 1`` scheitert ohne vorhandene Regel -- dann hinten anfuegen."""
+    return f"{{ sudo -n ufw insert 1 {regel} 2>/dev/null || sudo -n ufw {regel}; }}"
+
+
 def _linux_port(port: int, proto: str, block: bool) -> str:
+    regel = f"-p {proto} --dport {port} -j DROP"
     if block:
-        return (f"if {_UFW_ACTIVE}; then sudo -n ufw insert 1 deny {port}/{proto}; "
+        return (f"if {_UFW_ACTIVE}; then {_ufw_einfuegen(f'deny {port}/{proto}')}; "
                 f"elif {_FIREWALL_ACTIVE}; then "
                 f"sudo -n firewall-cmd --add-rich-rule='rule port "
                 f"port=\"{port}\" protocol=\"{proto}\" drop'; "
-                f"else sudo -n iptables -I INPUT -p {proto} --dport {port} -j DROP; fi")
+                f"else {_iptables(regel, True, v6=True)}; fi")
     return (f"if {_UFW_ACTIVE}; then sudo -n ufw delete deny {port}/{proto}; "
             f"elif {_FIREWALL_ACTIVE}; then "
             f"sudo -n firewall-cmd --remove-rich-rule='rule port port=\"{port}\" "
             f"protocol=\"{proto}\" drop'; "
-            f"else sudo -n iptables -D INPUT -p {proto} --dport {port} -j DROP; fi")
+            f"else {_iptables(regel, False, v6=True)}; fi")
 
 
 def _linux_ip(address: str, block: bool) -> str:
+    regel = f"-s {address} -j DROP"
     if block:
-        return (f"if {_UFW_ACTIVE}; then sudo -n ufw insert 1 deny from {address}; "
+        return (f"if {_UFW_ACTIVE}; then {_ufw_einfuegen(f'deny from {address}')}; "
                 f"elif {_FIREWALL_ACTIVE}; then "
                 f"sudo -n firewall-cmd --add-rich-rule='rule family=\"ipv4\" source "
                 f"address=\"{address}\" drop'; "
-                f"else sudo -n iptables -I INPUT -s {address} -j DROP; fi")
+                f"else {_iptables(regel, True, v6=False)}; fi")
     return (f"if {_UFW_ACTIVE}; then sudo -n ufw delete deny from {address}; "
             f"elif {_FIREWALL_ACTIVE}; then "
             f"sudo -n firewall-cmd --remove-rich-rule='rule family=\"ipv4\" source "
             f"address=\"{address}\" drop'; "
-            f"else sudo -n iptables -D INPUT -s {address} -j DROP; fi")
+            f"else {_iptables(regel, False, v6=False)}; fi")
 
 
 def _windows(script: str) -> str:
@@ -116,6 +145,11 @@ def build(action: str, *, system: str = "linux", host: str, port: Any = 0,
             raise ValueError("Nenne die IP-Adresse des Geräts, das gesperrt werden soll.") from exc
         if fremd not in network:
             raise ValueError("Secure Pro sperrt nur Geräte im freigegebenen Netz.")
+        if action == "block_ip" and not router.strip():
+            # 19.0.2: Ohne gespeicherten Router war er nicht geschuetzt (und dieser Rechner
+            # oft auch nicht: own_addresses findet seine Adresse im Heimnetz ueber den Router).
+            raise ValueError("Trag zuerst die Router-IP in Secure Pro ein. Ohne sie sperrt "
+                             "Secure Pro keine Geräte, damit es nie den Router trifft.")
         geschuetzt = {str(ziel), router, *own}
         if action == "block_ip" and str(fremd) in geschuetzt:
             raise ValueError("Den Router, diesen Rechner oder das Gerät selbst sperrt "

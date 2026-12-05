@@ -3,6 +3,37 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.2:** Nach „Abbrechen“ kannst du sofort weiter schreiben. Der Download-Knopf bei
+Bildern ist grün. Dazu kommen 12 behobene Fehler und Sicherheitslücken. Jeder Fund hat einen
+Test, der auf 19.0.1 scheitert.
+
+- **Abbrechen:**
+  - Die Recherche-Agenten, die Planung und die Bewertung im Pro-Modus ließen sich nicht
+    abbrechen. „Abbrechen“ wartete, bis alle fertig waren. So lange hing die nächste Frage in
+    „Es läuft noch eine früher gestellte Anfrage“. Jetzt ist die Sitzung sofort frei.
+  - Beim Abbrechen blieb die Verbindung zum Modell offen. Ein lokales Modell (Ollama) rechnete
+    die alte Antwort weiter, und die neue Frage wartete darauf. Jetzt schließt Aquaticy die
+    Verbindung sofort.
+  - Die letzte Zusammenfassung las nach dem Abbrechen bis zum Ende weiter.
+  - Bei Befehlen wie /export tat der Stopp-Knopf nichts.
+- **Bilder:** Der Knopf „Herunterladen“ war ein dunkelblauer Link und kaum zu sehen. Jetzt ist
+  er ein grüner Knopf in der Farbe von Aquaticy, in jedem Farbschema gut lesbar.
+- **Secure Pro (Abwehr):**
+  - Ohne gespeicherten Router konnte „Gerät aussperren“ den Router treffen. Jetzt sperrt
+    Secure Pro erst, wenn die Router-IP eingetragen ist.
+  - Ohne ufw und firewalld legte jede Sperre eine neue Regel an. „Sperre aufheben“ löschte
+    nur eine davon, das Gerät blieb gesperrt.
+  - Gesperrte Ports blieben über IPv6 offen. Jetzt sperrt Aquaticy sie auch dort.
+  - Mit ufw ohne eigene Regeln scheiterte jede Sperre.
+- **virtual machine:** Nach 20 Minuten Ruhe löschte der Timer die Box, auch während ein Befehl
+  noch lief. Das traf große Installationen wie Blender mitten im Download.
+- **Eigene Dienste:** „Wie war das Leben im Lager Buchenwald?“ und „my storage on my iPhone“
+  gingen an die Lagerverwaltung. „Mach mir eine Liste der besten Fernseher“ ging an Home
+  Assistant. „Gibt es Termine am Samstag beim Bürgeramt?“ ging an deinen Kalender. Jetzt sucht
+  Aquaticy dafür im Netz.
+- **Offen (gemeldet):** Auf Vercel kann eine Instanz mit altem Stand einen neueren
+  überschreiben (nur Aquaticy-Server).
+
 **Neu in 19.0.1:** Nur Fehler und Sicherheitslücken behoben. Wir haben mit /code-review und
 /security-review gesucht, bis 100 echte Funde beisammen waren. Jeder Fund ist nachgestellt
 und hat einen Test, der auf 19.0.0 scheitert. Kandidaten, die sich nicht nachstellen ließen
