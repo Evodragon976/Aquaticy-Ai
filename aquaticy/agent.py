@@ -1120,6 +1120,34 @@ def model_error_hint(exc: BaseException, model: str) -> str:
 _STEP_SLOTS = threading.BoundedSemaphore(32)
 
 
+class _OffeneStroeme:
+    """19.0.2: Die offenen Modell-Stroeme eines Agenten -- geteilt mit seinen Arbeitskopien.
+
+    Absichtlich keine Liste: ``_step_agent`` kopiert Listen, Mengen und Woerterbuecher, und
+    ``cancel`` saehe die Stroeme der Kopie dann nicht.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._offen: list[Any] = []
+
+    def merken(self, strom: Any) -> None:
+        with self._lock:
+            self._offen.append(strom)
+
+    def vergessen(self, strom: Any) -> None:
+        with self._lock:
+            if strom in self._offen:
+                self._offen.remove(strom)
+
+    def alle_schliessen(self) -> None:
+        with self._lock:
+            offen, self._offen = self._offen, []
+        for strom in offen:
+            with contextlib.suppress(Exception):
+                llmcall.close_stream(strom)
+
+
 class Abgebrochen(Exception):
     """Der Nutzer hat die laufende Anfrage abgebrochen (15.3.4)."""
 
@@ -1184,6 +1212,8 @@ class Agent:
         # 15.3.4: Hilfsthreads abgebrochener Schritte -- sie melden nichts mehr.
         self._verlassen: set[int] = set()
         self._step_slots = threading.BoundedSemaphore(4)
+        # 19.0.2: offene Modell-Stroeme -- "Abbrechen" schliesst sie sofort (siehe cancel).
+        self._offene_stroeme = _OffeneStroeme()
 
         self._loading_told = False
 
@@ -1418,8 +1448,10 @@ class Agent:
         from aquaticy.subagents import plan_request
 
         try:
-            plan = plan_request(question, self.settings, context=self._planner_context(),
-                                limit=1)
+            plan = self._abbrechbar(lambda: plan_request(
+                question, self.settings, context=self._planner_context(), limit=1))
+        except Abgebrochen:
+            return
         except Exception:
             plan = None
 
@@ -1449,20 +1481,25 @@ class Agent:
         self._tell_if_loading()
         self._emit("planning", question=question)
         started = time.monotonic()
-        plan = plan_request(
-            text,
-            self.settings,
-            context=self._planner_context(),
-            limit=max(1, self.agent_limit),
-        )
+        # 19.0.2: Planung abbrechbar -- vorher wartete "Abbrechen" auf ihr Ende.
+        try:
+            plan = self._abbrechbar(lambda: plan_request(
+                text, self.settings, context=self._planner_context(),
+                limit=max(1, self.agent_limit)))
+        except Abgebrochen:
+            return False
         self._model_ready()
         needs, tasks = plan
 
         if needs and self._ask_planned(getattr(plan, "rueckfrage", ""),
                                        getattr(plan, "optionen", ()),
                                        getattr(plan, "weitere", ()), text):
-            needs, tasks = plan_request(text, self.settings, context=self._planner_context(),
-                                        limit=max(1, self.agent_limit))
+            try:
+                needs, tasks = self._abbrechbar(lambda: plan_request(
+                    text, self.settings, context=self._planner_context(),
+                    limit=max(1, self.agent_limit)))
+            except Abgebrochen:
+                return False
         elapsed = round(time.monotonic() - started, 2)
         if not needs:
             self._emit("triage", decision="chat", source="modell", seconds=elapsed)
@@ -1535,10 +1572,11 @@ class Agent:
             self._tell_if_loading()
             self._emit("planning", question=question)
             try:
-                tasks = plan_subtasks(
-                    question, self.settings, context=self._planner_context(), limit=limit
-                )
+                tasks = self._abbrechbar(lambda: plan_subtasks(
+                    question, self.settings, context=self._planner_context(), limit=limit))
                 self._model_ready()
+            except Abgebrochen:
+                return 0
             except Exception as exc:
                 self._emit("error", message=f"Planung fehlgeschlagen: {exc}")
                 return 0
@@ -1667,25 +1705,32 @@ class Agent:
         limit = max(1, self.agent_limit)
         strong = self.strong_count
         self._emit("planning", question=question)
-        mission = self._take_prefetched_plan(question, limit, strong)
-        if mission is None:
-            mission = plan_mission(
-                question,
-                self.settings,
-                model=self.active_model,
-                context=self._planner_context(),
-                limit=limit,
-                strong=strong,
-                forced=self.max_run,
-            )
+        # 19.0.2: Planung, Agenten und Bewertung abbrechbar -- vorher hielt "Abbrechen" die
+        # Sitzung fest, bis alle laufenden Agenten fertig waren.
+        try:
+            mission = self._abbrechbar(
+                lambda: self._take_prefetched_plan(question, limit, strong))
+            if mission is None:
+                mission = self._abbrechbar(lambda: plan_mission(
+                    question,
+                    self.settings,
+                    model=self.active_model,
+                    context=self._planner_context(),
+                    limit=limit,
+                    strong=strong,
+                    forced=self.max_run,
+                ))
+        except Abgebrochen:
+            return 0
         if mission.fallback:
             tasks: list[Any] = self._planned_tasks or []
             self._planned_tasks = None
             if not tasks:
                 try:
-                    tasks = plan_subtasks(
-                        question, self.settings, context=self._planner_context(), limit=limit
-                    )
+                    tasks = self._abbrechbar(lambda: plan_subtasks(
+                        question, self.settings, context=self._planner_context(), limit=limit))
+                except Abgebrochen:
+                    return 0
                 except Exception as exc:
                     self._emit("error", message=f"Planung fehlgeschlagen: {exc}")
                     return 0
@@ -1712,13 +1757,16 @@ class Agent:
 
         runde = 1
         while runde <= MAX_ROUNDS and not self.stopped:
-            review = review_results(
-                question,
-                format_findings(results),
-                self.settings,
-                model=self.active_model,
-                strong=strong,
-            )
+            try:
+                review = self._abbrechbar(lambda: review_results(
+                    question,
+                    format_findings(results),
+                    self.settings,
+                    model=self.active_model,
+                    strong=strong,
+                ))
+            except Abgebrochen:
+                break
             self._emit(
                 "master_review",
                 verdict=review.verdict,
@@ -1858,11 +1906,32 @@ class Agent:
         """Fuehrt Teilfragen parallel aus und zaehlt ihr Budget mit."""
         from aquaticy.subagents import run_subagents
 
-        results = run_subagents(
+        # 19.0.2: Laufende Agenten halten "Abbrechen" nicht mehr auf. Sie laufen im Hilfsthread
+        # aus (ihre Schleife endet an der naechsten Naht) und melden danach nichts mehr.
+        ziel, stop = self.on_event, self._stop
+
+        def melden(name: str, payload: dict[str, Any]) -> None:
+            if ziel is not None and not stop.is_set():
+                ziel(name, payload)
+
+        try:
+            results = self._abbrechbar(lambda: self._subagents_blocking(
+                run_subagents, tasks, melden if ziel is not None else None))
+        except Abgebrochen:
+            return []
+        for result in results:
+            self.toolbox.stats.sources.extend(result.sources)
+            self.toolbox.stats.sources.extend(result.check_sources)
+            self.toolbox.stats.searches.extend(result.searches)
+        return self._subagent_payloads(results)
+
+    def _subagents_blocking(self, run_subagents: Callable[..., Any], tasks: list[Any],
+                            on_event: Any) -> list[Any]:
+        return list(run_subagents(
             tasks,
             self.settings,
             cache=self.cache,
-            on_event=self.on_event,
+            on_event=on_event,
             parallel=self.settings.parallel_for(self.agent_limit),
             limit=self.agent_limit,
             checkers=self.checker_count,
@@ -1871,12 +1940,9 @@ class Agent:
             stop=self._stop,
 
             fast=not self.pro_mode,
-        )
-        for result in results:
-            self.toolbox.stats.sources.extend(result.sources)
-            self.toolbox.stats.sources.extend(result.check_sources)
-            self.toolbox.stats.searches.extend(result.searches)
+        ))
 
+    def _subagent_payloads(self, results: list[Any]) -> list[dict[str, Any]]:
         geprueft = [result for result in results if result.verdict]
         if geprueft:
             self._emit(
@@ -3191,6 +3257,7 @@ class Agent:
             self._stream_zahlen: tuple[int, int] | None = None
             self._stream_reasoning_chars = 0
             self._stream_partial: tuple[list[str], dict[int, dict[str, str]]] = ([], {})
+            self._strom_merken(response, True)
             try:
                 gestreamt = self._consume_stream(response)
             except BaseException:
@@ -3202,6 +3269,7 @@ class Agent:
                                  self._stream_reasoning_chars)
                 raise
             finally:
+                self._strom_merken(response, False)
                 with contextlib.suppress(Exception):
                     llmcall.close_stream(response)
                 self._stream_partial = ([], {})
@@ -3768,8 +3836,27 @@ class Agent:
         Werkzeugaufruf ohne Antwort stehen, und die naechste Frage wuerde von
         der Schnittstelle abgelehnt. Stattdessen wird hier eine Marke gesetzt,
         die der Durchlauf an jeder Naht pruefen kann und dann sauber endet.
+
+        19.0.2: Offene Modell-Stroeme werden hier gleich geschlossen. Vorher merkte der
+        verlassene Schritt den Abbruch erst beim naechsten Stueck -- ein lokales Modell
+        (Ollama) rechnete bis dahin weiter, und die naechste Frage wartete darauf.
         """
         self._stop.set()
+        stroeme = getattr(self, "_offene_stroeme", None)
+        if stroeme is not None:
+            stroeme.alle_schliessen()
+
+    def _strom_merken(self, strom: Any, offen: bool) -> None:
+        """19.0.2: Merkt einen offenen Modell-Strom (fuer cancel) oder vergisst ihn wieder."""
+        stroeme = getattr(self, "_offene_stroeme", None)
+        if stroeme is None:
+            return
+        if not offen:
+            stroeme.vergessen(strom)
+            return
+        stroeme.merken(strom)
+        if self.stopped:
+            stroeme.alle_schliessen()
 
     @property
     def stopped(self) -> bool:
@@ -4089,9 +4176,13 @@ class Agent:
                 self._emit("answer_chunk", text=text)
         else:
             parts: list[str] = []
+            self._strom_merken(response, True)
             try:
                 for chunk in response:
                     zahlen = metering.usage_of(getattr(chunk, "usage", None)) or zahlen
+                    # 19.0.2: Abgebrochen -- nicht bis zum Ende der Antwort weiterlesen.
+                    if self.stopped or threading.get_ident() in getattr(self, "_verlassen", ()):
+                        break
                     choices = getattr(chunk, "choices", None)
                     if not choices:
                         continue
@@ -4100,7 +4191,12 @@ class Agent:
                         parts.append(piece)
                         self._emit("answer_chunk", text=piece)
             except Exception as exc:
-                self._emit("error", message=f"{type(exc).__name__}: {exc}")
+                if not self.stopped:
+                    self._emit("error", message=f"{type(exc).__name__}: {exc}")
+            finally:
+                self._strom_merken(response, False)
+                with contextlib.suppress(Exception):
+                    llmcall.close_stream(response)
             text = "".join(parts)
         self._note_usage(messages, {"role": "assistant", "content": text}, buchung, zahlen)
         self.messages.append({"role": "assistant", "content": text})

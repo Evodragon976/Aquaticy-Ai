@@ -342,6 +342,10 @@ body:not(.start) .hint{display:none}
   font-size:calc(12.5px * var(--fs));color:var(--text-2)}
 .result-card dt{color:var(--text-3)} .result-card dd{margin:0;overflow-wrap:anywhere}
 .result-card .source{display:inline-block;margin-top:9px;font-size:calc(12px * var(--fs))}
+.result-card .holen{color:var(--on-accent);background:var(--accent);border-radius:8px;
+  padding:5px 12px;font-weight:600;text-decoration:none;margin-right:8px}
+@media (hover:hover){.result-card .holen:hover{filter:brightness(1.08)}}
+.result-card .holen:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
 
 .steps.ablauf{gap:2px}
 .phase{display:flex;flex-direction:column;align-items:flex-start}
@@ -2199,9 +2203,10 @@ document.querySelectorAll(".note").forEach((note) => {
 });
 const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#send");
 let busy = false;
+let aktiverLauf = "";
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "19.0.1 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "19.0.2 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -2462,7 +2467,7 @@ function setBusy(on){
 
   $("#clip").hidden = on;
   $("#stop").hidden = !on;
-  if (!on) running = null;
+  if (!on){ running = null; aktiverLauf = ""; }
 }
 let currentModel = "";
 
@@ -3193,7 +3198,7 @@ function renderResultMedia(bubble, products = [], visuals = []){
       }
       if (erstellt || quanten){
         const holen = document.createElement("a");
-        holen.className = "source"; holen.textContent = sp("Herunterladen", "Download");
+        holen.className = "source holen"; holen.textContent = sp("Herunterladen", "Download");
         holen.href = "/api/media?id=" + encodeURIComponent(id);
         holen.download = (quanten ? "aquaticy-quanten" : "aquaticy-ki-bild")
           + id.slice(id.lastIndexOf("."));
@@ -3600,7 +3605,10 @@ $("#clip").addEventListener("click", () => picker.click());
 $("#stop").addEventListener("click", () => {
 
 
-  api("/api/stop", { method:"POST" }).catch(() => {});
+  // 19.0.2: mit der Kennung des Laufs -- landet der Stopp auf Vercel bei einer anderen
+  // Instanz, merkt sie ihn für die Instanz vor, auf der die Anfrage läuft.
+  api("/api/stop", { method:"POST", headers: {"Content-Type":"application/json"},
+                     body: JSON.stringify({ run: aktiverLauf }) }).catch(() => {});
   if (running) running.abort();
 });
 picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
@@ -3730,9 +3738,11 @@ async function runCommand(line){
   const { steps, bubble } = addBot();
   steps.remove();
   try {
+    // 19.0.2: Auch ein Befehl lässt sich abbrechen (vorher tat der Stopp-Knopf hier nichts).
+    running = new AbortController();
     const res = await api("/api/command", {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ line })
+      body: JSON.stringify({ line }), signal: running.signal
     });
     const data = await res.json();
     if (view !== chatView) return;
@@ -3750,8 +3760,9 @@ async function runCommand(line){
     if (data.reload){ refreshHeader(); }
   } catch (err){
     if (view !== chatView) return;
-    bubble.innerHTML = md(sp("**Das hat nicht geklappt:** ", "**That didn't work:** ")
-      + enOderDe(FEHLER_VERBINDUNG));
+    bubble.innerHTML = err && err.name === "AbortError" ? md(sp("Abgebrochen.", "Stopped."))
+      : md(sp("**Das hat nicht geklappt:** ", "**That didn't work:** ")
+        + enOderDe(FEHLER_VERBINDUNG));
   }
   scroll();
   setBusy(false); input.focus();
@@ -3885,6 +3896,7 @@ async function verfolge(hole, steps, bubble, text){
       throw new Error(message);
     }
     laufId = res.headers?.get?.("X-Aquaticy-Run") || "";
+    if (laufId) aktiverLauf = laufId;
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
     while (true){

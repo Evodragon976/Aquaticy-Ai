@@ -3,6 +3,30 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.2 Server:** Nach „Abbrechen“ kannst du sofort weiter schreiben. Der
+Download-Knopf bei Bildern ist grün. Dazu kommen 6 behobene Fehler. Jeder Fund hat einen
+Test, der auf 19.0.1 Server scheitert.
+
+- **Abbrechen:**
+  - Auf Vercel landete „Abbrechen“ manchmal bei einer anderen Instanz. Dort lief keine
+    Anfrage, und die eigentliche Anfrage rechnete bis zum Ende weiter. Die nächste Frage
+    wartete darauf. Jetzt merkt sich die andere Instanz den Stopp im Speicher-Verbund. Die
+    Instanz mit der Anfrage sieht nach und hält sie an. Das gilt nur für dein eigenes Konto
+    und braucht die verbundenen Datenbanken.
+  - Die Recherche-Agenten, die Planung und die Bewertung im Pro-Modus ließen sich nicht
+    abbrechen. „Abbrechen“ wartete, bis alle fertig waren. Jetzt ist die Sitzung sofort frei.
+  - Beim Abbrechen blieb die Verbindung zum Modell offen, bis das nächste Stück kam. Jetzt
+    schließt Aquaticy sie sofort.
+  - Die letzte Zusammenfassung las nach dem Abbrechen bis zum Ende weiter.
+  - Bei Befehlen wie /export tat der Stopp-Knopf nichts.
+- **Bilder:** Der Knopf „Herunterladen“ war ein dunkelblauer Link und kaum zu sehen. Jetzt ist
+  er ein grüner Knopf in der Farbe von Aquaticy, in jedem Farbschema gut lesbar.
+- **Kalender:** „Gibt es Termine am Samstag beim Bürgeramt?“ ging an deinen Kalender. Jetzt
+  sucht Aquaticy dafür im Netz.
+- **Offen (gemeldet):** Eine Instanz mit altem Stand kann einen neueren überschreiben, wenn
+  auf ihr gerade eine lange Anfrage läuft. Dafür müssen gleichzeitige Änderungen
+  zusammengeführt werden.
+
 **Neu in 19.0.1 Server:** Nur Fehler und Sicherheitslücken behoben. Gesucht haben wir mit
 /code-review und /security-review, in beiden Fassungen zusammen bis 104 echte Funde
 beisammen waren. 66 davon betreffen den Server, 4 nur ihn. Jeder Fund ist nachgestellt und hat

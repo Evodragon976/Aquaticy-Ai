@@ -30,8 +30,11 @@ _DAVOR_ICH = r"\s+(?:hab(?:e)?\s+ich|hast\s+du\s+f(?:ü|ue)r\s+mich|do\s+i\s+hav
 _MAIL_WORT = r"(?:e-?mails?|mails?|posteingang|postfach|inbox|gmail)(?![-\w])"
 #: "Gibt es Termine für die Impfung in Berlin?" fragt nach fremden Terminen, nicht nach den
 #: eigenen -- dann ist das Netz gefragt.
-_FREMD = (r"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+"
-          r"(?!mich\b|mir\b|me\b|uns\b|us\b|mein\w*|my\b|unser\w*|our\b))")
+_EIGEN = r"(?!mich\b|mir\b|me\b|uns\b|us\b|mein\w*|my\b|unser\w*|our\b)"
+#: 19.0.2: auch mit ein paar Woertern dazwischen -- "Gibt es Termine am Samstag beim Bürgeramt?"
+#: fragte vorher den eigenen Kalender.
+_FREMD = (rf"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+{_EIGEN})"
+          rf"(?!(?:\s+[\w'-]+){{1,4}}?\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|for|at)\s+{_EIGEN})")
 _ES_GIBT = r"(?:gibt\s+es|is\s+there|are\s+there|any)"
 _MAIL = re.compile(
     rf"\b{_BESITZ}\s+{_LUECKE}{_MAIL_WORT}\b"

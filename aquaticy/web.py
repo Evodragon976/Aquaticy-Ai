@@ -113,6 +113,10 @@ class Run:
 
         self.chat = ""
         self.mode = ""
+        # 19.0.2 (Vercel): wem der Lauf gehoert und wie er sich anhalten laesst -- fuer einen
+        # Stopp, der auf einer anderen Instanz ankommt (vercel._stopp_wache).
+        self.konto = ""
+        self.stoppen: Any = None
         self.started = time.time()
         self.finished = 0.0
         self.events: list[dict[str, Any]] = []
@@ -239,6 +243,10 @@ class RunBook:
 
 
 RUNS = RunBook()
+
+#: 19.0.2 (Vercel): merkt einen Stopp fuer einen Lauf auf einer anderen Instanz vor
+#: (Konto, Lauf) -> vorgemerkt? Setzt vercel.py, wenn der Speicher-Verbund da ist.
+STOP_ANDERSWO: Any = None
 
 
 def agent_model_choices(models: list[dict[str, Any]], settings: Any) -> list[dict[str, str]]:
@@ -4095,7 +4103,17 @@ class Handler(BaseHTTPRequestHandler):
 
             self._json({"ok": OffeneAntworten(SESSION.settings().db_path).seen(kennung)})
         elif route == "/api/stop":
-            self._json({"ok": SESSION.stop()})
+            gestoppt = SESSION.stop()
+            # 19.0.2 (Vercel): Lief die Anfrage auf einer anderen Instanz, hier nur vormerken --
+            # die andere sieht nach und haelt sie an. Nur fuer das eigene Konto.
+            kennung = self._read_json(limit=AUTH_BODY_BYTES).get("run")
+            konto = self._account()
+            vormerken = STOP_ANDERSWO
+            if (not gestoppt and vormerken is not None and konto is not None
+                    and isinstance(kennung, str) and re.fullmatch(r"[0-9a-f]{16}", kennung)):
+                with contextlib.suppress(Exception):
+                    gestoppt = bool(vormerken(konto.id, kennung))
+            self._json({"ok": gestoppt})
         elif route == "/api/answer":
             text = str(self._read_json().get("text", "")).strip()[:MAX_MESSAGE_CHARS]
 
@@ -4949,6 +4967,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         except RunCapacityError as exc:
             self._json({"error": str(exc), "code": "busy"}, 429)
             return
+        lauf.konto = konto.id if konto is not None else ""
+        lauf.stoppen = session.stop
         lauf.mode = mode
         # 17.3.1: Vormerken, bis der Browser die Antwort gezeigt hat -- im Profil, nicht nur im
         # Arbeitsspeicher. So steht sie auch nach einem Neustart oder auf einer anderen

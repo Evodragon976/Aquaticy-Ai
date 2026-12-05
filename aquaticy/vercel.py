@@ -66,6 +66,10 @@ PRIVATE_HEADERS = {"x-vercel-oidc-token"}
 #: Zugangsdaten). Danach wird gesichert wie nach POST und DELETE -- sonst waeren sie beim
 #: naechsten Kaltstart weg.
 SAVE_AFTER_GET = frozenset({"/google"})
+#: 19.0.2: So oft sieht eine Instanz nach, ob ein Stopp fuer ihren Lauf anderswo ankam.
+STOPP_TAKT = 1.5
+#: So lange bleibt ein vorgemerkter Stopp liegen (laenger laeuft keine Funktion).
+STOPP_SEKUNDEN = 600
 
 def new_state() -> dict[str, Any]:
     """Der Zustand einer frischen Instanz (auch fuer Tests)."""
@@ -167,6 +171,10 @@ def start() -> str:
         from aquaticy import web
         from aquaticy.aiguard import guard_for
         from aquaticy.auth import AuthStore, pro_code_for, ultra_code_for
+
+        if verbund is not None:
+            web.STOP_ANDERSWO = lambda konto, kennung: verbund.cache_setzen(
+                "stopp", f"{konto}:{kennung}", b"1", STOPP_SEKUNDEN)
         from aquaticy.config import get_settings
 
         data_dir = get_settings().data_dir
@@ -540,12 +548,41 @@ def _relay(roh: bytes, ip: str, speichern: bool,
     handler = _STATE["handler"]
     with _AKTIV_LOCK:
         _STATE["aktiv"] += 1
+    fertig = threading.Event()
+    verbund = _STATE.get("verbund")
+    if vorher is not None and verbund is not None:
+        threading.Thread(target=_stopp_wache, args=(verbund, vorher, fertig),
+                         name="aquaticy-stoppwache", daemon=True).start()
     try:
         yield from _weiterreichen(handler, roh, ip, speichern, start_response,
                                   vorher=vorher, frist=frist)
     finally:
+        fertig.set()
         with _AKTIV_LOCK:
             _STATE["aktiv"] -= 1
+
+
+def _stopp_wache(verbund: Any, vorher: set[str], fertig: threading.Event,
+                 takt: float = STOPP_TAKT) -> None:
+    """19.0.2: Haelt den eigenen Lauf an, wenn "Abbrechen" auf einer anderen Instanz ankam.
+
+    Vercel verteilt Anfragen auf Instanzen. Landete der Stopp woanders, fand er dort keinen
+    Lauf, und dieser rechnete bis zum Ende weiter -- die naechste Frage wartete darauf. Die
+    andere Instanz merkt den Stopp im Speicher-Verbund vor (je Konto und Lauf); hier wird
+    nachgesehen, solange die Anfrage laeuft. Endet mit ihr.
+    """
+    angehalten: set[str] = set()
+    while not fertig.wait(takt):
+        for kennung, lauf in offene_laeufe().items():
+            if kennung in vorher or kennung in angehalten:
+                continue
+            konto, stoppen = getattr(lauf, "konto", ""), getattr(lauf, "stoppen", None)
+            if not konto or stoppen is None:
+                continue
+            with contextlib.suppress(Exception):
+                if verbund.cache_holen("stopp", f"{konto}:{kennung}") is not None:
+                    angehalten.add(kennung)
+                    stoppen()
 
 
 def _weiterreichen(handler: Any, roh: bytes, ip: str, speichern: bool,
