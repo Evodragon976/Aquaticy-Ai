@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import subprocess
 import threading
 import time
@@ -41,6 +42,9 @@ from aquaticy.search import (
 )
 
 _GITHUB_CHECKOUT_LOCK = threading.Lock()
+#: 19.0.2: git-Befehle, die aus der VM zu GitHub wollen (dort gibt es keinen Schluessel).
+_GIT_NACH_AUSSEN = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:push|remote\s+(?:add|set-url))\b|\bgh\s+(?:repo|auth|pr)\b")
 
 EventHook = Callable[[str, dict[str, Any]], None]
 
@@ -1534,7 +1538,10 @@ GITHUB_WRITE_SCHEMA: dict[str, Any] = {
             "Aendert bei GitHub wie Codex: checkout holt repo (ref) als Ordner dir in die VM "
             "(nur im Code-Chat mit VM; der Schluessel bleibt draussen). Dort mit vm_run/"
             "vm_write aendern und testen. push committet alle Aenderungen im Ordner und pusht "
-            "sie auf branch (Standard: neuer aquaticy/...-Branch). Ohne VM: commit mit files "
+            "sie auf branch (Standard: neuer aquaticy/...-Branch). push geht auch fuer einen "
+            "eigenen Ordner in /work ohne checkout (etwa ein neues Projekt): seine Dateien "
+            "kommen auf einen eigenen Branch, danach pull_request. Nie git push in der VM: "
+            "dort gibt es keinen GitHub-Zugang. Ohne VM: commit mit files "
             "[{path, content} oder {path, delete: true}]. branch legt einen Branch an, "
             "pull_request oeffnet einen PR (title, body, branch, base), comment schreibt zu "
             "number. Jeder Schritt fragt den Nutzer. Nie force, nie auf den Standard-Branch, "
@@ -2844,7 +2851,31 @@ class Toolbox:
         except Exception as exc:  # pragma: no cover
             return {"error": f"Die virtual machine antwortet nicht: {exc}"}
         self.stats.vm_calls += 1
-        return result.as_dict()
+        payload = result.as_dict()
+        if _GIT_NACH_AUSSEN.search(command or ""):
+            payload["hinweis"] = self._github_weg()
+        return payload
+
+    def _github_weg(self) -> str:
+        """19.0.2: Wie Dateien aus der VM zu GitHub kommen -- oder warum gerade nicht.
+
+        In der VM gibt es absichtlich keinen GitHub-Schluessel. Ein git push dort scheitert
+        immer; vorher erfand das Modell dann einen Grund ("Dateisystem-Problem").
+        """
+        from aquaticy import addons
+
+        grund = "In der VM gibt es keinen GitHub-Zugang. git push klappt hier nie. "
+        if not addons.active(self.settings, "github") or not addons.github_token(self.settings):
+            return grund + ("Sag dem Nutzer: Er schaltet das GitHub-Add-on ein und meldet sich "
+                            "dort an. Danach geht github_write action=push.")
+        if addons.github_write_level(addons.rights_of(self.settings, "github")) == "nein":
+            return grund + ("Sag dem Nutzer: Im GitHub-Add-on steht Dateien und Änderungen "
+                            "nicht auf „Lesen und ändern“. Das stellt er selbst um.")
+        if self.github_vm_ready is None or not self.github_vm_ready():
+            return grund + "github_write action=push mit dir geht nur im Code-Chat mit VM."
+        return grund + ("Nimm github_write action=push mit repo (owner/name), dir (Ordner in "
+                        "/work) und message. Das fragt den Nutzer und pusht auf einen eigenen "
+                        "Branch.")
 
     def lan_ssh(self, *, _secure_scope: tuple[str, str] | None = None,
                 **arguments: Any) -> dict[str, Any]:
@@ -4547,7 +4578,7 @@ class Toolbox:
                         "state": pr.get("state")}
             nummer = arguments.get("number")
             if type(nummer) is not int or nummer <= 0:
-                return {"error": "number bitte als ganze Zahl."}
+                return {"error": "number muss eine ganze Zahl sein."}
             if aktion == "comment":
                 if not text.strip():
                     return {"error": "comment braucht einen Text (body)."}
@@ -4636,9 +4667,14 @@ class Toolbox:
 
         ordner = gw.vm_dir(str(arguments.get("dir") or repo.split("/")[1]))
         eintrag = self._github_checkouts().get(ordner)
-        if not isinstance(eintrag, dict) or eintrag.get("repo") != repo:
-            return {"error": f"{ordner} wurde nicht mit checkout aus {repo} geholt. Hole das "
-                             "Repo zuerst mit github_write action=checkout."}
+        if isinstance(eintrag, dict) and eintrag.get("repo") not in (None, repo):
+            return {"error": f"{ordner} gehört zu {eintrag.get('repo')}. Nimm einen anderen "
+                             "Ordner oder pushe nach diesem Repo."}
+        # 19.0.2: Ein Ordner, der nicht mit checkout kam (etwa ein neues Projekt in der VM),
+        # geht jetzt auch: Seine Dateien kommen auf einen eigenen Branch. Vorher lehnte push ihn
+        # ab, und das Modell versuchte es mit git in der VM -- dort gibt es keinen Schluessel.
+        neu_hier = not isinstance(eintrag, dict)
+        eintrag = eintrag if isinstance(eintrag, dict) else {}
         branch = zielbranch(str(arguments.get("branch") or eintrag.get("work_branch")
                                 or eintrag.get("branch") or gw.default_branch_name()), standard)
         nachricht = gw.checked_text(arguments.get("message"), "Die Commit-Nachricht", 4000)
@@ -4647,7 +4683,15 @@ class Toolbox:
         try:
             box = self._github_vm()
             diff = box.run(shlex.join(["python3", "-c", gw.MANIFEST, ordner,
-                                       json.dumps(list(gw.SKIP)), "diff"]), timeout=300)
+                                       json.dumps(list(gw.SKIP)),
+                                       "all" if neu_hier else "diff"]), timeout=300)
+            if diff.exit_code == 5 and not neu_hier:
+                # Die Dateiliste fehlt (die VM wurde inzwischen neu angelegt): wie ein neuer Ordner.
+                neu_hier, eintrag = True, {}
+                diff = box.run(shlex.join(["python3", "-c", gw.MANIFEST, ordner,
+                                           json.dumps(list(gw.SKIP)), "all"]), timeout=300)
+            if diff.exit_code == 6:
+                return {"error": f"Den Ordner {ordner} gibt es in der VM nicht."}
             if diff.exit_code != 0:
                 return {"error": "Die Änderungen in der VM ließen sich nicht ermitteln."}
             liste = gw.parse_helper(diff.stdout).get("changes")
@@ -4668,18 +4712,34 @@ class Toolbox:
                                     "status": str(item.get("status") or ""),
                                     "mode": "100755" if item.get("mode") == "100755"
                                     else "100644"})
+            if not aenderungen:
+                return {"error": f"In {ordner} gibt es nichts zu übertragen." if neu_hier
+                        else "Es gibt keine Änderungen zu übertragen."}
             gw.check_changes(aenderungen, workflows_allowed=darf == "alles")
         except (SandboxUnavailable, FileNotFoundError) as exc:
             return {"error": str(exc)}
+        kopf = gw.branch_head(api, repo, branch)
+        eltern = str(eintrag.get("sha") or "")
+        if neu_hier:
+            try:
+                eltern = kopf or gw.resolve(api, repo, standard)
+            except gw.Missing:
+                eltern = ""
+            except gw.WriteError as exc:
+                if "409" not in str(exc):
+                    raise
+                eltern = ""
+            if not eltern:
+                return {"error": f"{repo} ist noch leer. Leg auf GitHub eine erste Datei an "
+                                 "(zum Beispiel README) und pushe danach erneut."}
         nein = self._confirm(self._github_frage(repo, branch, nachricht, aenderungen,
-                                                gw.branch_head(api, repo, branch) == ""))
+                                                kopf == "", neuer_ordner=neu_hier))
         if nein:
             return {"error": nein}
         if not gleich_geblieben():
             return {"error": "Die GitHub-Freigabe hat sich geändert."}
-        ergebnis = gw.commit(api, repo, branch, nachricht, aenderungen,
-                             parent=str(eintrag.get("sha") or ""))
-        self._github_checkout_merken(ordner, {**eintrag, "sha": ergebnis["commit"],
+        ergebnis = gw.commit(api, repo, branch, nachricht, aenderungen, parent=eltern)
+        self._github_checkout_merken(ordner, {**eintrag, "repo": repo, "sha": ergebnis["commit"],
                                               "work_branch": branch})
         import hashlib
 
@@ -4737,16 +4797,18 @@ class Toolbox:
 
     @staticmethod
     def _github_frage(repo: str, branch: str, nachricht: str, aenderungen: list[dict[str, Any]],
-                      neu: bool) -> str:
+                      neu: bool, *, neuer_ordner: bool = False) -> str:
         zeilen = [f"{c.get('status') or 'geändert'}: {c['path']}" for c in aenderungen[:15]]
         if len(aenderungen) > 15:
             zeilen.append(f"… und {len(aenderungen) - 15} weitere")
         warnung = ("\nAchtung: ändert GitHub Actions (.github/workflows)."
                    if any(c["path"].startswith(".github/workflows/") for c in aenderungen)
                    else "")
+        herkunft = ("\nDer Ordner kommt nicht von GitHub: Seine Dateien kommen neu dazu oder "
+                    "ersetzen gleichnamige Dateien auf diesem Branch." if neuer_ordner else "")
         return (f"In {repo} auf {'den neuen ' if neu else ''}Branch {branch} committen und "
                 f"pushen ({len(aenderungen)} Dateien)?\nNachricht: {nachricht}\n"
-                + "\n".join(zeilen) + warnung)
+                + "\n".join(zeilen) + warnung + herkunft)
 
     def lan_scan(self, subnet: str = "", thorough: bool = False) -> dict[str, Any]:
         """Sieht nach, welche Geraete im Heimnetz erreichbar sind."""

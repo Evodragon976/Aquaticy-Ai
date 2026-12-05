@@ -85,8 +85,11 @@ def test_firewalld_block_and_unblock_do_not_change_existing_port_allowances(tmp_
     all_calls = log.read_text().splitlines()
     assert all_calls.count("['--state']") == 2
     calls = [call for call in all_calls if call != "['--state']"]
-    assert len(calls) == 2 and "--add-rich-rule=" in calls[0]
-    assert "--remove-rich-rule=" in calls[1]
+    # 19.0.3: sofort und dauerhaft (--permanent) -- vorher war die Sperre nach Neustart weg.
+    assert len(calls) == 4 and "--add-rich-rule=" in calls[0]
+    assert "'--permanent'" in calls[1] and "--add-rich-rule=" in calls[1]
+    assert "--remove-rich-rule=" in calls[2]
+    assert "'--permanent'" in calls[3] and "--remove-rich-rule=" in calls[3]
     assert "--add-port=" not in str(calls) and "--remove-port=" not in str(calls)
 
 

@@ -245,12 +245,15 @@ def test_checkout_and_push_keep_the_token_out_of_the_vm(github, monkeypatch) -> 
 
 
 def test_push_needs_a_checkout_from_this_repo(github, monkeypatch) -> None:
+    # 19.0.3: Ein eigener Ordner ohne checkout geht jetzt (tests/test_v1903_github.py). Ein
+    # Ordner, der aus einem anderen Repo kam, geht weiterhin nicht in dieses.
     box, fake, _, _ = github
     box.github_vm_ready = lambda: True
+    box._github_checkout_merken("/work/anders", {"repo": "o/x", "sha": BASE})
     monkeypatch.setattr(box, "_sandbox", lambda: FakeBox())
     ergebnis = box.call("github_write", {"action": "push", "repo": "o/r", "dir": "anders",
                                          "message": "x"})
-    assert "checkout" in ergebnis["error"] and not fake.writes()
+    assert "gehört zu o/x" in ergebnis["error"] and not fake.writes()
     box.github_vm_ready = lambda: False
     assert "Code-Chat" in box.call("github_write", {"action": "checkout",
                                                     "repo": "o/r"})["error"]

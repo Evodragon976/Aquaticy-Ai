@@ -54,9 +54,29 @@ def _iptables(regel: str, block: bool, *, v6: bool) -> str:
     return (" && " if block else "; ").join(teile)
 
 
+def _firewalld(regel: str, block: bool) -> str:
+    """19.0.3: firewalld sofort UND dauerhaft (vorher nur sofort: nach Neustart weg).
+
+    Beim Aufheben beide Stellen -- fehlt die Regel an einer, ist das kein Fehler.
+    """
+    if block:
+        return (f"sudo -n firewall-cmd --add-rich-rule='{regel}' && "
+                f"sudo -n firewall-cmd --permanent --add-rich-rule='{regel}'")
+    return (f"{{ sudo -n firewall-cmd --remove-rich-rule='{regel}'; "
+            f"sudo -n firewall-cmd --permanent --remove-rich-rule='{regel}'; true; }}")
+
+
 def _ufw_einfuegen(regel: str) -> str:
     """19.0.2: ``ufw insert 1`` scheitert ohne vorhandene Regel -- dann hinten anfuegen."""
     return f"{{ sudo -n ufw insert 1 {regel} 2>/dev/null || sudo -n ufw {regel}; }}"
+
+
+def _port_regel(port: int, proto: str) -> str:
+    return f'rule port port="{port}" protocol="{proto}" drop'
+
+
+def _ip_regel(address: str) -> str:
+    return f'rule family="ipv4" source address="{address}" drop'
 
 
 def _linux_port(port: int, proto: str, block: bool) -> str:
@@ -64,13 +84,11 @@ def _linux_port(port: int, proto: str, block: bool) -> str:
     if block:
         return (f"if {_UFW_ACTIVE}; then {_ufw_einfuegen(f'deny {port}/{proto}')}; "
                 f"elif {_FIREWALL_ACTIVE}; then "
-                f"sudo -n firewall-cmd --add-rich-rule='rule port "
-                f"port=\"{port}\" protocol=\"{proto}\" drop'; "
+                f"{_firewalld(_port_regel(port, proto), True)}; "
                 f"else {_iptables(regel, True, v6=True)}; fi")
     return (f"if {_UFW_ACTIVE}; then sudo -n ufw delete deny {port}/{proto}; "
             f"elif {_FIREWALL_ACTIVE}; then "
-            f"sudo -n firewall-cmd --remove-rich-rule='rule port port=\"{port}\" "
-            f"protocol=\"{proto}\" drop'; "
+            f"{_firewalld(_port_regel(port, proto), False)}; "
             f"else {_iptables(regel, False, v6=True)}; fi")
 
 
@@ -79,13 +97,11 @@ def _linux_ip(address: str, block: bool) -> str:
     if block:
         return (f"if {_UFW_ACTIVE}; then {_ufw_einfuegen(f'deny from {address}')}; "
                 f"elif {_FIREWALL_ACTIVE}; then "
-                f"sudo -n firewall-cmd --add-rich-rule='rule family=\"ipv4\" source "
-                f"address=\"{address}\" drop'; "
+                f"{_firewalld(_ip_regel(address), True)}; "
                 f"else {_iptables(regel, True, v6=False)}; fi")
     return (f"if {_UFW_ACTIVE}; then sudo -n ufw delete deny from {address}; "
             f"elif {_FIREWALL_ACTIVE}; then "
-            f"sudo -n firewall-cmd --remove-rich-rule='rule family=\"ipv4\" source "
-            f"address=\"{address}\" drop'; "
+            f"{_firewalld(_ip_regel(address), False)}; "
             f"else {_iptables(regel, False, v6=False)}; fi")
 
 

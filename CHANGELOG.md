@@ -3,6 +3,28 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.3:** Aquaticy pusht jetzt auch ein neues Projekt aus der virtual machine zu
+GitHub. Dazu kommen 5 behobene Fehler. Jeder Fund hat einen Test, der auf 19.0.2 scheitert.
+
+- **GitHub aus der virtual machine:**
+  - „Pushen“ ging nur für Ordner, die Aquaticy vorher von GitHub geholt hatte. Ein neues
+    Projekt in der VM (etwa /work/Music-project) wurde abgelehnt. Jetzt kommen seine Dateien
+    auf einen eigenen Branch, danach öffnet Aquaticy auf Wunsch einen Pull Request. Vorher
+    fragt es dich. Auf den Haupt-Branch schreibt es weiterhin nie.
+  - Ein `git push` in der VM scheitert immer: Dort gibt es absichtlich keinen GitHub-Schlüssel.
+    Aquaticy erfand dann einen Grund, etwa ein „Problem im Dateisystem“. Jetzt bekommt es einen
+    klaren Hinweis: den richtigen Weg oder den echten Grund (Add-on aus, nur Lesen erlaubt,
+    kein Code-Chat).
+  - Nach einem Neustart der VM ließ sich ein geholter Ordner nicht mehr pushen. Jetzt geht das.
+  - Ist das Repo noch ganz leer, sagt Aquaticy, was zu tun ist (zuerst eine Datei auf GitHub).
+- **Secure Pro:** Mit firewalld galten Sperren nur bis zum Neustart. Jetzt gelten sie dauerhaft.
+  „Sperre aufheben“ entfernt beide.
+- **Abbrechen:** Nach mehreren schnellen Abbrüchen brach die nächste Frage mit „Es laufen noch
+  abgebrochene Schritte“ ab. Jetzt wartet sie kurz, bis ein Platz frei ist.
+- **Einfache Sprache:** Ein GitHub-Hinweis sagte noch „bitte“.
+- **Offen (gemeldet):** Ein neues Repo legt Aquaticy nicht selbst an. Auch auf den Haupt-Branch
+  schreibt es nicht. Beides wäre mehr Recht, als das GitHub-Add-on heute erlaubt.
+
 **Neu in 19.0.2:** Nach „Abbrechen“ kannst du sofort weiter schreiben. Der Download-Knopf bei
 Bildern ist grün. Dazu kommen 12 behobene Fehler und Sicherheitslücken. Jeder Fund hat einen
 Test, der auf 19.0.1 scheitert.

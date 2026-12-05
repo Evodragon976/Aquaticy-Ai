@@ -386,8 +386,11 @@ def blob(p):
     return h.hexdigest(), size
 pfad = os.path.join(ziel, ".aquaticy-github.json")
 if mode == "ack":
-    with open(pfad) as f:
-        alt = json.load(f)
+    try:
+        with open(pfad) as f:
+            alt = json.load(f)
+    except FileNotFoundError:
+        alt = {}  # 19.0.2: erster Push eines Ordners, der nicht von GitHub kam
     for rel, value in json.loads(sys.argv[4]).items():
         if value is None:
             alt.pop(rel, None)
@@ -403,6 +406,8 @@ if mode == "ack":
             os.unlink(temporary)
     print(json.dumps({"files": len(alt)}))
     sys.exit(0)
+if not os.path.isdir(ziel) or os.path.islink(ziel):
+    print(json.dumps({"error": "ordner"})); sys.exit(6)
 dateien = {}
 for wurzel, ordner, namen in os.walk(ziel):
     ordner[:] = [o for o in ordner if o not in SKIP and not os.path.islink(os.path.join(wurzel, o))]
@@ -423,6 +428,10 @@ if mode == "write":
     with open(pfad, "w") as f:
         json.dump(dateien, f)
     print(json.dumps({"files": len(dateien)}))
+elif mode == "all":
+    # 19.0.2: Ein Ordner, der nicht von GitHub kam -- jede Datei ist neu, nichts geloescht.
+    print(json.dumps({"changes": [{"path": rel, "status": "neu", "mode": x, "size": g}
+                                  for rel, (sha, x, g) in sorted(dateien.items())][:501]}))
 else:
     try:
         with open(pfad) as f:
