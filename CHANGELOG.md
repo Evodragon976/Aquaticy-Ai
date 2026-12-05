@@ -3,6 +3,14 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.0.3 Server:** Ein behobener Fehler, mit einem Test, der auf 19.0.2 Server
+scheitert.
+
+- **Abbrechen:** Nach mehreren schnellen Abbrüchen brach die nächste Frage mit „Es laufen noch
+  abgebrochene Schritte“ ab. Jetzt wartet sie kurz, bis ein Platz frei ist.
+- **Offen (gemeldet):** Eine Instanz mit altem Stand kann einen neueren überschreiben, wenn
+  auf ihr gerade eine lange Anfrage läuft.
+
 **Neu in 19.0.2 Server:** Nach „Abbrechen“ kannst du sofort weiter schreiben. Der
 Download-Knopf bei Bildern ist grün. Dazu kommen 6 behobene Fehler. Jeder Fund hat einen
 Test, der auf 19.0.1 Server scheitert.

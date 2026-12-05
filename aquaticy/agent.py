@@ -1118,6 +1118,8 @@ def model_error_hint(exc: BaseException, model: str) -> str:
 
 
 _STEP_SLOTS = threading.BoundedSemaphore(32)
+#: 19.0.3: So lange wartet ein Schritt auf einen freien Platz (Sekunden).
+STEP_WAIT = 30.0
 
 
 class _OffeneStroeme:
@@ -2883,9 +2885,27 @@ class Agent:
         if stop.is_set():
             raise Abgebrochen()
         slots = getattr(self, "_step_slots", None)
-        if slots is not None and not slots.acquire(blocking=False):
+
+        def platz(semaphore: Any) -> bool:
+            # 19.0.3: kurz warten statt sofort scheitern -- nach ein paar schnellen Abbruechen
+            # laufen verlassene Schritte noch aus, und die naechste Frage brach sonst ab.
+            ende = time.monotonic() + STEP_WAIT
+            while not semaphore.acquire(timeout=0.1):
+                if stop.is_set():
+                    raise Abgebrochen()
+                if time.monotonic() >= ende:
+                    return False
+            return True
+
+        if slots is not None and not platz(slots):
             raise RuntimeError("Es laufen noch abgebrochene Schritte. Versuche es gleich erneut.")
-        if not _STEP_SLOTS.acquire(blocking=False):
+        try:
+            frei = platz(_STEP_SLOTS)
+        except Abgebrochen:
+            if slots is not None:
+                slots.release()
+            raise
+        if not frei:
             if slots is not None:
                 slots.release()
             raise RuntimeError("Die Verarbeitung ist ausgelastet. Versuche es gleich erneut.")
