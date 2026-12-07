@@ -99,6 +99,8 @@ FIELDS: dict[str, tuple[Any, Any]] = {
     "agents": (12, AGENT_COUNTS),
     "fast": (False, bool),  # 18.0.0: Blitz neben der Modellwahl
     "visual_sources": (False, bool),
+    # 19.1.3: Rueckfragen im Code-Modus (Schild neben dem Mikrofon).
+    "rueckfragen": ("normal", ("nachfragen", "normal", "selbststaendig")),
 
     "autoscroll": (True, bool),
     "voice_ok": (False, bool),

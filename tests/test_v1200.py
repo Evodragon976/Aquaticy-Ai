@@ -35,7 +35,8 @@ def test_the_modes_sit_in_the_sidebar_under_the_logo() -> None:
 def test_the_composer_row_is_attach_model_microphone_send() -> None:
     html = _ui()
     reihe = html[html.index('<div class="crow">'):]
-    reihe = reihe[: reihe.index("</div>")]
+    # 19.1.3: Das Schild-Menue hat eigene <div> -- die Reihe endet am Senden-Knopf.
+    reihe = reihe[: reihe.index("</button>", reihe.index('id="send"'))]
     stellen = [reihe.index(f'id="{teil}"') for teil in ("clip", "btn-model", "mic", "send")]
     assert stellen == sorted(stellen)
     assert 'aria-label="Spracheingabe"' in reihe and 'aria-pressed="false"' in reihe

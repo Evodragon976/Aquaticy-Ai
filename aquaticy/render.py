@@ -422,6 +422,36 @@ class ChatRenderer:
         self.console.print(Text.assemble(("  [Hinweis] ", "bold yellow"),
                                          (str(payload.get("text") or ""), "white")))
 
+    def _zeile(self, marke: str, text: str) -> None:
+        self._flush_reading()
+        self.console.print(Text.assemble((f"  {marke} ", "bold cyan"), (text, "white")))
+
+    def _on_btw_done(self, payload: dict[str, Any]) -> None:
+        """19.1.3: /btw -- ob der Nachtrag uebernommen wurde."""
+        text = str(payload.get("text") or "")
+        self._zeile("[Nachtrag]", ("übernommen: " + text) if payload.get("ok")
+                    else "nicht übernommen: " + str(payload.get("reason") or ""))
+
+    def _on_btw_rest(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Nachtrag]", "kam nach der Antwort -- schick ihn als neue Nachricht.")
+
+    def _on_code_check(self, payload: dict[str, Any]) -> None:
+        """19.1.3: Agenten pruefen den Code."""
+        self._zeile("[Prüfer]", f"{payload.get('helpers', 0)} Agenten prüfen den Code "
+                    "(Fehler, Sicherheit)")
+
+    def _on_code_check_done(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Prüfer]", "etwas gefunden, Aquaticy bessert nach"
+                    if payload.get("findings") else "nichts gefunden")
+
+    def _on_compact_start(self, payload: dict[str, Any]) -> None:
+        """19.1.3: Chat zusammenfassen."""
+        self._zeile("[Kompakt]", "fasst ältere Nachrichten zusammen …")
+
+    def _on_compact_done(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Kompakt]", "ältere Nachrichten zusammengefasst" if payload.get("ok")
+                    else "Zusammenfassen ging nicht, alte Nachrichten werden gekürzt")
+
     def _on_calendar_write(self, payload: dict[str, Any]) -> None:
         """18.1.2: Was nach dem Ja bei Google geschieht, steht auch im Terminal."""
         self._flush_reading()

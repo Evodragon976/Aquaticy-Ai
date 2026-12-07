@@ -4,7 +4,7 @@ import os as _os
 
 _os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-__version__ = "19.0.3"
+__version__ = "19.1.3"
 
 
 __codename__ = ""

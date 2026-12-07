@@ -1544,7 +1544,8 @@ GITHUB_WRITE_SCHEMA: dict[str, Any] = {
             "dort gibt es keinen GitHub-Zugang. Ohne VM: commit mit files "
             "[{path, content} oder {path, delete: true}]. branch legt einen Branch an, "
             "pull_request oeffnet einen PR (title, body, branch, base), comment schreibt zu "
-            "number. Jeder Schritt fragt den Nutzer. Nie force, nie auf den Standard-Branch, "
+            "number. Jeder Schritt fragt den Nutzer, ausser der Auftrag stand genau so in "
+            "seiner Nachricht. Unklar? ask_first=true. Nie force, nie auf den Standard-Branch, "
             "kein Mergen, keine GitHub Actions, nie Schluessel oder Passwoerter in Dateien."),
         "parameters": {
             "type": "object",
@@ -1566,6 +1567,8 @@ GITHUB_WRITE_SCHEMA: dict[str, Any] = {
                 "body": {"type": "string"},
                 "draft": {"type": "boolean"},
                 "number": {"type": "integer"},
+                "ask_first": {"type": "boolean", "description": (
+                    "true = den Nutzer auf jeden Fall fragen (wenn der Auftrag unklar ist).")},
             },
             "required": ["action", "repo"],
         },
@@ -1966,6 +1969,16 @@ class Toolbox:
         self.learning_ticket = ""
 
         self.user_said = ""
+        # 19.1.3: Rueckfragen (aquaticy/rueckfrage.py). Der Agent setzt je Turn, was in dieser
+        # Nachricht steht und welcher Modus gilt; nur der Browser-Chat des Besitzers erlaubt
+        # Auftraege ohne Rueckfrage (auftrag_erlaubt).
+        from aquaticy.rueckfrage import STANDARD, Gemerkt
+
+        self.auftrag_text = ""
+        self.auftrag_erlaubt = False
+        self.rueckfragen = STANDARD
+        self.sicher_fragen = False
+        self._gemerkt = Gemerkt()
 
         self._memory_store: Any = None
         # 15.5.5: "schreib mir das auf WhatsApp" -- setzt der Server fuer den Besitzer.
@@ -2391,10 +2404,18 @@ class Toolbox:
         pruefung = self.coworker_write_ok
         return bool(pruefung is not None and pruefung(tool))
 
-    def _confirm(self, question: str, tool: str = "") -> str:
-        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen."""
+    def _confirm(self, question: str, tool: str = "", *, art: str = "", sicher: bool = False,
+                 ziel: str = "") -> str:
+        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen.
+
+        19.1.3: Mit *art* (welche Aktion) kann die Rueckfrage entfallen -- nach den Regeln
+        in aquaticy/rueckfrage.py. Ohne *art* oder mit *sicher* wird immer gefragt.
+        """
         if tool and self._write_without_asking(tool):
             return ""
+        ohne = self._ohne_rueckfrage(question, art, sicher, ziel)
+        if ohne is not None:
+            return ohne
         if self.ask_handler is None:
             return (
                 "Hier kann gerade niemand bestaetigen -- und ohne Bestaetigung "
@@ -2404,9 +2425,42 @@ class Toolbox:
         self._emit("ask", question=question, options=["ja", "nein"])
         answer = (self.ask_handler(question, ["ja", "nein"]) or "").strip().lower()
         self._emit("ask_done", question=question, answer=answer)
-        if answer in YES_WORDS:
+        ja = answer in YES_WORDS
+        if art and not sicher and answer:
+            # Eine leere Antwort (Zeitlimit, Abbruch) merkt sich Aquaticy nicht.
+            self._gemerkt.merken(art, question, ja)
+        if ja:
             return ""
         return f"Vom Nutzer nicht bestaetigt (Antwort: {answer!r})."
+
+    def _ohne_rueckfrage(self, frage: str, art: str, sicher: bool, ziel: str) -> str | None:
+        """19.1.3: "" = ohne Rueckfrage erlaubt, Text = ohne Rueckfrage abgelehnt, None = fragen."""
+        from aquaticy import rueckfrage
+
+        if not art or sicher or getattr(self, "_untrusted_hard", False):
+            return None
+        modus = rueckfrage.sauber(getattr(self, "rueckfragen", rueckfrage.STANDARD))
+        if modus == "nachfragen" or getattr(self, "sicher_fragen", False):
+            return None
+        if getattr(self, "auftrag_erlaubt", False) and rueckfrage.auftrag(
+                art, getattr(self, "auftrag_text", ""), ziel):
+            self._emit("note", text="Ohne Rückfrage: Das stand so in deiner Nachricht.",
+                       text_en="Without asking: your message said so.")
+            return ""
+        gemerkt = self._gemerkt.holen(art, frage)
+        if gemerkt is True:
+            self._emit("note", text="Ohne Rückfrage: Du hast das vorhin schon bestätigt.",
+                       text_en="Without asking: you already confirmed this earlier.")
+            return ""
+        if gemerkt is False:
+            self._emit("note", text="Ohne Rückfrage: Du hast das vorhin abgelehnt.",
+                       text_en="Without asking: you declined this earlier.")
+            return "Vom Nutzer vorhin abgelehnt (dieselbe Frage). Lass es."
+        if modus == "selbststaendig" and getattr(self, "auftrag_erlaubt", False):
+            self._emit("note", text="Ohne Rückfrage: Du hast „Selbstständig“ eingestellt.",
+                       text_en="Without asking: you chose “On its own”.")
+            return ""
+        return None
 
     def calendar_add(
         self,
@@ -2425,7 +2479,7 @@ class Toolbox:
             return {"error": problem}
         wann = start + (f" bis {end}" if end else "")
         nein = self._confirm(f"Soll ich \u201e{summary}\u201c am {wann} eintragen?",
-                             "calendar_add")
+                             "calendar_add", art="calendar_add")
         if nein:
             return {"created": False, "note": nein}
         self._emit("calendar_write", what="anlegen", summary=summary, start=start)
@@ -2471,7 +2525,8 @@ class Toolbox:
             )
             if teil
         )
-        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit")
+        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit",
+                             art="calendar_edit")
         if nein:
             return {"updated": False, "note": nein}
         self._emit("calendar_write", what="aendern", summary=summary or event_id)
@@ -2509,7 +2564,8 @@ class Toolbox:
         an = (to + (f", Kopie an {cc}" if cc else "")) or "ohne Empfaenger"
         nein = self._confirm(
             f"Soll ich einen Entwurf an {an} mit dem Betreff "
-            f"\u201e{subject}\u201c anlegen? (Verschickt wird nichts.)", "mail_draft"
+            f"\u201e{subject}\u201c anlegen? (Verschickt wird nichts.)", "mail_draft",
+            art="mail_draft"
         )
         if nein:
             return {"drafted": False, "note": nein}
@@ -2711,7 +2767,7 @@ class Toolbox:
                 "weekly": f"jeden {tage[tag]} um {stunde:02d}:{minute:02d} Uhr",
                 "dauerhaft": "dauerhaft, er entscheidet selbst, wann er arbeitet"}[takt]
         nein = self._confirm(f"Soll ich dafür einen Coworker anlegen?\nName: {name}\n"
-                             f"Auftrag: {ziel[:400]}\nWann: {wann}")
+                             f"Auftrag: {ziel[:400]}\nWann: {wann}", art="coworker")
         if nein:
             return {"error": nein}
         nutzlast: dict[str, Any] = {"name": name, "goal": ziel}
@@ -2761,7 +2817,7 @@ class Toolbox:
             grund = " ".join(str(why or "").split())[:200]
             nein = self._confirm(f"Für deinen Auftrag stelle ich „{preference.label}“ auf "
                                  f"„{stored}“ um" + (f" ({grund})" if grund else "")
-                                 + ". Einverstanden?")
+                                 + ". Einverstanden?", art="einstellung")
             if nein:
                 return {"error": nein}
 
@@ -2921,7 +2977,7 @@ class Toolbox:
                     f"Gehört {data['user']}@{data['host']}:{data['port']} zu deinem freigegebenen "
                     f"Gerät? Prüfe dessen Hostschlüssel dort selbst: {data['fingerprint']}. "
                     f"Diesen SSH-Befehl ausführen?\n{data['command']}")
-                refusal = self._confirm(question)
+                refusal = self._confirm(question, art="ssh", sicher=True)
                 if refusal:
                     return {"error": refusal}
                 if (not allowed() or box.name != name or not box.alive or not box.lan
@@ -3270,6 +3326,12 @@ class Toolbox:
         if payload.get("error"):
             return injection.clean(payload)
         markiert, arten = injection.mark(name, payload)
+        if name == "github_write" and "dir" not in payload and not arten:
+            # 19.1.3: Die Antwort auf einen eigenen Schreibschritt (Commit, Branch, Pull
+            # Request, Kommentar) bleibt als fremder Inhalt markiert, macht aber nicht jede
+            # weitere Aktion fragepflichtig: Sie enthaelt nur Kennungen von GitHub und das
+            # eigene Geschriebene. Ein checkout holt fremden Inhalt und zaehlt weiter.
+            return markiert
 
         eigenes_haus = (name == "ha_states" and getattr(self.settings, "ha_direct", False)
                         and getattr(self.settings, "ha_control", False))
@@ -3340,9 +3402,10 @@ class Toolbox:
             if len(data) > 2000 or self.ask_handler is None:
                 return {"error": "Nach privaten GitHub-Inhalten braucht öffentliche Recherche "
                                  "eine persönliche Bestätigung.", "skipped_reason": "private_data"}
-            refusal = self._confirm("Private GitHub-Inhalte wurden gelesen. Diese öffentliche "
-                                    f"Anfrage an {name} erlauben? Prüfe, ob sie Code oder private "
-                                    f"Angaben enthält:\n{data}")
+            refusal = self._confirm(
+                "Private GitHub-Inhalte wurden gelesen. Diese öffentliche "
+                f"Anfrage an {name} erlauben? Prüfe, ob sie Code oder private "
+                f"Angaben enthält:\n{data}", art="privat_nach_aussen", sicher=True)
             if refusal:
                 return {"error": refusal, "skipped_reason": "private_data"}
             return None
@@ -4504,6 +4567,8 @@ class Toolbox:
         client = httpx.Client(timeout=30, follow_redirects=False)
         api = gw.Api(client, addons._github_headers(token), addons._takt,
                      allowed=gleich_geblieben)
+        # 19.1.3: Will das Modell sichergehen (ask_first), fragt Aquaticy in jedem Fall.
+        self.sicher_fragen = arguments.get("ask_first") is True
         try:
             info = api.get(f"/repos/{repo}")
             canonical = str(info.get("full_name") or repo)
@@ -4545,7 +4610,8 @@ class Toolbox:
                                   standard)
                 basis = str(arguments.get("base") or standard)
                 sha = gw.resolve(api, repo, basis)
-                nein = self._confirm(f"In {repo} den Branch {name} von {basis} anlegen?")
+                nein = self._confirm(f"In {repo} den Branch {name} von {basis} anlegen?",
+                                     art="github_branch", ziel=repo)
                 if nein:
                     return {"error": nein}
                 if not gleich_geblieben():
@@ -4566,7 +4632,8 @@ class Toolbox:
                     return {"error": "pull_request braucht title, branch (der Kopf) und "
                                      "optional base."}
                 nein = self._confirm(f"In {repo} einen Pull Request öffnen?\n{kopf} → {basis}\n"
-                                     f"Titel: {titel}\nText:\n{text}")
+                                     f"Titel: {titel}\nText:\n{text}", art="github_pr",
+                                     ziel=repo)
                 if nein:
                     return {"error": nein}
                 if not gleich_geblieben():
@@ -4584,7 +4651,8 @@ class Toolbox:
                     return {"error": "comment braucht einen Text (body)."}
                 # 18.0.1: der ganze Text -- vorher sah man nur die ersten 600 Zeichen, gepostet
                 # wurden bis zu 20.000. Bestaetigt wird, was wirklich bei GitHub landet.
-                nein = self._confirm(f"In {repo} zu #{nummer} kommentieren?\n{text}")
+                nein = self._confirm(f"In {repo} zu #{nummer} kommentieren?\n{text}",
+                                     art="github_comment", ziel=repo)
                 if nein:
                     return {"error": nein}
                 if not gleich_geblieben():
@@ -4600,6 +4668,7 @@ class Toolbox:
         except (AttributeError, TypeError, KeyError, ValueError):
             return {"error": "GitHub hat unerwartet geantwortet."}
         finally:
+            self.sicher_fragen = False
             client.close()
 
     def _github_vm(self) -> Any:
@@ -4733,7 +4802,9 @@ class Toolbox:
                 return {"error": f"{repo} ist noch leer. Leg auf GitHub eine erste Datei an "
                                  "(zum Beispiel README) und pushe danach erneut."}
         nein = self._confirm(self._github_frage(repo, branch, nachricht, aenderungen,
-                                                kopf == "", neuer_ordner=neu_hier))
+                                                kopf == "", neuer_ordner=neu_hier),
+                             art="github_push", ziel=repo,
+                             sicher=self._github_heikel(aenderungen))
         if nein:
             return {"error": nein}
         if not gleich_geblieben():
@@ -4788,12 +4859,20 @@ class Toolbox:
         kopf = gw.branch_head(api, repo, branch)
         eltern = kopf or gw.resolve(api, repo, str(arguments.get("base") or standard))
         nein = self._confirm(self._github_frage(repo, branch, nachricht, aenderungen,
-                                                not kopf))
+                                                not kopf),
+                             art="github_push", ziel=repo,
+                             sicher=self._github_heikel(aenderungen))
         if nein:
             return {"error": nein}
         if not gleich_geblieben():
             return {"error": "Die GitHub-Freigabe hat sich geändert."}
         return gw.commit(api, repo, branch, nachricht, aenderungen, parent=eltern)
+
+    @staticmethod
+    def _github_heikel(aenderungen: list[dict[str, Any]]) -> bool:
+        """19.1.3: Fragt immer -- GitHub Actions oder geloeschte Dateien (wie ein Repo leeren)."""
+        return any(str(c.get("path") or "").startswith((".github/workflows/", ".github/workflows"))
+                   or c.get("data") is None for c in aenderungen)
 
     @staticmethod
     def _github_frage(repo: str, branch: str, nachricht: str, aenderungen: list[dict[str, Any]],
