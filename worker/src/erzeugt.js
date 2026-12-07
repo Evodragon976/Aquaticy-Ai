@@ -43,6 +43,11 @@ export const DATEN = {
    "custom"
   ],
   "recheck": "bool",
+  "rueckfragen": [
+   "nachfragen",
+   "normal",
+   "selbststaendig"
+  ],
   "structured": "bool",
   "theme": [
    "light",
@@ -1062,8 +1067,8 @@ export const DATEN = {
    "UNKLAR": "nothing solid found"
   }
  },
- "version": "19.0.3",
- "version_label": "19.0.3 Server",
+ "version": "19.1.3",
+ "version_label": "19.1.3 Server",
  "wetterlage": {
   "0": "klar",
   "1": "überwiegend klar",
@@ -1112,6 +1117,7 @@ export const DATEN = {
   "online": true,
   "palette": "",
   "recheck": false,
+  "rueckfragen": "normal",
   "structured": false,
   "theme": "system",
   "tracing": false,

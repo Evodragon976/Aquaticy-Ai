@@ -3,6 +3,40 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.1.3 Server:** Weniger Rückfragen, wenn der Auftrag klar ist, Chats ohne Ende und
+/btw während der Arbeit. Das ist eine gewünschte Änderung an der Regel „vor folgenreichen
+Aktionen fragen“: Sicherheitsrelevantes fragt weiter immer. Jede neue Regel hat einen Test, der
+auf 19.0.3 Server scheitert.
+
+- **Rückfragen:**
+  - Steht ein Auftrag klar in deiner Nachricht („Trag mir morgen um 9 Uhr Zahnarzt ein“),
+    fragt Aquaticy nicht mehr nach. Es macht es und schreibt dazu: „Ohne Rückfrage: Das stand
+    so in deiner Nachricht.“
+  - Vage Bitten („schau mal“), Verneinungen („noch nicht“) und Fragen nach Rat („Soll ich das
+    eintragen?“) fragen weiter.
+  - Hast du dieselbe Frage in diesem Chat schon beantwortet, gilt deine Antwort, Ja oder Nein.
+    Ein neuer Chat beginnt ohne gemerkte Antworten. Ein ausdrücklicher Auftrag geht vor ein
+    früheres Nein.
+  - Im Code-Modus wählst du mit dem Schild links neben dem Mikrofon: „Mehr nachfragen“ (fragt
+    vor jeder Aktion), „Normal“ oder „Selbstständig“ (fragt nur bei Sicherheit).
+  - Immer gefragt wird weiter: nach Inhalten aus dem Web oder aus Mails im Gespräch und bei
+    privaten Inhalten nach außen.
+- **Agenten auch beim Coden:** Schreibt Aquaticy im Code-Modus mit eingeschalteten Agenten
+  längeren Code (ab 15 Zeilen), prüfen zwei Agenten ihn parallel: einer auf Fehler und
+  Randfälle, einer auf Sicherheitslücken. Finden sie etwas, bessert Aquaticy nach, bevor die
+  Antwort fertig ist. Größere Aufgaben verteilt Aquaticy zuerst auf Code-Helfer, statt alles
+  allein nacheinander zu schreiben. Vorher halfen die Agenten fast nur beim Suchen.
+- **Chat zusammenfassen:** Wird ein Chat lang, fasst Aquaticy vor der nächsten Frage den
+  älteren Teil zusammen: Ziele, Entscheidungen, Ergebnisse, offene Aufgaben. Die letzten
+  Nachrichten bleiben ganz. So schreibst du im selben Chat beliebig lange weiter, ohne dass
+  Frühes einfach wegfällt. Mit /compact geht das auch von Hand. Klappt das Zusammenfassen
+  nicht, kürzt Aquaticy alte Nachrichten wie bisher.
+- **/btw:** Während Aquaticy arbeitet, schickst du mit „/btw …“ einen Nachtrag: eine Aufgabe
+  mehr oder eine Änderung. Er geht durch dieselbe Prüfung wie eine Nachricht, und Aquaticy nimmt
+  ihn in der nächsten Runde auf. Kommt er zu spät, geht er danach als neue Nachricht raus.
+- **Vercel:** Landet ein /btw bei einer anderen Instanz als die laufende Aufgabe, geht er erst
+  danach als neue Nachricht raus.
+
 **Neu in 19.0.3 Server:** Ein behobener Fehler, mit einem Test, der auf 19.0.2 Server
 scheitert.
 

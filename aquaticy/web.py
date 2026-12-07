@@ -1130,6 +1130,8 @@ HELP_MARKDOWN = """### Befehle
 - `/history` — fruehere Recherchen
 - `/notes` — Merkzettel (`/notes delete <nr>` loescht eine Notiz, `/notes clear` alle)
 - `/clear` — Gespraechsverlauf verwerfen
+- `/compact` — aeltere Nachrichten zusammenfassen und im selben Chat weiterschreiben
+- `/btw <Nachtrag>` — waehrend Aquaticy arbeitet: eine Aufgabe mehr oder eine Aenderung
 - `/memory` — zeigen, was im Langzeitspeicher liegt
 - `/uploads` — zeigen, was du hochgeladen hast
 - `/uploads clear` — alle hochgeladenen Dateien loeschen
@@ -1558,8 +1560,12 @@ class ChatSession:
                         with contextlib.suppress(Exception):
                             from aquaticy.uistate import UIState
 
-                            agent.set_answer_language(
-                                str(UIState(self.settings().db_path).read().get("lang", "de")))
+                            zustand = UIState(self.settings().db_path).read()
+                            agent.set_answer_language(str(zustand.get("lang", "de")))
+                            # 19.1.3: Rueckfragen (Schild) -- Auftraege ohne Rueckfrage nur
+                            # hier im Browser-Chat, nie im Secure-Pro-Chat.
+                            agent.set_confirm_mode(str(zustand.get("rueckfragen", "normal")),
+                                                   auftrag_erlaubt=not secure)
                     return agent.ask(message, **ask_options)
                 finally:
                     agent._agent_limit_override = previous_agent_limit
@@ -1602,6 +1608,17 @@ class ChatSession:
                 self._answers.get_nowait()
             except queue.Empty:
                 return
+
+    def btw(self, text: str) -> bool:
+        """19.1.3: /btw -- ein Nachtrag fuer die laufende Aufgabe. False = es laeuft keine.
+
+        Ohne die Sperre gelesen, wie stop(): Sie haelt gerade die laufende Aufgabe.
+        """
+        agent = self._agent
+        nachtrag = getattr(agent, "nachtrag", None)
+        if agent is None or not self.busy() or nachtrag is None:
+            return False
+        return bool(nachtrag(text))
 
     def answer(self, text: str) -> bool:
         """Nimmt die Antwort aus dem Browser entgegen. `False` = niemand wartet.
@@ -1793,6 +1810,15 @@ class ChatSession:
                     return {"text": f"{problem}\n\nWeiter mit `{settings.model}`."}
                 self.agent().set_model(argument)
                 return {"text": f"Modell: **{argument}**", "reload": True}
+
+            if command in ("compact", "kompakt"):
+                # 19.1.3: Chat zusammenfassen -- danach geht derselbe Chat weiter.
+                kompakt = getattr(self.agent(), "kompaktieren", None)
+                if kompakt is None or not kompakt(erzwingen=True):
+                    return {"text": "Noch nichts zum Zusammenfassen: Der Chat ist kurz genug, "
+                                    "oder das Modell kann gerade nicht zusammenfassen."}
+                return {"text": "Ältere Nachrichten sind zusammengefasst. Du schreibst im selben "
+                                "Chat weiter."}
 
             if command == "clear":
                 if self._agent is not None:
@@ -3169,7 +3195,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             base = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
             chat_route = route in {"/api/chat", "/api/chats", "/api/clear", "/api/open",
-                                  "/api/features",
+                                  "/api/features", "/api/btw",
                                   "/api/run", "/api/runstate", "/api/stop", "/api/answer",
                                   "/api/command", "/api/chat-edit", "/api/chatexport"}
             # 17.3.1: "Antwort gesehen" gilt dem Konto, nicht einem Chat. Auf Vercel kennt eine
@@ -4114,6 +4140,21 @@ class Handler(BaseHTTPRequestHandler):
                 with contextlib.suppress(Exception):
                     gestoppt = bool(vormerken(konto.id, kennung))
             self._json({"ok": gestoppt})
+        elif route == "/api/btw":
+            # 19.1.3: Nachtrag waehrend der Arbeit -- erst durch Ai-guard, wie eine Nachricht.
+            text = str(self._read_json().get("text", "")).strip()[:MAX_MESSAGE_CHARS]
+            if not text:
+                self._json({"ok": False, "error": "Schreib nach /btw, was dazukommt."}, 400)
+                return
+            konto = self._account()
+            aktueller = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+            if (AIGUARD is not None and konto is not None
+                    and self._aiguard_text(konto, text, aktueller.chat_id(),
+                                           previous_user_message(aktueller))):
+                with contextlib.suppress(Exception):
+                    SESSION.stop()
+                return
+            self._json({"ok": SESSION.btw(text)})
         elif route == "/api/answer":
             text = str(self._read_json().get("text", "")).strip()[:MAX_MESSAGE_CHARS]
 

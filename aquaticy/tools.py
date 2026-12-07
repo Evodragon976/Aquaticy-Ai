@@ -1171,6 +1171,16 @@ class Toolbox:
         self.untrusted_seen = False
 
         self.user_said = ""
+        # 19.1.3: Rueckfragen (aquaticy/rueckfrage.py). Der Agent setzt je Turn, was in dieser
+        # Nachricht steht und welcher Modus gilt; nur der Browser-Chat des Besitzers erlaubt
+        # Auftraege ohne Rueckfrage (auftrag_erlaubt).
+        from aquaticy.rueckfrage import STANDARD, Gemerkt
+
+        self.auftrag_text = ""
+        self.auftrag_erlaubt = False
+        self.rueckfragen = STANDARD
+        self.sicher_fragen = False
+        self._gemerkt = Gemerkt()
 
         self._memory_store: Any = None
         # 15.3.4: im Code-Modus kein Gedaechtnis (setzt der Agent je Turn).
@@ -1560,10 +1570,18 @@ class Toolbox:
         return bool(getattr(s, "google_direct", False) and getattr(s, "google_write", False)
                     and not getattr(self, "_untrusted_hard", False))
 
-    def _confirm(self, question: str, tool: str = "") -> str:
-        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen."""
+    def _confirm(self, question: str, tool: str = "", *, art: str = "", sicher: bool = False,
+                 ziel: str = "") -> str:
+        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen.
+
+        19.1.3: Mit *art* (welche Aktion) kann die Rueckfrage entfallen -- nach den Regeln
+        in aquaticy/rueckfrage.py. Ohne *art* oder mit *sicher* wird immer gefragt.
+        """
         if tool and self._write_without_asking(tool):
             return ""
+        ohne = self._ohne_rueckfrage(question, art, sicher, ziel)
+        if ohne is not None:
+            return ohne
         if self.ask_handler is None:
             return (
                 "Hier kann gerade niemand bestaetigen -- und ohne Bestaetigung "
@@ -1573,9 +1591,42 @@ class Toolbox:
         self._emit("ask", question=question, options=["ja", "nein"])
         answer = (self.ask_handler(question, ["ja", "nein"]) or "").strip().lower()
         self._emit("ask_done", question=question, answer=answer)
-        if answer in YES_WORDS:
+        ja = answer in YES_WORDS
+        if art and not sicher and answer:
+            # Eine leere Antwort (Zeitlimit, Abbruch) merkt sich Aquaticy nicht.
+            self._gemerkt.merken(art, question, ja)
+        if ja:
             return ""
         return f"Vom Nutzer nicht bestaetigt (Antwort: {answer!r})."
+
+    def _ohne_rueckfrage(self, frage: str, art: str, sicher: bool, ziel: str) -> str | None:
+        """19.1.3: "" = ohne Rueckfrage erlaubt, Text = ohne Rueckfrage abgelehnt, None = fragen."""
+        from aquaticy import rueckfrage
+
+        if not art or sicher or getattr(self, "_untrusted_hard", False):
+            return None
+        modus = rueckfrage.sauber(getattr(self, "rueckfragen", rueckfrage.STANDARD))
+        if modus == "nachfragen" or getattr(self, "sicher_fragen", False):
+            return None
+        if getattr(self, "auftrag_erlaubt", False) and rueckfrage.auftrag(
+                art, getattr(self, "auftrag_text", ""), ziel):
+            self._emit("note", text="Ohne Rückfrage: Das stand so in deiner Nachricht.",
+                       text_en="Without asking: your message said so.")
+            return ""
+        gemerkt = self._gemerkt.holen(art, frage)
+        if gemerkt is True:
+            self._emit("note", text="Ohne Rückfrage: Du hast das vorhin schon bestätigt.",
+                       text_en="Without asking: you already confirmed this earlier.")
+            return ""
+        if gemerkt is False:
+            self._emit("note", text="Ohne Rückfrage: Du hast das vorhin abgelehnt.",
+                       text_en="Without asking: you declined this earlier.")
+            return "Vom Nutzer vorhin abgelehnt (dieselbe Frage). Lass es."
+        if modus == "selbststaendig" and getattr(self, "auftrag_erlaubt", False):
+            self._emit("note", text="Ohne Rückfrage: Du hast „Selbstständig“ eingestellt.",
+                       text_en="Without asking: you chose “On its own”.")
+            return ""
+        return None
 
     def calendar_add(
         self,
@@ -1594,7 +1645,7 @@ class Toolbox:
             return {"error": problem}
         wann = start + (f" bis {end}" if end else "")
         nein = self._confirm(f"Soll ich \u201e{summary}\u201c am {wann} eintragen?",
-                             "calendar_add")
+                             "calendar_add", art="calendar_add")
         if nein:
             return {"created": False, "note": nein}
         self._emit("calendar_write", what="anlegen", summary=summary, start=start)
@@ -1640,7 +1691,8 @@ class Toolbox:
             )
             if teil
         )
-        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit")
+        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit",
+                             art="calendar_edit")
         if nein:
             return {"updated": False, "note": nein}
         self._emit("calendar_write", what="aendern", summary=summary or event_id)
@@ -1678,7 +1730,8 @@ class Toolbox:
         an = (to + (f", Kopie an {cc}" if cc else "")) or "ohne Empfaenger"
         nein = self._confirm(
             f"Soll ich einen Entwurf an {an} mit dem Betreff "
-            f"\u201e{subject}\u201c anlegen? (Verschickt wird nichts.)", "mail_draft"
+            f"\u201e{subject}\u201c anlegen? (Verschickt wird nichts.)", "mail_draft",
+            art="mail_draft"
         )
         if nein:
             return {"drafted": False, "note": nein}
@@ -1746,7 +1799,7 @@ class Toolbox:
             grund = " ".join(str(why or "").split())[:200]
             nein = self._confirm(f"Für deinen Auftrag stelle ich „{preference.label}“ auf "
                                  f"„{stored}“ um" + (f" ({grund})" if grund else "")
-                                 + ". Einverstanden?")
+                                 + ". Einverstanden?", art="einstellung")
             if nein:
                 return {"error": nein}
 

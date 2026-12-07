@@ -2537,7 +2537,8 @@ def test_the_composer_offers_all_three_modes() -> None:
     assert leiste.index('class="brand"') < leiste.index('id="modes"') \
         < leiste.index("Letzte Chats")
     row = html[html.index('<div class="crow">') :]
-    row = row[: row.index("</div>")]
+    # 19.1.3: Das Schild-Menue hat eigene <div> -- die Reihe endet am Senden-Knopf.
+    row = row[: row.index("</button>", row.index('id="send"'))]
     assert 'id="modes"' not in row
     reihe = [row.index(f'id="{teil}"') for teil in ("clip", "btn-model", "mic", "send")]
     assert reihe == sorted(reihe)
