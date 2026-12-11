@@ -1414,7 +1414,10 @@ class Sandbox:
                 # Vorher loeschte der Timer die Box nach 20 Minuten mitten darin.
                 self._touch_locked()
                 return
-        self.stop("seit 20 Minuten unbenutzt")
+            # 19.2.4: im selben Block loeschen. Vorher lag zwischen Pruefung und stop() ein
+            # Spalt, in dem ein neuer Befehl starten konnte -- er wurde mitten drin geloescht.
+            if self._name or self._volume:
+                self._destroy_locked("seit 20 Minuten unbenutzt")
 
     @contextlib.contextmanager
     def _arbeitet(self) -> Iterator[None]:

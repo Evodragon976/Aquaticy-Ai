@@ -1812,14 +1812,17 @@ html.vv,html.vv body{height:var(--app-h)}
                   title="Rückfragen: wann Aquaticy vorher fragt" aria-label="Rückfragen"><svg
             viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none"
             stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path
-            d="M12 3 4.5 6v5.5c0 4.6 3.1 8.4 7.5 9.5 4.4-1.1 7.5-4.9 7.5-9.5V6L12 3z"/></svg></button>
+            d="M12 3 4.5 6v5.5c0 4.6 3.1 8.4 7.5 9.5 4.4-1.1 7.5-4.9 7.5-9.5V6L12 3z"/>
+          </svg></button>
           <div class="rf-menu" id="rf-menu" role="menu" aria-label="Rückfragen" hidden>
             <div class="rf-titel">Rückfragen</div>
-            <button type="button" role="menuitemradio" data-modus="nachfragen"><b>Mehr nachfragen</b>
+            <button type="button" role="menuitemradio" data-modus="nachfragen">
+              <b>Mehr nachfragen</b>
               <span>Fragt vor jeder Aktion.</span></button>
             <button type="button" role="menuitemradio" data-modus="normal"><b>Normal</b>
               <span>Fragt nicht, wenn es so in deiner Nachricht steht.</span></button>
-            <button type="button" role="menuitemradio" data-modus="selbststaendig"><b>Selbstständig</b>
+            <button type="button" role="menuitemradio" data-modus="selbststaendig">
+              <b>Selbstständig</b>
               <span>Fragt nur bei Sicherheit, etwa bei gelöschten Dateien.</span></button>
           </div>
         </div>
@@ -3310,7 +3313,9 @@ $("#rueckfragen").addEventListener("click", (e) => {
   rfMenu($("#rf-menu").hidden);
 });
 document.querySelectorAll("#rf-menu button").forEach((eintrag) => {
-  eintrag.addEventListener("click", () => { setRueckfragen(eintrag.dataset.modus); rfMenu(false); });
+  eintrag.addEventListener("click", () => {
+    setRueckfragen(eintrag.dataset.modus); rfMenu(false);
+  });
 });
 document.addEventListener("click", (e) => {
   if (!$("#rf-menu").hidden && !e.target.closest(".rf-wrap")) rfMenu(false);
@@ -4491,7 +4496,9 @@ async function runCommand(line){
 const BTW_RE = /^\s*\/btw(?:\s+|$)/i;
 async function btwSenden(text){
   const rest = text.replace(BTW_RE, "").trim();
-  if (!rest){ toast(sp("Schreib nach /btw, was dazukommt.", "Write what to add after /btw.")); return; }
+  if (!rest){
+    toast(sp("Schreib nach /btw, was dazukommt.", "Write what to add after /btw.")); return;
+  }
   input.value = ""; input.style.height = "auto"; markiereBefehl();
   $("#send").disabled = true;
   try {
@@ -4828,8 +4835,9 @@ async function verfolge(hole, steps, bubble, text){
       case "note":
         step(steps, "[Hinweis]", sp(ev.text, ev.text_en || ev.text), "warn"); break;
       case "code_check":
-        step(steps, "[Prüfer]", sp(`${ev.helpers} Agenten prüfen den Code (Fehler, Sicherheit) …`,
-                                   `${ev.helpers} agents check the code (bugs, security) …`));
+        step(steps, "[Prüfer]",
+             sp(`${ev.helpers} Agenten prüfen den Code (Fehler, Sicherheit) …`,
+                `${ev.helpers} agents check the code (bugs, security) …`));
         break;
       case "code_check_done":
         step(steps, "[Prüfer]", ev.findings
@@ -4852,9 +4860,18 @@ async function verfolge(hole, steps, bubble, text){
         step(steps, "[Nachtrag]", ev.ok ? sp("Übernommen: ", "Added: ") + ev.text
           : sp("Nicht übernommen: ", "Not added: ") + (ev.reason || ""), ev.ok ? "" : "warn");
         break;
-      case "btw_rest":
-        btwDanach.push(...(Array.isArray(ev.texts) ? ev.texts.map(String) : []));
+      case "btw_rest": {
+        const texte = Array.isArray(ev.texts) ? ev.texts.map(String) : [];
+        if (!ev.zurueck){ btwDanach.push(...texte); break; }
+        // 19.2.4: Nach Stopp oder Fehler zurück ins Eingabefeld, nie still weg.
+        if (texte.length){
+          input.value = [...texte, input.value.trim()].filter(Boolean).join("\n");
+          markiereBefehl();
+        }
+        step(steps, "[Nachtrag]", sp("Nicht mehr übernommen. Er steht wieder im Eingabefeld.",
+                                     "Not added any more. It is back in the input box."), "warn");
         break;
+      }
       case "council": {
 
         const kurz = (m) => String(m || "").split("/").pop();

@@ -38,32 +38,46 @@ def _iptables(regel: str, block: bool, *, v6: bool) -> str:
     Vorher legte jede Sperre eine neue Regel an (``-I`` ohne ``-C``), und Aufheben loeschte nur
     eine davon: Das Geraet blieb gesperrt. Ports gelten mit *v6* auch fuer IPv6 (ip6tables,
     wenn vorhanden) -- sonst blieb der Port ueber IPv6 offen.
+
+    19.2.4: Aufheben prueft danach, ob die Regel wirklich weg ist (vorher meldete es immer
+    Erfolg, auch wenn sudo scheiterte). Geht ip6tables hier nicht (Container ohne IPv6-Modul),
+    steht die IPv4-Sperre trotzdem -- das meldet Aquaticy als Hinweis, nicht als Fehler.
     """
-    tabellen = ["iptables"] + (["ip6tables"] if v6 else [])
-    teile = []
-    for tabelle in tabellen:
-        if block:
-            befehl = (f"sudo -n {tabelle} -C INPUT {regel} 2>/dev/null || "
-                      f"sudo -n {tabelle} -I INPUT {regel}")
-        else:
-            befehl = f"while sudo -n {tabelle} -D INPUT {regel} 2>/dev/null; do :; done"
-        if tabelle == "ip6tables":
-            befehl = f"if command -v ip6tables >/dev/null 2>&1; then {befehl}; fi"
-        teile.append(befehl)
-    # Beim Sperren zaehlt jeder Schritt: scheitert iptables, darf ip6tables das nicht verdecken.
-    return (" && " if block else "; ").join(teile)
+    v4 = _iptables_eine("iptables", regel, block)
+    if not v6:
+        return v4
+    v6_befehl = _iptables_eine("ip6tables", regel, block)
+    hinweis = ("echo 'Hinweis: Die IPv6-Sperre ging nicht (ip6tables). IPv4 ist gesperrt.' >&2"
+               if block else
+               "echo 'Hinweis: Die IPv6-Regel ließ sich nicht prüfen (ip6tables).' >&2")
+    return (f"{v4} && {{ if command -v ip6tables >/dev/null 2>&1; then "
+            f"{{ {v6_befehl}; }} || {hinweis}; fi; }}")
+
+
+def _iptables_eine(tabelle: str, regel: str, block: bool) -> str:
+    if block:
+        return (f"{{ sudo -n {tabelle} -C INPUT {regel} 2>/dev/null || "
+                f"sudo -n {tabelle} -I INPUT {regel}; }}")
+    # Erst die Rechte pruefen: Ohne sie scheitert auch -C, und "Regel weg" waere gelogen.
+    return (f"sudo -n {tabelle} -S INPUT >/dev/null 2>&1 && "
+            f"{{ while sudo -n {tabelle} -D INPUT {regel} 2>/dev/null; do :; done; "
+            f"! sudo -n {tabelle} -C INPUT {regel} 2>/dev/null; }}")
 
 
 def _firewalld(regel: str, block: bool) -> str:
     """19.0.3: firewalld sofort UND dauerhaft (vorher nur sofort: nach Neustart weg).
 
-    Beim Aufheben beide Stellen -- fehlt die Regel an einer, ist das kein Fehler.
+    Beim Aufheben beide Stellen -- fehlt die Regel an einer, ist das kein Fehler. 19.2.4:
+    Danach prueft Aquaticy, ob sie an beiden wirklich weg ist (vorher immer "erfolgreich").
     """
     if block:
         return (f"sudo -n firewall-cmd --add-rich-rule='{regel}' && "
                 f"sudo -n firewall-cmd --permanent --add-rich-rule='{regel}'")
+    # Die Rechte hat schon "firewall-cmd --state" davor geprueft.
     return (f"{{ sudo -n firewall-cmd --remove-rich-rule='{regel}'; "
-            f"sudo -n firewall-cmd --permanent --remove-rich-rule='{regel}'; true; }}")
+            f"sudo -n firewall-cmd --permanent --remove-rich-rule='{regel}'; "
+            f"! sudo -n firewall-cmd --query-rich-rule='{regel}' && "
+            f"! sudo -n firewall-cmd --permanent --query-rich-rule='{regel}'; }}")
 
 
 def _ufw_einfuegen(regel: str) -> str:

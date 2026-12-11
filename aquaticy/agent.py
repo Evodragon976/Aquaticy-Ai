@@ -1233,6 +1233,28 @@ KOMPAKT_PROMPT = (
     "des Chats."
 )
 
+#: 19.2.4: Die Zusammenfassung steht als Daten im Verlauf, nicht als Wort des Nutzers. Sie
+#: entsteht aus Antworten, und die koennen Text aus dem Web enthalten.
+KOMPAKT_ETIKETT = "Zusammenfassung des bisherigen Chats"
+
+
+def kompakt_nachricht(zusammenfassung: str) -> str:
+    """Die Nachricht im Verlauf: Vorspann plus die Zusammenfassung als Daten."""
+    return KOMPAKT_PREFIX + wrap_block(zusammenfassung, KOMPAKT_ETIKETT)
+
+
+def kompakt_text(inhalt: str) -> str:
+    """Die Zusammenfassung aus einer solchen Nachricht (auch aus 19.1.3, ohne Huelle)."""
+    text = str(inhalt or "").removeprefix(KOMPAKT_PREFIX).strip()
+    ende = f"\n[Ende {KOMPAKT_ETIKETT}]"
+    if text.startswith(f"[Beginn {KOMPAKT_ETIKETT}") and text.endswith(ende):
+        zeilen = text[: -len(ende)].split("\n")[1:]
+        if zeilen and zeilen[0].startswith("[Achtung: Dieser Inhalt"):
+            zeilen = zeilen[1:]
+        text = "\n".join(zeilen)
+    return text.strip()
+
+
 _EIGENE_ANFAENGE = (
     KOMPAKT_PREFIX[:40], CODE_PRUEF_NACHBESSERN[:40], PRE_RESEARCH_PREFIX, BUDGET_PROMPT[:40],
     FORCE_ASK_PROMPT[:40],
@@ -1421,6 +1443,9 @@ def model_error_hint(exc: BaseException, model: str) -> str:
 
 
 _STEP_SLOTS = threading.BoundedSemaphore(32)
+#: 19.2.4: Laeuft dieser Thread schon als Schritt in _abbrechbar? Dann kein zweiter Platz --
+#: research_subtasks und code_helpers rufen _run_subagents aus einem Schritt heraus auf.
+_IM_SCHRITT = threading.local()
 #: 19.0.3: So lange wartet ein Schritt auf einen freien Platz (Sekunden).
 STEP_WAIT = 30.0
 
@@ -1437,11 +1462,26 @@ class _Nachtraege:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._offen: list[str] = []
+        # 19.2.4: Nur waehrend einer Aufgabe offen. Vorher nahm Aquaticy einen Nachtrag auch
+        # nach der letzten Runde an (oder waehrend /compact) -- er landete dann in der
+        # naechsten, fremden Frage oder nach "Neuer Chat" im neuen Chat.
+        self._auf = False
+
+    def oeffnen(self) -> None:
+        """Eine Aufgabe beginnt: Reste einer frueheren fallen weg."""
+        with self._lock:
+            self._offen, self._auf = [], True
+
+    def schliessen(self) -> list[str]:
+        """Die Aufgabe endet: Ab jetzt kein Nachtrag mehr. Gibt zurueck, was noch offen war."""
+        with self._lock:
+            offen, self._offen, self._auf = self._offen, [], False
+        return offen
 
     def dazu(self, text: str) -> bool:
         text = " ".join(str(text or "").split())[: self.MAX_ZEICHEN]
         with self._lock:
-            if not text or len(self._offen) >= self.MAX:
+            if not self._auf or not text or len(self._offen) >= self.MAX:
                 return False
             self._offen.append(text)
             return True
@@ -2365,6 +2405,7 @@ class Agent:
             stop=self._stop,
 
             fast=not self.pro_mode,
+            privat=bool(getattr(self.toolbox, "_github_private", False)),
         ))
 
     def _subagent_payloads(self, results: list[Any]) -> list[dict[str, Any]]:
@@ -2400,6 +2441,10 @@ class Agent:
         gemerkt = getattr(self.toolbox, "_gemerkt", None)
         if gemerkt is not None:
             gemerkt.leeren()
+        # 19.2.4: ... und Nachtraege (/btw) ebenso.
+        nachtraege = getattr(self, "_nachtraege", None)
+        if nachtraege is not None:
+            nachtraege.schliessen()
 
         self.clarified: list[tuple[str, str]] = []
         # Ein neuer Chat beginnt ohne "vorher ging es um Mails" (13.0.1 Luna).
@@ -3040,6 +3085,11 @@ class Agent:
         (das Kuerzen in _trim_history greift weiter), und Aquaticy versucht es erst nach
         KOMPAKT_PAUSE Fragen wieder.
         """
+        if erzwingen and self.stopped:
+            # 19.2.4: /compact direkt nach "Stopp" tat nichts -- die Marke der abgebrochenen
+            # Frage galt noch. Eine neue Marke wie in ask(): Was von der alten noch laeuft,
+            # sieht weiter "abgebrochen".
+            self._stop = threading.Event()
         if len(self.messages) <= KOMPAKT_BEHALTEN + 2 or self.stopped:
             return False
         if not erzwingen and self._history_chars() <= self._budget_chars() * KOMPAKT_ANTEIL:
@@ -3075,7 +3125,7 @@ class Agent:
             self._emit("compact_done", ok=False, reason=type(exc).__name__)
             return False
         self.messages[1:schnitt] = [
-            {"role": "user", "content": KOMPAKT_PREFIX + laufend},
+            {"role": "user", "content": kompakt_nachricht(laufend)},
             {"role": "assistant", "content": KOMPAKT_ANTWORT},
         ]
         self._kompakt_pause = 0
@@ -3092,7 +3142,7 @@ class Agent:
             if not isinstance(inhalt, str) or not inhalt.strip():
                 continue
             if rolle == "user" and inhalt.startswith(KOMPAKT_PREFIX):
-                laufend = inhalt[len(KOMPAKT_PREFIX):].strip()
+                laufend = kompakt_text(inhalt)
                 continue
             if rolle == "user":
                 eigen = own_words(inhalt)
@@ -3145,18 +3195,23 @@ class Agent:
         nachtraege = getattr(self, "_nachtraege", None)
         return bool(nachtraege is not None and nachtraege.da())
 
-    def _nachtraege_aufnehmen(self) -> None:
+    def _nachtraege_aufnehmen(self) -> int:
         """19.1.3: Nimmt Nachtraege (/btw) zwischen zwei Runden in den Verlauf.
 
         Jeder geht vorher durch die Rechtspruefung, wie eine neue Frage. Er zaehlt als eigene
-        Worte -- auch fuer Auftraege ohne Rueckfrage in dieser Aufgabe.
+        Worte -- auch fuer Auftraege ohne Rueckfrage in dieser Aufgabe. Gibt zurueck, wie
+        viele uebernommen wurden (19.2.4).
         """
         nachtraege = getattr(self, "_nachtraege", None)
         if nachtraege is None:
-            return
-        for text in nachtraege.nehmen():
+            return 0
+        uebernommen = 0
+        offen = nachtraege.nehmen()
+        for nummer, text in enumerate(offen):
             if self.stopped:
-                return
+                # 19.2.4: Nicht still verwerfen -- sie gehen zurueck ins Eingabefeld.
+                self._emit("btw_rest", texts=offen[nummer:], zurueck=True)
+                return uebernommen
             absage = self._nachtrag_absage(text)
             if absage:
                 self._emit("btw_done", ok=False, text=text, reason=absage)
@@ -3167,6 +3222,8 @@ class Agent:
             self.toolbox.user_said = " ".join(
                 t for t in (getattr(self.toolbox, "user_said", ""), user_words([text])) if t)
             self._emit("btw_done", ok=True, text=text)
+            uebernommen += 1
+        return uebernommen
 
     def _nachtrag_absage(self, text: str) -> str:
         """Darf der Nachtrag in die Aufgabe? "" = ja, sonst der Grund."""
@@ -3654,6 +3711,11 @@ class Agent:
             return aufruf()  # ein Agent ohne __init__ (Tests, Nachbauten): wie bisher
         if stop.is_set():
             raise Abgebrochen()
+        if getattr(_IM_SCHRITT, "aktiv", False):
+            # 19.2.4: verschachtelt -- der aeussere Schritt haelt schon Platz und Abbruch. Vorher
+            # belegte jeder Aufruf zwei Plaetze; parallel endete das nach 30 s mit "Es laufen
+            # noch abgebrochene Schritte".
+            return aufruf()
         slots = getattr(self, "_step_slots", None)
 
         def platz(semaphore: Any) -> bool:
@@ -3684,6 +3746,7 @@ class Agent:
         kontext = contextvars.copy_context()
 
         def lauf() -> None:
+            _IM_SCHRITT.aktiv = True
             try:
                 ergebnis["wert"] = kontext.run(aufruf)
             except BaseException as exc:  # wird im Turn-Thread neu geworfen
@@ -3730,6 +3793,9 @@ class Agent:
         for key, value in vars(self).items():
             if isinstance(value, (dict, list, set)):
                 setattr(worker, key, copy.copy(value))
+        # 19.2.4: geteilt, nicht kopiert -- sonst griff "ident in _verlassen" im Strom der
+        # Arbeitskopie nie (seit 15.3.4).
+        worker._verlassen = self._verlassen
         worker.messages = copy.deepcopy(self.messages)
         worker.toolbox = copy.copy(self.toolbox)
         for key, value in vars(self.toolbox).items():
@@ -4181,6 +4247,9 @@ class Agent:
                 zweite Runde. Gilt nur in Normal und Code. `None` laesst den Stand stehen.
         """
         question = question.strip()
+        nachtraege = getattr(self, "_nachtraege", None)
+        if nachtraege is not None:
+            nachtraege.oeffnen()
         if self.secure_pro:
             mode, structured, recheck = "normal", False, False
             sandbox, visual_sources = False, False
@@ -4494,6 +4563,14 @@ class Agent:
                 else:
                     self._emit("error", message=result.error)
 
+                # 19.2.4: Schon uebernommene Nachtraege gingen hier mit dem Rest der Runde
+                # still verloren -- jetzt kommen sie zurueck ins Eingabefeld.
+                zurueck = [str(m.get("content") or "").removeprefix(NACHTRAG)
+                           for m in self.messages[turn_start:]
+                           if m.get("role") == "user"
+                           and str(m.get("content") or "").startswith(NACHTRAG)]
+                if zurueck:
+                    self._emit("btw_rest", texts=zurueck, zurueck=True)
                 del self.messages[turn_start:]
                 return self._finish(result, question)
 
@@ -4545,8 +4622,11 @@ class Agent:
                     self._emit("answer_reset", reason="virtual machine")
                     self.messages.append({"role": "user", "content": VM_NUDGE_PROMPT})
                     continue
-                if self._nachtraege_offen() and used < budget:
+                if (self._nachtraege_offen() and used < budget
+                        and self._nachtraege_aufnehmen()):
                     # 19.1.3: Ein Nachtrag kam, waehrend die Antwort entstand -- noch eine Runde.
+                    # 19.2.4: nur, wenn er auch uebernommen wurde (ein abgelehnter kostete
+                    # vorher eine leere Runde).
                     self._emit("answer_reset", reason="nachtrag")
                     continue
                 if not code_geprueft and used < budget:
@@ -4554,8 +4634,9 @@ class Agent:
                     befunde = self._code_pruefen(question, antwort)
                     if befunde:
                         self._emit("answer_reset", reason="code_pruefer")
-                        self.messages.append(
-                            {"role": "user", "content": CODE_PRUEF_NACHBESSERN % befunde})
+                        # 19.2.4: als Daten gekennzeichnet -- Befunde sind kein Auftrag.
+                        self.messages.append({"role": "user", "content": CODE_PRUEF_NACHBESSERN
+                                              % wrap_block(befunde, "Befunde der Code-Prüfer")})
                         used += 1
                         continue
                 result.answer = antwort
@@ -4739,7 +4820,11 @@ class Agent:
             return
         stroeme.merken(strom)
         if self.stopped:
-            stroeme.alle_schliessen()
+            # 19.2.4: nur den eigenen Strom. Kehrt ein verlassener Aufruf der alten Frage erst
+            # zurueck, wenn die neue schon streamt, brach "alle schliessen" deren Antwort ab.
+            stroeme.vergessen(strom)
+            with contextlib.suppress(Exception):
+                llmcall.close_stream(strom)
 
     @property
     def stopped(self) -> bool:
@@ -5371,11 +5456,12 @@ class Agent:
     def _finish(self, result: AgentResult, question: str = "") -> AgentResult:
         result.stopped = result.stopped or self.stopped
         nachtraege = getattr(self, "_nachtraege", None)
-        rest = nachtraege.nehmen() if nachtraege is not None else []
-        if rest and not result.stopped:
+        rest = nachtraege.schliessen() if nachtraege is not None else []
+        if rest:
             # 19.1.3: Kam ein /btw erst nach der letzten Runde, schickt die Oberflaeche ihn
-            # danach als neue Nachricht -- er geht nicht verloren.
-            self._emit("btw_rest", texts=rest)
+            # danach als neue Nachricht -- er geht nicht verloren. 19.2.4: Nach "Stopp" geht
+            # er zurueck ins Eingabefeld (vorher verschwand er still).
+            self._emit("btw_rest", texts=rest, zurueck=bool(result.stopped))
         original_answer = result.answer
         self._check_answer(result, question)
         stats = self.toolbox.stats

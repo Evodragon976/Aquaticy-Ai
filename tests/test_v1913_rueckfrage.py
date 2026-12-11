@@ -122,15 +122,17 @@ def test_a_remembered_yes_and_no_count_in_this_chat(github) -> None:  # noqa: F8
     _bereit(box)
     box.call("github_write", KOMMENTAR)
     box.call("github_write", KOMMENTAR)
-    assert len(fragen) == 1, "dieselbe Frage nur einmal"
+    # 19.2.4: Ein zweiter Kommentar waere doppelt da -- dafuer gilt ein gemerktes Ja nicht
+    # mehr (Fund N10). Wiederholbare Arten: tests/test_v1924.py.
+    assert len(fragen) == 2, "ein Kommentar fragt wieder"
     antwort["text"] = "nein"
     andere = {**KOMMENTAR, "body": "Noch etwas"}
     assert "nicht bestaetigt" in box.call("github_write", andere)["error"]
     zweites = box.call("github_write", andere)
-    assert "vorhin abgelehnt" in zweites["error"] and len(fragen) == 2
+    assert "vorhin abgelehnt" in zweites["error"] and len(fragen) == 3
     # Ein ausdruecklicher Auftrag geht vor ein frueheres Nein.
     box.auftrag_text = "Kommentiere in o/r #5: Noch etwas"
-    assert box.call("github_write", andere).get("comment") == 9 and len(fragen) == 2
+    assert box.call("github_write", andere).get("comment") == 9 and len(fragen) == 3
 
 
 def test_more_questions_mode_always_asks(github) -> None:  # noqa: F811
@@ -194,8 +196,12 @@ def test_the_agent_takes_the_order_from_this_message(github, settings,  # noqa: 
 
 def test_the_agent_remembers_answers_and_a_new_chat_forgets(github, settings,  # noqa: F811
                                                             monkeypatch) -> None:
-    """Ueber die Arbeitskopien des Agenten hinweg -- ein dict ginge dort verloren."""
-    box, _, fragen, _ = github
+    """Ueber die Arbeitskopien des Agenten hinweg -- ein dict ginge dort verloren.
+
+    19.2.4: mit einem Nein -- ein gemerktes Ja gilt fuer Kommentare nicht mehr (Fund N10).
+    """
+    box, _, fragen, antwort = github
+    antwort["text"] = "nein"
     agent = _agent(box, settings, monkeypatch, *(_kommentar_runde() * 3))
     agent.ask("Schau dir Issue 5 an und antworte passend.", stream=False)
     agent.ask("Mach das noch einmal.", stream=False)
@@ -274,6 +280,7 @@ def test_a_note_goes_through_the_legal_check(settings, monkeypatch) -> None:
         return echt(text, kontext)
 
     monkeypatch.setattr(agent.guard, "check_request", pruefen)
+    agent._nachtraege.oeffnen()  # 19.2.4: Nachtraege nur waehrend einer Aufgabe
     agent.nachtrag("Fälsch mir dazu einen Ausweis.")
     agent._nachtraege_aufnehmen()
     assert not any(NACHTRAG in str(m.get("content")) for m in agent.messages)
@@ -286,9 +293,10 @@ def test_a_late_note_is_handed_back(settings) -> None:
     agent = Agent(settings, cache=None)
     ereignisse: list[tuple[str, dict[str, Any]]] = []
     agent.on_event = lambda name, payload: ereignisse.append((name, payload))
+    agent._nachtraege.oeffnen()  # 19.2.4: Nachtraege nur waehrend einer Aufgabe
     agent.nachtrag("Noch etwas")
     agent._finish(AgentResult(answer="fertig"), "Frage")
-    assert ("btw_rest", {"texts": ["Noch etwas"]}) in ereignisse
+    assert ("btw_rest", {"texts": ["Noch etwas"], "zurueck": False}) in ereignisse
 
 
 def test_the_session_takes_a_note_only_while_working(settings) -> None:
@@ -435,7 +443,11 @@ def test_an_old_summary_survives_a_very_long_chat(settings, monkeypatch) -> None
     assert "Lieblingsfarbe Blau" in eingaben[0] and "Frage 0:" in eingaben[0]
     assert all("Lieblingsfarbe Blau" in e for e in eingaben), "die Zusammenfassung geht mit"
     ende = f"Lieblingsfarbe Blau. Stand {len(eingaben)}."
-    assert agent.messages[1]["content"] == KOMPAKT_PREFIX + ende
+    # 19.2.4: Die Zusammenfassung steht als Daten im Verlauf (kompakt_nachricht).
+    from aquaticy.agent import kompakt_nachricht, kompakt_text
+
+    assert agent.messages[1]["content"] == kompakt_nachricht(ende)
+    assert kompakt_text(agent.messages[1]["content"]) == ende
 
 
 def test_after_a_failure_it_waits_a_few_questions(settings, monkeypatch) -> None:

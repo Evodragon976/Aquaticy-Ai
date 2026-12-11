@@ -75,8 +75,10 @@ def test_firewalld_block_and_unblock_do_not_change_existing_port_allowances(tmp_
     sudo.write_text('#!/bin/sh\nshift\nexec "$@"\n')
     sudo.chmod(0o700)
     firewall = folder / "firewall-cmd"
+    # 19.2.4: Aufheben fragt danach mit --query-rich-rule nach -- "nicht da" ist Code 1.
     firewall.write_text(f'#!{sys.executable}\nimport sys\n'
-                        f'with open({str(log)!r}, "a") as f: f.write(repr(sys.argv[1:])+"\\n")\n')
+                        f'with open({str(log)!r}, "a") as f: f.write(repr(sys.argv[1:])+"\\n")\n'
+                        'sys.exit(1 if any("--query-rich-rule" in a for a in sys.argv) else 0)\n')
     firewall.chmod(0o700)
     for action in ("block_port", "unblock_port"):
         command = secure_defense.build(action, host="192.168.1.2", subnet=NETZ, port=4444)
@@ -84,7 +86,8 @@ def test_firewalld_block_and_unblock_do_not_change_existing_port_allowances(tmp_
                        env={"PATH": str(folder)}, timeout=5)
     all_calls = log.read_text().splitlines()
     assert all_calls.count("['--state']") == 2
-    calls = [call for call in all_calls if call != "['--state']"]
+    calls = [call for call in all_calls if call != "['--state']" and "query" not in call]
+    assert sum("--query-rich-rule=" in call for call in all_calls) == 2
     # 19.0.3: sofort und dauerhaft (--permanent) -- vorher war die Sperre nach Neustart weg.
     assert len(calls) == 4 and "--add-rich-rule=" in calls[0]
     assert "'--permanent'" in calls[1] and "--add-rich-rule=" in calls[1]

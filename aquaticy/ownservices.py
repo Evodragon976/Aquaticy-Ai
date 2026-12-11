@@ -34,8 +34,16 @@ _MAIL_WORT = r"(?:e-?mails?|mails?|posteingang|postfach|inbox|gmail)(?![-\w])"
 _EIGEN = r"(?!mich\b|mir\b|me\b|uns\b|us\b|mein\w*|my\b|unser\w*|our\b)"
 #: 19.0.2: auch mit ein paar Woertern dazwischen -- "Gibt es Termine am Samstag beim Bürgeramt?"
 #: fragte vorher den eigenen Kalender.
-_FREMD = (rf"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+{_EIGEN})"
-          rf"(?!(?:\s+[\w'-]+){{1,4}}?\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|for|at)\s+{_EIGEN})")
+#: 19.2.4: Eine Uhrzeit oder Tageszeit danach ist kein fremder Ort -- "Are there any meetings
+#: tomorrow at 3pm?" und "Gibt es Termine morgen zum Mittag?" gingen seit 19.0.2 ins Web.
+_ZEIT = (r"(?:\d|uhr\b|mittag\w*|abend\w*|morgen\w*|vormittag\w*|nachmittag\w*|nacht\w*|"
+         r"fr(?:ü|ue)h\w*|wochenende\w*|noon|midnight|night|lunch\w*|dinner|breakfast|"
+         r"(?:the\s+)?(?:morning|afternoon|evening|weekend)|"
+         r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+         r"montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)")
+_FREMD = (rf"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+{_EIGEN}(?!{_ZEIT}))"
+          rf"(?!(?:\s+[\w'-]+){{1,4}}?\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|for|at)\s+{_EIGEN}"
+          rf"(?!{_ZEIT}))")
 _ES_GIBT = r"(?:gibt\s+es|is\s+there|are\s+there|any)"
 _MAIL = re.compile(
     rf"\b{_BESITZ}\s+{_LUECKE}{_MAIL_WORT}\b"
@@ -98,16 +106,23 @@ _HAUS = re.compile(
 
 _HAUS_NICHT = re.compile(r"\b(?:blender|unity|unreal|minecraft|photoshop|szene\s+in"
                          # 19.0.2: "Mach mir eine Liste der besten Fernseher" ist kein Befehl
-                         # an Home Assistant.
-                         r"|beste[nrs]?|best|g(?:ü|ue)nstigste[nrs]?|kaufen|kauf\w+|buy"
+                         # an Home Assistant. 19.2.4: "am besten" schon ("Stell die Heizung am
+                         # besten auf 21 Grad"), ebenso "best" ohne "the" davor.
+                         r"|(?<!\bam\s)beste[nrs]?|the\s+best|g(?:ü|ue)nstigste[nrs]?|kaufen"
+                         r"|kauf\w+|buy"
                          r"|vergleich\w*|testsieger|angebot\w*|cheapest|comparison|compare)\b",
                          re.IGNORECASE)
 
 _LAGER_WORT = (r"(?:lager\w*|lagerverwaltung|vorrat\w*|vorr(?:ä|ae)te\w*|inventar\w*|"
                r"storage|inventory|bestand\w*)")
+#: 19.2.4: Gemeint ist der Speicher eines Geraets ("my storage on my iPhone") -- nicht "in
+#: meinem Lager auf Regal 3".
+_GERAETESPEICHER = (r"(?:my\s+|mein\w*\s+|dem\s+|der\s+|the\s+)?(?:iphone|ipad|android|handy|"
+                    r"smartphone|phone|laptop|notebook|pc|mac|computer|rechner|festplatte|ssd|"
+                    r"hdd|disk|drive|tablet)\b")
 _LAGER = re.compile(
-    rf"\b{_BESITZ}\s+{_LAGER_WORT}\b(?!\s+(?:on|auf)\b)"
-    rf"|\b{_BESITZ}\s+{_LUECKE}{_LAGER_WORT}\b(?!\s+(?:on|auf)\b)"
+    rf"\b{_BESITZ}\s+{_LAGER_WORT}\b(?!\s+(?:on|auf)\s+{_GERAETESPEICHER})"
+    rf"|\b{_BESITZ}\s+{_LUECKE}{_LAGER_WORT}\b(?!\s+(?:on|auf)\s+{_GERAETESPEICHER})"
     rf"|\b(?:im|ins|aus\s+dem|in\s+der)\s+{_LAGER_WORT}\b",
     re.IGNORECASE,
 )
@@ -117,8 +132,12 @@ _LAGER_NICHT = re.compile(
     r"\b(?:kz|konzentrations\w*|vernichtungs\w*|buchenwald|auschwitz|dachau|sachsenhausen"
     r"|bergen-belsen|ravensbr(?:ü|ue)ck|theresienstadt|gulag|internierungs\w*|gefangenen\w*"
     r"|fl(?:ü|ue)chtlings\w*|zeltlager|ferienlager|pfadfinder\w*|kugellager|lagerfeuer"
-    r"|iphone|ipad|android|handy|smartphone|phone|laptop|notebook|festplatte|ssd|hdd|disk"
-    r"|icloud|onedrive|dropbox|google\s+drive|speicherplatz|gigabyte|gb|tb)\b",
+    # 19.2.4: Geraete und Groessen nur zusammen mit "Speicher" -- "Haben wir noch einen Laptop
+    # im Lager?" und "500 GB Festplatten in meinem Lager" fragen die Lagerverwaltung.
+    rf"|(?:storage|speicher)\s+(?:on|auf|in|im|of)\s+{_GERAETESPEICHER}"
+    r"|(?:iphone|ipad|android|handy|smartphone|phone|laptop|notebook|pc|mac|computer|tablet)"
+    r"-?(?:speicher|storage)"
+    r"|icloud|onedrive|dropbox|google\s+drive|speicherplatz)\b",
     re.IGNORECASE,
 )
 
