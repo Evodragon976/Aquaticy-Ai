@@ -1,0 +1,12 @@
+# Aquaticy-Test: Vercel braucht nur das Paket -- Tests, Worker und Container bleiben draussen.
+tests/
+tools/
+exports/
+.github/
+*.md
+!README.md
+worker/
+wrangler.toml
+.wrangler/
+.env
+.env.*

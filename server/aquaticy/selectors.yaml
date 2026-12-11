@@ -1,0 +1,247 @@
+
+
+
+
+strip_selectors:
+
+  - '[id*="cookie" i]'
+  - '[class*="cookie" i]'
+  - '[id*="consent" i]'
+  - '[class*="consent" i]'
+  - '[id*="gdpr" i]'
+  - '[class*="gdpr" i]'
+
+
+  - '[class*="cmpbox" i]'
+  - '[class*="cmpwrapper" i]'
+  - '[class*="cmp-banner" i]'
+  - '[class*="cmp_banner" i]'
+  - '[class*="cmplz-cookiebanner" i]'
+  - '[class*="overlay" i]'
+  - '[class*="modal" i]'
+  - '[class*="newsletter" i]'
+  - '[class*="paywall" i]'
+  - '[role="dialog"]'
+  - '[aria-modal="true"]'
+  - 'dialog'
+
+  - '#onetrust-consent-sdk'
+  - '#onetrust-banner-sdk'
+  - '#usercentrics-root'
+  - '#uc-center-container'
+  - '#CybotCookiebotDialog'
+  - '#CybotCookiebotDialogBodyUnderlay'
+  - '#didomi-host'
+  - '#didomi-popup'
+  - '#sp_message_container_1'
+  - '[id^="sp_message_container"]'
+  - '.qc-cmp2-container'
+  - '#cmpbox'
+  - '#cmpbox2'
+  - '.fc-consent-root'
+  - '#truste-consent-track'
+  - '#iubenda-cs-banner'
+  - '#klaro'
+  - '#cookiescript_injected'
+  - '#BorlabsCookieBox'
+
+  - 'script'
+  - 'style'
+  - 'noscript'
+  - 'template'
+  - 'svg'
+  - 'iframe'
+  - 'nav'
+  - 'header'
+  - 'footer'
+  - 'aside'
+  - '[role="banner"]'
+  - '[role="navigation"]'
+  - '[aria-hidden="true"]'
+
+
+
+consent_phrases:
+  - "wir verwenden cookies"
+  - "wir nutzen cookies"
+  - "diese website verwendet cookies"
+  - "diese webseite verwendet cookies"
+  - "cookies und aehnliche technologien"
+  - "cookies und ähnliche technologien"
+  - "alle akzeptieren"
+  - "alle cookies akzeptieren"
+  - "auswahl bestaetigen"
+  - "auswahl bestätigen"
+  - "nur notwendige"
+  - "nur essenzielle"
+  - "datenschutzeinstellungen"
+  - "privatsphaere-einstellungen"
+  - "privatsphäre-einstellungen"
+  - "cookie-einstellungen"
+  - "einwilligung"
+  - "zustimmen und weiter"
+  - "berechtigtes interesse"
+  - "ihre privatsphaere"
+  - "ihre privatsphäre"
+  - "consent management"
+  - "consent manager"
+  - "we use cookies"
+  - "this website uses cookies"
+  - "accept all cookies"
+  - "accept all"
+  - "reject all"
+  - "manage preferences"
+  - "your privacy"
+  - "privacy preferences"
+  - "legitimate interest"
+  - "personalised ads"
+  - "personalized ads"
+
+
+
+consent_wall_markers:
+  - "onetrust"
+  - "cookiebot"
+  - "usercentrics"
+  - "didomi"
+  - "sourcepoint"
+  - "quantcast"
+  - "trustarc"
+  - "iubenda"
+  - "borlabs"
+  - "cookieyes"
+  - "klaro"
+  - "consentmanager"
+  - "cmpbox"
+  - "gdpr"
+  - "cookie-consent"
+  - "cookie_consent"
+  - "cookieconsent"
+
+
+
+blocked_markers:
+  - "are you a robot"
+  - "sind sie ein roboter"
+  - "bist du ein roboter"
+  - "enable javascript and cookies to continue"
+  - "unusual traffic from your computer network"
+  - "please verify you are a human"
+  - "verify you are human"
+  - "verifying you are human"
+  - "checking your browser before accessing"
+  - "checking if the site connection is secure"
+  - "please complete the security check"
+  - "sorry, you have been blocked"
+  - "you have been blocked"
+  - "zugriff verweigert"
+  - "access denied"
+  - "request blocked"
+  - "just a moment..."
+
+
+
+
+blocked_html_markers:
+  - "cf-browser-verification"
+  - "cf-challenge"
+  - "cf_chl_opt"
+  - "px-captcha"
+  - "captcha-delivery.com"
+  - "_incapsula_resource"
+  - "incapsula incident id"
+
+
+paywall_markers:
+  - "paywall"
+  - "jetzt abonnieren"
+  - "abo abschliessen"
+  - "abo abschließen"
+  - "weiterlesen mit"
+  - "nur fuer abonnenten"
+  - "nur für abonnenten"
+  - "subscribe to continue"
+  - "subscribers only"
+  - "this content is for subscribers"
+  - "melden sie sich an, um"
+  - "bitte melden sie sich an"
+  - "sign in to continue"
+  - "log in to continue"
+  - "create an account to continue"
+  - "altersverifikation"
+  - "age verification"
+
+
+
+
+known_blocking_domains:
+  - "amazon.de"
+  - "amazon.com"
+  - "amazon.co.uk"
+  - "amazon.fr"
+  - "amazon.it"
+  - "amazon.es"
+  - "zalando.de"
+  - "zalando.com"
+  - "otto.de"
+  - "ebay.de"
+  - "ebay.com"
+  - "instagram.com"
+  - "facebook.com"
+  - "tiktok.com"
+  - "x.com"
+  - "twitter.com"
+  - "linkedin.com"
+  - "pinterest.de"
+  - "pinterest.com"
+  - "booking.com"
+  - "tripadvisor.de"
+  - "tripadvisor.com"
+  - "idealo.de"
+
+
+
+
+cmp_reject_selectors:
+  - '#onetrust-reject-all-handler'
+  - '#onetrust-pc-btn-handler + button'
+  - '#CybotCookiebotDialogBodyButtonDecline'
+  - '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll'
+  - '[data-testid="uc-deny-all-button"]'
+  - '#uc-btn-deny-banner'
+  - '#didomi-notice-disagree-button'
+  - '.didomi-continue-without-agreeing'
+  - '.qc-cmp2-summary-buttons > button:first-child'
+  - '#cmpbntnotxt'
+  - '.fc-cta-do-not-consent'
+  - '#truste-consent-required'
+  - '.iubenda-cs-reject-btn'
+  - '#CookieBoxSaveButton'
+  - '.cmplz-deny'
+  - '[data-cy="reject-all"]'
+  - '[aria-label*="ablehnen" i]'
+  - '[aria-label*="reject" i]'
+
+
+reject_text_pattern: 'ablehnen|nur notwendige|nur essenziell|nur erforderlich|ohne einwilligung|reject|decline|necessary only|refuse|continue without'
+
+
+overlay_remove_selectors:
+  - '#onetrust-consent-sdk'
+  - '#usercentrics-root'
+  - '#CybotCookiebotDialog'
+  - '#CybotCookiebotDialogBodyUnderlay'
+  - '#didomi-host'
+  - '[id^="sp_message_container"]'
+  - '.qc-cmp2-container'
+  - '#cmpwrapper'
+  - '.fc-consent-root'
+  - '[role="dialog"]'
+  - '[aria-modal="true"]'
+  - '[class*="newsletter" i]'
+  - '[class*="app-banner" i]'
+  - '[class*="smartbanner" i]'
+  - '[class*="push-notification" i]'
+  - '[class*="cookie" i][class*="overlay" i]'
+  - '[class*="backdrop" i]'
+  - '[class*="modal-open" i] > [class*="modal" i]'

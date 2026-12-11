@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.env
+.pytest_cache/
+.ruff_cache/
+.aquaticy/
+sessions/
+exports/*
+!exports/.gitkeep
+uv.lock
+
+# Cloudflare-Worker (worker/)
+.wrangler/
+worker/node_modules/

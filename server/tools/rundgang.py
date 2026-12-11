@@ -1,0 +1,2549 @@
+#!/usr/bin/env python3
+"""Rundgang durch die Weboberflaeche -- einmal alles anfassen, wie ein Nutzer.
+
+Die Unit-Tests pruefen die Bausteine. Dieses Skript prueft, was daraus im
+Browser wird: ob die Knoepfe da sind, ob sie etwas tun, ob die Fenster auf-
+und wieder zugehen, ob nichts quer steht und ob die Konsole still bleibt.
+Genau das faellt in einer Zusammenstellung von Einzeltests durch das Raster --
+zwei Elemente mit demselben Namen, eine Variable, die vor ihrer Zeile benutzt
+wird, ein Knopf, dessen Klick ins Leere geht.
+
+Der Agent dahinter ist gestellt: keine Modelle, keine Suchanfragen, kein Netz.
+Geprueft wird die Oberflaeche, nicht der Anbieter -- und so laeuft der Rundgang
+auch dort, wo weder Schluessel noch Internet vorhanden sind.
+
+    python tools/rundgang.py              # alles
+    python tools/rundgang.py --nur chat   # nur die Abschnitte, die so heissen
+    python tools/rundgang.py --bilder     # zusaetzlich Bildschirmfotos ablegen
+
+Der Rueckgabewert ist 0, wenn nichts zu beanstanden war, sonst die Anzahl der
+Beanstandungen -- damit laesst er sich in eine Pruefkette haengen.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+CHROMIUM = "/opt/pw-browsers/chromium"
+
+
+
+
+
+class FakeAgent:
+    """Verhaelt sich wie der echte Agent -- ohne Modell, ohne Netz.
+
+    Er merkt sich, was die Oberflaeche ihm geschickt hat (Modus, Struktur,
+    Gegenprobe, Denktiefe), damit der Rundgang pruefen kann, ob die Schalter
+    wirklich ankommen und nicht nur huebsch aussehen.
+    """
+
+    def __init__(self) -> None:
+        self.on_event: Any = None
+        self.toolbox = self
+        self.session_id = secrets.token_hex(12)
+        self.ask_handler: Any = None
+        self.gesehen: list[dict[str, Any]] = []
+        self.abgebrochen = False
+
+        self.modell_geladen = False
+        self.stats = self
+
+        self.bildschirm = ""
+
+
+    def set_ask_handler(self, handler: Any) -> None:
+        self.ask_handler = handler
+
+    def close(self) -> None: ...
+
+    def cancel(self) -> None:
+        self.abgebrochen = True
+
+    def clear(self, new_chat: bool = True) -> None:
+        if new_chat:
+            self.session_id = secrets.token_hex(12)
+
+    def resume(self, session_id: str, turns: list[tuple[str, str]]) -> None:
+        self.session_id = session_id
+
+    def ask(
+        self,
+        message: str,
+        stream: bool = True,
+        mode: str = "",
+        structured: bool | None = None,
+        recheck: bool | None = None,
+        effort: str = "",
+        online: bool | None = None,
+    ) -> Any:
+        self.gesehen.append(
+            {
+                "text": message,
+                "modus": mode,
+                "struktur": structured,
+                "gegenprobe": recheck,
+                "tiefe": effort,
+                "web": online,
+            }
+        )
+        text = message.lower()
+
+
+
+
+        if not self.modell_geladen:
+            self.modell_geladen = True
+            self.on_event("model_loading", {"model": "ollama_chat/gemma3:12b"})
+            self.on_event("model_ready", {"model": "ollama_chat/gemma3:12b", "seconds": 8.4})
+
+
+
+        if "rechtsrahmen-probe" in text:
+            self.on_event(
+                "guard",
+                {"stage": "anfrage", "tool": "", "rule": "name", "title": "Namensrecht",
+                 "basis": "§ 12 BGB", "source": "pruefer"},
+            )
+            absage = "Das mache ich nicht — **Namensrecht** (§ 12 BGB)."
+            self.on_event("answer_chunk", {"text": absage})
+            self.on_event("done", {"tool_calls": 0, "hit_limit": False})
+            return type("R", (), {"answer": absage, "stopped": False})()
+
+
+
+        if "altbild-probe" in text:
+
+            self.on_event("model_auto", {"model": "mistral/mistral-large-latest",
+                                         "kategorie": "recherche", "grund": "Recherche und Fragen"})
+            antwort = "Dieses gespeicherte Bild stammt aus einem früheren Chat."
+            self.on_event("answer_chunk", {"text": antwort})
+            self.on_event("done", {"tool_calls": 0, "hit_limit": False, "visuals": [
+                {"kind": "erstellt", "media_id": self.bildschirm,
+                 "title": "KI-Bild (Altbestand)", "caption": "a lighthouse"}]})
+            return type("R", (), {"answer": antwort, "stopped": False})()
+        if "zwischen-probe" in text:
+
+
+            self.on_event("thought", {"text": "Der Nutzer will Nachrichten."})
+            zwischen = "Ich suche jetzt nach den neuesten Nachrichten."
+            self.on_event("answer_chunk", {"text": zwischen})
+            self.on_event("interim", {"text": zwischen})
+            self.on_event("search", {"query": "Nachrichten heute"})
+            self.on_event("fetch", {"url": "https://example.org/news"})
+            time.sleep(1.2 if "warte" in text else 0)
+            self.on_event("thought", {"text": "Jetzt zusammenfassen."})
+            time.sleep(1.2 if "warte" in text else 0)
+            antwort = "Hier sind die neuesten Nachrichten."
+            self.on_event("answer_chunk", {"text": antwort})
+            self.on_event("done", {"tool_calls": 2, "hit_limit": False})
+            return type("R", (), {"answer": antwort, "stopped": False})()
+        if mode in ("code", "pro"):
+            self.on_event("code_model", {"model": "mistral/mistral-large-latest"})
+
+
+        for stueck in ("Erst ", "die Frage ", "sortieren."):
+            self.on_event("thought", {"text": stueck})
+
+
+        self.on_event("action", {"tool": "web_search", "arguments": {"query": "x"}})
+
+        if structured and mode == "pro":
+            self.on_event(
+                "master_plan",
+                {
+                    "agents": 44 if "/max" in text else 3,
+                    "strong": 2,
+                    "plan": "Erst die Anbieter, dann die Preise.",
+                    "forced": "/max" in text,
+                    "fallback": False,
+                },
+            )
+        if structured:
+            self.on_event(
+                "subagents",
+                {
+                    "tasks": ["Was kostet Teil eins?", "Teil zwei"],
+                    "roles": ["zahlen", "standard"],
+                },
+            )
+            self.on_event("subagent_done", {"task": "Teil eins"})
+
+
+        if structured and mode == "pro" and (recheck or effort == "high"):
+            self.on_event("checkers", {"count": 4})
+            self.on_event("check", {"task": "Was kostet Teil eins?"})
+            self.on_event(
+                "check_done", {"task": "Was kostet Teil eins?", "verdict": "ABWEICHUNG"}
+            )
+            self.on_event("checks_done", {"checked": 2, "deviations": 1})
+
+        if structured and mode == "pro":
+            self.on_event("places", {"what": "Fahrradladen", "where": "Bremen"})
+            self.on_event("places_done", {"what": "Fahrradladen", "hits": 3})
+            self.on_event(
+                "master_review",
+                {
+                    "verdict": "luecken",
+                    "missing": ["Die Öffnungszeiten fehlen"],
+                    "retries": 1,
+                    "round": 1,
+                },
+            )
+            self.on_event(
+                "master_retry",
+                {
+                    "tasks": ["Öffnungszeiten über die Karte"],
+                    "round": 1,
+                    "missing": ["Die Öffnungszeiten fehlen"],
+                },
+            )
+            self.on_event("master_review", {"verdict": "gut", "missing": [], "round": 2})
+        if "reihe" in text:
+
+            reihe = [("Wo wohnst du?", ["Bremen", "Hamburg"]),
+                     ("Was interessiert dich?", ["Sport", "Politik"]),
+                     ("Wie viel Zeit hast du?", [])]
+            for nummer, (frage, optionen) in enumerate(reihe, start=1):
+                self.on_event("ask", {"question": frage, "options": optionen,
+                                      "index": nummer, "total": len(reihe)})
+                antwort = self.ask_handler(frage, optionen)
+                self.on_event("ask_done", {"question": frage, "answer": antwort,
+                                           "index": nummer, "total": len(reihe)})
+        elif "frag" in text:
+            self.on_event("ask", {"question": "Welches Budget?", "options": ["bis 800 €"]})
+            self.ask_handler("Welches Budget?", ["bis 800 €"])
+
+
+        if "neuansatz" in text:
+            self.on_event("answer_chunk", {"text": "Fuer welchen Ort soll ich nachsehen?"})
+            self.on_event("answer_reset", {"reason": "rueckfrage"})
+        if "langsam" in text:
+            for _ in range(40):
+                time.sleep(0.1)
+                if self.abgebrochen:
+                    break
+        self.on_event("search", {"query": "beispiel"})
+        self.on_event("fetch", {"url": "https://example.org/a"})
+
+
+
+
+        if recheck and mode != "pro":
+            self.on_event("recheck", {"sources": 2})
+            self.on_event("recheck_done", {"changed": True})
+        antwort = "```python\nprint('hallo')\n```" if mode == "code" else "Eine Antwort."
+        self.on_event("answer_chunk", {"text": antwort})
+        self.on_event("done", {"tool_calls": 2, "hit_limit": False})
+        return type("R", (), {"answer": antwort, "stopped": self.abgebrochen})()
+
+
+
+
+
+class Protokoll:
+    """Sammelt Befunde und schreibt sie mit, waehrend der Rundgang laeuft."""
+
+    def __init__(self) -> None:
+        self.probleme: list[str] = []
+        self.geprueft = 0
+
+    def abschnitt(self, titel: str) -> None:
+        print(f"\n{titel}")
+
+    def pruefe(self, ok: bool, text: str) -> bool:
+        self.geprueft += 1
+        print(("  ok   " if ok else "  FEHL ") + text)
+        if not ok:
+            self.probleme.append(text)
+        return bool(ok)
+
+
+def freier_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def starte_server(agent: FakeAgent) -> int:
+    """Startet die Oberflaeche mit dem gestellten Agenten."""
+    os.environ.setdefault("AQUATICY_DATA_DIR", tempfile.mkdtemp(prefix="rundgang-"))
+    os.environ.setdefault("AQUATICY_MODEL", "mistral/mistral-large-latest")
+    # Der Rundgang prueft Registrieren, mehrere Konten und Stufen: das Kontensystem. Seit
+    # 13.0.0 Luna ist es nicht mehr Standard (Einzelkonto: tests/test_v1300_luna.py).
+    os.environ.setdefault("AQUATICY_ACCOUNTS", "true")
+    from aquaticy import linked, web
+
+
+    def _gestellter_anbieter(provider: str, key: str, client: Any = None) -> dict[str, Any]:
+        return {"models": [{"id": "mistral/mistral-small-latest", "label": "Mistral Small"}],
+                "tier": "", "tokens": None}
+
+    linked.inspect = _gestellter_anbieter                # type: ignore[assignment]
+
+
+
+
+
+    vergeben = False
+
+    def _gestellter_agent(self: Any) -> FakeAgent:
+        nonlocal vergeben
+
+
+        if self._agent is None:
+            if not vergeben:
+                self._agent = agent
+                vergeben = True
+            else:
+                self._agent = FakeAgent()
+                self._agent.gesehen = agent.gesehen
+                self._agent.bildschirm = agent.bildschirm
+                original_cancel = self._agent.cancel
+
+                def cancel() -> None:
+                    original_cancel()
+                    agent.abgebrochen = True
+
+                self._agent.cancel = cancel
+            if self._carry_over:
+
+                self._agent.resume(self._carry_over, [])
+                self._agent.untrusted_seen = self._carry_untrusted
+                self._carry_over, self._carry_untrusted = "", False
+        return self._agent
+
+    web.ChatSession.agent = _gestellter_agent            # type: ignore[method-assign]
+    web.SESSION._agent = agent
+
+    port = freier_port()
+    threading.Thread(
+        target=lambda: web.serve(port=port, open_browser=False), daemon=True
+    ).start()
+
+
+    for _ in range(100):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return port
+        except OSError:
+            time.sleep(0.1)
+    raise RuntimeError("Der Server ist nicht hochgekommen.")
+
+
+def schritte_lesen(pg: Any) -> str:
+    """Alle Schritte des letzten Laufs -- auch die in zugeklappten Phasen (9.6.0).
+
+    Seit der neuen Laufanzeige stehen die Einzelheiten in "Denken", "Websuche" ...
+    und sind erst nach einem Klick zu sehen. Der Rundgang klappt sie dafuer kurz
+    auf, liest und klappt sie wieder zu.
+    """
+    return str(pg.evaluate("""() => {
+      const box = [...document.querySelectorAll(".steps")].pop();
+      if (!box) return "";
+      const zu = [...box.querySelectorAll(".phase-detail.zu")];
+      zu.forEach(d => d.classList.remove("zu"));
+      const text = box.innerText;
+      zu.forEach(d => d.classList.add("zu"));
+      return text;
+    }"""))
+
+
+def anmelden(pg: Any, port: int) -> None:
+    """Legt ein Konto an und geht durch die Tuer.
+
+    Seit der Mehrbenutzer-Version steht vor der Oberflaeche eine Einwilligung
+    und eine Anmeldung. Der Rundgang legt sich dafuer ein Ultra-Konto an: nur
+    damit ist wirklich jeder Teil der Oberflaeche zu sehen, den er abgeht
+    (seit 9.5.17 gehoeren Netz-Features und User mode zu Ultra).
+    """
+    from aquaticy.auth import ultra_code_for
+    from aquaticy.config import get_settings
+
+    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
+    pg.click("#consent-yes")
+    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
+    pg.check('input[name="plan"][value="ultra"]')
+    pg.fill("#auth-username", "Rundgang")
+    pg.fill("#auth-email", "rundgang@example.org")
+    pg.fill("#auth-password", "rundgang-geheim")
+    pg.fill("#auth-pro-code", ultra_code_for(get_settings().data_dir))
+    pg.check("#auth-terms")
+    pg.click("#auth-submit")
+
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+
+
+def menue(pg: Any, ziel: str = "") -> None:
+    """Oeffnet das Modellmenue unten neben dem Senden-Knopf (9.5.34) -- und auf
+    Wunsch eines der beiden kleinen Fenster darin ("aufwand" oder "weitere")."""
+    pg.click("#btn-model")
+    pg.wait_for_selector("#picker-models", state="visible")
+    if ziel in ("aufwand", "weitere"):
+        pg.click("#btn-" + ziel)
+        pg.wait_for_selector("#win-" + ziel, state="visible")
+    pg.wait_for_timeout(300)
+
+
+def warte_auf_text(pg: Any, auswahl: str, teil: str, sekunden: float = 10.0) -> str:
+    """Wartet, bis *teil* im Text von *auswahl* steht -- und gibt den Text zurueck.
+
+    ``wait_for_function`` scheidet aus: die Content-Security-Policy der Seite
+    verbietet ``eval``, und genau so wertet Playwright die Bedingung aus.
+    """
+    ende = time.time() + sekunden
+    text = ""
+    while time.time() < ende:
+        text = pg.inner_text(auswahl)
+        if teil in text:
+            break
+        pg.wait_for_timeout(100)
+    return text
+
+
+def normales_konto(browser: Any, port: int, log: Protokoll, fehler: list[str]) -> None:
+    """Ein normales Konto: die Rechts-Leitplanken bleiben an, was es auch tut.
+
+    In einem eigenen Fenster ohne die Kekse des Pro-Kontos. Geprueft wird
+    zweimal: die Oberflaeche sperrt den Schalter, und der Server lehnt ab,
+    wenn jemand an der Oberflaeche vorbei trotzdem "aus" schickt.
+    """
+    log.abschnitt("20a. Normales Konto")
+    kontext = browser.new_context(viewport={"width": 1340, "height": 900})
+    pg = kontext.new_page()
+    pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler (normal): {e}"))
+    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
+    pg.click("#consent-yes")
+    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
+    pg.click("#tab-register")
+    pg.check('input[name="plan"][value="normal"]')
+    pg.fill("#auth-username", "Normal")
+    pg.fill("#auth-email", "normal@example.org")
+    pg.fill("#auth-password", "normal-geheim")
+    pg.check("#auth-terms")
+    pg.click("#auth-submit")
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    pg.wait_for_timeout(700)
+
+    pg.click('#secnav button:has-text("Nutzung")')
+    pg.wait_for_timeout(700)
+    # 17.2.1: Nutzung zeigt nur Token -- drei Kacheln, darunter "Statistik anzeigen".
+    kacheln = pg.inner_text("#zaehler")
+    log.pruefe(all(w in kacheln for w in ("Heute", "Letzte 7 Tage", "Insgesamt")),
+               f"Nutzung: Heute, 7 Tage, Insgesamt ({kacheln.splitlines()[:2]})")
+    log.pruefe(pg.locator("#limits").count() == 0, "keine Limit-Balken mehr in der Nutzung")
+    pg.click("#usage-chart-btn")
+    pg.wait_for_selector("#usage-chart:not([hidden])", timeout=5_000)
+    grafik = pg.inner_text("#usage-chart")
+    log.pruefe("Modellaufrufe" in grafik and "Werkzeug-Aufrufe" in grafik
+               and pg.locator("#usage-chart .chart-day").count() == 7,
+               "Statistik: Modelle, Werkzeuge und sieben Tage")
+    log.pruefe(pg.get_attribute("#usage-chart-btn", "aria-expanded") == "true",
+               "der Knopf sagt, dass die Statistik offen ist")
+    log.pruefe("%" in pg.inner_text("#account-tokens")
+               and "Token" not in pg.inner_text("#account-tokens"),
+               f"im Konto steht Prozent: {pg.inner_text('#account-tokens')!r}")
+
+
+    log.pruefe(pg.locator("#pro-system").count() == 0, "es gibt keine Auslastung mehr")
+
+    log.pruefe(pg.is_hidden("#ban-info"), "ohne Sperre steht unter der Version kein „Info“")
+    pg.evaluate("zeigeSperre({banned: true, reason: 'Test', duration: 'noch 2 Tag(e)', "
+                "until: '01.01.2030', permanent: false, what_to_do: 'Warten.'})")
+    log.pruefe(pg.is_visible("#ban-info"), "bei einer Sperre erscheint das rote „Info“")
+
+    pg.evaluate("document.querySelector('#ban-info').click()")
+    pg.wait_for_selector("#banbox.open", state="visible")
+    log.pruefe("noch 2 Tag" in pg.inner_text("#ban-duration")
+               and pg.inner_text("#ban-reason") == "Test",
+               "ein Klick zeigt Dauer und Grund")
+    pg.evaluate("document.querySelector('#ban-ok').click()")
+    pg.wait_for_selector("#banbox", state="hidden")
+    pg.evaluate("zeigeSperre({banned: false})")
+    # 16.0.1 (Aquaticy-Test): Die Auslastung gibt es nicht mehr -- auch nicht im Server.
+    status = pg.evaluate("async () => (await fetch('/api/system')).status")
+    log.pruefe(status == 404, f"und den Weg dorthin gibt es nicht mehr ({status})")
+
+    log.pruefe(pg.is_hidden("#sec-schluessel"),
+               "Eigene Modelle ist nicht da, solange nichts Eigenes eingetragen ist")
+    log.pruefe(pg.locator('#secnav button[data-section="sec-schluessel"]').count() == 0,
+               "und hat oben auch keine Sprungmarke")
+    pg.click("#cancel")
+    pg.wait_for_selector("#overlay.open", state="hidden")
+    menue(pg)
+    pg.click("#picker-settings")
+    pg.wait_for_selector("#modelbox.open", state="visible")
+    log.pruefe(pg.eval_on_selector('[name="AQUATICY_API_BASE"]', "e => e.readOnly"),
+               "die Modelladresse ist auch im Chat für Normal schreibgeschützt")
+
+    log.pruefe(pg.locator("#keys").count() == 0 and pg.locator("#linked-quick-key").count() == 0,
+               "kein Schlüsselfeld in den Einstellungen und kein Sammelfeld")
+    pg.click("#btn-addons-modell")
+    pg.wait_for_selector('#addon-list .addon[data-id="mistral"]', timeout=10_000)
+    pg.wait_for_timeout(400)
+    reihe = pg.eval_on_selector_all("#addon-list .addon", "es => es.map(e => e.dataset.id)")
+    log.pruefe(reihe[:2] == ["nvidia_nim", "mistral"],
+               f"NVIDIA NIM und darunter Mistral stehen oben: {reihe[:3]}")
+    karte = pg.locator('.addon[data-id="mistral"]')
+    log.pruefe(karte.locator("input[type=password]").count() == 0,
+               "vor dem Installieren gibt es kein Schlüsselfeld")
+    karte.locator("button", has_text="Installieren").click()
+    pg.wait_for_selector('.addon[data-id="mistral"] .addon-konto input[type=password]',
+                         timeout=10_000)
+    karte = pg.locator('.addon[data-id="mistral"]')
+    wege = karte.locator(".anmelden a").all_inner_texts()
+    # 16.0.0 (Aquaticy-Test): kein "Mit Google" mehr -- ein Link zur Schluessel-Seite.
+    log.pruefe(wege == ["Schlüssel bei Mistral AI holen"]
+               and not any("Google" in w for w in wege),
+               f"nach dem Installieren: Link zur Schlüssel-Seite des Anbieters ({wege})")
+    ziel = karte.locator(".anmelden a").first.get_attribute("href") or ""
+    log.pruefe(ziel == "https://console.mistral.ai/api-keys", f"der Link führt zu Mistral: {ziel}")
+    log.pruefe(karte.locator(".schalter").count() == 0, "kein Schalter: installiert heißt an")
+    karte.locator("input[type=password]").fill("rundgang" + "x" * 24)
+    karte.locator("button", has_text="Verknüpfen").click()
+    pg.wait_for_selector(
+        '.addon[data-id="mistral"] .addon-konto button:has-text("Schlüssel entfernen")',
+        timeout=10_000)
+    stand = pg.inner_text('.addon[data-id="mistral"] .addon-konto')
+    log.pruefe(stand.startswith("Verknüpft") and "Mistral Small" in stand,
+               f"verknüpft, mit den Modellen: {stand[:60]!r}")
+    log.pruefe("rundgangxxxx" not in pg.content(), "der Schlüssel steht nirgends auf der Seite")
+    pg.locator('.addon[data-id="mistral"] button', has_text="Schlüssel entfernen").click()
+    pg.wait_for_selector("#guardbox.open", state="visible")
+    # 19.0.1: Der Titel heisst "Kurz bestätigen" (Einfache Sprache: ohne "bitte").
+    log.pruefe("kurz bestätigen" in pg.inner_text("#guard-head").lower(),
+               "Entfernen fragt im eigenen Fenster nach")
+    pg.click("#guard-ok")
+    pg.wait_for_selector('.addon[data-id="mistral"] .addon-konto input[type=password]',
+                         timeout=10_000)
+    log.pruefe(True, "und der Schlüssel ist wieder weg")
+    pg.locator('.addon[data-id="mistral"] button', has_text="Deinstallieren").click()
+    pg.wait_for_selector("#guardbox.open", state="visible")
+    pg.click("#guard-ok")
+    pg.wait_for_selector('.addon[data-id="mistral"] button:has-text("Installieren")',
+                         timeout=10_000)
+    pg.click("#addon-close")
+    pg.wait_for_selector("#addonbox", state="hidden")
+    pg.click("#model-close")
+    pg.wait_for_selector("#modelbox.open", state="hidden")
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    log.pruefe(
+        pg.is_checked("#legalguard") and pg.is_enabled("#legalguard"),
+        "der Schalter ist an und nicht ausgegraut",
+    )
+    deckkraft = pg.eval_on_selector("#dev-settings", "e => getComputedStyle(e).opacity")
+    log.pruefe(deckkraft == "1", f"die Dev settings sind nicht blass ({deckkraft})")
+    pg.click('#secnav button:has-text("Dev settings")')
+    pg.wait_for_timeout(700)
+    pg.click("#legalguard")
+    pg.wait_for_selector("#guardbox.open", state="visible")
+    pg.wait_for_timeout(300)
+    log.pruefe(
+        "nur mit einem Ultra-Konto" in pg.inner_text("#guard-title"),
+        f"beim Draufdruecken kommt der Hinweis: {pg.inner_text('#guard-title')[:60]!r}",
+    )
+    log.pruefe(not pg.is_visible("#guard-cancel"), "dort gibt es nichts abzubrechen")
+    pg.click("#guard-ok")
+    pg.wait_for_selector("#guardbox", state="hidden")
+    log.pruefe(pg.is_checked("#legalguard"), "und die Leitplanken bleiben an")
+
+    pg.evaluate("() => document.querySelector('#settings').requestSubmit()")
+    pg.wait_for_timeout(1200)
+    log.pruefe(
+        "Gespeichert" in pg.inner_text("#saved-pill"),
+        f"Speichern klappt trotzdem: {pg.inner_text('#saved-pill')[:50]!r}",
+    )
+
+    pg.click("#cancel")
+    pg.wait_for_selector("#overlay", state="hidden")
+    antwort = pg.evaluate(
+        """async () => {
+          const r = await fetch("/api/config", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({AQUATICY_LEGAL_GUARD: "false"})});
+          return await r.json();
+        }"""
+    )
+    log.pruefe(
+        not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
+        f"am Formular vorbei lehnt der Server ab: {str(antwort.get('error'))[:60]!r}",
+    )
+    werte = pg.evaluate("async () => (await (await fetch('/api/config')).json()).values")
+    log.pruefe(
+        werte.get("AQUATICY_LEGAL_GUARD") == "true",
+        "und danach steht der Schalter weiter auf an",
+    )
+
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    pg.wait_for_timeout(700)
+    log.pruefe(pg.locator("#usermode").count() == 0, "16.0.0 (Aquaticy-Test): kein User mode mehr")
+
+    log.pruefe(pg.eval_on_selector('[name="AQUATICY_API_BASE"]', "e => e.readOnly")
+               and pg.eval_on_selector('[name="AQUATICY_SEARXNG_URL"]', "e => e.readOnly"),
+               "Modell- und SearXNG-Adresse sind schreibgeschuetzt")
+    antwort = pg.evaluate(
+        """async () => {
+          const r = await fetch("/api/config", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({AQUATICY_API_BASE: "http://192.168.1.1:11434"})});
+          return await r.json();
+        }"""
+    )
+    log.pruefe(not antwort.get("ok") and "Ultra" in str(antwort.get("error", "")),
+               "am Formular vorbei lehnt der Server eine eigene Adresse ab")
+    antwort = pg.evaluate(
+        """async () => {
+          const r = await fetch("/api/config", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({AQUATICY_VM_USER_MODE: "true"})});
+          await r.json();
+          return await (await fetch("/api/config")).json();
+        }"""
+    )
+    # 16.0.1 (Aquaticy-Test): Den User mode gibt es nicht mehr -- der Server speichert ihn nie.
+    log.pruefe("AQUATICY_VM_USER_MODE" not in str(antwort.get("values", antwort)),
+               "am Formular vorbei speichert der Server keinen User mode")
+    pg.click("#btn-addons")
+    pg.wait_for_selector("#addon-list .addon", timeout=10_000)
+    pg.wait_for_timeout(400)
+    log.pruefe(pg.locator('.addon[data-id="whatsapp"]').count() == 0,
+               "16.0.0 (Aquaticy-Test): WhatsApp steht nicht mehr bei den Add-ons")
+    antwort = pg.evaluate(
+        """async () => {
+          const r = await fetch("/api/addons", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({action: "install", id: "signal"})});
+          return await r.json();
+        }"""
+    )
+    log.pruefe(not antwort.get("ok") and "gibt es nicht" in str(antwort.get("error", "")),
+               "am Fenster vorbei kennt der Server keine virtual-machine-Add-ons")
+    pg.locator('.addon[data-id="feeds"] button', has_text="Installieren").click()
+    pg.wait_for_selector('.addon[data-id="feeds"] textarea', timeout=10_000)
+    log.pruefe(True, "Add-ons ohne virtual machine (RSS-Feeds) gehen auch mit dem normalen Konto")
+    antwort = pg.evaluate(
+        """async () => {
+          const r = await fetch("/api/config", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({AQUATICY_AUTO_MODEL: "true"})});
+          return await r.json();
+        }"""
+    )
+    werte = pg.evaluate("async () => (await (await fetch('/api/config')).json()).values")
+    log.pruefe(antwort.get("ok") and werte.get("AQUATICY_AUTO_MODEL") == "true",
+               f"die automatische Modellwahl geht auch mit dem normalen Konto ({antwort})")
+    kontext.close()
+
+
+def konto_loeschen(browser: Any, port: int, log: Protokoll, fehler: list[str]) -> None:
+    """9.5.32: Ein Wegwerf-Konto sieht seine Sicherheit und loescht sich selbst."""
+    log.abschnitt("20c. Konto: Sicherheit und Löschen")
+    kontext = browser.new_context(viewport={"width": 1340, "height": 900})
+    pg = kontext.new_page()
+    pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler (loeschen): {e}"))
+    pg.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+    pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
+    pg.click("#consent-yes")
+    pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
+    pg.click("#tab-register")
+    pg.check('input[name="plan"][value="normal"]')
+    pg.fill("#auth-username", "Wegwerf")
+    pg.fill("#auth-email", "wegwerf@example.org")
+    pg.fill("#auth-password", "wegwerf-geheim")
+    pg.check("#auth-terms")
+    pg.click("#auth-submit")
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    pg.wait_for_load_state("networkidle")
+    pg.wait_for_timeout(800)
+
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible", timeout=8_000)
+    ende = time.time() + 8
+    geraete = ""
+    while time.time() < ende:
+        geraete = pg.inner_text("#device-list")
+        if geraete.strip() and "Noch kein" not in geraete:
+            break
+        pg.wait_for_timeout(200)
+    log.pruefe("Kerne" in geraete or "unbekannt" in geraete or "Chrome" in geraete,
+               f"unter Sicherheit steht das eigene Gerät ({geraete[:60]!r})")
+    log.pruefe("angemeldet auf" in pg.inner_text("#security-summary"),
+               "und auf wie vielen Geräten man angemeldet ist")
+    pg.click("#account-delete")
+    pg.wait_for_selector("#guardbox.open", state="visible")
+    log.pruefe(pg.is_visible("#guard-input")
+               and pg.get_attribute("#guard-input", "type") == "password",
+               "Konto löschen fragt zuerst nach dem Passwort")
+    pg.fill("#guard-input", "falsches-passwort")
+    pg.click("#guard-ok")
+    pg.wait_for_timeout(300)
+    pg.fill("#guard-input", "LÖSCHEN")
+    pg.click("#guard-ok")
+    pg.wait_for_timeout(900)
+    log.pruefe("Passwort stimmt nicht" in pg.inner_text("#guard-text"),
+               f"ein falsches Passwort löscht nichts ({pg.inner_text('#guard-text')[:50]!r})")
+    pg.click("#guard-ok")
+    pg.wait_for_timeout(300)
+    pg.click("#account-delete")
+    pg.wait_for_selector("#guardbox.open", state="visible")
+    pg.fill("#guard-input", "wegwerf-geheim")
+    pg.click("#guard-ok")
+    pg.wait_for_timeout(300)
+    pg.fill("#guard-input", "LÖSCHEN")
+    pg.click("#guard-ok")
+    pg.wait_for_timeout(900)
+    log.pruefe("gelöscht" in pg.inner_text("#guard-text"),
+               f"das Konto ist gelöscht ({pg.inner_text('#guard-text')[:50]!r})")
+    pg.click("#guard-ok")
+    pg.wait_for_selector("#login-card:not([hidden])", timeout=15_000)
+    log.pruefe(True, "danach steht wieder die Anmeldung da")
+    kontext.close()
+
+
+def anmeldeschutz(browser: Any, port: int, log: Protokoll, fehler: list[str]) -> None:
+    """12.0.0 Terra: Anmelden mit dem Schutz gegen Bots (aquaticy/botguard.py).
+
+    Ein normaler Browser merkt nichts -- die Rechenaufgabe loest die Seite im
+    Hintergrund. Ein ferngesteuerter (navigator.webdriver, HeadlessChrome) muss
+    erst den Regler ganz nach rechts schieben.
+    """
+    log.abschnitt("20d. Anmeldeschutz")
+    adresse = f"http://127.0.0.1:{port}/"
+
+    def anmeldeseite(kontext: Any, name: str) -> Any:
+        pg = kontext.new_page()
+        pg.on("pageerror", lambda e: fehler.append(f"Skriptfehler ({name}): {e}"))
+        pg.goto(adresse, wait_until="networkidle")
+        pg.wait_for_selector("#consent-card:not([hidden])", timeout=10_000)
+        pg.click("#consent-yes")
+        pg.wait_for_selector("#login-card:not([hidden])", timeout=10_000)
+        return pg
+
+    kontext = browser.new_context(viewport={"width": 1200, "height": 860})
+    pg = anmeldeseite(kontext, "schutz")
+    pg.click("#tab-register")
+    pg.fill("#auth-username", "Schutz")
+    pg.fill("#auth-email", "schutz@example.org")
+    pg.fill("#auth-password", "schutz-geheim-12")
+    pg.check("#auth-terms")
+    pg.click("#auth-submit")
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    agent = str(pg.evaluate("navigator.userAgent"))
+    kontext.close()
+
+    def anmelden_als(pg: Any) -> None:
+        pg.click("#tab-login")
+        pg.fill("#auth-email", "schutz@example.org")
+        pg.fill("#auth-password", "schutz-geheim-12")
+
+    def ist_login(antwort: Any) -> bool:
+        return "/api/auth/login" in antwort.url
+
+
+    kontext = browser.new_context(viewport={"width": 1200, "height": 860},
+                                  user_agent=agent.replace("HeadlessChrome", "Chrome"))
+    kontext.add_init_script(
+        "Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false});")
+    pg = anmeldeseite(kontext, "browser")
+    anmelden_als(pg)
+    with pg.expect_response(ist_login) as antwort:
+        pg.click("#auth-submit")
+    log.pruefe(antwort.value.status == 200,
+               f"ein normaler Browser meldet sich ohne Regler an ({antwort.value.status})")
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    kontext.close()
+
+
+    kontext = browser.new_context(viewport={"width": 1200, "height": 860})
+    pg = anmeldeseite(kontext, "ferngesteuert")
+    anmelden_als(pg)
+    with pg.expect_response(ist_login) as antwort:
+        pg.click("#auth-submit")
+    pg.wait_for_selector("#human-check:not([hidden])", timeout=8_000)
+    log.pruefe(antwort.value.status == 428 and pg.is_visible("#human-slider"),
+               f"ein ferngesteuerter Browser bekommt erst den Regler ({antwort.value.status})")
+    box = pg.locator("#human-slider").bounding_box()
+    y = box["y"] + box["height"] / 2
+    pg.mouse.move(box["x"] + 3, y)
+    pg.mouse.down()
+    for anteil, pause in ((0.06, 60), (0.15, 35), (0.3, 80), (0.42, 45), (0.58, 90),
+                          (0.7, 40), (0.83, 70), (0.93, 50), (1.0, 60)):
+        pg.mouse.move(box["x"] + box["width"] * anteil + (8 if anteil == 1.0 else 0), y,
+                      steps=2)
+        pg.wait_for_timeout(pause)
+    with pg.expect_response(ist_login, timeout=30_000) as antwort:
+        pg.mouse.up()
+    log.pruefe(antwort.value.status == 200,
+               f"mit dem Regler wie von Hand kommt er herein ({antwort.value.status})")
+    pg.wait_for_selector("#auth-gate", state="hidden", timeout=15_000)
+    kontext.close()
+
+
+def zweite_seite(browser: Any, quelle: Any, **optionen: Any) -> Any:
+    """Ein weiteres Fenster -- angemeldet wie das erste.
+
+    `new_page` legt jedes Mal einen frischen Kontext an, und der weiss nichts
+    von der Anmeldung: die Oberflaeche zeigte dort wieder die Einwilligung.
+    Also die Kekse des ersten Fensters mitnehmen.
+    """
+    kontext = browser.new_context(**optionen)
+    kontext.add_cookies(quelle.context.cookies())
+
+
+    return kontext.new_page()
+
+
+def konto_einstellungen() -> Any:
+    """Die Einstellungen des angemeldeten Kontos -- nicht die des Servers.
+
+    Jedes Konto hat seinen eigenen Ordner. Wer den Verlauf in den globalen
+    schreibt, legt ihn an einer Stelle ab, an der die Oberflaeche nie
+    nachsieht -- die Seitenleiste bliebe leer.
+    """
+    from aquaticy import web
+
+    konten = web.AUTH.accounts() if web.AUTH is not None else []
+    if not konten:
+        from aquaticy.config import get_settings
+
+        return get_settings()
+    return web.SESSIONS.get(konten[0]).settings()
+
+
+def lege_chats_an() -> None:
+    """Zwei Chats in den Verlauf, damit die Seitenleiste etwas zu zeigen hat."""
+    from aquaticy.cache import Cache
+
+    settings = konto_einstellungen()
+    cache = Cache(settings.db_path, settings.cache_ttl_hours)
+    cache.add_history("alt-1", "Welcher Laptop bis 1200 Euro?", "Antwort", {})
+    cache.add_history("rundgang", "Was kostet ein Lastenrad?", "Antwort", {})
+
+
+    cache.add_history("auftrag-nacht", "Was gibt es Neues?", "Einiges.", {})
+    cache.mark_unread("auftrag-nacht", reason="auftrag")
+
+
+
+
+
+def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
+             nur: set[str]) -> None:
+    def dran(name: str) -> bool:
+        return not nur or name in nur
+
+    def foto(name: str) -> None:
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{name}.png"))
+
+    laeuft = """(sel) => {
+      const e = document.querySelector(sel);
+      if (!e) return "fehlt";
+      return (e.getAnimations() || []).map(a => a.animationName || "?").join(",");
+    }"""
+
+    if dran("start"):
+        log.abschnitt("1. Der erste Eindruck")
+        log.pruefe(pg.is_visible("#greeting"), "Begrüßung steht da")
+        log.pruefe(pg.inner_text("#version").startswith("v"), "Version in der Kopfzeile")
+        log.pruefe(pg.locator(".chip").count() >= 2, "Beispielfragen vorhanden")
+        log.pruefe(
+            pg.is_visible(".ki-hinweis") and "schreibt eine KI" in pg.inner_text(".ki-hinweis"),
+            "unten steht, dass die Texte von einer KI kommen",
+        )
+        log.pruefe(pg.locator(".recent").count() == 3, "drei Chats in der Seitenleiste")
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.scrollWidth <= window.innerWidth + 1"),
+            "nichts steht seitlich über",
+        )
+        foto("01-start")
+
+    if dran("chat"):
+        log.abschnitt("2. Eine Frage stellen")
+        pg.fill("#input", "Was kostet ein Lastenrad?")
+        pg.click("#send")
+        pg.wait_for_selector(".msg.bot .bubble", state="visible")
+        pg.wait_for_timeout(700)
+        log.pruefe("Eine Antwort" in pg.inner_text("#thread"), "Antwort erscheint")
+        log.pruefe(pg.locator(".msg.user").count() == 1, "die Frage steht dabei")
+        schritte = schritte_lesen(pg)
+        log.pruefe("[Suche]" in schritte, f"Zwischenschritte sichtbar: {schritte[:40]!r}")
+
+        log.pruefe("[Modell]" in schritte, "der Ladehinweis steht beim ersten Satz da")
+        log.pruefe("ist bereit (8.4s)" in schritte, "und wird danach zu einer Fertigmeldung")
+        log.pruefe(
+            "gemma3" not in schritte,
+            "und nennt keinen Modellnamen -- der sagt niemandem etwas",
+        )
+        log.pruefe(
+            pg.locator(".step.load").count() == 0,
+            "das Pulsieren hoert auf, wenn das Modell bereit ist",
+        )
+        log.pruefe(
+            agent.gesehen[-1]["struktur"] is False,
+            f"Standard ist das Gespräch, nicht die Recherche ({agent.gesehen[-1]})",
+        )
+
+        log.abschnitt("3. Abbrechen")
+        pg.fill("#input", "langsam bitte")
+        pg.click("#send")
+        pg.wait_for_selector("#stop", state="visible")
+        log.pruefe(not pg.is_visible("#clip"), "das Anhängen weicht dem Abbruch")
+        pg.click("#stop")
+        pg.wait_for_timeout(1200)
+        log.pruefe(agent.abgebrochen, "der Lauf wird wirklich gestoppt")
+        log.pruefe(pg.is_visible("#clip"), "danach ist das Anhängen wieder da")
+        agent.abgebrochen = False
+
+    if dran("modi"):
+        log.abschnitt("4. Modi und Schalter")
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(200)
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('code-mode')"),
+            "Code-Modus schaltet um",
+        )
+        pg.fill("#input", "Schreib mir eine Funktion")
+        pg.click("#send")
+        pg.wait_for_timeout(900)
+        log.pruefe(agent.gesehen[-1]["modus"] == "code", "der Modus kommt an")
+        log.pruefe("[Code]" in schritte_lesen(pg),
+                   "das stärkste Modell wird genannt")
+        log.pruefe(pg.locator(".bubble pre").count() >= 1, "Code steht im Block")
+        pg.click('#modes .mode[data-mode="normal"]')
+
+        menue(pg, "aufwand")
+        log.pruefe(pg.locator("#efforts .eff").count() == 3, "drei Stufen der Denktiefe")
+        log.pruefe(pg.is_visible("#agents"), "die Zahl der Agenten steht im Aufwand-Fenster")
+        pg.click('#efforts .eff[data-effort="high"]')
+        pg.wait_for_timeout(200)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        menue(pg, "weitere")
+        log.pruefe(pg.is_visible("#structure") and pg.is_visible("#recheck"),
+                   "Strukturieren und Gegenprüfen stehen bereit")
+        pg.check("#structure")
+        pg.check("#recheck")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe("gegenprüfen" in pg.inner_text("#status"), "die Kopfzeile sagt es")
+        pg.fill("#input", "Was kostet ein Lastenrad?")
+        pg.click("#send")
+        pg.wait_for_timeout(1200)
+        letzte = agent.gesehen[-1]
+        log.pruefe(letzte["struktur"] is True and letzte["gegenprobe"] is True,
+                   f"beide Schalter kommen an ({letzte})")
+        log.pruefe(letzte["tiefe"] == "high", f"die Denktiefe kommt an ({letzte['tiefe']})")
+        log.pruefe("Denktiefe high" in pg.inner_text("#status"),
+                   "und steht in der Kopfzeile")
+        schritte = schritte_lesen(pg)
+        log.pruefe("[Teile]" in schritte, "strukturiert wird zerlegt")
+        log.pruefe("[Gegenprobe]" in schritte, "die Gegenprobe meldet sich")
+        log.pruefe("Gegengeprüft" in pg.inner_text(".msg.bot >> nth=-1"),
+                   "und steht als Vermerk an der Antwort")
+        breite = pg.eval_on_selector(".answer-note", "e => e.getBoundingClientRect().width")
+        log.pruefe(breite > 200, f"der Vermerk steht in einer Zeile ({breite:.0f}px)")
+        log.pruefe(
+            pg.eval_on_selector(".brand img.mark",
+                                "e => e.naturalWidth > 0 && e.getBoundingClientRect().width >= 20"),
+            "und das Logo in der Seitenleiste ist unversehrt",
+        )
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        pg.uncheck("#structure")
+        pg.uncheck("#recheck")
+        pg.keyboard.press("Escape")
+        foto("04-modi")
+
+    if dran("auswahl"):
+        log.abschnitt("4g. Die Modellauswahl -- ganz, nicht halb")
+        menue(pg)
+        pg.wait_for_selector("#picker-models", state="visible")
+        pg.wait_for_timeout(500)
+        hoehen = pg.eval_on_selector(
+            "#picker-models",
+            "e => [Math.round(e.scrollHeight), Math.round(e.clientHeight),"
+            " Math.round(e.getBoundingClientRect().bottom), window.innerHeight]",
+        )
+        log.pruefe(hoehen[2] <= hoehen[3] + 1,
+                   f"das Fenster endet im Bild ({hoehen[2]} von {hoehen[3]})")
+
+
+
+
+        pg.locator("#picker-models > .picker-foot").scroll_into_view_if_needed()
+        pg.wait_for_timeout(300)
+        kasten = pg.locator("#picker-models > .picker-foot").bounding_box()
+        log.pruefe(kasten is not None and kasten["y"] + kasten["height"] <= hoehen[3] + 1,
+                   "und der Fuss ist erreichbar")
+        log.pruefe(pg.is_visible("#btn-aufwand") and pg.is_visible("#btn-weitere"),
+                   "Aufwand und Weitere Einstellungen sind erreichbar")
+        log.pruefe(pg.locator("#btn-imagemode").count() == 0,
+                   "keine Bilderstellung im Modellmenü")
+
+        modell = pg.locator("#btn-model").bounding_box()
+        senden = pg.locator("#send").bounding_box()
+        log.pruefe(modell is not None and senden is not None
+                   and modell["x"] + modell["width"] <= senden["x"] + 1
+                   and abs((modell["y"] + modell["height"] / 2)
+                           - (senden["y"] + senden["height"] / 2)) < 30,
+                   "die Modellauswahl steht links neben dem Senden-Knopf")
+        log.pruefe(pg.locator(".topbar #btn-model").count() == 0,
+                   "und nicht mehr oben in der Kopfzeile")
+        eingabe = pg.locator(".composer").bounding_box()
+        menue_box = pg.locator("#picker-models").bounding_box()
+        log.pruefe(menue_box is not None and eingabe is not None
+                   and menue_box["y"] + menue_box["height"] <= eingabe["y"] + 1,
+                   "das Menü öffnet sich nach oben, über der Eingabe")
+
+        log.pruefe(pg.inner_text("#picker-head").lower().startswith("modell"),
+                   "im Standardmodus stehen alle Modelle zur Wahl")
+        foto("04a-modellmenue")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+
+
+        menue(pg, "aufwand")
+        log.pruefe(pg.is_visible("#win-aufwand") and not pg.is_visible("#picker-models"),
+                   "Aufwand öffnet ein eigenes kleines Fenster")
+        log.pruefe(pg.is_visible("#efforts") and pg.is_visible("#agents"),
+                   "darin Denktiefe und Agenten")
+        foto("04b-aufwand")
+        pg.click("#win-aufwand [data-minwin-close]")
+        pg.wait_for_timeout(300)
+        log.pruefe(not pg.is_visible("#win-aufwand"), "das Kreuz schließt es")
+
+        menue(pg, "weitere")
+        log.pruefe(pg.is_visible("#online") and pg.is_visible("#structure"),
+                   "Weitere Einstellungen zeigt die Schalter")
+        foto("04c-weitere")
+        pg.mouse.click(8, 8)
+        pg.wait_for_timeout(300)
+        log.pruefe(not pg.is_visible("#win-weitere"), "ein Klick daneben schließt es")
+
+
+        menue(pg)
+        pg.click("#picker-settings")
+        pg.wait_for_selector("#modelbox.open", state="visible")
+        log.pruefe(pg.is_visible('#model-settings [name="AQUATICY_MODEL"]'),
+                   "eigene Modelle werden im Chat eingerichtet")
+        log.pruefe(pg.locator('#settings [name="AQUATICY_MODEL"]').count() == 0,
+                   "keine Modellauswahl in den allgemeinen Einstellungen")
+        chat_vorher = pg.evaluate("async () => (await (await api('/api/chats')).json()).current")
+        model_writes = []
+        pg.on("request", lambda request: model_writes.append(request.post_data_json)
+              if request.url.endswith("/api/config") and request.method == "POST" else None)
+        pg.click("#save-model")
+        pg.wait_for_function("() => document.querySelector('#model-note').classList.contains('ok')")
+        log.pruefe("aktiv" in pg.inner_text("#model-note") or
+                   "Gespeichert" in pg.inner_text("#model-note"),
+                   "die Modellverbindung lässt sich separat speichern")
+        log.pruefe(bool(model_writes) and set(model_writes[-1]) == {
+            "AQUATICY_MODEL", "AQUATICY_CODE_MODEL", "AQUATICY_VISION_MODEL",
+            "AQUATICY_SUBAGENT_MODEL", "AQUATICY_API_BASE"},
+            "Modellspeichern sendet ausschließlich die fünf Modellfelder")
+        chat_nachher = pg.evaluate("async () => (await (await api('/api/chats')).json()).current")
+        log.pruefe(bool(chat_vorher) and chat_vorher == chat_nachher,
+                   "Modellspeichern behält den offenen Chat und seine Kennung")
+
+        def fail_settings_refresh(route):
+            if route.request.method == "GET":
+                route.fulfill(json={"error": "Test: Aktueller Stand nicht erreichbar."})
+            else:
+                route.continue_()
+
+        pg.route("**/api/config", fail_settings_refresh)
+        try:
+            pg.click("#save-model")
+            pg.wait_for_selector("#model-note.bad", state="visible")
+            log.pruefe(pg.inner_text("#model-note").startswith("Gespeichert.") and
+                       pg.is_enabled("#save-model"),
+                       "ein fehlgeschlagenes Nachladen zeigt den gespeicherten Stand ehrlich an")
+        finally:
+            pg.unroute("**/api/config", fail_settings_refresh)
+        pg.click("#model-close")
+        pg.wait_for_selector("#modelbox.open", state="hidden")
+        vorher = pg.inner_text("#model-name")
+
+        def reject_model_change(route):
+            if route.request.method == "POST":
+                route.fulfill(json={"ok": False, "error": "Test: Modellwechsel abgelehnt."})
+            else:
+                route.continue_()
+
+        pg.route("**/api/config", reject_model_change)
+        try:
+            pg.evaluate("() => chooseModel({id:'mistral/mistral-small-latest',"
+                        "label:'Darf nicht erscheinen'}, 'AQUATICY_MODEL')")
+            pg.wait_for_selector("#guardbox.open", state="visible")
+            log.pruefe(pg.inner_text("#model-name") == vorher and
+                       pg.is_enabled("#btn-model"),
+                       "ein abgelehnter Modellwechsel verändert die Anzeige nicht")
+            pg.click("#guard-ok")
+            pg.wait_for_selector("#guardbox.open", state="hidden")
+        finally:
+            pg.unroute("**/api/config", reject_model_change)
+
+
+        pg.click('#modes .mode[data-mode="pro"]')
+        pg.wait_for_timeout(700)
+        menue(pg)
+        pg.wait_for_selector("#picker-models", state="visible")
+        pg.wait_for_timeout(500)
+        log.pruefe(pg.inner_text("#picker-head").lower().startswith("stärkstes"),
+                   f"im Pro-Modus nur die stärksten ({pg.inner_text('#picker-head')!r})")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+
+
+
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(700)
+        menue(pg)
+        pg.wait_for_selector("#picker-models", state="visible")
+        pg.wait_for_timeout(500)
+        log.pruefe("code" in pg.inner_text("#picker-head").lower(),
+                   f"im Code-Modus die Code-Modelle ({pg.inner_text('#picker-head')!r})")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(700)
+
+    if dran("ungelesen"):
+        log.abschnitt("4h. Ein Auftrag hat geantwortet")
+        leuchtet = pg.locator(".recent.neu")
+        log.pruefe(leuchtet.count() == 1, f"ein Chat leuchtet ({leuchtet.count()})")
+        log.pruefe("Neues" in leuchtet.inner_text(), "und zwar der vom Auftrag")
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('hat-neues')"),
+            "der Knopf zur Leiste trägt den Punkt",
+        )
+        leuchtet.locator(".name").click()
+        pg.wait_for_timeout(1200)
+        log.pruefe(pg.locator(".recent.neu").count() == 0,
+                   "geöffnet heißt gelesen -- danach sieht er aus wie jeder andere")
+        log.pruefe(
+            not pg.eval_on_selector("body", "e => e.classList.contains('hat-neues')"),
+            "und der Punkt am Knopf ist weg",
+        )
+
+    # 16.0.0 (Aquaticy-Test): Abschnitt "werkstatt" entfaellt -- keine virtual machine.
+
+    if dran("web"):
+        log.abschnitt("4b. Ohne Web")
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.is_checked("#online"), "Suchen ist von Haus aus an")
+        pg.uncheck("#online")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe("ohne Web" in pg.inner_text("#status"), "die Kopfzeile sagt es")
+        pg.fill("#input", "Was weißt du selbst?")
+        pg.click("#send")
+        pg.wait_for_timeout(1100)
+        log.pruefe(agent.gesehen[-1]["web"] is False,
+                   f"der Schalter kommt an ({agent.gesehen[-1]['web']})")
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        pg.check("#online")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe("ohne Web" not in pg.inner_text("#status"), "und wieder zurück")
+
+    if dran("pro"):
+        log.abschnitt("4c. Pro-Modus")
+        pg.click('#modes .mode[data-mode="pro"]')
+        pg.wait_for_timeout(300)
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('pro-mode')"),
+            "Pro-Modus schaltet um",
+        )
+
+
+        masse = pg.eval_on_selector_all(
+            "#modes .mode",
+            "els => els.map(e => [Math.round(e.getBoundingClientRect().height),"
+            " getComputedStyle(e).fontSize, getComputedStyle(e).borderRadius])",
+        )
+        log.pruefe(len(masse) == 3, f"drei Knoepfe nebeneinander ({len(masse)})")
+        log.pruefe(len({str(m) for m in masse}) == 1,
+                   f"alle drei sehen gleich aus ({masse})")
+        menue(pg, "weitere")
+        pg.wait_for_timeout(500)
+        log.pruefe(pg.is_checked("#structure"),
+                   "Strukturieren geht beim Wechsel an -- ohne das keine Agenten")
+        log.pruefe(pg.is_visible("#recheck"), "Gegenprüfen gibt es auch hier")
+
+        erklaerung = pg.inner_text('label[for="recheck"]')
+        log.pruefe("Vier Prüfer" in erklaerung,
+                   f"und es steht dran, was er hier heißt ({erklaerung[:60]!r})")
+        log.pruefe("doppelt so lang" not in erklaerung,
+                   "die Erklärung aus dem Standardmodus ist weg")
+        log.pruefe(pg.is_visible("#online") and pg.is_visible("#denken")
+                   and pg.is_visible("#structure"),
+                   "alles andere aus dem Standardmodus steht bereit")
+        log.pruefe(not pg.is_visible("#werkstatt"), "die virtual machine bleibt beim Code")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe("Pro" in pg.inner_text("#status"), "die Kopfzeile sagt es")
+        pg.fill("#input", "Welche Lastenräder gibt es in Bremen?")
+        pg.click("#send")
+        pg.wait_for_timeout(1200)
+        letzte = agent.gesehen[-1]
+        log.pruefe(letzte["modus"] == "pro", f"der Modus kommt an ({letzte['modus']})")
+        schritte = schritte_lesen(pg)
+        log.pruefe("[Pro]" in schritte, "das stärkste Modell wird genannt")
+        log.pruefe("[Code]" not in schritte, "und zwar als Pro, nicht als Code")
+        log.pruefe("· Zahlen" in schritte, "die Rolle steht an der Teilfrage")
+        log.pruefe("[Master]" in schritte, "der Master stellt die Einheit auf")
+        log.pruefe("3 Agenten" in schritte and "starken Modell" in schritte,
+                   "mit Zahl und starken Agenten")
+        log.pruefe("Erst die Anbieter" in schritte, "und sagt, was er vorhat")
+        log.pruefe("[Karte]" in schritte, "die Karte wird befragt")
+        log.pruefe("Lücken" in schritte, "er bewertet die Rückmeldungen")
+        log.pruefe("[Nachrunde]" in schritte, "und schickt nach")
+        log.pruefe("die Rückmeldungen tragen" in schritte, "am Ende trägt es")
+
+
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        pg.check("#recheck")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(500)
+        log.pruefe("4 Prüfer" in pg.inner_text("#status"),
+                   f"die Kopfzeile sagt es ({pg.inner_text('#status')})")
+        pg.fill("#input", "Was kosten Lastenräder in Bremen?")
+        pg.click("#send")
+        pg.wait_for_timeout(1400)
+        log.pruefe(agent.gesehen[-1]["gegenprobe"] is True,
+                   "der Schalter kommt an")
+        schritte = schritte_lesen(pg)
+        log.pruefe("[Prüfer]" in schritte, "die Prüfer melden sich")
+        log.pruefe("prüfen mit, während" in schritte,
+                   "und sagen, dass sie nebenher laufen")
+        log.pruefe("Abweichung gefunden" in schritte, "ihr Urteil steht da")
+        log.pruefe("[Gegenprobe]" not in schritte,
+                   "und die zweite Runde entfällt dafür")
+        vermerk = pg.inner_text(".msg.bot >> nth=-1")
+        log.pruefe("Gegengeprüft" in vermerk and "abweichenden" in vermerk,
+                   "und an der Antwort steht der Vermerk")
+        foto("04c-pro")
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        pg.uncheck("#recheck")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(700)
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.is_visible("#recheck"), "im Standardmodus ist es wieder da")
+
+
+        pg.uncheck("#structure")
+        pg.wait_for_timeout(200)
+        log.pruefe(not pg.is_checked("#structure"), "und Strukturieren geht wieder aus")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+
+    if dran("max"):
+        log.abschnitt("4e. /max stellt die volle Mannschaft auf")
+        pg.click('#modes .mode[data-mode="pro"]')
+        pg.wait_for_timeout(600)
+        pg.fill("#input", "/max Was kosten Lastenräder in Bremen?")
+        pg.click("#send")
+        pg.wait_for_timeout(1300)
+        letzte = agent.gesehen[-1]
+        log.pruefe(letzte["text"].startswith("/max"),
+                   f"der Befehl kommt beim Agenten an ({letzte['text'][:20]!r})")
+        schritte = schritte_lesen(pg)
+        log.pruefe("44 Agenten" in schritte, "und es sind alle")
+        log.pruefe("volle Mannschaft" in schritte, "die Anzeige sagt es")
+
+        pg.fill("#input", "/max")
+        pg.click("#send")
+        pg.wait_for_timeout(900)
+        log.pruefe("volle Mannschaft" in pg.inner_text(".msg.bot >> nth=-1"),
+                   "/max allein erklärt sich")
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(700)
+
+    if dran("weiterlaufen"):
+        log.abschnitt("4f. Die Anfrage überlebt das Weggehen")
+        pg.fill("#input", "Das dauert langsam etwas")
+        pg.click("#send")
+        pg.wait_for_timeout(700)
+        log.pruefe(pg.is_visible("#stop"), "die Anfrage läuft")
+
+        pg.reload()
+
+
+        pg.wait_for_selector("#input")
+        pg.wait_for_timeout(1500)
+        schritte = schritte_lesen(pg)
+        log.pruefe("[Weiter]" in schritte, "der Lauf wird wieder aufgenommen")
+        log.pruefe(pg.locator(".msg.user").count() >= 1, "die Frage steht wieder da")
+        pg.wait_for_selector("#stop", state="hidden", timeout=30000)
+        log.pruefe("Eine Antwort" in pg.inner_text(".msg.bot >> nth=-1"),
+                   "und die Antwort kommt an, ohne dass jemand neu fragt")
+
+        pg.reload()
+        pg.wait_for_selector("#input")
+        pg.wait_for_timeout(1000)
+        log.pruefe(pg.locator(".msg").count() == 0,
+                   "wer ihn zu Ende gesehen hat, bekommt ihn nicht wieder")
+
+    if dran("vorschlaege"):
+        log.abschnitt("4d. Vorschläge passen zum Modus")
+        pg.reload()
+        pg.wait_for_selector("#chips")
+        vorschlag = pg.inner_text("#chips")
+
+
+
+        aus_liste = pg.evaluate(
+            """() => [...document.querySelectorAll("#chips .chip")]
+                     .every(c => TEXTE.suggestions.normal.includes(c.textContent.trim()))"""
+        )
+        log.pruefe(aus_liste,
+                   f"im Standardmodus geht es ums Suchen ({vorschlag[:40]!r})")
+        log.pruefe(not pg.is_visible("#chips-code"), "die Coding-Vorschläge sind weg")
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.is_visible("#chips-code"), "im Code-Modus stehen die anderen da")
+        log.pruefe(not pg.is_visible("#chips"), "und die Suchvorschläge sind weg")
+
+
+
+        aus_liste = pg.evaluate(
+            """() => [...document.querySelectorAll("#chips-code .chip")]
+                     .every(c => TEXTE.suggestions.code.includes(c.textContent.trim()))"""
+        )
+        code_text = pg.inner_text("#chips-code")
+        log.pruefe(aus_liste, f"es geht ums Programmieren ({code_text[:40]!r})")
+        pg.click('#modes .mode[data-mode="pro"]')
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.is_visible("#chips") and not pg.is_visible("#chips-code"),
+                   "im Pro-Modus wieder die Suchvorschläge")
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(400)
+
+        pg.click("#chips .chip >> nth=0")
+        pg.wait_for_timeout(200)
+        log.pruefe(len(pg.input_value("#input")) > 5, "ein Klick füllt die Eingabe")
+        pg.fill("#input", "")
+
+    if dran("rueckfrage"):
+        log.abschnitt("5. Rückfrage")
+        pg.fill("#input", "Frag mich was")
+        pg.click("#send")
+        pg.wait_for_selector("#askbox.open", state="visible")
+        log.pruefe(pg.locator(".ask-opt").count() == 1, "die Antwortmöglichkeit steht da")
+        log.pruefe(pg.is_visible("#ask-free"), "und ein Feld zum Selberschreiben")
+        foto("05-rueckfrage")
+        pg.click(".ask-opt >> nth=0")
+        pg.wait_for_timeout(900)
+        log.pruefe(not pg.is_visible("#askbox.open"), "danach ist das Fenster zu")
+        log.pruefe("Budget" in pg.inner_text("#thread"), "die Frage bleibt im Verlauf")
+        log.pruefe(not pg.is_visible("#ask-count"), "eine einzelne Frage hat keinen Zähler")
+        pg.wait_for_timeout(600)
+
+        pg.fill("#input", "Stell eine reihe Fragen")
+        pg.click("#send")
+        pg.wait_for_selector("#askbox.open", state="visible")
+        log.pruefe(pg.inner_text("#ask-count") == "1/3" and "Wo wohnst" in pg.inner_text("#ask-q"),
+                   f"die erste Frage trägt 1/3 ({pg.inner_text('#ask-count')!r})")
+        foto("05b-rueckfrage-reihe")
+
+
+
+        pg.wait_for_function("""() => {
+          const sheet = document.querySelector("#askbox .ask-sheet");
+          return sheet && sheet.getAnimations().every(a =>
+            a.playState === "finished" || a.playState === "idle");
+        }""")
+        kanten = pg.evaluate("""() => ({
+          zaehler: document.querySelector("#ask-count").getBoundingClientRect().right,
+          fenster: document.querySelector("#askbox .ask-sheet").getBoundingClientRect().right
+        })""")
+        log.pruefe(kanten["zaehler"] > kanten["fenster"] - 40,
+                   "der Zähler steht oben rechts im Fenster")
+        pg.click(".ask-opt >> nth=0")
+        warte_auf_text(pg, "#ask-count", "2/3")
+        log.pruefe(pg.is_visible("#askbox.open") and "interessiert" in pg.inner_text("#ask-q"),
+                   "mit der Antwort kommt 2/3 -- das Fenster bleibt offen")
+        pg.click(".ask-opt >> nth=1")
+        warte_auf_text(pg, "#ask-count", "3/3")
+        log.pruefe(pg.locator(".ask-opt").count() == 0 and pg.is_visible("#ask-free"),
+                   "die dritte Frage hat keine Vorschläge, nur das Feld")
+        pg.fill("#ask-free", "eine Stunde")
+        pg.press("#ask-free", "Enter")
+        pg.wait_for_timeout(900)
+        log.pruefe(not pg.is_visible("#askbox.open"), "nach 3/3 ist das Fenster zu")
+        log.pruefe(pg.locator(".askcard").count() >= 4, "alle Fragen bleiben im Verlauf")
+
+    if dran("chats"):
+        log.abschnitt("6. Letzte Chats")
+        vorher = pg.locator(".recent").count()
+        pg.click(".recent >> nth=0 >> .more")
+        pg.wait_for_timeout(300)
+        log.pruefe(pg.is_visible(".chatmenu"), "das Menü geht auf")
+        pg.click('.chatmenu button:has-text("Umbenennen")')
+        pg.wait_for_timeout(300)
+        pg.fill(".recent input.rename", "Mein Chat")
+        pg.keyboard.press("Enter")
+        pg.wait_for_timeout(800)
+        log.pruefe("Mein Chat" in pg.inner_text("#recents"), "der neue Name steht da")
+        pg.click(".recent >> nth=0 >> .more")
+        pg.wait_for_timeout(300)
+        pg.click(".chatmenu button.danger")
+        pg.wait_for_selector("#guardbox.open", state="visible")
+        pg.click("#guard-ok")
+        pg.wait_for_timeout(900)
+        log.pruefe(pg.locator(".recent").count() == vorher - 1, "und Löschen löscht")
+        if pg.locator(".recent").count():
+            pg.click(".recent >> nth=0 >> .name")
+            pg.wait_for_timeout(900)
+            log.pruefe(pg.locator(".msg").count() >= 2, "ein alter Chat lässt sich öffnen")
+        pg.click("#btn-new")
+        pg.wait_for_timeout(700)
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('start')"),
+            "Neuer Chat beginnt leer",
+        )
+
+    if dran("rechtsrahmen"):
+        log.abschnitt("6a. Rechtsrahmen")
+        pg.click("#btn-new")
+        pg.wait_for_timeout(700)
+        pg.fill("#input", "rechtsrahmen-probe: schreib in fremdem Namen")
+        pg.click("#send")
+        pg.wait_for_selector("#stop", state="hidden", timeout=25000)
+        pg.wait_for_timeout(700)
+        schritte = schritte_lesen(pg)
+        log.pruefe(
+            "[Rechtsrahmen]" in schritte and "§ 12 BGB" in schritte,
+            f"die Absage nennt Regel und Rechtsgrundlage: {schritte[:70]!r}",
+        )
+        log.pruefe(
+            pg.locator(".steps >> nth=-1").locator(".step.warn").count() >= 1,
+            "und ist als Warnung markiert",
+        )
+        log.pruefe(
+            "[Suche]" not in schritte,
+            "vor der Absage lief keine einzige Suche",
+        )
+        log.pruefe(
+            "Namensrecht" in pg.inner_text(".msg.bot >> nth=-1"),
+            "die Antwort sagt, warum",
+        )
+        pg.click("#btn-new")
+        pg.wait_for_timeout(700)
+
+    # 16.0.0 (Aquaticy-Test): Abschnitt "usermode" entfaellt -- keine virtual machine.
+
+    if dran("addons"):
+        log.abschnitt("6c. Add-ons und Login-Apps")
+        pg.click("#btn-settings")
+        pg.wait_for_selector("#overlay.open", state="visible")
+        pg.wait_for_timeout(700)
+        pg.click('#secnav button:has-text("Add-ons")')
+        pg.wait_for_timeout(700)
+        log.pruefe(pg.locator("#btn-loginapps").count() == 0,
+                   "16.0.0 (Aquaticy-Test): keine Login-Apps mehr")
+        pg.click("#btn-addons")
+        pg.wait_for_selector("#addonbox.open", state="visible")
+        pg.wait_for_selector("#addon-list .addon", timeout=10_000)
+        pg.wait_for_timeout(500)
+        karten = pg.locator("#addon-list .addon")
+        namen = [karten.nth(i).locator(".addon-name").inner_text() for i in range(karten.count())]
+        log.pruefe(
+            {"GitHub", "Wetter"} <= set(namen)
+            and not {"WhatsApp Web", "Signal", "Blender"} & set(namen),
+            f"die gewuenschten Add-ons sind da, ohne die der VM: {namen}",
+        )
+        log.pruefe(pg.locator(".addon-badge", has_text="Vorschlag").count() >= 2,
+                   "und Vorschlaege dazu")
+        log.pruefe(
+            all(karten.nth(i).locator("button", has_text="Installieren").count() == 1
+                for i in range(karten.count())),
+            "jedes Add-on hat einen Installieren-Knopf",
+        )
+        wetter = pg.locator('.addon[data-id="wetter"]')
+        wetter.locator("button", has_text="Installieren").click()
+        pg.wait_for_selector('.addon[data-id="wetter"] .schalter', timeout=10_000)
+        wetter = pg.locator('.addon[data-id="wetter"]')
+        log.pruefe(wetter.locator(".schalter").is_checked(), "installiert ist es gleich an")
+        log.pruefe(wetter.locator("button", has_text="Deinstallieren").count() == 1,
+                   "und laesst sich wieder deinstallieren")
+        log.pruefe("Keine Anmeldung" in wetter.inner_text(), "darunter: wie man sich anmeldet")
+        log.pruefe(wetter.locator(".addon-rechte .seg button").count() == 2,
+                   "darunter die Rechte als einfache Wahl")
+        wetter.locator(".seg button", has_text="Nur mein Ort").click()
+        pg.wait_for_timeout(900)
+        knopf = pg.locator('.addon[data-id="wetter"] .seg button', has_text="Nur mein Ort")
+        log.pruefe(knopf.get_attribute("aria-checked") == "true", "die Wahl ist markiert")
+        rechte = pg.evaluate("""async () => (await (await fetch('/api/addons')).json())
+            .addons.find(a => a.id === 'wetter').rechte""")
+        log.pruefe(rechte.get("orte") == "meiner", "und beim Server gespeichert")
+        wetter.locator(".schalter").click()
+        pg.wait_for_timeout(900)
+        log.pruefe(not pg.locator('.addon[data-id="wetter"] .schalter').is_checked(),
+                   "ausschalten klappt")
+        stand = pg.evaluate("async () => (await (await fetch('/api/addons')).json()).active")
+        log.pruefe("wetter" not in stand, "und der Server sieht es auch aus")
+        pg.locator('.addon[data-id="github"] button', has_text="Installieren").click()
+        pg.wait_for_selector('.addon[data-id="github"] input[type=password]', timeout=10_000)
+        log.pruefe(True, "nach dem Installieren von GitHub steht das Token-Feld darunter")
+        pg.locator('.addon[data-id="wetter"] button', has_text="Deinstallieren").click()
+        pg.wait_for_selector("#guardbox.open", state="visible")
+        log.pruefe("deinstallieren" in pg.inner_text("#guard-title"),
+                   "vor dem Deinstallieren wird gefragt")
+        pg.click("#guard-ok")
+        pg.wait_for_selector("#guardbox", state="hidden")
+        pg.wait_for_timeout(900)
+        log.pruefe(
+            pg.locator('.addon[data-id="wetter"] button', has_text="Installieren").count() == 1,
+            "deinstalliert steht wieder Installieren da",
+        )
+        foto("addons")
+        pg.click("#addon-close")
+        pg.wait_for_selector("#addonbox", state="hidden")
+        pg.click('#secnav button:has-text("Dev settings")')
+        pg.wait_for_timeout(700)
+        log.pruefe(pg.locator('#dev-settings [name="AQUATICY_AUTO_MODEL"]').count() == 1,
+                   "Dev settings: Schalter 'Modell automatisch wählen'")
+        pg.check("#automodel")
+        pg.wait_for_timeout(1500)
+        log.pruefe("Gespeichert" in pg.inner_text("#saved-pill"),
+                   "oben im Fenster steht kurz 'Gespeichert'")
+        log.pruefe(pg.locator('#settings button[type="submit"]').count() == 0,
+                   "einen Speichern-Knopf gibt es nicht mehr")
+        log.pruefe("Auto · " in pg.inner_text("#model-name"),
+                   f"oben steht Auto: {pg.inner_text('#model-name')!r}")
+        pg.wait_for_timeout(700)
+        pg.uncheck("#automodel")
+        pg.wait_for_timeout(1500)
+        log.pruefe("Auto" not in pg.inner_text("#model-name"), "und wieder aus")
+        if pg.is_visible("#overlay.open"):
+            pg.click("#cancel")
+        pg.wait_for_timeout(500)
+
+    if dran("einstellungen"):
+        log.abschnitt("7. Einstellungen")
+        pg.click("#btn-settings")
+        pg.wait_for_selector("#overlay.open", state="visible")
+        pg.wait_for_timeout(700)
+        marken = pg.locator("#secnav button").count()
+        abschnitte = pg.locator("#settings fieldset").count()
+        log.pruefe(marken == abschnitte, f"{marken} Sprungmarken zu {abschnitte} Abschnitten")
+        for feld in ("AQUATICY_MODEL", "AQUATICY_CODE_MODEL", "AQUATICY_LOCATION"):
+            log.pruefe(pg.locator(f'[name="{feld}"]').count() == 1, f"{feld} im Formular")
+        # 16.0.0 (Aquaticy-Test): kein Heimnetz und kein Lager mehr.
+        for feld in ("AQUATICY_LAN_SUBNET", "AQUATICY_STORAGE_URL"):
+            log.pruefe(pg.locator(f'[name="{feld}"]').count() == 0, f"{feld} ist weg")
+        pg.click('#secnav button:has-text("Suche")')
+        # Seit 14.1.3 Luna steht "Suche" weiter oben: Von weit unten dauert das sanfte
+        # Scrollen laenger. Warten, bis die Seite stillsteht (hoechstens 4 Sekunden).
+        vorher = -1.0
+        for _ in range(20):
+            pg.wait_for_timeout(200)
+            jetzt = pg.eval_on_selector("#overlay .sheet", "e => e.scrollTop")
+            if jetzt == vorher:
+                break
+            vorher = jetzt
+        kopf = pg.eval_on_selector("#overlay .sheet-head", "e => e.getBoundingClientRect().bottom")
+        ziel = pg.eval_on_selector(
+            '#settings fieldset:has(legend:text-is("Suche"))',
+            "e => e.getBoundingClientRect().top",
+        )
+        log.pruefe(ziel >= kopf - 4,
+                   f"der Sprung landet unter dem stehenden Kopf ({ziel:.0f} / {kopf:.0f})")
+        for knopf, notiz in (
+            ("#probe", "#probe-note"),
+        ):
+            pg.click(knopf)
+            pg.wait_for_timeout(1400)
+            gesagt = pg.inner_text(notiz).strip()
+            log.pruefe(bool(gesagt), f"{knopf} meldet etwas: {gesagt[:50]!r}")
+        # 16.0.0 (Aquaticy-Test): keine Auslastung, kein Mitlesen, keine virtual machine.
+        log.pruefe(all(pg.locator(i).count() == 0 for i in ("#showload", "#showtrace",
+                                                             "#usermode")),
+                   "Auslastung, Mitlesen und User mode sind weg")
+
+        log.pruefe(
+            pg.locator('#secnav button:has-text("Dev settings")').count() == 1,
+            "die Dev settings haben eine Sprungmarke",
+        )
+        log.pruefe(
+            pg.is_checked("#legalguard") and pg.is_enabled("#legalguard"),
+            "die Rechts-Leitplanken stehen auf an, und Pro darf sie umstellen",
+        )
+        regeln = pg.locator("#legal-rule-list li").count()
+        log.pruefe(regeln == 11, f"die Regeln stehen in der Liste ({regeln})")
+        pg.click('#secnav button:has-text("Dev settings")')
+        pg.wait_for_timeout(700)
+        pg.click("#legalguard")
+        pg.wait_for_selector("#guardbox.open", state="visible")
+        pg.wait_for_timeout(300)
+        log.pruefe(
+            "wirklich sicher" in pg.inner_text("#guard-title")
+            and pg.inner_text("#guard-cancel").strip() == "Abbrechen"
+            and pg.inner_text("#guard-ok").strip() == "Weiter",
+            "Ausschalten fragt: wirklich sicher? -- mit Abbrechen und Weiter",
+        )
+        log.pruefe(pg.is_checked("#legalguard"), "solange gefragt wird, bleibt er an")
+        pg.click("#guard-cancel")
+        pg.wait_for_selector("#guardbox", state="hidden")
+        log.pruefe(
+            pg.is_checked("#legalguard"),
+            "wer abbricht, behaelt die Leitplanken",
+        )
+        pg.click("#legalguard")
+        pg.wait_for_selector("#guardbox.open", state="visible")
+        pg.wait_for_timeout(300)
+        pg.click("#guard-ok")
+        pg.wait_for_selector("#guardbox", state="hidden")
+        log.pruefe(not pg.is_checked("#legalguard"), "mit Weiter geht er aus")
+        pg.click("#legalguard")
+        pg.wait_for_timeout(400)
+        log.pruefe(
+            pg.is_checked("#legalguard") and not pg.is_visible("#guardbox.open"),
+            "Einschalten geht ohne Rueckfrage",
+        )
+        pg.click("#legalguard")
+        pg.wait_for_selector("#guardbox.open", state="visible")
+        pg.keyboard.press("Escape")
+        pg.wait_for_selector("#guardbox", state="hidden")
+        log.pruefe(
+            pg.is_checked("#legalguard") and pg.is_visible("#overlay.open"),
+            "Escape bricht nur die Rueckfrage ab, die Einstellungen bleiben offen",
+        )
+        foto("07-einstellungen")
+        pg.click("#cancel")
+        pg.wait_for_timeout(500)
+        log.pruefe(not pg.is_visible("#overlay.open"), "das Fenster geht wieder zu")
+
+    if dran("aussehen"):
+        log.abschnitt("8. Design")
+        pg.click("#btn-theme")
+        pg.wait_for_selector("#themebox.open", state="visible")
+        log.pruefe(pg.inner_text("#theme-title") == "Design", "das Fenster heißt Design")
+        namen = pg.eval_on_selector_all("#palettes .pal .pname", "es => es.map(e => e.textContent)")
+        log.pruefe(namen == ["Standard", "Schlicht", "Design selber erstellen"],
+                   f"nur Standard, Schlicht und der eigene Designer: {namen}")
+
+        farben = set()
+        for modus in ("light", "dark"):
+            pg.click(f'[data-tmode="{modus}"]')
+            pg.wait_for_timeout(150)
+            for pid in ("", "mono"):
+                pg.click(f'.pal[data-palette="{pid}"]')
+
+
+                pg.wait_for_timeout(450)
+                gesetzt = pg.get_attribute("html", "data-palette") or ""
+                if gesetzt != pid:
+                    log.pruefe(False, f"Design {pid or 'standard'} wird nicht gesetzt")
+                farben.add(
+                    pg.eval_on_selector("body", "e => getComputedStyle(e).backgroundColor")
+                )
+        log.pruefe(len(farben) == 4, f"{len(farben)} verschiedene Untergründe")
+
+        pg.click('[data-tmode="light"]')
+        pg.click('.pal[data-palette="mono"]')
+        pg.wait_for_function("() => getComputedStyle(document.body).backgroundColor === "
+                             "'rgb(255, 255, 255)' && getComputedStyle(document.body).color === "
+                             "'rgb(0, 0, 0)'")
+        hell = pg.eval_on_selector("body", "e => [getComputedStyle(e).backgroundColor,"
+                                           " getComputedStyle(e).color]")
+        log.pruefe(hell == ["rgb(255, 255, 255)", "rgb(0, 0, 0)"],
+                   f"Schlicht hell: weiß mit schwarzer Schrift {hell}")
+        pg.click('[data-tmode="dark"]')
+        pg.wait_for_function("() => getComputedStyle(document.body).backgroundColor === "
+                             "'rgb(18, 18, 18)' && getComputedStyle(document.body).color === "
+                             "'rgb(242, 242, 242)'")
+        dunkel = pg.eval_on_selector("body", "e => [getComputedStyle(e).backgroundColor,"
+                                             " getComputedStyle(e).color]")
+
+
+        log.pruefe(dunkel == ["rgb(18, 18, 18)", "rgb(242, 242, 242)"],
+                   f"Schlicht dunkel: genau umgekehrt {dunkel}")
+
+        vorher_px = pg.eval_on_selector("body", "e => parseFloat(getComputedStyle(e).fontSize)")
+        pg.click('[data-fsize="large"]')
+        pg.wait_for_timeout(500)
+        gross_px = pg.eval_on_selector("body", "e => parseFloat(getComputedStyle(e).fontSize)")
+        log.pruefe(pg.get_attribute("html", "data-fontsize") == "large"
+                   and gross_px > vorher_px,
+                   f"Schrift groß: {vorher_px}px -> {gross_px}px")
+        pg.click('[data-fsize="small"]')
+        pg.wait_for_timeout(500)
+        klein_px = pg.eval_on_selector("body", "e => parseFloat(getComputedStyle(e).fontSize)")
+        log.pruefe(klein_px < vorher_px, f"Schrift klein: {klein_px}px")
+        gemerkt = pg.evaluate("async () => (await (await fetch('/api/prefs')).json())")
+        log.pruefe(gemerkt.get("fontsize") == "small", "die Schriftgröße steht beim Konto")
+        pg.click('[data-fsize="normal"]')
+        pg.wait_for_timeout(400)
+
+        pg.click('[data-tmode="light"]')
+        pg.click('.pal[data-palette="custom"]')
+        pg.wait_for_selector("#designer:not([hidden])", timeout=5_000)
+        log.pruefe(True, "Design selber erstellen öffnet die Farbwahl")
+        pg.fill("#dz-accent", "#1e5bd6")
+        pg.fill("#dz-bg", "#ffffff")
+        pg.fill("#dz-sidebar", "#2b2b2b")
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.get_attribute("html", "data-palette") == "custom", "das eigene Design gilt")
+        akzent = pg.eval_on_selector(
+            "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
+        log.pruefe(akzent == "#1e5bd6", f"der Akzent ist blau statt grün ({akzent})")
+        leiste = pg.eval_on_selector("aside", "e => [getComputedStyle(e).backgroundColor,"
+                                               " getComputedStyle(e).color]")
+        log.pruefe(leiste[0] == "rgb(43, 43, 43)", f"die Seitenleiste ist dunkelgrau {leiste}")
+        log.pruefe(leiste[1] == "rgb(255, 255, 255)",
+                   "und ihre Schrift wird hell, damit man sie lesen kann")
+        grund = pg.eval_on_selector("body", "e => getComputedStyle(e).backgroundColor")
+        log.pruefe(grund == "rgb(255, 255, 255)", f"der Hintergrund ist weiß ({grund})")
+        pg.wait_for_timeout(500)
+        gemerkt = pg.evaluate("async () => (await (await fetch('/api/prefs')).json())")
+        log.pruefe(gemerkt.get("palette") == "custom"
+                   and gemerkt.get("design", {}).get("sidebar") == "#2b2b2b",
+                   "und beim Konto gespeichert")
+        foto("08-design")
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(500)
+        nachher = pg.eval_on_selector(
+            "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
+        log.pruefe(nachher == "#1e5bd6", "nach dem Neuladen ist es noch da")
+        pg.click("#btn-theme")
+        pg.wait_for_selector("#themebox.open", state="visible")
+        pg.click("#theme-reset")
+        pg.wait_for_timeout(300)
+        log.pruefe(pg.get_attribute("html", "data-palette") is None, "Standard kommt zurück")
+        akzent = pg.eval_on_selector(
+            "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
+        log.pruefe(akzent in ("#3d7d55", "#7cb894"), f"und mit ihm das Grün ({akzent})")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe(not pg.is_visible("#themebox.open"), "Escape schließt")
+
+    if dran("sprache"):
+        log.abschnitt("8b. Sprache: Deutsch oder Englisch")
+        pg.click("#btn-theme")
+        pg.wait_for_selector("#themebox.open", state="visible")
+        log.pruefe(pg.locator("#langs .tmode").count() == 2, "Deutsch und English stehen zur Wahl")
+        log.pruefe("on" in (pg.get_attribute('[data-lang="de"]', "class") or ""),
+                   "Deutsch ist vorgewählt")
+        pg.click('[data-lang="en"]')
+        pg.wait_for_timeout(500)
+        log.pruefe(pg.get_attribute("html", "lang") == "en", "die Seite sagt lang=en")
+        log.pruefe(pg.inner_text("#theme-title") == "Design", "Design bleibt Design")
+        log.pruefe("Language" in (pg.text_content("#themebox") or ""),
+                   "die Überschrift heißt Language")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        log.pruefe("New chat" in pg.inner_text("#btn-new"), "Neuer Chat heißt New chat")
+        log.pruefe(pg.get_attribute("#input", "placeholder") == "Ask something …",
+                   "der Platzhalter ist englisch")
+        gemerkt = pg.evaluate("async () => (await (await fetch('/api/prefs')).json())")
+        log.pruefe(gemerkt.get("lang") == "en", "und beim Konto gespeichert")
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(600)
+        log.pruefe("New chat" in pg.inner_text("#btn-new"), "nach dem Neuladen noch englisch")
+
+
+        pg.fill("#input", "Neuer Chat")
+        pg.click("#send")
+        pg.wait_for_selector(".msg.user .bubble", state="visible")
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.inner_text(".msg.user .bubble >> nth=-1").strip() == "Neuer Chat",
+                   "die eigene Nachricht wird nicht übersetzt")
+        pg.click("#btn-theme")
+        pg.wait_for_selector("#themebox.open", state="visible")
+        pg.click('[data-lang="de"]')
+        pg.wait_for_timeout(500)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        log.pruefe(pg.get_attribute("html", "lang") == "de", "zurück auf Deutsch")
+        log.pruefe("Neuer Chat" in pg.inner_text("#btn-new"), "ohne Neuladen wieder deutsch")
+        log.pruefe(pg.get_attribute("#input", "placeholder") == "Frag etwas …",
+                   "auch der Platzhalter")
+        pg.click("#btn-new")
+        pg.wait_for_timeout(500)
+
+    if dran("anhang"):
+        log.abschnitt("9. Dateien anhängen")
+        beispiel = Path(tempfile.gettempdir()) / "rundgang.txt"
+        beispiel.write_text("Ein Textanhang.\n", encoding="utf-8")
+        pg.set_input_files("#picker", str(beispiel))
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.locator("#files .file").count() == 1, "die Datei erscheint")
+        if pg.locator("#files .file .x").count():
+            pg.click("#files .file .x")
+            pg.wait_for_timeout(300)
+            log.pruefe(pg.locator("#files .file").count() == 0, "und lässt sich entfernen")
+
+    if dran("befehle"):
+        log.abschnitt("10. Slash-Befehle")
+        pg.fill("#input", "Hallo")
+        log.pruefe(not pg.eval_on_selector("#input", "e => e.classList.contains('is-command')"),
+                   "normaler Text leuchtet nicht")
+
+
+        pg.fill("#input", "/max 5")
+        farbe = pg.evaluate("""() => {
+          const wort = document.querySelector('#input-mirror .command-word');
+          const spiegel = document.querySelector('#input-mirror');
+          const probe = document.createElement('span');
+          probe.style.color = 'var(--accent-text)';
+          document.body.appendChild(probe);
+          const akzent = getComputedStyle(probe).color;
+          probe.remove();
+          return [document.querySelector('#input').classList.contains('is-command'),
+                  getComputedStyle(spiegel).visibility,
+                  wort ? wort.textContent : '', wort ? getComputedStyle(wort).color : '',
+                  wort ? getComputedStyle(wort).textShadow : 'none', akzent,
+                  spiegel.textContent];
+        }""")
+        log.pruefe(farbe[0] and farbe[1] == "visible" and farbe[2] == "/max"
+                   and farbe[3] == farbe[5] and farbe[4] != "none",
+                   f"ein /Befehl leuchtet im Akzentton ({farbe[2]!r}, {farbe[3]}, "
+                   f"Akzent {farbe[5]})")
+        log.pruefe(farbe[6] == "/max 5", "das Argument dahinter steht als normaler Text da")
+        pg.fill("#input", "/gibtsnicht")
+        log.pruefe(not pg.eval_on_selector("#input", "e => e.classList.contains('is-command')"),
+                   "ein unbekannter /Befehl leuchtet nicht")
+        pg.fill("#input", "/help")
+        pg.click("#send")
+        pg.wait_for_timeout(300)
+        log.pruefe(not pg.eval_on_selector("#input", "e => e.classList.contains('is-command')"),
+                   "nach dem Absenden leuchtet die leere Zeile nicht mehr")
+        pg.wait_for_timeout(900)
+        log.pruefe("/clear" in pg.inner_text("#thread"), "/help zeigt die Befehle")
+
+
+        try:
+            with pg.expect_download(timeout=8000) as geladen:
+                pg.fill("#input", "/export md")
+                pg.click("#send")
+            datei = geladen.value
+            inhalt = Path(datei.path()).read_text(encoding="utf-8")
+            log.pruefe(datei.suggested_filename.endswith(".md") and "Lastenrad" in inhalt,
+                       f"/export lädt die Datei herunter ({datei.suggested_filename})")
+        except Exception as exc:
+            log.pruefe(False, f"/export lädt die Datei herunter ({type(exc).__name__})")
+        pg.wait_for_timeout(300)
+        pg.fill("#input", "/notes")
+        pg.click("#send")
+        pg.wait_for_timeout(900)
+        log.pruefe(
+            "erkzettel" in pg.inner_text("#thread") or "otiz" in pg.inner_text("#thread"),
+            "der Merkzettel antwortet",
+        )
+
+    if dran("denken"):
+        log.abschnitt("10a. Denken sichtbar machen")
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(300)
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.is_visible("#denken"), "der Denken-Schalter steht im Standardmodus")
+        log.pruefe(pg.is_visible("#structure"),
+                   "und er hat Strukturieren nicht ersetzt -- beide sind da")
+        zeile = pg.inner_text('label[for="denken"]')
+        log.pruefe("Denken" in zeile, "er heisst Denken")
+
+
+        log.pruefe(
+            pg.eval_on_selector("#denken", "e => e.type") == "checkbox",
+            "unter dem Anstrich steckt ein Ankreuzfeld",
+        )
+        breite = pg.eval_on_selector("#denken", "e => e.getBoundingClientRect().width")
+        log.pruefe(40 <= breite <= 50, f"er ist eine Pille, kein Haken ({breite:.0f}px)")
+        vorher = pg.eval_on_selector(
+            "#denken", "e => getComputedStyle(e).backgroundColor")
+        pg.check("#denken")
+        pg.wait_for_timeout(400)
+        nachher = pg.eval_on_selector(
+            "#denken", "e => getComputedStyle(e).backgroundColor")
+        log.pruefe(vorher != nachher, f"angeschaltet wechselt er die Farbe ({nachher})")
+        weg = pg.eval_on_selector(
+            "#denken", "e => getComputedStyle(e, '::after').transform")
+        log.pruefe(weg not in ("none", ""), f"und der Knopf faehrt hinueber ({weg})")
+        log.pruefe(
+            pg.eval_on_selector(
+                "#denken",
+                "e => getComputedStyle(e).transitionDuration !== '0s'"),
+            "der Wechsel ist animiert, nicht hart",
+        )
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('denken')"),
+            "der Schalter merkt sich seinen Stand",
+        )
+
+        pg.fill("#input", "Denk mal nach")
+        pg.click("#send")
+        pg.wait_for_selector(".msg.bot .bubble", state="visible")
+        pg.wait_for_timeout(800)
+        log.pruefe(
+            pg.locator(".trace.think:visible").count() > 0,
+            "der Denken-Block steht jetzt im Chat",
+        )
+        log.pruefe(
+            pg.locator(".trace:not(.think):visible").count() == 0,
+            "die uebrigen Mitlese-Zeilen bleiben weg -- die gehoeren zum Mitlesen",
+        )
+        menue(pg, "weitere")
+        pg.wait_for_timeout(400)
+        pg.uncheck("#denken")
+        pg.wait_for_timeout(300)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        log.pruefe(
+            pg.locator(".trace.think:visible").count() == 0,
+            "ausgeschaltet verschwindet er wieder -- auch rueckwirkend",
+        )
+
+
+        pg.evaluate("document.body.classList.add('tracing')")
+        pg.wait_for_timeout(300)
+        log.pruefe(
+            pg.locator(".trace.think:visible").count() == 0,
+            "auch das Mitlesen zeigt die Gedanken nicht -- dafuer gibt es Denken",
+        )
+        log.pruefe(
+            pg.locator(".trace:not(.think):visible").count() > 0,
+            "die uebrigen Mitlese-Zeilen zeigt es sehr wohl",
+        )
+        pg.evaluate("document.body.classList.remove('tracing')")
+        pg.wait_for_timeout(200)
+        foto("10a-denken")
+
+    if dran("ablauf"):
+        log.abschnitt("10c. Laufanzeige (9.6.0)")
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(300)
+        pg.click("#btn-new")
+        pg.wait_for_timeout(600)
+        pg.fill("#input", "zwischen-probe warte")
+        pg.click("#send")
+        pg.wait_for_selector(".interim", timeout=10_000)
+        log.pruefe("neuesten Nachrichten" in pg.inner_text(".interim"),
+                   "die Zwischennachricht steht da, solange gearbeitet wird")
+        log.pruefe(pg.locator(".phase.aktiv").count() == 1,
+                   "genau eine Phase laeuft (mit animiertem Logo)")
+        log.pruefe(pg.locator(".phase.aktiv .phase-logo img").count() == 1,
+                   "links daneben das Logo")
+        pg.wait_for_selector("#stop", state="hidden", timeout=20_000)
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.locator(".interim").count() == 0,
+                   "mit der Antwort ist die Zwischennachricht weg")
+        namen = [n.strip() for n in pg.locator(
+            ".msg.bot >> nth=-1").locator(".phase-name").all_inner_texts()]
+        log.pruefe("Websuche" in namen and namen.count("Gedacht") >= 2,
+                   f"Denken, Websuche, Denken: {namen}")
+        log.pruefe(pg.locator(".phase.aktiv").count() == 0, "danach laeuft nichts mehr")
+        denken = pg.locator(".msg.bot >> nth=-1").locator(".phase.think").last
+        log.pruefe(not denken.locator(".phase-detail").is_visible(),
+                   "die Gedanken sind erst zugeklappt")
+        denken.locator(".phase-kopf").click()
+        pg.wait_for_timeout(250)
+        log.pruefe("zusammenfassen" in denken.locator(".phase-detail").inner_text(),
+                   "ein Klick auf 'Denken' zeigt, was gedacht wurde")
+        log.pruefe("Hier sind die neuesten Nachrichten" in pg.inner_text(".msg.bot >> nth=-1"),
+                   "die richtige Antwort steht da")
+
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(500)
+        pg.fill("#input", "zwischen-probe warte")
+        pg.click("#send")
+        pg.wait_for_selector(".msg.bot >> nth=-1 >> .phase.think", timeout=10_000)
+        wort = pg.locator(".msg.bot >> nth=-1").locator(
+            ".phase.think .phase-name").first.inner_text()
+        log.pruefe(wort.strip("… ") not in ("Denken", "Gedacht") and len(wort) > 3,
+                   f"im Code-Modus heisst Denken anders: {wort!r}")
+        pg.wait_for_selector("#stop", state="hidden", timeout=20_000)
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(300)
+        foto("10c-ablauf")
+
+    if dran("einchat"):
+        log.abschnitt("10b. Ein Chat bleibt ein Chat")
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(300)
+        pg.click("#btn-new")
+        pg.wait_for_timeout(700)
+
+
+        for nummer in (1, 2, 3):
+            pg.fill("#input", f"Thema {nummer}")
+            pg.click("#send")
+
+
+
+
+            pg.wait_for_selector("#stop", state="hidden", timeout=25000)
+            pg.wait_for_timeout(700)
+        log.pruefe(
+            pg.locator(".msg.user").count() == 3,
+            f"drei Fragen stehen im selben Verlauf ({pg.locator('.msg.user').count()})",
+        )
+
+        namen = pg.eval_on_selector_all(
+            "#recents .recent .name", "es => es.map(e => e.textContent.trim())"
+        )
+        log.pruefe(
+            sum(1 for name in namen if name.startswith("Thema ")) <= 1,
+            f"und in der Leiste steht dafuer ein Eintrag, nicht drei ({namen})",
+        )
+
+
+
+
+
+
+        log.abschnitt("10c. Arbeitsweise wechseln")
+        vorher = pg.locator(".msg").count()
+        log.pruefe(vorher > 0, "im Chat steht etwas")
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(900)
+        log.pruefe(pg.locator(".msg").count() == 0, "der Wechsel raeumt den Chat")
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('start')"),
+            "und die Begruessung ist wieder da",
+        )
+        pg.click('#modes .mode[data-mode="code"]')
+        pg.wait_for_timeout(600)
+        log.pruefe(
+            pg.eval_on_selector("body", "e => e.classList.contains('code-mode')"),
+            "zweimal derselbe Modus aendert nichts",
+        )
+        pg.click('#modes .mode[data-mode="normal"]')
+        pg.wait_for_timeout(600)
+
+    if dran("zustand"):
+        log.abschnitt("10d. Der Zustand liegt beim Server")
+
+
+        menue(pg, "weitere")
+        pg.check("#recheck")
+        pg.wait_for_timeout(200)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        menue(pg, "aufwand")
+        pg.click('#efforts .eff[data-effort="high"]')
+        pg.wait_for_timeout(500)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+
+        gemerkt = pg.evaluate("() => Object.keys(localStorage)")
+        log.pruefe(
+            [name for name in gemerkt if name != "aquaticy-token"] == [],
+            f"der Browser haelt nichts fest ausser dem Zugangswort ({gemerkt})",
+        )
+
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(500)
+        log.pruefe(
+            pg.eval_on_selector("#recheck", "e => e.checked"),
+            "nach dem Neuladen steht die Gegenprobe noch an",
+        )
+        log.pruefe(
+            pg.eval_on_selector('#efforts .eff[data-effort="high"]',
+                                "e => e.classList.contains('on')"),
+            "und die Denktiefe auch",
+        )
+
+        vom_server = pg.evaluate(
+            "async () => await (await fetch('/api/prefs')).json()")
+        log.pruefe(
+            vom_server.get("recheck") is True and vom_server.get("effort") == "high",
+            f"der Server weiss es selbst ({vom_server.get('effort')}, "
+            f"recheck={vom_server.get('recheck')})",
+        )
+
+
+        geprueft = pg.evaluate(
+            """async () => await (await fetch("/api/prefs", {
+                 method: "POST", headers: {"Content-Type": "application/json"},
+                 body: JSON.stringify({ mode: "rm -rf", effort: "unendlich",
+                                        admin: true, structured: "false" }),
+               })).json()"""
+        )
+        log.pruefe(
+            geprueft.get("mode") == "normal" and geprueft.get("effort") == "high",
+            f"unerlaubte Werte kommen nicht durch ({geprueft.get('mode')}, "
+            f"{geprueft.get('effort')})",
+        )
+        log.pruefe("admin" not in geprueft, "unbekannte Felder auch nicht")
+        log.pruefe(
+            geprueft.get("structured") is False,
+            'die Zeichenkette "false" heisst aus, nicht an',
+        )
+
+
+        pg.evaluate(
+            """async () => await fetch("/api/prefs", {
+                 method: "POST", headers: {"Content-Type": "application/json"},
+                 body: JSON.stringify({ recheck: false, effort: "medium" }),
+               })"""
+        )
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(400)
+
+    if dran("neuansatz"):
+        log.abschnitt("10e. Aus einer Frage wird ein Neuansatz")
+        pg.fill("#input", "neuansatz bitte")
+        pg.click("#send")
+        pg.wait_for_selector("#stop", state="hidden", timeout=25000)
+        pg.wait_for_timeout(600)
+        letzte = pg.inner_text(".msg.bot .bubble >> nth=-1")
+        log.pruefe(
+            "Fuer welchen Ort" not in letzte,
+            f"die verworfene Frage steht nicht mehr da ({letzte[:50]!r})",
+        )
+        log.pruefe(bool(letzte.strip()), "die richtige Antwort steht da")
+
+    if dran("suche"):
+        log.abschnitt("11. Chats durchsuchen")
+        vorher = pg.locator(".recent").count()
+        pg.fill("#chatsuche", "Lastenrad")
+        pg.wait_for_timeout(600)
+        gefunden = pg.locator(".recent").count()
+        log.pruefe(gefunden <= vorher, f"die Liste wird enger ({vorher} -> {gefunden})")
+        if gefunden:
+            log.pruefe(pg.locator(".recent mark").count() > 0, "der Treffer ist hervorgehoben")
+        pg.fill("#chatsuche", "gibtesnichtxyz")
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.locator(".recents-leer").count() == 1, "nichts gefunden wird gesagt")
+        pg.click("#suche-weg")
+        pg.wait_for_timeout(600)
+        log.pruefe(pg.locator(".recent").count() == vorher, "und die Liste kommt zurück")
+        foto("11-suche")
+
+    if dran("export"):
+        log.abschnitt("12. Mitnehmen")
+        pg.fill("#input", "Kurz und knapp bitte")
+        pg.click("#send")
+        pg.wait_for_selector(".msg.bot .bubble", state="visible")
+        pg.wait_for_timeout(700)
+        log.pruefe(pg.locator(".answer-tools").count() > 0, "unter der Antwort steht ein Knopf")
+        pg.hover(".msg.bot >> nth=-1")
+        pg.click('.answer-tools >> nth=-1 >> [data-do="copy"]')
+        pg.wait_for_timeout(400)
+        beschriftung = pg.inner_text('.answer-tools >> nth=-1 >> [data-do="copy"]')
+        log.pruefe(beschriftung in ("Kopiert", "Ging nicht"),
+                   f"das Kopieren meldet sich: {beschriftung!r}")
+
+    if dran("speicher"):
+        log.abschnitt("13. Was Aquaticy über mich weiß")
+        pg.click("#btn-settings")
+        pg.wait_for_selector("#overlay.open", state="visible")
+        pg.click("#btn-memory")
+        pg.wait_for_selector("#membox.open", state="visible")
+
+
+        pg.wait_for_timeout(800)
+        log.pruefe(
+            pg.locator("#merkliste .merk").count() > 0
+            or pg.locator("#merkliste .merk-leer").count() == 1,
+            "das Fenster sagt, was drinsteht -- oder dass nichts drinsteht",
+        )
+        foto("13-speicher")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(400)
+        log.pruefe(not pg.is_visible("#membox.open"), "Escape schließt es")
+        log.pruefe(pg.is_visible("#overlay.open"), "die Einstellungen bleiben offen")
+
+        log.abschnitt("14. Nutzung")
+        log.pruefe(pg.locator("#zaehler .kachel").count() == 3, "drei Kacheln beim Zähler")
+        log.pruefe("Token" in pg.inner_text("#zaehler"), "sie sprechen von Token")
+
+        # 16.0.1 (Aquaticy-Test): Abschnitt 15 (Coworker) entfaellt -- es gibt keine Coworker mehr.
+        log.pruefe(pg.locator("#btn-coworker").count() == 0, "es gibt keinen Coworker-Knopf")
+
+        log.abschnitt("16. Google")
+        log.pruefe(pg.locator("#google-write").count() == 1, "der Schalter zum Ändern ist da")
+        log.pruefe(
+            "Verschickt wird nie eine Mail" in pg.inner_text("#google-write + label"),
+            "und sagt, dass nichts verschickt wird",
+        )
+        pg.click("#cancel")
+        pg.wait_for_timeout(500)
+
+    # 16.0.0 (Aquaticy-Test): Abschnitt "werkstatt2" entfaellt -- keine virtual machine.
+
+    if dran("bewegung"):
+        log.abschnitt("18. Bewegung")
+        pg.click("#btn-settings")
+        pg.wait_for_selector("#overlay.open", state="visible")
+        log.pruefe("sheet-in" in pg.evaluate(laeuft, "#overlay .sheet"),
+                   "das Fenster läuft ein")
+        pg.wait_for_timeout(500)
+        pg.click("#cancel")
+        pg.wait_for_timeout(60)
+        log.pruefe("sheet-out" in pg.evaluate(laeuft, "#overlay .sheet"),
+                   "und blendet beim Schließen aus")
+        pg.wait_for_timeout(400)
+        oben = pg.evaluate(
+            """() => [...document.querySelectorAll("body > *")]
+                 .filter(e => { const r = e.getBoundingClientRect();
+                   return r.top <= 2 && r.height > 0 && r.height <= 8 && r.width > 200; })
+                 .map(e => e.id || e.className)"""
+        )
+        log.pruefe(not oben, f"keine Statusleiste am oberen Rand ({oben})")
+
+
+def geraet(pg: Any, log: Protokoll, name: str, nummer: str,
+           bilder: Path | None) -> None:
+    """Was auf jedem Geraet stimmen muss -- geprueft in jeder Groesse.
+
+    Es sind wenige Dinge, aber es sind die, die man auf dem eigenen
+    Bildschirm nie sieht: dass nichts seitlich uebersteht, dass kein Fenster
+    breiter ist als das Fenster, dass die Knoepfe gross genug fuer einen
+    Daumen sind und dass sich nichts ueberlappt.
+    """
+    log.abschnitt(f"{nummer}. {name}")
+    breite = pg.evaluate("() => window.innerWidth")
+
+    if breite < 600:
+        pg.click("#btn-new-top")
+        pg.wait_for_timeout(350)
+        vorher = pg.locator(".topbar").bounding_box()["height"]
+        pg.fill("#input", "Hallo")
+        pg.click("#send")
+        pg.wait_for_selector("body.chat-compact")
+        pg.wait_for_selector("#stop", state="hidden", timeout=25000)
+        pg.wait_for_timeout(400)
+        nachher = pg.locator(".topbar").bounding_box()["height"]
+        log.pruefe(nachher < vorher - 10,
+                   f"die Handy-Kopfzeile schrumpft nach dem Senden "
+                   f"({vorher:.0f} → {nachher:.0f}px)")
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{nummer}-chat-kompakt.png"))
+        log.pruefe(pg.get_attribute("#chat-details", "aria-expanded") == "false",
+                   "Chat-Infos sind kompakt eingeklappt")
+        pg.click("#chat-details")
+        pg.wait_for_timeout(350)
+        log.pruefe(pg.get_attribute("#chat-details", "aria-expanded") == "true" and
+                   pg.locator(".topbar").bounding_box()["height"] > nachher + 10,
+                   "Chat-Infos lassen sich wieder aufklappen")
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{nummer}-chat-infos.png"))
+        for control in ("#btn-side", "#btn-new-top", "#chat-details"):
+            box = pg.locator(control).bounding_box()
+            log.pruefe(box is not None and box["width"] >= 44 and box["height"] >= 44,
+                       f"{control} behält mindestens 44px große Trefferfläche")
+        pg.click("#btn-new-top")
+        pg.wait_for_timeout(350)
+        log.pruefe(pg.locator("body.start").count() == 1 and
+                   not pg.locator("body.chat-compact").count(),
+                   "ein neuer Chat stellt die volle Kopfzeile wieder her")
+
+    log.pruefe(
+        pg.eval_on_selector("body", "e => e.scrollWidth <= window.innerWidth + 1"),
+        f"nichts steht seitlich ueber ({breite}px breit)",
+    )
+
+    # 18.1.1: Die Befehlsliste geht immer nach oben auf -- auch auf dem Startbildschirm.
+    if pg.locator("body.start").count():
+        pg.fill("#input", "")
+        pg.focus("#input")
+        pg.keyboard.type("/")
+        pg.wait_for_selector("#slash-liste:not([hidden])", timeout=5000)
+        liste = pg.locator("#slash-liste").bounding_box()
+        feld = pg.locator("#input").bounding_box()
+        log.pruefe(liste is not None and feld is not None and liste["y"] >= 0
+                   and liste["y"] + liste["height"] <= feld["y"] + 1,
+                   f"die Befehlsliste steht über dem Eingabefeld ({breite}px breit)")
+        if bilder:
+            pg.screenshot(path=str(bilder / f"{nummer}-befehle.png"))
+        pg.locator("#slash-liste .slash-item").first.click()
+        wert = pg.input_value("#input")
+        log.pruefe(wert.startswith("/") and wert.endswith(" ") and len(wert) > 2
+                   and pg.locator("#slash-liste").is_hidden(),
+                   f"ein Klick füllt den Befehl ins Eingabefeld ({wert.strip()})")
+        pg.fill("#input", "")
+
+
+    treffer = pg.evaluate(
+        """() => {
+             const b = document.querySelector("#send").getBoundingClientRect();
+             const x = b.left + b.width / 2, y = b.top + b.height / 2;
+             const trifft = dy => document.elementFromPoint(x, y + dy)?.closest("#send") !== null;
+             return {w: b.width, oben: trifft(-21), unten: trifft(21)};
+           }"""
+    )
+    log.pruefe(treffer["w"] <= 36, f"der Senden-Knopf ist {treffer['w']:.0f}px gross")
+    log.pruefe(treffer["oben"] and treffer["unten"], "und trifft trotzdem auf 44px Hoehe")
+    if breite < 900:
+        schatten = pg.evaluate(
+            "() => document.body.classList.contains('collapsed') ? "
+            "getComputedStyle(document.querySelector('aside')).boxShadow : 'none'")
+        log.pruefe(schatten == "none", "die eingeklappte Seitenleiste wirft keinen Schatten")
+
+
+    if breite >= 340:
+        rand = pg.evaluate(
+            """() => document.querySelector("#btn-model").getBoundingClientRect().right
+                   - document.querySelector("#btn-model .caret").getBoundingClientRect().right""")
+        log.pruefe(rand <= 16, f"der Modell-Knopf endet hinter dem Pfeil ({rand:.0f}px)")
+
+    menue(pg)
+    pg.wait_for_timeout(500)
+    ueberschnitten = pg.evaluate(
+        """() => {
+             const p = document.querySelector("#picker-models").getBoundingClientRect();
+             const b = document.querySelector(".topbar").getBoundingClientRect();
+             return p.top < b.bottom - 1;
+           }"""
+    )
+    log.pruefe(not ueberschnitten, "die Modellauswahl liegt unter der Kopfzeile")
+    log.pruefe(
+        pg.eval_on_selector("#picker-models",
+                            "e => e.getBoundingClientRect().width <= window.innerWidth"),
+        "und passt in die Breite",
+    )
+
+    for knopf in ("#btn-aufwand", "#btn-weitere"):
+        kh = pg.eval_on_selector(knopf, "e => e.getBoundingClientRect().height")
+        log.pruefe(kh >= 40, f"{knopf} ist {kh:.0f}px hoch")
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(400)
+
+
+    menue(pg, "weitere")
+    hoehe = pg.eval_on_selector("#online",
+                                "e => e.closest('label').getBoundingClientRect().height")
+    log.pruefe(hoehe >= 40, f"die Schalterzeilen sind {hoehe:.0f}px hoch")
+    log.pruefe(
+        pg.eval_on_selector("#win-weitere",
+                            "e => e.getBoundingClientRect().width <= window.innerWidth"
+                            " && e.getBoundingClientRect().height <= window.innerHeight"),
+        "das kleine Fenster passt auf den Bildschirm",
+    )
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(400)
+
+
+
+    if breite < 900:
+        pg.click("#btn-side")
+        pg.wait_for_timeout(400)
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    pg.wait_for_timeout(700)
+    log.pruefe(
+        pg.eval_on_selector("#overlay .sheet", "e => e.scrollWidth <= e.clientWidth + 1"),
+        "das Formular passt in die Breite",
+    )
+    log.pruefe(
+        pg.eval_on_selector("#overlay .sheet",
+                            "e => e.getBoundingClientRect().height <= window.innerHeight"),
+        "und in die Hoehe",
+    )
+    spalten = pg.eval_on_selector(
+        ".row", "e => getComputedStyle(e).gridTemplateColumns.split(' ').length"
+    )
+    erwartet = 1 if breite < 600 else 2
+    log.pruefe(
+        spalten == erwartet,
+        f"die Formularreihen stehen zu {spalten} (erwartet {erwartet})",
+    )
+    if bilder:
+        pg.screenshot(path=str(bilder / f"{nummer}-{name.lower().replace(' ', '-')}.png"))
+    pg.click("#cancel")
+    pg.wait_for_timeout(500)
+
+
+def handy(pg: Any, log: Protokoll, bilder: Path | None) -> None:
+    """Dasselbe noch einmal, aber auf einem schmalen Schirm."""
+    log.abschnitt("19. Auf dem Handy")
+    log.pruefe(
+        pg.eval_on_selector("body", "e => e.classList.contains('collapsed')")
+        or pg.eval_on_selector("aside", "e => e.getBoundingClientRect().right <= 1"),
+        "die Seitenleiste ist eingeklappt",
+    )
+    pg.click("#btn-side")
+    pg.wait_for_timeout(400)
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    pg.wait_for_timeout(600)
+    log.pruefe(
+        pg.eval_on_selector("#overlay .sheet", "e => e.scrollWidth <= e.clientWidth + 1"),
+        "das Formular passt in die Breite",
+    )
+    log.pruefe(
+        pg.eval_on_selector("body", "e => e.scrollWidth <= window.innerWidth + 1"),
+        "die Seite scrollt nicht quer",
+    )
+    if bilder:
+        pg.screenshot(path=str(bilder / "12-handy.png"))
+    pg.click("#cancel")
+    pg.wait_for_timeout(400)
+    pg.click("#btn-side")
+    pg.wait_for_timeout(300)
+    pg.click("#btn-theme")
+    pg.wait_for_selector("#themebox.open", state="visible")
+    spalten = pg.eval_on_selector(
+        "#palettes", "e => getComputedStyle(e).gridTemplateColumns.split(' ').length"
+    )
+    log.pruefe(spalten >= 2, f"die Farbkarten stehen zu {spalten} nebeneinander")
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(300)
+
+
+
+    log.pruefe(
+        pg.eval_on_selector(".crow", "e => e.scrollWidth <= e.clientWidth + 1"),
+        "die Knopfzeile passt in die Breite",
+    )
+    hoehen = pg.eval_on_selector_all(
+        "#modes .mode", "els => els.map(e => Math.round(e.getBoundingClientRect().top))"
+    )
+    log.pruefe(len(set(hoehen)) == 1, f"alle drei Modi stehen nebeneinander ({hoehen})")
+    log.pruefe(
+        pg.eval_on_selector("#send", "e => e.getBoundingClientRect().width") >= 28,
+        "der Senden-Knopf wird nicht zusammengedrückt",
+    )
+
+
+def ohne_bewegung(pg: Any, log: Protokoll) -> None:
+    """Wer im System weniger Bewegung eingestellt hat, bekommt keine."""
+    log.abschnitt("20. Weniger Bewegung")
+    pg.click("#btn-settings")
+    pg.wait_for_selector("#overlay.open", state="visible")
+    laeuft = """(sel) => {
+      const e = document.querySelector(sel);
+      return e ? (e.getAnimations() || []).length : -1;
+    }"""
+    log.pruefe(pg.evaluate(laeuft, "#overlay .sheet") == 0, "keine Animation")
+    pg.click("#cancel")
+    pg.wait_for_timeout(400)
+    log.pruefe(not pg.is_visible("#overlay.open"), "trotzdem geht das Fenster zu")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--nur", default="", help="nur diese Abschnitte, mit Komma getrennt")
+    parser.add_argument("--bilder", action="store_true", help="Bildschirmfotos ablegen")
+    parser.add_argument("--ordner", default="", help="wohin die Bilder sollen")
+    args = parser.parse_args()
+
+    bilder = None
+    if args.bilder:
+        bilder = Path(args.ordner or tempfile.mkdtemp(prefix="rundgang-bilder-"))
+        bilder.mkdir(parents=True, exist_ok=True)
+
+    agent = FakeAgent()
+    port = starte_server(agent)
+
+    from playwright.sync_api import sync_playwright
+
+    log = Protokoll()
+    nur = {teil.strip() for teil in args.nur.split(",") if teil.strip()}
+    fehler: list[str] = []
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=(CHROMIUM if Path(CHROMIUM).exists()
+                             else shutil.which("chromium") or shutil.which("chromium-browser"))
+        )
+        seite = browser.new_page(viewport={"width": 1340, "height": 900}, color_scheme="light")
+        seite.on("pageerror", lambda e: fehler.append(f"Skriptfehler: {e}"))
+        seite.on(
+            "console",
+            lambda m: fehler.append(f"Konsole: {m.text}") if m.type == "error" else None,
+        )
+
+
+        anmelden(seite, port)
+        lege_chats_an()
+        seite.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+        rundgang(seite, log, agent, bilder, nur)
+
+
+
+        if not nur or "geraete" in nur:
+            for name, nummer, breit, hoch in (
+                ("Handy", "19a", 390, 844),
+                ("Tablet hoch", "19b", 820, 1180),
+                ("Tablet quer", "19c", 1180, 820),
+                ("Grosser Schirm", "19d", 1512, 900),
+            ):
+                gross = breit >= 900
+                seite2 = zweite_seite(
+                    browser, seite,
+                    viewport={"width": breit, "height": hoch},
+                    is_mobile=not gross, has_touch=not gross,
+                )
+                seite2.on(
+                    "pageerror",
+                    lambda e, n=name: fehler.append(f"Skriptfehler ({n}): {e}"),
+                )
+                seite2.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                geraet(seite2, log, name, nummer, bilder)
+                seite2.context.close()
+
+        if not nur or "handy" in nur:
+            klein = zweite_seite(
+                browser, seite,
+                viewport={"width": 390, "height": 780}, is_mobile=True, has_touch=True
+            )
+            klein.on("pageerror", lambda e: fehler.append(f"Skriptfehler (Handy): {e}"))
+            klein.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+            handy(klein, log, bilder)
+            klein.context.close()
+
+        if not nur or "ruhig" in nur:
+            ruhig = zweite_seite(
+                browser, seite,
+                viewport={"width": 1200, "height": 800}, reduced_motion="reduce"
+            )
+            ruhig.on("pageerror", lambda e: fehler.append(f"Skriptfehler (ruhig): {e}"))
+            ruhig.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+            ohne_bewegung(ruhig, log)
+            ruhig.context.close()
+
+        if not nur or "normal" in nur:
+            normales_konto(browser, port, log, fehler)
+            konto_loeschen(browser, port, log, fehler)
+            anmeldeschutz(browser, port, log, fehler)
+
+        log.abschnitt("21. Die Konsole")
+        log.pruefe(not fehler, f"keine Fehler im Browser ({fehler[:3]})")
+        browser.close()
+
+    print(f"\n== {log.geprueft} geprüft, {len(log.probleme)} beanstandet")
+    for problem in log.probleme:
+        print("   -", problem)
+    if bilder:
+        print(f"\nBilder: {bilder}")
+    return len(log.probleme)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
