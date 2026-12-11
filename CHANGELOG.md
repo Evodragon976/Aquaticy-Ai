@@ -3,6 +3,19 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.1.4 Server:** Zwei Fehler behoben, die von außen gemeldet wurden. Beide sind
+nachgestellt und haben einen Test, der auf 19.1.3 Server scheitert.
+
+- **Doppelte Suchtreffer:** Dieselbe Seite in anderer Schreibweise
+  (`http://www.x.de/a/?utm_source=n` und `https://x.de/a`) stand zweimal in den Treffern. In
+  der Zusammenführung mehrerer Suchen teilten sich ihre Stimmen auf, und die Reihenfolge war
+  falsch. Der Server vergleicht Adressen jetzt in einer gemeinsamen Form, wie Aquaticy-Ai seit
+  16.0.0.
+- **`npm test` im Worker:** Das Testmuster stand in Anführungszeichen. Node 20 löst es nicht
+  selbst auf, und `npm test` brach ab, obwohl alle Tests bestehen. Jetzt löst die Shell das
+  Muster auf (Node 20 und 22).
+- **Offen (gemeldet):** Die GitHub Actions sind über Tags statt feste Commits gebunden.
+
 **Neu in 19.1.3 Server:** Weniger Rückfragen, wenn der Auftrag klar ist, Chats ohne Ende und
 /btw während der Arbeit. Das ist eine gewünschte Änderung an der Regel „vor folgenreichen
 Aktionen fragen“: Sicherheitsrelevantes fragt weiter immer. Jede neue Regel hat einen Test, der

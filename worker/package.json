@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --import ./test/register.mjs --test \"test/*.test.js\"",
+    "test": "node --import ./test/register.mjs --test test/*.test.js",
     "dev": "wrangler dev --config ../wrangler.toml",
     "deploy": "wrangler deploy --config ../wrangler.toml"
   },
