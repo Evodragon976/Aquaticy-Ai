@@ -4,6 +4,12 @@ Diese Datei richtet sich an Agenten (Claude Code, Codex & Co.) und an Menschen,
 die an Aquaticy arbeiten. Sie sagt, wie man prüft, wo was liegt und was nie
 geändert werden darf.
 
+**Seit 19.2.4** liegt Aquaticy-Server im Ordner `server/` des Repos Aquaticy-Ai (vorher ein
+eigenes Repo). Alle Befehle hier laufen in `server/`, mit einer eigenen Umgebung (beide Pakete
+heißen `aquaticy`). Neue Fassungen der normalen Ausgabe im Hauptordner betreffen den Server
+nur, wenn sie hier ausdrücklich nachgezogen werden. Der Workflow liegt im Hauptordner
+(`.github/workflows/security.yml`, Job `server`).
+
 ## Prüfen: ein Befehl
 
 ```bash

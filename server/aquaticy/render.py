@@ -381,6 +381,11 @@ class ChatRenderer:
                     else "nicht übernommen: " + str(payload.get("reason") or ""))
 
     def _on_btw_rest(self, payload: dict[str, Any]) -> None:
+        texte = " / ".join(str(t) for t in payload.get("texts") or [])
+        if payload.get("zurueck"):
+            # 19.2.4: nach Stopp oder Fehler -- der Text steht hier, damit er nicht verloren geht.
+            self._zeile("[Nachtrag]", "nicht mehr übernommen: " + texte)
+            return
         self._zeile("[Nachtrag]", "kam nach der Antwort -- schick ihn als neue Nachricht.")
 
     def _on_code_check(self, payload: dict[str, Any]) -> None:

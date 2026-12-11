@@ -12,6 +12,7 @@ Nachricht stand ("Pushe das auf GitHub"). Jetzt gilt, in dieser Reihenfolge:
 4. Steht genau dieser Auftrag in deiner eigenen Nachricht, ohne "nicht" und nicht als Frage
    ("soll ich ...?"), macht Aquaticy es ohne Rueckfrage. Nennst du ein Repo, muss es passen.
 5. Hast du dieselbe Frage in diesem Chat schon beantwortet, gilt deine Antwort (Ja oder Nein).
+   Ein "Ja" nur fuer Aktionen, die sich gefahrlos wiederholen lassen (19.2.4).
 6. Rueckfragen "Selbstständig" (Code-Modus): ohne Rueckfrage.
 7. Sonst: fragen.
 
@@ -24,27 +25,41 @@ import re
 import threading
 
 MODI = ("nachfragen", "normal", "selbststaendig")
+
+#: 19.2.4: Nur hier gilt ein gemerktes "Ja" noch einmal -- dieselbe Aktion zweimal schadet
+#: nicht (derselbe Stand gepusht, dieselbe Einstellung, derselbe Termin verschoben). Ein
+#: zweiter Kommentar, Termin, Entwurf oder Coworker waere doppelt da; dort fragt Aquaticy
+#: wieder. Ein gemerktes "Nein" gilt fuer jede Art.
+WIEDERHOLBAR = frozenset({"github_push", "github_branch", "github_pr", "calendar_edit",
+                          "einstellung"})
 STANDARD = "normal"
 
 #: Satzteile, die aus einem Auftrag eine Frage nach Rat machen.
 _RAT = re.compile(
     r"\b(?:soll(?:te|ten|en)?\s+(?:ich|wir|man)|wie\s+(?:kann|k(?:ö|oe)nnte|mache?|geht|"
     r"funktioniert|pushe?|lade|trage)|was\s+meinst\s+du|w(?:ü|ue)rdest\s+du|ob\s+(?:ich|du|"
-    r"wir)|should\s+(?:i|we)|how\s+(?:do|can|to|would)|would\s+you\s+recommend)\b",
+    r"wir)|should\s+(?:i|we)|how\s+(?:do|can|to|would)|would\s+you\s+recommend)\b"
+    # 19.2.4: Erklaer- und Wissensfragen sind kein Auftrag ("Was ist ein PR?", "Erklär mir
+    # Push-Benachrichtigungen", "Kannst du mir sagen, wann ich das eintragen muss?").
+    r"|\b(?:was\s+(?:ist|sind|bedeutet|bedeuten|hei(?:ß|ss)t|macht)|erkl(?:ä|ae)r\w*|"
+    r"wann|warum|wieso|weshalb|sag\w*\s+mir|explain\w*|what\s+(?:is|are|does)|what'?s|"
+    r"when|why|tell\s+me)\b",
     re.IGNORECASE)
 _NEIN = re.compile(r"\b(?:nicht|nichts|kein\w*|nie|niemals|noch\s+nicht|not|don'?t|do\s+not|"
                    r"never|no)\b", re.IGNORECASE)
 
 _VERBEN: dict[str, re.Pattern[str]] = {
     "github_push": re.compile(
-        r"\b(?:push\w*|gepusht|hochlad\w*|lade?\s+(?:[\w/.-]+\s+){0,8}?hoch|commit\w*|"
-        r"upload\w*|auf\s+github\s+(?:stell\w*|leg\w*|pack\w*|lad\w*|bring\w*))\b",
+        # 19.2.4: ohne "commit" (ein Commit bleibt lokal) und ohne "Push-..." als Wortteil.
+        r"\b(?:push(?:e|en|t|st|ed|ing)?\b(?!-)|gepusht|hochlad\w*|"
+        r"lade?\s+(?:[\w/.-]+\s+){0,8}?hoch|upload\w*|"
+        r"auf\s+github\s+(?:stell\w*|leg\w*|pack\w*|lad\w*|bring\w*))",
         re.IGNORECASE),
     "github_branch": re.compile(
         r"\b(?:branch\w*\s+(?:[\w/.-]+\s+){0,3}?(?:an(?:legen|lege|leg)|erstell\w*|create)|"
         r"(?:neue[nr]?|create\s+a)\s+branch|leg\w*\s+(?:[\w/.-]+\s+){0,4}?branch)\b",
         re.IGNORECASE),
-    "github_pr": re.compile(r"\b(?:pull[\s-]?request|\bpr\b|merge[\s-]?request)\b",
+    "github_pr": re.compile(r"\b(?:pull[\s-]?request|pr|merge[\s-]?request)\b",
                             re.IGNORECASE),
     "github_comment": re.compile(r"\b(?:kommentier\w*|comment\w*)\b", re.IGNORECASE),
     "calendar_add": re.compile(
@@ -68,9 +83,28 @@ _VERBEN: dict[str, re.Pattern[str]] = {
         re.IGNORECASE),
 }
 
-#: "owner/name" oder eine GitHub-Adresse -- nicht "/work/Music-project".
-_REPO = re.compile(r"(?:github\.com/)?(?<![/\w.-])([A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})"
-                   r"(?![/\w-])")
+#: 19.2.4: Manche Arten brauchen zusaetzlich ein Wort fuer das Ziel im selben Satz. Ohne das
+#: waeren "Schau dir PR 12 an", "Kommentiere den Code ausführlich" und "Trag mir die
+#: Ergebnisse in die Tabelle ein" Auftraege gewesen.
+_DAZU: dict[str, re.Pattern[str]] = {
+    "github_pr": re.compile(
+        r"\b(?:(?:ö|oe)ffne\w*|erstell\w*|mach\w*|stell\w*|an(?:legen|lege|leg)|leg\w*|"
+        r"open\w*|create\w*|submit\w*|raise\w*|file)\b", re.IGNORECASE),
+    "github_comment": re.compile(
+        r"(?:#\d+|\b(?:issue\w*|pull[\s-]?request\w*|pr|github|ticket\w*)\b|"
+        r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})", re.IGNORECASE),
+    "calendar_add": re.compile(
+        r"\b(?:kalender\w*|termin\w*|calendar|event|meeting|treffen|besprechung|uhr|"
+        r"\d{1,2}[:.]\d{2}|am|um)\b", re.IGNORECASE),
+}
+
+#: "owner/name" -- nicht "/work/Music-project".
+_REPO = re.compile(r"(?<![/\w.-])([A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})(?![/\w-])")
+#: 19.2.4: dasselbe als Adresse (https://github.com/o/r, git@github.com:o/r.git). Vorher
+#: verhinderte der Blick zurueck genau diese Form -- "Pushe nach https://github.com/x/y"
+#: galt als Auftrag fuer jedes Repo.
+_REPO_URL = re.compile(r"github\.com[/:]([A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})",
+                       re.IGNORECASE)
 
 
 def sauber(modus: object) -> str:
@@ -80,8 +114,8 @@ def sauber(modus: object) -> str:
 
 
 def _saetze(text: str) -> list[str]:
-    return [s for s in re.split(r"(?<=[.!?;\n])\s+|\s+(?:und\s+dann|danach|then)\s+", text)
-            if s.strip()]
+    trenner = r"(?<=[.!?;\n])\s+|\s+(?:und\s+dann|then)\s+|,\s*danach\s+"
+    return [s for s in re.split(trenner, text) if s.strip()]
 
 
 def auftrag(art: str, text: str, ziel: str = "") -> bool:
@@ -96,14 +130,17 @@ def auftrag(art: str, text: str, ziel: str = "") -> bool:
         return False
     if ziel:
         genannt = {treffer.lower().rstrip(".").removesuffix(".git")
-                   for treffer in _REPO.findall(text)}
+                   for treffer in (*_REPO.findall(text), *_REPO_URL.findall(text))}
         if genannt and ziel.lower() not in genannt:
             return False
-    for satz in _saetze(text):
-        if not muster.search(satz):
-            continue
-        return not (_RAT.search(satz) or _NEIN.search(satz))
-    return False
+    saetze = _saetze(text)
+    # 19.2.4: Eine Verneinung oder Frage nach Rat in *irgendeinem* Satz heisst fragen.
+    # "Pushe den Ordner. Aber die Datei geheim.txt nicht." ist eine Einschraenkung, die nur
+    # du pruefen kannst -- vorher zaehlte nur der erste passende Satz.
+    if any(_RAT.search(satz) or _NEIN.search(satz) for satz in saetze):
+        return False
+    dazu = _DAZU.get(art)
+    return any(muster.search(satz) and (dazu is None or dazu.search(satz)) for satz in saetze)
 
 
 class Gemerkt:

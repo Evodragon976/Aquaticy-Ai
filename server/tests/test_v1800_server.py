@@ -44,9 +44,12 @@ def test_the_test_badge_is_gone() -> None:
 
 
 def test_links_point_to_aquaticy_server() -> None:
-    assert startup.REPOSITORY == "https://github.com/Evodragon976/Aquaticy-Server.git"
+    # 19.2.4: Der Server liegt in server/ von Aquaticy-Ai (vorher eigenes Repo Aquaticy-Server).
+    assert startup.REPOSITORY == "https://github.com/Evodragon976/Aquaticy-Ai.git"
+    assert startup.UNTERORDNER == "server"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert readme.startswith(f"# Aquaticy AI {NUMMER} Server\n")
     assert "Aquaticy-Test" not in readme
     assert "aquaticy-test.vercel.app" in readme, "die Live-Adresse bleibt"
-    assert "Evodragon976/Aquaticy-Server" in readme
+    assert "Evodragon976/Aquaticy-Ai" in readme and "install-server.sh" in readme
+    assert "Aquaticy-Server.git" not in readme

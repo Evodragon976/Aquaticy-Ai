@@ -1,4 +1,4 @@
-# Aquaticy AI 19.1.4 Server
+# Aquaticy AI 19.2.4 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -27,7 +27,7 @@ $ aquaticy
 > ohne Datenbank und ohne Setup. Repo im Cloudflare-Dashboard verbinden oder
 > `npx wrangler deploy` ausführen, fertig. Mehr in [`worker/README.md`](worker/README.md).
 >
-> [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Server)
+> [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Ai/tree/Aquaticy-ai/server)
 >
 > **Vercel-Fassung:** Auf Vercel läuft hier die ganze Oberfläche, siehe [Vercel](#vercel).
 
@@ -114,12 +114,14 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 
 ## Quickstart
 
+Aquaticy-Server liegt seit 19.2.4 im Ordner `server/` des Repos
+[Aquaticy-Ai](https://github.com/Evodragon976/Aquaticy-Ai). Das Skript lädt nur diesen Ordner
+und installiert nur den Server – die normale Ausgabe bleibt draußen.
+
 ```bash
-# 1. Installieren
-git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
-cd Aquaticy-Server
-uv tool install --force --reinstall .
-aquaticy --version            # 19.1.4 Server
+# 1. Installieren (nach ~/Aquaticy-Server)
+curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
+aquaticy --version            # 19.2.4 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -165,19 +167,18 @@ Eine einzelne Frage ohne Chat:
 aquaticy "welche Bahnstrecken in NRW sind gerade gesperrt?"
 ```
 
-**Aktualisieren** (im Repo-Ordner):
+**Aktualisieren:** Führ das Skript einfach noch einmal aus. Es holt den neuen Stand und
+installiert ihn.
 
-```bash
-cd ~/Aquaticy-Server
-git switch Aquaticy-ai
-git pull --ff-only origin Aquaticy-ai
-uv tool install --force --reinstall .
-aquaticy --version
-```
+Hast du noch einen Klon des alten Repos `Aquaticy-Server`? Dann benenne den Ordner um oder
+gib dem Skript einen anderen Ordner: `sh install-server.sh ~/Aquaticy-Server-neu`. Den alten
+Ordner fasst das Skript nicht an.
 
-`git pull` allein reicht nicht. Erst der `uv`-Befehl installiert die neue Fassung. Mit dem
-[ZIP-Download](https://github.com/Evodragon976/Aquaticy-Server/archive/refs/heads/Aquaticy-ai.zip)
-lädst du das ZIP neu und führst `uv tool install --force --reinstall .` im entpackten Ordner aus.
+Aquaticy und Aquaticy-Server heißen beide `aquaticy`. Auf einem Rechner ist immer nur eine
+Ausgabe installiert – die zuletzt installierte gilt. Den
+[ZIP-Download](https://github.com/Evodragon976/Aquaticy-Ai/archive/refs/heads/Aquaticy-ai.zip)
+kann GitHub nicht teilen: Er enthält beide. Installiere daraus nur den Ordner `server/`
+(`cd server && uv tool install --force --reinstall .`).
 
 ---
 
@@ -198,11 +199,9 @@ uv run aquaticy
 # uv installieren, falls es fehlt
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
-git clone --branch Aquaticy-ai `
-  https://github.com/Evodragon976/Aquaticy-Server.git
-cd Aquaticy-Server
-uv tool install --force --reinstall .
-uv tool update-shell        # danach PowerShell neu öffnen
+# lädt nur server/ nach ~\Aquaticy-Server und installiert den Server
+irm https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.ps1 | iex
+# danach PowerShell neu öffnen
 
 aquaticy install-model      # holt Ollama per winget und lädt die Modelle
 ```
@@ -1037,8 +1036,8 @@ aquaticy remove "name"         # Konto samt Daten löschen
 ## Entwicklung
 
 ```bash
-git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Server.git
-cd Aquaticy-Server
+git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Ai.git
+cd Aquaticy-Ai/server
 uv venv && uv pip install -c constraints.txt -e ".[browser,dev]"
 
 uv run python tools/pruefung.py            # alles: ruff, mypy, bandit, JavaScript, Tests

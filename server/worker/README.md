@@ -5,20 +5,21 @@ Konten. Sie nutzt dieselbe Oberfläche wie die App (`aquaticy/webui.html`).
 
 ## Online stellen – ohne Setup
 
-**Weg 1: Knopf.** [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Server)
+**Weg 1: Knopf.** [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Evodragon976/Aquaticy-Ai/tree/Aquaticy-ai/server)
 
 **Weg 2: Repo verbinden.** Im Cloudflare-Dashboard *Workers & Pages → Create → Import a
-repository* wählen und dieses Repo nehmen. Alles andere bleibt, wie es ist. Bei jedem Push
-stellt Cloudflare die neue Fassung von selbst online.
+repository* wählen und `Evodragon976/Aquaticy-Ai` nehmen. Als Stammverzeichnis (Root
+directory) trägst du `server` ein – dort liegt `wrangler.toml`. Bei jedem Push stellt
+Cloudflare die neue Fassung von selbst online.
 
-**Weg 3: Kommandozeile.** Im Hauptordner des Repos:
+**Weg 3: Kommandozeile.** Im Ordner `server/` des Repos:
 
 ```bash
 npx wrangler deploy
 ```
 
 Du brauchst dafür kein Python, kein `npm install` und kein `aquaticy setup`. Die
-Einstellungen stehen in `wrangler.toml` im Hauptordner. Alles, was der Worker braucht, liegt
+Einstellungen stehen in `server/wrangler.toml`. Alles, was der Worker braucht, liegt
 fertig im Repo.
 
 ## Was er kann

@@ -25,7 +25,8 @@ def test_f39_startup_does_not_reinstall_the_same_release_stage(monkeypatch):
     def run(args, **kwargs):
         calls.append(args)
         if "clone" in args:
-            target = Path(args[-1]) / "aquaticy"
+            # 19.2.4: Der Server liegt im Repo Aquaticy-Ai in server/ (startup.UNTERORDNER).
+            target = Path(args[-1]) / startup.UNTERORDNER / "aquaticy"
             target.mkdir(parents=True)
             (target / "__init__.py").write_text(
                 '__version__ = "15.2.1"\n__codename__ = ""\n__stage__ = "Preview"\n')

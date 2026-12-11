@@ -1614,6 +1614,11 @@ class Toolbox:
                        text_en="Without asking: your message said so.")
             return ""
         gemerkt = self._gemerkt.holen(art, frage)
+        if gemerkt is True and not (art in rueckfrage.WIEDERHOLBAR
+                                    and getattr(self, "auftrag_erlaubt", False)):
+            # 19.2.4: Ein gemerktes "Ja" wiederholte sonst auch Kommentar oder Termin (etwa
+            # nach einem Zeitlimit) -- und galt auch, wo Auftraege nicht zaehlen (Secure Pro).
+            gemerkt = None
         if gemerkt is True:
             self._emit("note", text="Ohne Rückfrage: Du hast das vorhin schon bestätigt.",
                        text_en="Without asking: you already confirmed this earlier.")

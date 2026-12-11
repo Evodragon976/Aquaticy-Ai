@@ -43,7 +43,8 @@ def _gestellt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, version: str =
         if fehler_bei and fehler_bei in args:
             raise subprocess.TimeoutExpired(args, 600)
         if "clone" in args:
-            ziel = Path(args[-1])
+            # 19.2.4: Der Server liegt im Repo in server/ (startup.UNTERORDNER).
+            ziel = Path(args[-1]) / startup.UNTERORDNER
             (ziel / "aquaticy").mkdir(parents=True)
             (ziel / "aquaticy/__init__.py").write_text(f'__version__ = "{version}"\n')
         return SimpleNamespace(stdout="", returncode=0)
@@ -148,10 +149,15 @@ def test_the_signers_come_from_the_installed_package() -> None:
 
 
 def test_the_update_source_matches_the_readme() -> None:
-    """Die Quelle bleibt, wie die README sie nennt (Server: Aquaticy-Server). Gibt es das Repo
-    (noch) nicht, haelt GIT_TERMINAL_PROMPT=0 den Start nicht mehr mit einer Frage auf."""
-    name = "Aquaticy-Server" if "Server" in VERSION_LABEL else "Aquaticy-Ai"
-    assert f"https://github.com/Evodragon976/{name}.git" == startup.REPOSITORY
+    """Die Quelle bleibt, wie die README sie nennt. Gibt es das Repo (noch) nicht, haelt
+    GIT_TERMINAL_PROMPT=0 den Start nicht mehr mit einer Frage auf.
+
+    19.2.4: Beide Ausgaben liegen in Aquaticy-Ai, der Server in server/ (vorher ein eigenes
+    Repo Aquaticy-Server).
+    """
+    assert startup.REPOSITORY == "https://github.com/Evodragon976/Aquaticy-Ai.git"
+    erwartet = "server" if "Server" in VERSION_LABEL else ""
+    assert erwartet == startup.UNTERORDNER
 
 
 # -- echte Signaturpruefung mit git und ssh-keygen ------------------------------------------
@@ -171,8 +177,9 @@ def test_only_a_commit_signed_with_the_pinned_key_is_installed(tmp_path, monkeyp
                         "-f", str(tmp_path / name)], check=True, capture_output=True)
         schluessel[name] = (tmp_path / f"{name}.pub").read_text().strip()
     quelle = tmp_path / "quelle"
-    (quelle / "aquaticy").mkdir(parents=True)
-    (quelle / "aquaticy/__init__.py").write_text('__version__ = "99.0.0"\n')
+    (quelle / startup.UNTERORDNER / "aquaticy").mkdir(parents=True)
+    (quelle / startup.UNTERORDNER / "aquaticy/__init__.py").write_text(
+        '__version__ = "99.0.0"\n')
     _git("init", "-q", "-b", startup.BRANCH, cwd=quelle)
     _git("add", ".", cwd=quelle)
     # Eigene git-Konfiguration der Umgebung (Signaturprogramm, commit.gpgsign) gilt hier nicht.
@@ -207,3 +214,57 @@ def test_only_a_commit_signed_with_the_pinned_key_is_installed(tmp_path, monkeyp
     assert bool(installiert) is (signiert == "richtig")
     if signiert != "richtig":
         assert "nicht mit deinem Schlüssel signiert" in konsole.text
+
+
+# -- Umzug: beide Ausgaben in einem Repo, jede holt nur ihren Teil --------------------------------
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="git fehlt")
+def test_the_update_fetches_and_installs_only_its_own_edition(tmp_path, monkeypatch) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    from aquaticy import startup
+
+    quelle = tmp_path / "quelle"
+    for unter, version in (("", "98.0.0"), ("server", "99.0.0")):
+        (quelle / unter / "aquaticy").mkdir(parents=True)
+        (quelle / unter / "aquaticy/__init__.py").write_text(f'__version__ = "{version}"\n')
+        (quelle / unter / "constraints.txt").write_text("")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", startup.BRANCH], cwd=quelle, check=True)
+    subprocess.run([*git, "add", "."], cwd=quelle, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "beide"], cwd=quelle, check=True)
+    keine = tmp_path / "update_signers"
+    keine.write_text("# keine\n")
+    monkeypatch.setattr(startup, "SIGNERS_FILE", keine)
+    monkeypatch.setattr(startup, "REPOSITORY", quelle.as_uri())
+    monkeypatch.setattr(startup, "__file__", str(tmp_path / "pkg/startup.py"))
+    monkeypatch.delenv("AQUATICY_STARTUP_CHILD", raising=False)
+    monkeypatch.delenv("AQUATICY_AUTO_UPDATE", raising=False)
+    echt = subprocess.run
+    gesehen: dict[str, object] = {}
+
+    def run(args, **kwargs):
+        if "install" in args:
+            ziel = Path(args[-1])
+            gesehen["ziel"] = ziel
+            gesehen["inhalt"] = sorted(p.name for p in ziel.parent.iterdir())
+            gesehen["klon"] = sorted(p.name for p in (
+                ziel.parent if startup.UNTERORDNER else ziel).iterdir())
+            return SimpleNamespace(stdout="", returncode=0)
+        return echt(args, **kwargs)
+
+    monkeypatch.setattr(startup.subprocess, "run", run)
+    gefragt: list[str] = []
+    assert startup.update_at_start(Konsole(), frage=lambda t: gefragt.append(t) or True)
+    ziel = gesehen["ziel"]
+    assert isinstance(ziel, Path)
+    if startup.UNTERORDNER:
+        assert ziel.name == "server" and "99.0.0" in gefragt[0]
+        assert gesehen["klon"] == [".git", "server"], "nur der Server-Teil geholt"
+    else:
+        assert ziel.name == "source" and "98.0.0" in gefragt[0]
+        assert "server" not in gesehen["klon"], "der Server-Teil bleibt draussen"
+        assert "aquaticy" in gesehen["klon"]

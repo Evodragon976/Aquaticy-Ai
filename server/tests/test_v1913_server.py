@@ -45,7 +45,13 @@ def test_a_remembered_answer_counts_in_this_chat(settings) -> None:
     box, _, fragen = _box(settings)
     box.mail_draft("Betreff", "Text", to="wer@example.com")
     box.mail_draft("Betreff", "Text", to="wer@example.com")
-    assert len(fragen) == 1
+    # 19.2.4: Ein zweiter Entwurf waere doppelt da -- dafuer gilt ein gemerktes Ja nicht mehr
+    # (Fund N10). Ein gemerktes Nein gilt weiter fuer jede Art.
+    assert len(fragen) == 2
+    box.ask_handler = lambda frage, optionen=None: fragen.append(frage) or "nein"
+    box.mail_draft("Anders", "Text", to="wer@example.com")
+    zweites = box.mail_draft("Anders", "Text", to="wer@example.com")
+    assert len(fragen) == 3 and "vorhin abgelehnt" in str(zweites)
 
 
 def test_after_mail_or_web_content_it_always_asks(settings) -> None:
@@ -210,7 +216,11 @@ def test_an_old_summary_survives_a_very_long_chat(settings, monkeypatch) -> None
     assert "Lieblingsfarbe Blau" in eingaben[0] and "Frage 0:" in eingaben[0]
     assert all("Lieblingsfarbe Blau" in e for e in eingaben), "die Zusammenfassung geht mit"
     ende = f"Lieblingsfarbe Blau. Stand {len(eingaben)}."
-    assert agent.messages[1]["content"] == KOMPAKT_PREFIX + ende
+    # 19.2.4: Die Zusammenfassung steht als Daten im Verlauf (kompakt_nachricht).
+    from aquaticy.agent import kompakt_nachricht, kompakt_text
+
+    assert agent.messages[1]["content"] == kompakt_nachricht(ende)
+    assert kompakt_text(agent.messages[1]["content"]) == ende
 
 
 def test_after_a_failure_it_waits_a_few_questions(settings, monkeypatch) -> None:

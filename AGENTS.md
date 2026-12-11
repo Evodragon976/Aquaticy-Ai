@@ -4,6 +4,21 @@ Diese Datei richtet sich an Agenten (Claude Code, Codex & Co.) und an Menschen,
 die an Aquaticy arbeiten. Sie sagt, wie man prüft, wo was liegt und was nie
 geändert werden darf.
 
+## Zwei Ausgaben in einem Repo (seit 19.2.4)
+
+- **Aquaticy** liegt im Hauptordner, **Aquaticy-Server** im Ordner `server/`. Der Server hat
+  dort sein eigenes Paket (`server/pyproject.toml`), seine eigenen Tests, seine eigene
+  Prüfkette und seine eigene `server/AGENTS.md`. Beide Pakete heißen `aquaticy` – also je
+  eine eigene Umgebung (venv) und `server/` nie in die Werkzeuge des Hauptordners mischen.
+- Wer im Hauptordner prüft, prüft nur Aquaticy. Für den Server: `cd server` und dort
+  `python tools/pruefung.py` (mit der Server-Umgebung). Ändert sich etwas in beiden, laufen
+  beide Prüfketten.
+- Installieren: `install.sh`/`install.ps1` (nur Aquaticy, ohne `server/`) und
+  `install-server.sh`/`install-server.ps1` (nur `server/`). Das Auto-Update in
+  `aquaticy/startup.py` holt ebenso nur den eigenen Teil (`UNTERORDNER`).
+- `tests/test_v1924_umzug.py` prüft die Skripte, die Pakete und den Workflow.
+- Vercel baut nur `server/` (Root Directory `server`).
+
 ## Prüfen: ein Befehl
 
 ```bash

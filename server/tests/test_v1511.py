@@ -72,8 +72,12 @@ def test_the_tool_warns_against_invented_findings() -> None:
 
 
 def test_the_security_workflow_only_reads_and_pins_its_tools() -> None:
-    text = (ROOT / ".github/workflows/security.yml").read_text(encoding="utf-8")
-    assert "permissions:\n  contents: read" in text
+    # 19.2.4: Der Server liegt in server/ von Aquaticy-Ai -- GitHub liest Workflows nur im
+    # Hauptordner. Dort prueft ein eigener Job (working-directory: server) diese Ausgabe.
+    ganz = (ROOT.parent / ".github/workflows/security.yml").read_text(encoding="utf-8")
+    assert "permissions:\n  contents: read" in ganz
+    text = ganz[ganz.index("\n  server:\n"):]
+    assert "working-directory: server" in text
     assert "persist-credentials: false" in text
     assert "pip-audit==" in text and "bandit==" in text
     assert "tools/bandit-baseline.json" in text and "constraints.txt" in text

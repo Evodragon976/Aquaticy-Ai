@@ -3,6 +3,68 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.2.4:** Aquaticy-Server zieht in dieses Repo, und 19 Fehler aus der Suche nach
+19.1.3 sind behoben. Jeder Fund hat einen Test, der auf 19.1.3 scheitert.
+
+- **Zwei Ausgaben, ein Repo:**
+  - Aquaticy-Server liegt jetzt im Ordner `server/`, samt seiner ganzen Geschichte. Aquaticy
+    bleibt im Hauptordner. Beide gibt es weiter, jede mit eigener Version und eigenen Tests.
+  - Jede Ausgabe hat ihr eigenes Install-Skript: `install.sh` und `install.ps1` für Aquaticy,
+    `install-server.sh` und `install-server.ps1` für den Server. Jedes lädt nur seinen Teil
+    (Git mit „sparse checkout“) und installiert nur ihn. Noch einmal ausführen aktualisiert.
+  - Auch das Update beim Start holt nur den eigenen Teil. Das Paket von Aquaticy enthält den
+    Ordner `server/` nicht.
+  - Vercel baut jetzt aus `server/` dieses Repos.
+- **GitHub Actions:** Der Sicherheits-Workflow prüft beide Ausgaben. Die Actions sind auf
+  feste Commits gebunden statt auf Tags, die sich verschieben lassen.
+- **Rückfragen genauer:**
+  - Erklärfragen sind kein Auftrag mehr („Was ist ein PR?“, „Erklär mir
+    Push-Benachrichtigungen“). „Committe“ allein ist kein Push, „Kommentiere den Code“ kein
+    GitHub-Kommentar, „Trag die Ergebnisse in die Tabelle ein“ kein Termin.
+  - Eine Einschränkung in einem späteren Satz („Pushe den Ordner. Aber geheim.txt nicht.“)
+    heißt jetzt fragen.
+  - Ein anderes Repo als Adresse (`https://github.com/andere/repo`) heißt fragen. Vorher galt
+    das als Auftrag für jedes Repo.
+  - Ein gemerktes Ja gilt nur noch für Aktionen, die sich gefahrlos wiederholen lassen (Push,
+    Branch, Einstellung, Termin verschieben). Kommentar, neuer Termin, Entwurf und Coworker
+    fragen wieder, sonst wären sie nach einem Zeitlimit doppelt da. Ein gemerktes Nein gilt
+    weiter für alles.
+- **/btw:**
+  - Ein Nachtrag kommt nur noch an, solange die Aufgabe läuft. Vorher landete ein später
+    Nachtrag in der nächsten Frage oder nach „Neuer Chat“ im neuen Chat.
+  - Nach Stopp oder einem Fehler des Modells geht ein Nachtrag nicht mehr still verloren. Er
+    steht wieder im Eingabefeld.
+  - Ein abgelehnter Nachtrag kostet keine leere Runde mehr.
+  - Sicherheitsthemen im Code-Modus mit virtual machine gehen ohne Ultra nicht in die laufende
+    Aufgabe. Sie kommen danach als neue Nachricht und durch dieselbe Prüfung wie jede Frage.
+- **Daten bleiben Daten:**
+  - Die Code-Prüfer arbeiten ohne Websuche. Vorher konnten sie privaten Code in Suchanfragen
+    hinaustragen. Ihre Befunde stehen als Daten im Verlauf, nicht als Auftrag.
+  - Hat Aquaticy private GitHub-Inhalte gelesen, gilt der Schutz davor jetzt auch in den
+    Helfern: keine öffentliche Recherche ohne deine Bestätigung.
+  - Die Zusammenfassung eines langen Chats steht als Daten im Verlauf, nicht als deine Worte.
+- **Abbrechen:**
+  - Kehrt ein alter Aufruf erst zurück, wenn die neue Frage schon antwortet, bricht er deren
+    Antwort nicht mehr ab.
+  - Helfer, die aus einem Schritt heraus starten, belegen keinen zweiten Platz mehr. Vorher
+    endete das bei parallelen Aufrufen nach 30 s mit „Es laufen noch abgebrochene Schritte“.
+  - /compact direkt nach Stopp fasst jetzt zusammen (vorher: „Noch nichts zum
+    Zusammenfassen“).
+  - Kleinere Abbruch-Fehler in den Arbeitskopien des Agenten sind behoben.
+- **Eigene Dienste:** Diese Fragen gehen wieder an Kalender, Lager und Home Assistant statt
+  ins Web: „Are there any meetings tomorrow at 3pm?“, „Gibt es Termine morgen zum Mittag?“,
+  „Haben wir noch einen Laptop im Lager?“, „Was liegt in meinem Lager auf Regal 3?“, „Stell
+  die Heizung am besten auf 21 Grad“. Fremde Fragen gehen weiter ins Web.
+- **virtual machine:** Der Ruhe-Timer löscht die Box nicht mehr, wenn genau in dem Moment ein
+  Befehl startet.
+- **Secure Pro:** „Sperre aufheben“ prüft danach, ob die Regel wirklich weg ist. Vorher hieß
+  es immer „erledigt“, auch wenn sudo scheiterte. Geht IPv6 auf dem Gerät nicht, steht die
+  IPv4-Sperre trotzdem, und Aquaticy sagt es als Hinweis statt als Fehler.
+- **Texte:** Die Hilfe (/help) hat echte Umlaute, neue Zeilen der Oberfläche sind wieder
+  höchstens 100 Zeichen lang.
+- **Offen:** AGENTS.md nennt noch die alte Regel „vor folgenreichen Aktionen fragen“. Sie
+  ändert sich erst mit deinem Ja.
+
 **Neu in 19.1.3:** Weniger Rückfragen, wenn der Auftrag klar ist, Agenten beim Coden, Chats
 ohne Ende und /btw während der Arbeit. Das ist eine gewünschte Änderung an der Regel „vor
 folgenreichen Aktionen fragen“: Sicherheitsrelevantes fragt weiter immer. Jede neue Regel hat

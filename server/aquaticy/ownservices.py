@@ -33,8 +33,16 @@ _MAIL_WORT = r"(?:e-?mails?|mails?|posteingang|postfach|inbox|gmail)(?![-\w])"
 _EIGEN = r"(?!mich\b|mir\b|me\b|uns\b|us\b|mein\w*|my\b|unser\w*|our\b)"
 #: 19.0.2: auch mit ein paar Woertern dazwischen -- "Gibt es Termine am Samstag beim Bürgeramt?"
 #: fragte vorher den eigenen Kalender.
-_FREMD = (rf"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+{_EIGEN})"
-          rf"(?!(?:\s+[\w'-]+){{1,4}}?\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|for|at)\s+{_EIGEN})")
+#: 19.2.4: Eine Uhrzeit oder Tageszeit danach ist kein fremder Ort -- "Are there any meetings
+#: tomorrow at 3pm?" und "Gibt es Termine morgen zum Mittag?" gingen seit 19.0.2 ins Web.
+_ZEIT = (r"(?:\d|uhr\b|mittag\w*|abend\w*|morgen\w*|vormittag\w*|nachmittag\w*|nacht\w*|"
+         r"fr(?:ü|ue)h\w*|wochenende\w*|noon|midnight|night|lunch\w*|dinner|breakfast|"
+         r"(?:the\s+)?(?:morning|afternoon|evening|weekend)|"
+         r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+         r"montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)")
+_FREMD = (rf"(?!\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|in|im|for|at|with|in)\s+{_EIGEN}(?!{_ZEIT}))"
+          rf"(?!(?:\s+[\w'-]+){{1,4}}?\s+(?:f(?:ü|ue)r|bei|beim|zur|zum|for|at)\s+{_EIGEN}"
+          rf"(?!{_ZEIT}))")
 _ES_GIBT = r"(?:gibt\s+es|is\s+there|are\s+there|any)"
 _MAIL = re.compile(
     rf"\b{_BESITZ}\s+{_LUECKE}{_MAIL_WORT}\b"

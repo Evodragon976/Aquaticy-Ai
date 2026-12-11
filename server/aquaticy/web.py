@@ -1122,26 +1122,26 @@ def _profile_settings(profile: Path, plan: str, account: Account | None = None) 
 
 HELP_MARKDOWN = """### Befehle
 
-- `/location <ort>` — Ortsfilter fuer diese Sitzung (leer = aufheben)
+- `/location <ort>` — Ortsfilter für diese Sitzung (leer = aufheben)
 - `/model <name>` — Modell wechseln, z. B. `mistral/mistral-large-latest`
 - `/max <frage>` — im Pro-Modus mit voller Mannschaft recherchieren
 - `/image <pfad>` — Bild ansehen lassen und damit recherchieren (Datei oder Ordner)
 - `/export html|md|csv` — die letzten Recherchen herunterladen
-- `/history` — fruehere Recherchen
-- `/notes` — Merkzettel (`/notes delete <nr>` loescht eine Notiz, `/notes clear` alle)
-- `/clear` — Gespraechsverlauf verwerfen
-- `/compact` — aeltere Nachrichten zusammenfassen und im selben Chat weiterschreiben
-- `/btw <Nachtrag>` — waehrend Aquaticy arbeitet: eine Aufgabe mehr oder eine Aenderung
+- `/history` — frühere Recherchen
+- `/notes` — Merkzettel (`/notes delete <nr>` löscht eine Notiz, `/notes clear` alle)
+- `/clear` — Gesprächsverlauf verwerfen
+- `/compact` — ältere Nachrichten zusammenfassen und im selben Chat weiterschreiben
+- `/btw <Nachtrag>` — während Aquaticy arbeitet: eine Aufgabe mehr oder eine Änderung
 - `/memory` — zeigen, was im Langzeitspeicher liegt
 - `/uploads` — zeigen, was du hochgeladen hast
-- `/uploads clear` — alle hochgeladenen Dateien loeschen
+- `/uploads clear` — alle hochgeladenen Dateien löschen
 - `/forget` — den Langzeitspeicher leeren
-- `/quit`, `/exit`, `/q` — im Browser das Fenster schliessen
-- `/help` — diese Uebersicht
+- `/quit`, `/exit`, `/q` — im Browser das Fenster schließen
+- `/help` — diese Übersicht
 - `/<plugin>` — ein eingeschaltetes Plugin gezielt nutzen, z. B. `/code-review`,
   `/security-review`, `/github` oder `/wetter` (Add-ons → einschalten)
 
-Dauerhaft aendern lassen sich Modell, Suche und Ort oben unter **Einstellungen**."""
+Dauerhaft ändern lassen sich Modell, Suche und Ort oben unter **Einstellungen**."""
 
 
 class ChatSession:
@@ -2114,6 +2114,23 @@ def lauf_lebt(run_id: str) -> bool:
 def current_runs() -> RunBook:
     session = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
     return session.runs if session.account is not None or session._owner._chat_sessions else RUNS
+
+
+def btw_als_neue_nachricht(konto: Any, session: Any, text: str) -> bool:
+    """19.2.4: Muss dieser /btw als neue Nachricht kommen statt in die laufende Aufgabe?
+
+    Sicherheitsthemen im Code-Modus mit virtual machine wechselt /api/chat ohne Ultra in den
+    Normal-Modus. Ein Nachtrag kam bisher daran vorbei. Jetzt geht er nicht in die laufende
+    Aufgabe -- die Oberflaeche schickt ihn danach als neue Nachricht, und die geht durch
+    dieselbe Pruefung.
+    """
+    if konto is None or getattr(konto, "ultra", False):
+        return False
+    if not getattr(getattr(session, "_agent", None), "workshop_on", False):
+        return False
+    from aquaticy.aiguard import security_topic
+
+    return security_topic(text)
 
 
 def previous_user_message(session: Any) -> str:
@@ -4153,6 +4170,9 @@ class Handler(BaseHTTPRequestHandler):
                                            previous_user_message(aktueller))):
                 with contextlib.suppress(Exception):
                     SESSION.stop()
+                return
+            if btw_als_neue_nachricht(konto, aktueller, text):
+                self._json({"ok": False, "neu": True})
                 return
             self._json({"ok": SESSION.btw(text)})
         elif route == "/api/answer":

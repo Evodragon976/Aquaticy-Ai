@@ -3,6 +3,33 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.2.4 Server:** Aquaticy-Server ist umgezogen: Er liegt jetzt im Ordner `server/`
+des Repos [Aquaticy-Ai](https://github.com/Evodragon976/Aquaticy-Ai), samt seiner ganzen
+Geschichte. Dazu die Fehler aus der Suche nach 19.1.3, soweit es den Code im Server gibt.
+Jeder Fund hat einen Test, der auf 19.1.4 Server scheitert.
+
+- **Installieren und aktualisieren:** `install-server.sh` (Linux, macOS) oder
+  `install-server.ps1` (Windows). Das Skript lädt nur den Ordner `server/` und installiert nur
+  den Server. Noch einmal ausführen aktualisiert. Auch das Update beim Start holt nur
+  `server/`. Einen Klon des alten Repos fasst das Skript nicht an.
+- **Vercel und Cloudflare:** Vercel baut aus `server/` (Root Directory). Beim Cloudflare-Import
+  trägst du `server` als Stammverzeichnis ein; der Knopf im README zeigt schon dorthin.
+- **GitHub Actions:** Der Workflow liegt im Hauptordner und prüft den Server in einem eigenen
+  Job. Die Actions sind auf feste Commits gebunden statt auf Tags (gemeldet in 19.1.4).
+- **Rückfragen genauer:** Erklärfragen sind kein Auftrag mehr („Was ist ein PR?“).
+  Einschränkungen in einem späteren Satz und ein anderes Repo als Adresse heißen fragen. Ein
+  gemerktes Ja gilt nur noch für Aktionen, die sich gefahrlos wiederholen lassen. Ein zweiter
+  Entwurf oder Termin fragt wieder.
+- **/btw:** Nachträge kommen nur noch an, solange die Aufgabe läuft. Nach Stopp oder einem
+  Fehler stehen sie wieder im Eingabefeld. Ein abgelehnter Nachtrag kostet keine leere Runde.
+- **Daten bleiben Daten:** Die Code-Prüfer arbeiten ohne Websuche, ihre Befunde und die
+  Zusammenfassung langer Chats stehen als Daten im Verlauf.
+- **Abbrechen:** Ein später alter Aufruf bricht die neue Antwort nicht mehr ab. Helfer belegen
+  keinen zweiten Platz. /compact geht direkt nach Stopp.
+- **Kalender:** „Are there any meetings tomorrow at 3pm?“ und „Gibt es Termine morgen zum
+  Mittag?“ fragen wieder den eigenen Kalender statt das Web.
+- **Texte:** Die Hilfe (/help) hat echte Umlaute.
+
 **Neu in 19.1.4 Server:** Zwei Fehler behoben, die von außen gemeldet wurden. Beide sind
 nachgestellt und haben einen Test, der auf 19.1.3 Server scheitert.
 
@@ -14,7 +41,8 @@ nachgestellt und haben einen Test, der auf 19.1.3 Server scheitert.
 - **`npm test` im Worker:** Das Testmuster stand in Anführungszeichen. Node 20 löst es nicht
   selbst auf, und `npm test` brach ab, obwohl alle Tests bestehen. Jetzt löst die Shell das
   Muster auf (Node 20 und 22).
-- **Offen (gemeldet):** Die GitHub Actions sind über Tags statt feste Commits gebunden.
+- **Offen (gemeldet):** Die GitHub Actions sind über Tags statt feste Commits gebunden
+  (behoben in 19.2.4).
 
 **Neu in 19.1.3 Server:** Weniger Rückfragen, wenn der Auftrag klar ist, Chats ohne Ende und
 /btw während der Arbeit. Das ist eine gewünschte Änderung an der Regel „vor folgenreichen

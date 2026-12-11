@@ -465,7 +465,7 @@ class Settings:
 
     user_agent: str = field(
         default_factory=lambda: (
-            f"aquaticy/{__version__} (+https://github.com/Evodragon976/Aquaticy-Server; "
+            f"aquaticy/{__version__} (+https://github.com/Evodragon976/Aquaticy-Ai; "
             "research agent; contact via repository issues)"
         )
     )

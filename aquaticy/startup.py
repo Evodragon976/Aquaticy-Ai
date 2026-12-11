@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 REPOSITORY = "https://github.com/Evodragon976/Aquaticy-Ai.git"
+#: 19.2.4: Aquaticy und Aquaticy-Server liegen im selben Repo -- der Server in server/. Jede
+#: Ausgabe holt beim Update nur ihren Teil (sparse checkout) und installiert nur ihn.
+UNTERORDNER = ""
 BRANCH = "Aquaticy-ai"
 
 
@@ -92,6 +95,28 @@ def _signatur_ok(git: str, checkout: Path, env: dict[str, str]) -> bool:
     return ergebnis.returncode == 0
 
 
+def sparse_muster() -> list[str]:
+    """19.2.4: Was diese Ausgabe aus dem Repo holt -- nie den Teil der anderen."""
+    return ["/server/"] if UNTERORDNER else ["/*", "!/server/"]
+
+
+def _holen(git: str, checkout: Path, env: dict[str, str]) -> None:
+    """Holt den Update-Branch -- nur den eigenen Teil (Teil-Klon mit sparse checkout).
+
+    Kennt git ``sparse-checkout --no-cone`` nicht (aelter als 2.35), wird alles ausgecheckt;
+    installiert wird trotzdem nur der eigene Ordner.
+    """
+    subprocess.run([git, "clone", "--depth", "1", "--filter=blob:none", "--sparse",
+                    "--single-branch", "--branch", BRANCH, REPOSITORY, str(checkout)],
+                   capture_output=True, timeout=90, check=True, env=env)
+    try:
+        subprocess.run([git, "-C", str(checkout), "sparse-checkout", "set", "--no-cone",
+                        *sparse_muster()], capture_output=True, timeout=90, check=True, env=env)
+    except subprocess.CalledProcessError:
+        subprocess.run([git, "-C", str(checkout), "sparse-checkout", "disable"],
+                       capture_output=True, timeout=90, check=True, env=env)
+
+
 def _frage_im_terminal(text: str) -> bool | None:
     """Ja/Nein im Terminal. None: kein Terminal (Container, Dienst, Hintergrund)."""
     if not (sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty()):
@@ -124,7 +149,8 @@ def update_at_start(console: Any, frage: Callable[[str], bool | None] | None = N
     # Start im Terminal nach einem Benutzernamen gefragt und bis zu 90 s gewartet.
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     root = Path(__file__).resolve().parent.parent
-    if (root / ".git").exists():
+    # 19.2.4: Der Server liegt in server/ -- die .git-Mappe dann eine Ebene hoeher.
+    if (root / ".git").exists() or (UNTERORDNER and (root.parent / ".git").exists()):
         status = subprocess.run([git, "-C", str(root), "status", "--porcelain"],
                                 capture_output=True, text=True, timeout=15, check=True,
                                 env=env)
@@ -134,11 +160,10 @@ def update_at_start(console: Any, frage: Callable[[str], bool | None] | None = N
     console.print("Prüfe Aquaticy auf Updates …")
     with tempfile.TemporaryDirectory(prefix="aquaticy-update-") as temp:
         checkout = Path(temp) / "source"
-        subprocess.run([git, "clone", "--depth", "1", "--single-branch", "--branch", BRANCH,
-                        REPOSITORY, str(checkout)], capture_output=True, timeout=90, check=True,
-                       env=env)
+        _holen(git, checkout, env)
+        quelle = checkout / UNTERORDNER if UNTERORDNER else checkout
         values: dict[str, str] = {}
-        for node in ast.parse((checkout / "aquaticy/__init__.py").read_text()).body:
+        for node in ast.parse((quelle / "aquaticy/__init__.py").read_text()).body:
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
                 for target in node.targets:
                     if isinstance(target, ast.Name) and isinstance(node.value.value, str):
@@ -167,19 +192,19 @@ def update_at_start(console: Any, frage: Callable[[str], bool | None] | None = N
         if not antwort:
             console.print("Update ausgelassen. Aquaticy startet mit der vorhandenen Version.")
             return False
-        constraints = str(checkout / "constraints.txt")
+        constraints = str(quelle / "constraints.txt")
         uv = shutil.which("uv")
         # Nur Aquaticy neu, die Abhaengigkeiten nur, wenn sie sich aendern. Vorher installierte
         # --force-reinstall bzw. --reinstall jedes Mal alles neu; brach das ab, blieb mehr
         # kaputt zurueck als noetig.
         if uv:
             befehle = [[uv, "pip", "install", "--python", sys.executable,
-                        "--reinstall-package", "aquaticy", "-c", constraints, str(checkout)]]
+                        "--reinstall-package", "aquaticy", "-c", constraints, str(quelle)]]
         else:
             pip = [sys.executable, "-m", "pip", "install"]
-            befehle = [[*pip, "--upgrade", "-c", constraints, str(checkout)]]
+            befehle = [[*pip, "--upgrade", "-c", constraints, str(quelle)]]
             if remote_number == local_number:
-                befehle.append([*pip, "--force-reinstall", "--no-deps", str(checkout)])
+                befehle.append([*pip, "--force-reinstall", "--no-deps", str(quelle)])
         console.print(f"Installiere Aquaticy {remote} …", markup=False)
         for befehl in befehle:
             try:

@@ -69,7 +69,8 @@ def test_update_checks_fixed_branch_and_installs_only_new_release(tmp_path, monk
     def run(args, **kwargs):
         calls.append(args)
         if "clone" in args:
-            root = Path(args[-1])
+            # 19.2.4: Der Server liegt im Repo Aquaticy-Ai in server/ (startup.UNTERORDNER).
+            root = Path(args[-1]) / startup.UNTERORDNER
             (root / "aquaticy").mkdir(parents=True)
             # Seit 15.0.0 darf der Name fehlen ("15.0.0").
             version, _, name = remote.partition(" ")

@@ -1,4 +1,4 @@
-# Aquaticy AI 19.1.3
+# Aquaticy AI 19.2.4
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -123,12 +123,19 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 
 ## Quickstart
 
+Dieses Repo enthält zwei Ausgaben: **Aquaticy** (hier im Hauptordner) und **Aquaticy-Server**
+(im Ordner [`server/`](server/README.md), etwa für Vercel). Jede hat ihr eigenes
+Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
+
+| Ausgabe | Linux und macOS | Windows (PowerShell) |
+|---|---|---|
+| Aquaticy | `install.sh` | `install.ps1` |
+| Aquaticy-Server | `install-server.sh` | `install-server.ps1` |
+
 ```bash
-# 1. Installieren
-git clone --branch Aquaticy-ai --single-branch https://github.com/Evodragon976/Aquaticy-Ai.git
-cd Aquaticy-Ai
-uv tool install --force --reinstall .
-aquaticy --version            # 19.1.3
+# 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
+curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
+aquaticy --version            # 19.2.4
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -177,19 +184,25 @@ Eine einzelne Frage ohne Chat:
 aquaticy "welche Bahnstrecken in NRW sind gerade gesperrt?"
 ```
 
-**Aktualisieren** (im Repo-Ordner):
+**Aktualisieren:**
+
+Führ das Skript einfach noch einmal aus. Es holt den neuen Stand und installiert ihn. Von Hand
+geht es so (im Repo-Ordner):
 
 ```bash
 cd ~/Aquaticy-Ai
-git switch Aquaticy-ai
 git pull --ff-only origin Aquaticy-ai
 uv tool install --force --reinstall .
 aquaticy --version
 ```
 
-`git pull` allein reicht nicht. Erst der `uv`-Befehl installiert die neue Fassung. Mit dem
+`git pull` allein reicht nicht. Erst der `uv`-Befehl installiert die neue Fassung.
+
+Beide Ausgaben heißen `aquaticy`. Auf einem Rechner ist immer nur eine installiert – die
+zuletzt installierte gilt. Den
 [ZIP-Download](https://github.com/Evodragon976/Aquaticy-Ai/archive/refs/heads/Aquaticy-ai.zip)
-lädst du das ZIP neu und führst `uv tool install --force --reinstall .` im entpackten Ordner aus.
+kann GitHub nicht teilen: Er enthält beide. Führ `uv tool install --force --reinstall .` im
+entpackten Hauptordner aus. Den Ordner `server/` installiert das nicht mit.
 
 ---
 
@@ -210,11 +223,9 @@ uv run aquaticy
 # uv installieren, falls es fehlt
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 
-git clone --branch Aquaticy-ai `
-  https://github.com/Evodragon976/Aquaticy-Ai.git
-cd Aquaticy-Ai
-uv tool install --force --reinstall .
-uv tool update-shell        # danach PowerShell neu öffnen
+# lädt Aquaticy ohne den Ordner server/ nach ~\Aquaticy-Ai und installiert es
+irm https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.ps1 | iex
+# danach PowerShell neu öffnen
 
 aquaticy install-model      # holt Ollama per winget und lädt die Modelle
 ```
@@ -1484,6 +1495,10 @@ uv run pytest                              # nur die Tests; Netz und Modelle sin
 python tools/rundgang.py            # bedient die Weboberfläche wie ein Mensch
 python tools/rundgang.py --bilder   # mit Bildschirmfotos
 ```
+
+Aquaticy-Server in `server/` hat seine eigene Prüfkette und eine eigene Umgebung (beide
+Pakete heißen `aquaticy`): `cd server && uv venv && uv pip install -c constraints.txt -e
+".[browser,dev]" && uv run python tools/pruefung.py`.
 
 Wie KI-Agenten hier arbeiten und prüfen, steht in [`AGENTS.md`](AGENTS.md).
 
