@@ -32,6 +32,10 @@ _FIREWALL_ACTIVE = ("command -v firewall-cmd >/dev/null 2>&1 && "
                     "sudo -n firewall-cmd --state >/dev/null 2>&1")
 
 
+#: 19.2.4: Rueckgabewert, wenn nur IPv4 gesperrt (oder aufgehoben) wurde und IPv6 nicht.
+TEILWEISE = 3
+
+
 def _iptables(regel: str, block: bool, *, v6: bool) -> str:
     """19.0.2: Der Rueckfall ohne ufw/firewalld -- nie doppelt, beim Aufheben ganz weg.
 
@@ -41,15 +45,18 @@ def _iptables(regel: str, block: bool, *, v6: bool) -> str:
 
     19.2.4: Aufheben prueft danach, ob die Regel wirklich weg ist (vorher meldete es immer
     Erfolg, auch wenn sudo scheiterte). Geht ip6tables hier nicht (Container ohne IPv6-Modul),
-    steht die IPv4-Sperre trotzdem -- das meldet Aquaticy als Hinweis, nicht als Fehler.
+    steht die IPv4-Sperre trotzdem. Das meldet Aquaticy als "nur teilweise" (Code TEILWEISE),
+    nie als erledigt: Ueber IPv6 bleibt der Port sonst offen.
     """
     v4 = _iptables_eine("iptables", regel, block)
     if not v6:
         return v4
     v6_befehl = _iptables_eine("ip6tables", regel, block)
-    hinweis = ("echo 'Hinweis: Die IPv6-Sperre ging nicht (ip6tables). IPv4 ist gesperrt.' >&2"
-               if block else
-               "echo 'Hinweis: Die IPv6-Regel ließ sich nicht prüfen (ip6tables).' >&2")
+    # Teilweise heisst nicht erledigt: Code 3 (TEILWEISE), die Werkzeuge melden es so.
+    hinweis = ("{ echo 'Nur IPv4 gesperrt: Die IPv6-Sperre ging nicht (ip6tables).' >&2; "
+               f"exit {TEILWEISE}; }}" if block else
+               "{ echo 'Nur IPv4 aufgehoben: Die IPv6-Regel ist vielleicht noch da "
+               f"(ip6tables).' >&2; exit {TEILWEISE}; }}")
     return (f"{v4} && {{ if command -v ip6tables >/dev/null 2>&1; then "
             f"{{ {v6_befehl}; }} || {hinweis}; fi; }}")
 

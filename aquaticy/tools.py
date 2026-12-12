@@ -4480,6 +4480,11 @@ class Toolbox:
                               server_key=str(arguments.get("server_key", "")),
                               port=arguments.get("ssh_port", 22), _secure_scope=grant)
         result["measure"] = data["label"]
+        if (data["action"] in ("block_port", "unblock_port")
+                and result.get("exit_code") == secure_defense.TEILWEISE):
+            # 19.2.4: Nur IPv4 erledigt -- nie als Erfolg melden (ueber IPv6 bleibt es offen).
+            result["error"] = ("Nur teilweise: IPv4 ist erledigt, IPv6 nicht (ip6tables geht "
+                               "auf dem Gerät nicht). Über IPv6 bleibt der Port wie vorher.")
         return result
 
     # -- GitHub aendern (14.4.4) --------------------------------------------------------------

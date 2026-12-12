@@ -3,6 +3,28 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.2.5:** Eine zweite Prüfung von 19.2.4 fand sieben Fehler. Alle sind behoben,
+jeder mit einem Test, der auf 19.2.4 scheitert.
+
+- **Secure Pro:** Ging die IPv6-Sperre nicht, meldete „Port sperren“ seit 19.2.4 trotzdem
+  Erfolg – der Port blieb über IPv6 offen. Jetzt heißt es „Nur teilweise: IPv4 ist erledigt,
+  IPv6 nicht“. Dasselbe gilt beim Aufheben.
+- **/btw:**
+  - Kam ein Nachtrag, während der Rat der Modelle, die Rechtsprüfung oder das
+    Quantenrechnen antwortete, wurde er angenommen und dann still verworfen. Jetzt kommt er
+    wie jeder späte Nachtrag als neue Nachricht.
+  - Stopp mitten in der Prüfung eines Nachtrags galt als Absage. Jetzt steht er wieder im
+    Eingabefeld.
+- **Eigene Dienste:** Fragen nach Speicherplatz („How many GB are left in my storage?“) gingen
+  seit 19.2.4 ans Lager. Jetzt wieder ins Web. Fragen mit „Lager“ bleiben beim Lager.
+- **virtual machine:** Ein Ruhe-Timer, der schon wartete, als ein neuer Befehl kam, löschte
+  die eben benutzte Box. Jetzt zählt die Zeit seit der letzten Nutzung.
+- **Install-Skripte:** Ein Klon auf einem anderen Branch (etwa ohne `--branch` geklont) wird
+  jetzt auf `Aquaticy-ai` umgestellt und aktualisiert. Vorher brach das Aktualisieren ab. Der
+  Docker-Build schickt den Ordner `server/` nicht mehr mit.
+- **Vercel:** Die Builds scheitern, weil die verbundene Supabase-Datenbank pausiert ist
+  (Supabase pausiert kostenlose Projekte nach einer Weile ohne Nutzung).
+
 **Neu in 19.2.4:** Aquaticy-Server zieht in dieses Repo, und 19 Fehler aus der Suche nach
 19.1.3 sind behoben. Jeder Fund hat einen Test, der auf 19.1.3 scheitert.
 

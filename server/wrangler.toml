@@ -2,7 +2,8 @@
 #
 # Cloudflare findet diese Datei von selbst: im Dashboard "Workers & Pages -> Create ->
 # Import a repository" das Repo Aquaticy-Ai waehlen und als Root directory "server" eintragen
-# (oder den Knopf "Deploy to Cloudflare" im README). Gebaut wird nichts: Python, tools/worker_bauen.py und npm install sind dafuer
+# (oder den Knopf "Deploy to Cloudflare" im README).
+# Gebaut wird nichts: Python, tools/worker_bauen.py und npm install sind dafuer
 # nicht noetig -- alles, was der Worker braucht, liegt fertig im Repo.
 #
 # Lokal:   npx wrangler dev

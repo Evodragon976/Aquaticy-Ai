@@ -137,7 +137,11 @@ _LAGER_NICHT = re.compile(
     rf"|(?:storage|speicher)\s+(?:on|auf|in|im|of)\s+{_GERAETESPEICHER}"
     r"|(?:iphone|ipad|android|handy|smartphone|phone|laptop|notebook|pc|mac|computer|tablet)"
     r"-?(?:speicher|storage)"
-    r"|icloud|onedrive|dropbox|google\s+drive|speicherplatz)\b",
+    r"|icloud|onedrive|dropbox|google\s+drive|speicherplatz"
+    # 19.2.4: "Storage" mit Groesse oder "voll" meint Speicherplatz ("How many GB are left in
+    # my storage?"). Mit "Lager", "Vorrat" oder "Inventar" bleibt es das Lager.
+    r"|(?:storage|speicher\w*)\b.*\b(?:gb|tb|mb|gigabytes?|terabytes?|full|voll)"
+    r"|(?:gb|tb|mb|gigabytes?|terabytes?)\b.*\b(?:storage|speicher\w*))\b",
     re.IGNORECASE,
 )
 

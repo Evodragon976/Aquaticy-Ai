@@ -12,3 +12,7 @@ build
 exports
 data
 .env
+# 19.2.4: Aquaticy-Server ist eine eigene Ausgabe -- nie im Build-Kontext.
+server
+install-server.sh
+install-server.ps1

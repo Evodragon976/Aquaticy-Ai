@@ -3213,6 +3213,11 @@ class Agent:
                 self._emit("btw_rest", texts=offen[nummer:], zurueck=True)
                 return uebernommen
             absage = self._nachtrag_absage(text)
+            if self.stopped:
+                # 19.2.4: Stopp mitten in der Pruefung ist keine Absage -- auch dieser
+                # Nachtrag geht zurueck ins Eingabefeld.
+                self._emit("btw_rest", texts=offen[nummer:], zurueck=True)
+                return uebernommen
             if absage:
                 self._emit("btw_done", ok=False, text=text, reason=absage)
                 continue
@@ -4223,6 +4228,41 @@ class Agent:
         plugin_prompt: str = "",
         fast: bool | None = None,
     ) -> AgentResult:
+        """Beantwortet *question* (siehe :meth:`_ask_turn`).
+
+        19.2.4: Nachtraege (/btw) gelten genau fuer diese Aufgabe. Sie oeffnen hier und
+        schliessen auf jedem Weg hinaus -- auch bei Rechtspruefung, Rat der Modelle,
+        Quantenrechnen oder leerer Frage, die _finish nicht erreichen. Was dann noch offen
+        ist, geht als btw_rest an die Oberflaeche, nie still verloren.
+        """
+        nachtraege = getattr(self, "_nachtraege", None)
+        if nachtraege is not None:
+            nachtraege.oeffnen()
+        try:
+            return self._ask_turn(
+                question, stream=stream, mode=mode, structured=structured, recheck=recheck,
+                effort=effort, online=online, sandbox=sandbox, visual_sources=visual_sources,
+                plugin_prompt=plugin_prompt, fast=fast)
+        finally:
+            rest = nachtraege.schliessen() if nachtraege is not None else []
+            if rest:
+                self._emit("btw_rest", texts=rest, zurueck=bool(self.stopped))
+
+    def _ask_turn(
+        self,
+        question: str,
+        *,
+        stream: bool = True,
+        mode: str = "",
+        structured: bool | None = None,
+        recheck: bool | None = None,
+        effort: str = "",
+        online: bool | None = None,
+        sandbox: bool | None = None,
+        visual_sources: bool | None = None,
+        plugin_prompt: str = "",
+        fast: bool | None = None,
+    ) -> AgentResult:
         """Beantwortet *question* -- sucht, liest und wertet aus.
 
         Args:
@@ -4247,9 +4287,6 @@ class Agent:
                 zweite Runde. Gilt nur in Normal und Code. `None` laesst den Stand stehen.
         """
         question = question.strip()
-        nachtraege = getattr(self, "_nachtraege", None)
-        if nachtraege is not None:
-            nachtraege.oeffnen()
         if self.secure_pro:
             mode, structured, recheck = "normal", False, False
             sandbox, visual_sources = False, False

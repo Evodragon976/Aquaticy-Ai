@@ -34,6 +34,10 @@ if [ -d "$ZIEL/.git" ]; then
   esac
   echo "Aktualisiere Aquaticy-Server in $ZIEL …"
   git -C "$ZIEL" sparse-checkout set --no-cone '/server/'
+  # Ein Klon auf einem anderen Branch (etwa nach einem Klon ohne --branch) holt sonst den
+  # Update-Branch in den falschen Branch -- oder bricht ab.
+  git -C "$ZIEL" fetch origin "$BRANCH"
+  git -C "$ZIEL" switch "$BRANCH" 2>/dev/null || git -C "$ZIEL" switch -c "$BRANCH" FETCH_HEAD
   git -C "$ZIEL" pull --ff-only origin "$BRANCH"
 elif [ -e "$ZIEL" ]; then
   echo "$ZIEL gibt es schon und ist kein Git-Ordner. Wähle einen anderen Ordner:" >&2

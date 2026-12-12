@@ -1,4 +1,4 @@
-# Aquaticy AI 19.2.4 Server
+# Aquaticy AI 19.2.5 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -121,7 +121,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 19.2.4 Server
+aquaticy --version            # 19.2.5 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup

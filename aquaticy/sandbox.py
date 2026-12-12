@@ -1414,6 +1414,10 @@ class Sandbox:
                 # Vorher loeschte der Timer die Box nach 20 Minuten mitten darin.
                 self._touch_locked()
                 return
+            if time.time() - self.last_used < self.idle_seconds:
+                # 19.2.4: Ein Timer, der schon auf die Sperre wartete, als ein neuer Befehl die
+                # Uhr zuruecksetzte (cancel() haelt ihn dann nicht mehr auf): nichts loeschen.
+                return
             # 19.2.4: im selben Block loeschen. Vorher lag zwischen Pruefung und stop() ein
             # Spalt, in dem ein neuer Befehl starten konnte -- er wurde mitten drin geloescht.
             if self._name or self._volume:

@@ -3,6 +3,16 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 19.2.5 Server:** Funde aus der zweiten Prüfung von 19.2.4, soweit es den Code im
+Server gibt. Jeder hat einen Test, der auf 19.2.4 Server scheitert.
+
+- **/btw:** Ein Nachtrag während der Rechtsprüfung oder einer anderen kurzen Antwort wurde
+  angenommen und dann still verworfen. Jetzt kommt er als neue Nachricht. Stopp mitten in der
+  Prüfung eines Nachtrags bringt ihn zurück ins Eingabefeld.
+- **Kein Code für eine virtual machine:** 19.2.4 hatte eine /btw-Prüfung für den Code-Modus
+  mit virtual machine mit übernommen. Die gibt es im Server nicht – der Code ist wieder weg.
+- **Vercel:** Die Builds scheitern, weil die verbundene Supabase-Datenbank pausiert ist.
+
 **Neu in 19.2.4 Server:** Aquaticy-Server ist umgezogen: Er liegt jetzt im Ordner `server/`
 des Repos [Aquaticy-Ai](https://github.com/Evodragon976/Aquaticy-Ai), samt seiner ganzen
 Geschichte. Dazu die Fehler aus der Suche nach 19.1.3, soweit es den Code im Server gibt.

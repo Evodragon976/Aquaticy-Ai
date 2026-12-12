@@ -12,7 +12,7 @@ from pathlib import Path
 import aquaticy
 
 ROOT = Path(__file__).resolve().parents[1]
-NUMMER = "19.2.4"
+NUMMER = "19.2.5"
 NAME = "Server"
 # Seit 15.0.0 darf der Name fehlen.
 LABEL = " ".join(t for t in (NUMMER, NAME) if t)

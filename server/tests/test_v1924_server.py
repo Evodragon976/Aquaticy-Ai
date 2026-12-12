@@ -1,6 +1,6 @@
 """19.2.4 Server: Funde nach 19.1.3 behoben -- wie in Aquaticy-Ai (tests/test_v1924.py), nur
 die Teile, die es im Server gibt. Ohne N12, ohne Home Assistant und Lager (N14), ohne
-virtual machine (N17) und ohne Secure-Pro-Abwehr (N19, N20).
+virtual machine (N4, N17) und ohne Secure-Pro-Abwehr (N19, N20).
 
 Jeder Fund hat mindestens einen Test, der auf 19.1.3 scheitert. Gegenproben (klare Auftraege
 zaehlen weiter, fremde Fragen gehen weiter ins Web, wiederholbare Arten) sichern, dass dabei
@@ -168,34 +168,6 @@ def test_n11_the_page_puts_handed_back_notes_into_the_input() -> None:
     stelle = seite[seite.index('case "btw_rest"'):]
     stelle = stelle[:stelle.index("break;\n      }")]
     assert "ev.zurueck" in stelle and "input.value" in stelle
-
-
-# -- N4: /btw und der Wechsel bei Sicherheitsthemen -----------------------------------------------
-
-
-def test_n4_a_security_note_does_not_join_a_vm_task() -> None:
-    from types import SimpleNamespace as NS
-
-    from aquaticy import web
-
-    vm = NS(_agent=NS(workshop_on=True))
-    normal = NS(ultra=False)
-    assert web.btw_als_neue_nachricht(normal, vm, "Schreib dazu noch einen Portscanner mit nmap")
-    assert not web.btw_als_neue_nachricht(normal, vm, "Mach die Schrift größer")
-    assert not web.btw_als_neue_nachricht(NS(ultra=True), vm, "Und teste es auf SQL-Injection")
-    ohne_vm = NS(_agent=NS(workshop_on=False))
-    assert not web.btw_als_neue_nachricht(normal, ohne_vm, "Und teste es auf SQL-Injection")
-
-
-def test_n4_the_btw_route_asks_before_joining() -> None:
-    import inspect
-
-    from aquaticy import web
-
-    quelle = inspect.getsource(web)
-    route = quelle[quelle.index('elif route == "/api/btw":'):]
-    route = route[:route.index("elif route ==", 10)]
-    assert route.index("btw_als_neue_nachricht(") < route.index("SESSION.btw(text)")
 
 
 # -- N6/N7: Code-Pruefer ohne Websuche, Befunde als Daten -----------------------------------------

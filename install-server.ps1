@@ -35,6 +35,10 @@ if (Test-Path (Join-Path $Ziel ".git")) {
   }
   Write-Host "Aktualisiere Aquaticy-Server in $Ziel …"
   Lauf git -C $Ziel sparse-checkout set --no-cone '/server/'
+  # Ein Klon auf einem anderen Branch holt den Update-Branch sonst in den falschen.
+  Lauf git -C $Ziel fetch origin $Branch
+  & git -C $Ziel switch $Branch 2>$null
+  if ($LASTEXITCODE -ne 0) { Lauf git -C $Ziel switch -c $Branch FETCH_HEAD }
   Lauf git -C $Ziel pull --ff-only origin $Branch
 } elseif (Test-Path $Ziel) {
   throw "$Ziel gibt es schon und ist kein Git-Ordner. Wähle: -Ziel <Ordner>"

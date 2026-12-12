@@ -133,6 +133,8 @@ def test_the_idle_timer_does_not_delete_a_box_while_a_command_runs(monkeypatch) 
         faden.join(5)
         if box._timer is not None:
             box._timer.cancel()
+    # 19.2.4: Der Timer prueft auch die Uhr (letzte Nutzung). 20 Minuten Ruhe nachstellen.
+    box.last_used -= box.idle_seconds
     box._idle_out()
     assert geloescht  # danach raeumt der Timer wie gewohnt auf
 

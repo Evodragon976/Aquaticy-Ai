@@ -498,6 +498,7 @@ def test_n20_a_broken_ip6tables_does_not_fail_the_ipv4_block(tmp_path) -> None:
     v4 = f'case "$1" in -C) exit 1 ;; -I) echo "$*" >> {regeln} ;; esac\n'
     kaputt = "echo 'can't initialize ip6tables table' >&2; exit 3\n"
     lauf = _abwehr(tmp_path, befehl, v4, kaputt)
-    assert lauf.returncode == 0, lauf.stderr
+    # 19.2.5: IPv4 steht, aber "erledigt" ist das nicht -- Code TEILWEISE statt 0.
+    assert lauf.returncode == secure_defense.TEILWEISE, lauf.stderr
     assert "--dport 8080" in regeln.read_text()
     assert "IPv6-Sperre ging nicht" in lauf.stderr

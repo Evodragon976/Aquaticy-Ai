@@ -2116,23 +2116,6 @@ def current_runs() -> RunBook:
     return session.runs if session.account is not None or session._owner._chat_sessions else RUNS
 
 
-def btw_als_neue_nachricht(konto: Any, session: Any, text: str) -> bool:
-    """19.2.4: Muss dieser /btw als neue Nachricht kommen statt in die laufende Aufgabe?
-
-    Sicherheitsthemen im Code-Modus mit virtual machine wechselt /api/chat ohne Ultra in den
-    Normal-Modus. Ein Nachtrag kam bisher daran vorbei. Jetzt geht er nicht in die laufende
-    Aufgabe -- die Oberflaeche schickt ihn danach als neue Nachricht, und die geht durch
-    dieselbe Pruefung.
-    """
-    if konto is None or getattr(konto, "ultra", False):
-        return False
-    if not getattr(getattr(session, "_agent", None), "workshop_on", False):
-        return False
-    from aquaticy.aiguard import security_topic
-
-    return security_topic(text)
-
-
 def previous_user_message(session: Any) -> str:
     """Die letzte Frage des Nutzers im laufenden Chat -- "" wenn keine.
 
@@ -4170,9 +4153,6 @@ class Handler(BaseHTTPRequestHandler):
                                            previous_user_message(aktueller))):
                 with contextlib.suppress(Exception):
                     SESSION.stop()
-                return
-            if btw_als_neue_nachricht(konto, aktueller, text):
-                self._json({"ok": False, "neu": True})
                 return
             self._json({"ok": SESSION.btw(text)})
         elif route == "/api/answer":
