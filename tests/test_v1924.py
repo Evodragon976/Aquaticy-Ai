@@ -23,6 +23,7 @@ from aquaticy import rueckfrage
     ("github_comment", "Kommentiere den Code ausführlich"),
     ("calendar_add", "Kannst du mir sagen, wann ich das eintragen muss?"),
     ("calendar_add", "Trag mir die Ergebnisse in die Tabelle ein"),
+    ("calendar_add", "Trag die Zahlen in die Tabelle ein, um sie zu vergleichen"),
 ])
 def test_n1_questions_and_keywords_are_no_order(art: str, text: str) -> None:
     assert not rueckfrage.auftrag(art, text, "o/r")
@@ -32,6 +33,7 @@ def test_n1_questions_and_keywords_are_no_order(art: str, text: str) -> None:
     ("github_pr", "Erstelle einen PR"),
     ("github_pr", "Pushe das, danach öffne einen Pull Request"),
     ("github_push", "Committe und pushe das nach o/r"),
+    ("calendar_add", "Trag mir am Freitag Zahnarzt ein"),
     ("github_comment", "Antworte im Issue #3 und kommentiere: passt"),
 ])
 def test_n1_clear_orders_still_count(art: str, text: str) -> None:

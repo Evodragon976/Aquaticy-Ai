@@ -106,6 +106,25 @@ def test_an_old_server_clone_is_not_touched(tmp_path) -> None:
     assert not (tmp_path / "uv.log").exists(), "nichts installiert"
 
 
+@pytest.mark.parametrize("skript", ["install.sh", "install-server.sh"])
+def test_a_clone_with_other_letter_case_is_updated(tmp_path, skript) -> None:
+    """Klone mit kleingeschriebener Adresse (github.com/x/aquaticy-ai) sind dieselben -- die
+    .sh-Skripte verglichen vorher mit Gross- und Kleinschreibung, PowerShell nicht."""
+    quelle = _quelle(tmp_path)
+    umgebung = _umgebung(tmp_path, quelle)
+    ziel = tmp_path / "ziel"
+    subprocess.run(["sh", str(ROOT / skript), str(ziel)], env=umgebung, check=True,
+                   capture_output=True, timeout=120)
+    klein = tmp_path / "aquaticy-ai"  # dasselbe Repo, klein geschrieben
+    klein.symlink_to(quelle)
+    subprocess.run(["git", "-C", str(ziel), "remote", "set-url", "origin", klein.as_uri()],
+                   check=True)
+    lauf = subprocess.run(["sh", str(ROOT / skript), str(ziel)], env=umgebung,
+                          capture_output=True, text=True, timeout=120, check=False)
+    assert lauf.returncode == 0, lauf.stderr
+    assert len(_uv(tmp_path)) == 2, "zweimal installiert: neu und aktualisiert"
+
+
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="PowerShell fehlt")
 @pytest.mark.parametrize("skript", ["install.ps1", "install-server.ps1"])
 def test_the_powershell_scripts_do_the_same(tmp_path, skript) -> None:

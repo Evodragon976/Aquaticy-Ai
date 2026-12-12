@@ -12,6 +12,7 @@ Zurück zur [README](README.md).
   - Jede Ausgabe hat ihr eigenes Install-Skript: `install.sh` und `install.ps1` für Aquaticy,
     `install-server.sh` und `install-server.ps1` für den Server. Jedes lädt nur seinen Teil
     (Git mit „sparse checkout“) und installiert nur ihn. Noch einmal ausführen aktualisiert.
+    Einen vorhandenen Klon erkennen die Skripte auch, wenn seine Adresse klein geschrieben ist.
   - Auch das Update beim Start holt nur den eigenen Teil. Das Paket von Aquaticy enthält den
     Ordner `server/` nicht.
   - Vercel baut jetzt aus `server/` dieses Repos.

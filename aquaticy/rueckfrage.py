@@ -95,7 +95,9 @@ _DAZU: dict[str, re.Pattern[str]] = {
         r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})", re.IGNORECASE),
     "calendar_add": re.compile(
         r"\b(?:kalender\w*|termin\w*|calendar|event|meeting|treffen|besprechung|uhr|"
-        r"\d{1,2}[:.]\d{2}|am|um)\b", re.IGNORECASE),
+        r"\d{1,2}[:.]\d{2}|(?:am|um|at|on)\s+(?:\d|montag|dienstag|mittwoch|donnerstag|"
+        r"freitag|samstag|sonntag|morgen|abend|mittag|nachmittag|vormittag|wochenende|"
+        r"(?:mon|tues|wednes|thurs|fri|satur|sun)day))", re.IGNORECASE),
 }
 
 #: "owner/name" -- nicht "/work/Music-project".

@@ -22,8 +22,11 @@ command -v uv >/dev/null 2>&1 || fehlt "uv" \
   "Installiere es mit: curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 if [ -d "$ZIEL/.git" ]; then
-  case "$(git -C "$ZIEL" remote get-url origin 2>/dev/null)" in
-    *Aquaticy-Ai*|"$REPO") ;;
+  # Gross/klein egal (wie -like in PowerShell): GitHub nimmt beides an.
+  herkunft="$(git -C "$ZIEL" remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  repo_klein="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+  case "$herkunft" in
+    *aquaticy-ai*|"$repo_klein") ;;
     *) echo "$ZIEL ist ein anderer Klon (etwa das alte Repo Aquaticy-Server)." >&2
        echo "Benenne ihn um oder wähle einen anderen Ordner:" >&2
        echo "  sh install-server.sh <Ordner>" >&2
