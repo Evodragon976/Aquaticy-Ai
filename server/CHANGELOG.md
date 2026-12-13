@@ -3,6 +3,16 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.1.0 Server:** Aquaticy-Server läuft auf dem Mac.
+
+- **Mac:** `install-server.sh` prüft zuerst die Xcode-Werkzeuge und schlägt `brew install uv`
+  vor. `aquaticy voice` installiert ffmpeg und espeak-ng mit Homebrew (vorher nur mit
+  apt-get). Die Statusanzeige zeigt den belegten Arbeitsspeicher. Der Workflow `macos.yml` im
+  Hauptordner installiert und startet den Server bei jedem Push auf einem echten Mac.
+- **Installieren mit den getesteten Versionen:** `install-server.sh` und `install-server.ps1`
+  installierten bisher die neuesten Pakete statt der aus `constraints.txt`. Jetzt die
+  getesteten.
+
 **Neu in 20.0.0 Server:** Aquaticy-Server lädt auf Vercel viel schneller.
 
 - **Näher an den Daten:** Die Funktionen liefen in den USA (iad1), alle Datenbanken liegen in

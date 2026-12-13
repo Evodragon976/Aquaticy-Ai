@@ -77,7 +77,8 @@ def test_each_script_fetches_and_installs_only_its_edition(tmp_path, skript) -> 
     else:
         assert _inhalt(ziel) == [".git", "server"], "nur der Server-Teil"
         assert installiert.startswith(f"uv {ziel / 'server'} tool install")
-    assert "--force --reinstall ." in installiert
+    # 20.1.0: mit den getesteten Versionen (constraints.txt), wie das Auto-Update.
+    assert "--force --reinstall -c constraints.txt ." in installiert
 
     # Noch einmal = aktualisieren: holt Neues und bleibt bei der eigenen Ausgabe.
     (quelle / "neu.txt").write_text("neu\n")
@@ -138,10 +139,12 @@ def test_the_powershell_scripts_do_the_same(tmp_path, skript) -> None:
     eintraege = _uv(tmp_path)
     if skript == "install.ps1":
         assert "server" not in _inhalt(ziel)
-        assert eintraege[0].startswith(f"uv {ziel} tool install --force --reinstall .")
+        assert eintraege[0].startswith(
+            f"uv {ziel} tool install --force --reinstall -c constraints.txt .")
     else:
         assert _inhalt(ziel) == [".git", "server"]
-        assert eintraege[0].startswith(f"uv {ziel / 'server'} tool install --force --reinstall .")
+        assert eintraege[0].startswith(
+            f"uv {ziel / 'server'} tool install --force --reinstall -c constraints.txt .")
 
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="PowerShell fehlt")

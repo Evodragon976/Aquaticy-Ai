@@ -1,4 +1,4 @@
-# Aquaticy AI 20.0.0 Server
+# Aquaticy AI 20.1.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -121,7 +121,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 20.0.0 Server
+aquaticy --version            # 20.1.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -192,6 +192,28 @@ Wie im Quickstart. Zum Entwickeln:
 uv venv && uv pip install -c constraints.txt -e ".[browser,dev]"
 uv run aquaticy
 ```
+
+### macOS (MacBook, iMac, Mac mini)
+
+Aquaticy-Server läuft auf Macs mit Apple-Chip (M1 und neuer) und mit Intel-Chip.
+
+```bash
+# 1. Einmalig: die Xcode-Werkzeuge (bringen git mit) und uv
+xcode-select --install
+brew install uv     # ohne Homebrew: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Aquaticy-Server installieren und einrichten
+curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
+aquaticy setup
+```
+
+- Findet das Terminal `aquaticy` nicht, führe `uv tool update-shell` aus und öffne ein neues
+  Terminal.
+- **Lokale Modelle:** `aquaticy setup` richtet Ollama mit Homebrew ein. Es rechnet auf dem
+  Grafikchip (Metal).
+- **Sprache:** `aquaticy voice` installiert ffmpeg und espeak-ng mit Homebrew.
+- Ein Workflow (`.github/workflows/macos.yml` im Hauptordner) installiert und startet den Server
+  bei jedem Push auf einem echten Mac.
 
 ### Windows (PowerShell)
 

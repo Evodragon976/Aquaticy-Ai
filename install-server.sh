@@ -17,6 +17,14 @@ fehlt() {
   echo "Es fehlt: $1. $2" >&2
   exit 1
 }
+if [ "$(uname -s)" = "Darwin" ]; then
+  # 20.1.0 (Mac): Ohne die Command Line Tools ist /usr/bin/git nur ein Platzhalter, der ein
+  # Fenster oeffnet und dann scheitert.
+  xcode-select -p >/dev/null 2>&1 || fehlt "die Xcode Command Line Tools (für git)" \
+    "Installiere sie mit: xcode-select --install"
+  command -v uv >/dev/null 2>&1 || fehlt "uv" \
+    "Installiere es mit: brew install uv (oder: curl -LsSf https://astral.sh/uv/install.sh | sh)"
+fi
 command -v git >/dev/null 2>&1 || fehlt "git" "Installiere git und starte das Skript neu."
 command -v uv >/dev/null 2>&1 || fehlt "uv" \
   "Installiere es mit: curl -LsSf https://astral.sh/uv/install.sh | sh"
@@ -50,6 +58,10 @@ else
 fi
 
 cd "$ZIEL/server"
-uv tool install --force --reinstall .
+# 20.1.0: mit den getesteten Versionen (wie das Auto-Update) -- sonst nimmt uv die neuesten.
+uv tool install --force --reinstall -c constraints.txt .
+# Auf dem Mac (zsh) liegt ~/.local/bin oft nicht im PATH -- dann traegt uv ihn ein.
+command -v aquaticy >/dev/null 2>&1 || uv tool update-shell || true
 echo "Fertig. Starte mit: aquaticy setup"
-aquaticy --version || echo "Öffne ein neues Terminal, falls aquaticy noch nicht gefunden wird."
+aquaticy --version || echo "Öffne ein neues Terminal, falls aquaticy noch nicht gefunden wird." \
+  "Hilft das nicht, führe aus: uv tool update-shell"

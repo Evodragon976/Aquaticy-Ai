@@ -3,6 +3,31 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.1.0:** Aquaticy läuft auf dem Mac – und eine Prüfung von 20.0.0 fand drei
+Fehler. Jeder Fund hat einen Test, der auf 20.0.0 scheitert.
+
+- **Mac (MacBook, iMac, Mac mini):**
+  - `install.sh` prüft auf dem Mac zuerst die Xcode-Werkzeuge. Ohne sie ist git nur ein
+    Platzhalter, und die Installation brach mitten drin ab. Fehlt uv, schlägt es
+    `brew install uv` vor.
+  - Findet das Terminal `aquaticy` danach nicht, trägt `uv tool update-shell` den Ordner ein.
+  - `aquaticy setup` installiert ffmpeg, espeak-ng (Sprache) und nmap (Secure Pro) mit
+    Homebrew. Vorher ging das nur mit apt-get.
+  - Secure Pro: Der Mac schreibt MAC-Adressen ohne führende Nullen (`0:1b:…`). Solche Geräte
+    fehlten in der Liste. Jetzt erkennt Aquaticy sie.
+  - Die Statusanzeige zeigt auf dem Mac auch den belegten Arbeitsspeicher.
+  - Neuer Workflow `macos.yml`: Bei jedem Push installiert er beide Ausgaben mit ihrem
+    Install-Skript auf einem echten Mac, startet die Oberfläche und führt die Mac-Tests aus.
+  - Die README hat einen eigenen Abschnitt „macOS“.
+- **Installieren mit den getesteten Versionen:** Alle vier Install-Skripte installierten bisher
+  die neuesten Pakete statt der getesteten aus `constraints.txt` (etwa LiteLLM 1.113 statt
+  1.102.2). Das Auto-Update machte es schon richtig. Jetzt tun es auch die Skripte.
+- **Satellitenbilder:**
+  - Bei Landsat nahm Aquaticy den klarsten Tag aus dem Sentinel-2-Katalog. Landsat fliegt an
+    anderen Tagen, das Bild war oft leer. Jetzt gilt der Katalog nur für Sentinel-2.
+  - An der Datumsgrenze und an den Polen war der Ausschnitt abgeschnitten und verzerrt.
+- **Webcams:** Ein Suchradius von 0 km wurde zu 25 km. Jetzt heißt 0 „so nah wie möglich“.
+
 **Neu in 20.0.0:** Satellitenbilder und Webcams wie bei „God's Eye View“ – ohne Konto und
 ohne API-Schlüssel. Dazu startet Aquaticy schneller, und der Server lädt auf Vercel viel
 schneller.

@@ -15,7 +15,9 @@ from typing import Any
 from aquaticy import lan
 from aquaticy.network_router import private_address
 
-MAC = re.compile(r"\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.I)
+# 20.1.0: macOS schreibt in `arp -an` Bloecke ohne fuehrende Null ("0:1b:63:84:45:e6").
+MAC = re.compile(r"(?<![0-9a-f:-])(?:[0-9a-f]{1,2}([:-]))(?:[0-9a-f]{1,2}\1){4}[0-9a-f]{1,2}"
+                 r"(?![0-9a-f:-])", re.I)
 IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 
 
@@ -62,7 +64,7 @@ def neighbours(subnet: str) -> list[dict[str, Any]]:
             ip = ipaddress.IPv4Address(address.group())
         except ValueError:
             continue
-        value = mac.group().lower().replace("-", ":")
+        value = ":".join(teil.zfill(2) for teil in re.split(r"[:-]", mac.group().lower()))
         if ip not in network or (network.prefixlen < 31 and ip in (
                 network.network_address, network.broadcast_address)):
             continue

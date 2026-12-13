@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -293,6 +294,29 @@ def setup_command(
         web_command(port=8765, host="", lan=True, open_browser=True, token="", background=True)
 
 
+def _paket_befehl(pakete: list[str]) -> tuple[list[str], str]:
+    """20.1.0: Befehl zum Installieren von Programmen -- apt-get (mit sudo) oder Homebrew.
+
+    Gibt (Befehl, "") zurueck oder ([], Hinweis), wenn sich nichts anbieten laesst. Homebrew
+    laeuft nie mit sudo (es verweigert das selbst) und ist der Weg auf dem Mac.
+    """
+    import shutil
+
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    apt = shutil.which("apt-get")
+    brew = shutil.which("brew")
+    if apt and not (platform.system() == "Darwin" and brew):
+        if not root and not shutil.which("sudo"):
+            return [], f"Installiere {' und '.join(pakete)} als Administrator."
+        return [*([] if root else ["sudo"]), apt, "install", "-y", *pakete], ""
+    if brew and not root:
+        return [brew, "install", *pakete], ""
+    if platform.system() == "Darwin":
+        return [], (f"Installiere {' und '.join(pakete)} mit Homebrew (https://brew.sh): "
+                    f"brew install {' '.join(pakete)}")
+    return [], f"Installiere {' und '.join(pakete)} und starte erneut."
+
+
 def _setup_voice(*, assume_yes: bool = False) -> None:
     import importlib.util
     import shutil
@@ -305,13 +329,9 @@ def _setup_voice(*, assume_yes: bool = False) -> None:
         return
     missing = [name for name in ("ffmpeg", "espeak-ng") if not shutil.which(name)]
     if missing:
-        apt = shutil.which("apt-get")
-        if not apt:
-            raise typer.BadParameter("Installiere ffmpeg und espeak-ng und starte erneut.")
-        if hasattr(os, "geteuid") and os.geteuid() != 0 and not shutil.which("sudo"):
-            raise typer.BadParameter("Installiere ffmpeg und espeak-ng als Administrator.")
-        command = (["sudo"] if hasattr(os, "geteuid") and os.geteuid() != 0 else [])
-        command += [apt, "install", "-y", "ffmpeg", "espeak-ng"]
+        command, hinweis = _paket_befehl(["ffmpeg", "espeak-ng"])
+        if not command:
+            raise typer.BadParameter(hinweis)
         console.print("Installationsbefehl: " + " ".join(command), markup=False)
         if not (assume_yes or typer.confirm("Programme installieren?", default=False)):
             return
@@ -357,15 +377,9 @@ def _install_nmap(*, assume_yes: bool = False) -> bool:
         console.print("nmap ist da. Schalte es unter Einstellungen → Zuhause & Netz → Secure Pro "
                       "ein.")
         return True
-    apt = shutil.which("apt-get")
-    if not apt:
-        console.print("nmap fehlt. Installiere es mit deinem Paketverwalter, zum Beispiel: "
-                      "brew install nmap", markup=False)
-        return False
-    command = ([] if not hasattr(os, "geteuid") or os.geteuid() == 0 else ["sudo"])
-    command += [apt, "install", "-y", "nmap"]
-    if command[0] == "sudo" and not shutil.which("sudo"):
-        console.print("nmap fehlt. Installiere es als Administrator: apt-get install nmap")
+    command, hinweis = _paket_befehl(["nmap"])
+    if not command:
+        console.print("nmap fehlt. " + hinweis, markup=False)
         return False
     console.print("Installationsbefehl: " + " ".join(command), markup=False)
     if not (assume_yes or typer.confirm("nmap für die Schwachstellenprüfung installieren?",

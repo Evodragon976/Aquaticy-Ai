@@ -7,7 +7,7 @@ _os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 # eine Netzanfrage. Die mitgelieferte Liste reicht.
 _os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
 
-__version__ = "20.0.0"
+__version__ = "20.1.0"
 
 
 __codename__ = "Server"

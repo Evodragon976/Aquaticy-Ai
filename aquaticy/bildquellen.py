@@ -139,10 +139,20 @@ def entfernung_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 def kasten(lat: float, lon: float, km: float) -> tuple[float, float, float, float]:
     """Quadrat mit Seite `km` um den Punkt: (west, sued, ost, nord) in Grad."""
     halb = km / 2.0
-    dlat = halb / 111.32
-    dlon = halb / (111.32 * max(0.05, math.cos(math.radians(lat))))
-    sued, nord = max(-90.0, lat - dlat), min(90.0, lat + dlat)
-    west, ost = max(-180.0, lon - dlon), min(180.0, lon + dlon)
+    dlat = min(90.0, halb / 111.32)
+    dlon = min(180.0, halb / (111.32 * max(0.05, math.cos(math.radians(lat)))))
+    # 20.1.0: An Pol und Datumsgrenze den Kasten verschieben statt kappen -- sonst ist er nicht
+    # mehr quadratisch, und das Bild wird verzerrt.
+    sued, nord = lat - dlat, lat + dlat
+    if sued < -90.0:
+        sued, nord = -90.0, -90.0 + 2 * dlat
+    elif nord > 90.0:
+        sued, nord = 90.0 - 2 * dlat, 90.0
+    west, ost = lon - dlon, lon + dlon
+    if west < -180.0:
+        west, ost = -180.0, -180.0 + 2 * dlon
+    elif ost > 180.0:
+        west, ost = 180.0 - 2 * dlon, 180.0
     return west, sued, ost, nord
 
 
@@ -276,7 +286,9 @@ def satellitenbild(client: httpx.Client, lat: float, lon: float, *, quelle: str 
         return {"url": esri_url(breite, laenge, kante), "quelle": sat.name,
                 "credit": sat.quelle, "km": kante, "datum": "",
                 "hinweis": "Esri zeigt kein Aufnahmedatum; das Bild kann alt sein."}
-    if tag is None and sat.layer.startswith("HLS_"):
+    # Nur Sentinel-2: Landsat fliegt an anderen Tagen -- ein Sentinel-2-Tag gaebe dort ein
+    # leeres Bild (20.1.0).
+    if tag is None and sat.layer.startswith("HLS_S30"):
         try:
             klar = klarster_tag(client, breite, laenge, heute - timedelta(days=sat.tage_verzug))
         except BildquellenFehler:
@@ -287,6 +299,9 @@ def satellitenbild(client: httpx.Client, lat: float, lon: float, *, quelle: str 
                        f"etwa {klar[1]:.0f} % Wolken über der Kachel.")
         else:
             hinweis = "Kein wolkenarmer Tag im Katalog gefunden; das Bild ist vielleicht leer."
+    if tag is None and sat.layer.startswith("HLS_L30"):
+        hinweis = ("Landsat überfliegt einen Ort nur etwa alle 8 Tage. Ohne Datum ist das Bild "
+                   "vielleicht leer; nimm dann ein Datum oder sentinel2.")
     if tag is None:
         tag = heute - timedelta(days=sat.tage_verzug)
     return {"url": gibs_url(sat, breite, laenge, kante, tag), "quelle": sat.name,
@@ -494,9 +509,11 @@ def webcams_suchen(client: httpx.Client, lat: float, lon: float, *, radius_km: A
         BildquellenFehler: Bei falschen Koordinaten.
     """
     breite, laenge = koordinaten(lat, lon)
-    radius = _zahl(radius_km) or 25.0
-    radius = min(MAX_RADIUS_KM, max(1.0, radius))
-    wieviel = int(_zahl(anzahl) or 3)
+    # 20.1.0: 0 heisst "so klein wie moeglich", nicht "Standard".
+    radius = _zahl(radius_km)
+    radius = min(MAX_RADIUS_KM, max(1.0, 25.0 if radius is None else radius))
+    zahl = _zahl(anzahl)
+    wieviel = int(3 if zahl is None else zahl)
     wieviel = min(MAX_WEBCAMS, max(1, wieviel))
     passend = [k for k in KATALOGE
                if _in(breite, laenge, _gross(k.gegend, radius))]

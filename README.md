@@ -1,4 +1,4 @@
-# Aquaticy AI 20.0.0
+# Aquaticy AI 20.1.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -136,7 +136,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 20.0.0
+aquaticy --version            # 20.1.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -217,6 +217,32 @@ Wie im Quickstart. Zum Entwickeln:
 uv venv && uv pip install -c constraints.txt -e ".[browser,dev]"
 uv run aquaticy
 ```
+
+### macOS (MacBook, iMac, Mac mini)
+
+Aquaticy läuft auf Macs mit Apple-Chip (M1 und neuer) und mit Intel-Chip.
+
+```bash
+# 1. Einmalig: die Xcode-Werkzeuge (bringen git mit) und uv
+xcode-select --install
+brew install uv     # ohne Homebrew: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Aquaticy installieren und einrichten
+curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
+aquaticy setup
+```
+
+- Findet das Terminal `aquaticy` nicht, führe `uv tool update-shell` aus und öffne ein neues
+  Terminal.
+- **Lokale Modelle:** `aquaticy setup` richtet Ollama mit Homebrew ein. Es rechnet auf dem
+  Grafikchip (Metal). llama.cpp holt die Ausgabe für den Mac.
+- **virtual machine:** `aquaticy install-vm` installiert Podman mit Homebrew und startet
+  `podman machine`.
+- **Sprache:** `aquaticy voice` installiert ffmpeg und espeak-ng mit Homebrew.
+- **Secure Pro:** nmap kommt mit Homebrew. Die Paketprüfung (Mitschnitt im Heimnetz) gibt es
+  nur unter Linux.
+- Ein Workflow (`.github/workflows/macos.yml`) installiert und startet Aquaticy bei jedem Push
+  auf einem echten Mac.
 
 ### Windows (PowerShell)
 

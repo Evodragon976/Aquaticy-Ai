@@ -252,8 +252,32 @@ def cpu_load() -> dict[str, Any]:
     }
 
 
+def _mac_memory() -> dict[str, Any]:
+    """20.1.0: macOS hat kein /proc. Gesamt aus `sysctl hw.memsize`, frei laut `vm_stat`."""
+    sysctl = shutil.which("sysctl") or "/usr/sbin/sysctl"
+    vm_stat = shutil.which("vm_stat") or "/usr/bin/vm_stat"
+    try:
+        total = int(subprocess.run([sysctl, "-n", "hw.memsize"], capture_output=True,
+                                   text=True, timeout=3, check=True).stdout.strip())
+        text = subprocess.run([vm_stat], capture_output=True, text=True, timeout=3,
+                              check=True).stdout
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    seite = re.search(r"page size of (\d+) bytes", text)
+    if total <= 0 or not seite:
+        return {}
+    seiten = {name.strip(): int(zahl) for name, zahl in
+              re.findall(r"^Pages ([a-z ]+):\s+(\d+)\.?\s*$", text, re.M)}
+    frei = sum(seiten.get(n, 0) for n in ("free", "inactive", "speculative")) * int(seite[1])
+    return _memory_dict(total, max(0, min(total, total - frei)))
+
+
 def memory_use() -> dict[str, Any]:
     """Arbeitsspeicher in GB. Leer, wenn er sich nicht ermitteln laesst."""
+    if platform.system() == "Darwin":
+        werte = _mac_memory()
+        if werte:
+            return werte
     meminfo = Path("/proc/meminfo")
     if meminfo.is_file():
         values: dict[str, int] = {}

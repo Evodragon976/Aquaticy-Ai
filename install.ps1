@@ -49,6 +49,7 @@ if (Test-Path (Join-Path $Ziel ".git")) {
 }
 
 Set-Location $Ziel
-Lauf uv tool install --force --reinstall .
+# 20.1.0: mit den getesteten Versionen (wie das Auto-Update) -- sonst nimmt uv die neuesten.
+Lauf uv tool install --force --reinstall -c constraints.txt .
 Lauf uv tool update-shell
 Write-Host "Fertig. Öffne eine neue PowerShell und starte mit: aquaticy setup"
