@@ -9,10 +9,10 @@ Zurück zur [README](README.md).
   Frankfurt. Jede Abfrage ging also über den Atlantik. Jetzt laufen sie in Frankfurt (fra1).
   Eine Instanz bedient mehrere Anfragen gleichzeitig (Fluid Compute).
 - **Kein Installieren beim Kaltstart:** Vercel las `constraints.txt` nicht. Es nahm deshalb
-  die neuesten Pakete, andere als in den Tests: 350 MB, über der Grenze. Darum installierte
-  Vercel die Pakete bei jedem Kaltstart neu. Jetzt gelten dieselben festen Versionen wie in
-  den Tests (`[tool.uv]` in `pyproject.toml`). Ungenutzte Teile bleiben draußen, etwa die
-  Proxy-Oberfläche von LiteLLM und die AWS-Bibliotheken.
+  die neuesten Pakete, andere als in den Tests: 350 MB, über der Grenze von 250 MB. Darum
+  installierte Vercel die Pakete bei jedem Kaltstart neu (rund 4 s). Jetzt gelten dieselben
+  festen Versionen wie in den Tests (`[tool.uv]` in `pyproject.toml`). Ungenutzte Pakete
+  bleiben ganz weg: boto3 und botocore (nur für AWS Bedrock) sowie huggingface-hub und hf-xet.
 - **Kaltstart:** Jede Datenbank legt ihre Tabellen in einer Abfrage an statt in drei. Den
   Textauszug aus Webseiten lädt der Server erst, wenn er eine Seite liest (rund 0,3 s
   weniger). LiteLLM holt beim Start keine Liste mehr von GitHub.

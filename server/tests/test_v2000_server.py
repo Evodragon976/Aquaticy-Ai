@@ -140,3 +140,13 @@ def test_starting_does_not_load_the_page_extractor() -> None:
     aus = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=ROOT, check=True, timeout=120)
     assert aus.stdout.strip() == "[]", aus.stdout + aus.stderr
+
+
+def test_unused_heavy_packages_stay_out_on_vercel() -> None:
+    projekt = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    weg = projekt["tool"]["uv"]["override-dependencies"]
+    assert "boto3; sys_platform == 'never'" in weg
+    assert "huggingface-hub; sys_platform == 'never'" in weg
+    # Was Aquaticy wirklich braucht, darf nie so wegfallen.
+    for paket in ("litellm", "tokenizers", "openai", "trafilatura", "psycopg", "babel"):
+        assert not any(z.split(";")[0].strip().lower() == paket for z in weg), paket

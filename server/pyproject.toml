@@ -78,6 +78,13 @@ entrypoint = "aquaticy.vercel:app"
 # 20.0.0: Vercel liest constraints.txt nicht und nahm sonst die neuesten Pakete -- andere als in
 # den Tests und ein Paket ueber der Groessengrenze (dann installiert Vercel bei jedem Kaltstart
 # neu). Die Liste ist dieselbe wie in constraints.txt; tests/test_v2000_server.py prueft das.
+# Nie gebraucht, aber von LiteLLM und tokenizers verlangt: boto3/botocore (nur AWS Bedrock) und
+# huggingface-hub/hf-xet (nur zum Herunterladen von Modellen). Eine Bedingung, die nie zutrifft,
+# laesst uv sie weg -- rund 48 MB weniger, damit das Paket unter der Grenze von Vercel bleibt.
+override-dependencies = [
+    "boto3; sys_platform == 'never'",
+    "huggingface-hub; sys_platform == 'never'",
+]
 constraint-dependencies = [
     "aiohappyeyeballs==2.7.1",
     "aiohttp==3.14.4",
