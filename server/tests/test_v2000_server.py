@@ -81,18 +81,47 @@ def test_no_yanked_av_version() -> None:
     assert "av==18.1.0" not in _festgelegt()
 
 
+def _klammern(muster: str) -> list[str]:
+    """Loest {a,b}-Klammern auf wie die Glob-Muster von Vercel (auch verschachtelt)."""
+    start = muster.find("{")
+    if start < 0:
+        return [muster]
+    tiefe, teile, anfang = 0, [], start + 1
+    for i in range(start, len(muster)):
+        zeichen = muster[i]
+        if zeichen == "{":
+            tiefe += 1
+        elif zeichen == "}":
+            tiefe -= 1
+            if tiefe == 0:
+                teile.append(muster[anfang:i])
+                ende = i
+                break
+        elif zeichen == "," and tiefe == 1:
+            teile.append(muster[anfang:i])
+            anfang = i + 1
+    vorn, hinten = muster[:start], muster[ende + 1:]
+    return [x for teil in teile for x in _klammern(vorn + teil + hinten)]
+
+
 def test_vercel_leaves_unused_package_parts_out() -> None:
     einstellungen = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
     weg = einstellungen["functions"]["aquaticy/vercel.py"]["excludeFiles"]
-    for teil in ("litellm/proxy/_experimental/**", "botocore/**", "boto3/**", "hf_xet/**",
-                 "_vendor", "**/site-packages"):
-        assert teil in weg, teil
+    # Vercel lehnt laengere Muster ab (der erste Versuch fuer 20.0.0 scheiterte daran).
+    assert len(weg) <= 256
+    muster = set(_klammern(weg))
+    for ort in ("_vendor", "**/site-packages"):
+        for teil in ("litellm/proxy/_experimental/**", "litellm/proxy/swagger/**",
+                     "botocore/**", "boto3/**", "s3transfer/**", "hf_xet/**",
+                     "babel/locale-data/[!der]*.dat"):
+            assert f"{ort}/{teil}" in muster, (ort, teil)
     # litellm.proxy selbst laedt LiteLLM beim Import -- nur die Oberflaeche darf weg. Die
     # Rust-Bruecke ist erst ab LiteLLM 1.113 Pflicht, bleibt aber drin: faellt die feste
-    # Version einmal weg, startet der Server trotzdem.
-    assert "litellm/proxy/**" not in weg
-    assert "rust_bridge" not in weg
-    assert "babel/locale-data/**" not in weg
+    # Version einmal weg, startet der Server trotzdem. Babel behaelt de, en und root.
+    for eintrag in muster:
+        assert "rust_bridge" not in eintrag
+        assert not eintrag.endswith(("litellm/proxy/**", "litellm/**", "babel/**"))
+        assert not eintrag.endswith("locale-data/**")
 
 
 def test_litellm_does_not_fetch_from_github_at_import() -> None:
