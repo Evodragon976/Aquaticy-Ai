@@ -3,6 +3,37 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.0.0:** Satellitenbilder und Webcams wie bei „God's Eye View“ – ohne Konto und
+ohne API-Schlüssel. Dazu startet Aquaticy schneller, und der Server lädt auf Vercel viel
+schneller.
+
+- **Satellitenbilder** (neues Werkzeug `satellite_image`, bei eingeschalteten Bildquellen):
+  - Aquaticy holt ein Bild für einen Ort direkt bei NASA GIBS. Sentinel-2 und Landsat zeigen
+    30 m je Bildpunkt, alle paar Tage. VIIRS und MODIS zeigen jeden Tag die ganze Erde, gut
+    für Wolken, Rauch, Schnee und Hochwasser. Esri ist noch schärfer, hat aber kein Datum.
+  - Ohne Datum sucht Aquaticy im Sentinel-2-Katalog von Earth Search den Tag mit den
+    wenigsten Wolken der letzten 30 Tage.
+  - Das Bild erscheint im Chat, mit Quelle, Aufnahmetag und Lizenzhinweis.
+- **Webcams** (neues Werkzeug `webcams_near`): Aquaticy sucht die nächsten Kameras in
+  offiziellen Katalogen von Verkehrsbehörden, mit Abstand und Quelle. Bisher sind das
+  Finnland (Fintraffic), London (TfL), British Columbia (DriveBC) und New York (NYC DOT).
+  Auf Wunsch prüft es gleich das Bild der nächsten Kamera. Für andere Orte sucht Aquaticy wie
+  bisher die offizielle Webcam-Seite.
+- **Sicher wie bisher:** Bildadressen entstehen nur aus geprüften Kennungen auf festen
+  offiziellen Hosts. Ein Katalog kann den Abruf nicht woandershin lenken. Alles läuft über
+  den Netzschutz. Personen werden nie erkannt. Coworker nutzen die Werkzeuge nicht.
+- **Schneller starten:** Den Textauszug aus Webseiten (trafilatura) lädt Aquaticy erst, wenn
+  es eine Seite liest. Der Start dauert dadurch rund 0,3 s weniger. LiteLLM holt beim Start
+  keine Liste mehr von GitHub.
+- **Pakete:** `av` 18.1.0 wurde zurückgezogen (Speicherfehler beim Dekodieren). Jetzt 18.1.1.
+- **AGENTS.md:** Die Regel „vor folgenreichen Aktionen fragen“ beschreibt jetzt, was seit
+  19.1.3 gilt: wann Aquaticy immer fragt und wann nicht. Die Ausnahmen werden nie ohne
+  deinen Wunsch erweitert.
+- **Geprüft:** Eine eingereichte Liste mit 40 möglichen Lücken wurde Punkt für Punkt am Code
+  geprüft. Die meisten trafen nicht zu: Es gibt etwa kein `eval` im Rechner, und Pfade in der
+  virtual machine sind auf `/work` begrenzt. Offen bleibt: Signierte Updates prüft Aquaticy
+  erst, wenn in `aquaticy/update_signers` ein Schlüssel steht.
+
 **Neu in 19.2.5:** Eine zweite Prüfung von 19.2.4 fand sieben Fehler. Alle sind behoben,
 jeder mit einem Test, der auf 19.2.4 scheitert.
 
@@ -22,8 +53,9 @@ jeder mit einem Test, der auf 19.2.4 scheitert.
 - **Install-Skripte:** Ein Klon auf einem anderen Branch (etwa ohne `--branch` geklont) wird
   jetzt auf `Aquaticy-ai` umgestellt und aktualisiert. Vorher brach das Aktualisieren ab. Der
   Docker-Build schickt den Ordner `server/` nicht mehr mit.
-- **Vercel:** Die Builds scheitern, weil die verbundene Supabase-Datenbank pausiert ist
-  (Supabase pausiert kostenlose Projekte nach einer Weile ohne Nutzung).
+- **Vercel:** Die Builds scheiterten, weil die verbundene Supabase-Datenbank pausiert war
+  (Supabase pausiert kostenlose Projekte nach einer Weile ohne Nutzung). Wieder gestartet,
+  läuft 19.2.5 Server auf Vercel – gebaut aus `server/` dieses Repos.
 
 **Neu in 19.2.4:** Aquaticy-Server zieht in dieses Repo, und 19 Fehler aus der Suche nach
 19.1.3 sind behoben. Jeder Fund hat einen Test, der auf 19.1.3 scheitert.

@@ -255,6 +255,70 @@ PUBLIC_VISUAL_SCHEMA: dict[str, Any] = {
 }
 
 
+# 20.0.0: Satellitenbilder und Webcams aus festen offiziellen Quellen (aquaticy/bildquellen.py).
+SATELLITE_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "satellite_image",
+        "description": (
+            "Holt ein Satellitenbild für einen Ort und lässt es vom Vision-Modell beschreiben "
+            "(NASA GIBS ohne Konto, oder Esri). source: auto (Standard: Sentinel-2 mit 30 m "
+            "für kleine Ausschnitte, sonst VIIRS), sentinel2, landsat (30 m, alle paar Tage), "
+            "viirs, modis (täglich, 250 m, für Wolken, Rauch, Schnee, Überschwemmung), esri "
+            "(sehr scharf, aber ohne Datum und oft alt). Ohne date sucht Aquaticy bei "
+            "sentinel2/landsat den klarsten Tag der letzten 30 Tage. Nenne im Ergebnis "
+            "Quelle, Aufnahmetag und credit. Erkenne nie Personen."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "place": {"type": "string", "description": "Ortsname, wenn lat/lon fehlen."},
+                "lat": {"type": "number", "description": "Breite in Grad."},
+                "lon": {"type": "number", "description": "Länge in Grad."},
+                "source": {"type": "string",
+                           "enum": ["auto", "sentinel2", "landsat", "viirs", "modis", "esri"]},
+                "date": {"type": "string", "description": "Tag JJJJ-MM-TT (optional)."},
+                "size_km": {"type": "number",
+                            "description": "Kantenlänge des Ausschnitts in km (optional)."},
+                "question": {"type": "string", "description": "Was im Bild geprüft werden soll."},
+            },
+            "required": ["question"],
+        },
+    },
+}
+
+
+WEBCAMS_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "webcams_near",
+        "description": (
+            "Findet die nächsten öffentlichen Webcams aus offiziellen Katalogen von "
+            "Verkehrsbehörden (Finnland, London, British Columbia, New York) mit Abstand, "
+            "Anbieter, Bildadresse und credit. Mit question prüft das Vision-Modell gleich "
+            "das Bild der nächsten Kamera; weitere Bilder prüfst du mit inspect_public_visual. "
+            "Gibt es keinen Katalog für den Ort, suche die offizielle Webcam-Seite im Web. "
+            "Erkenne nie Personen."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "place": {"type": "string", "description": "Ortsname, wenn lat/lon fehlen."},
+                "lat": {"type": "number", "description": "Breite in Grad."},
+                "lon": {"type": "number", "description": "Länge in Grad."},
+                "radius_km": {"type": "number",
+                              "description": "Suchradius 1-100 km (Standard 25)."},
+                "count": {"type": "integer",
+                          "description": "Wie viele Kameras (1-5, Standard 3)."},
+                "question": {"type": "string",
+                             "description": "Optional: was im Bild der nächsten Kamera "
+                                            "zu prüfen ist."},
+            },
+        },
+    },
+}
+
+
 NEWS_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -1211,6 +1275,7 @@ WORK_TOOLS: dict[str, str] = {
     "web_search": "suche", "search_news": "suche", "local_places": "suche",
     "find_profiles": "suche", "weather": "suche", "github": "suche", "github_write": "suche",
     "fetch_page": "seite", "inspect_public_visual": "seite", "read_feeds": "seite",
+    "satellite_image": "seite", "webcams_near": "seite",
     "news_tagesschau": "suche", "wikipedia": "suche", "currency": "suche",
     "holidays": "suche",
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
@@ -1224,7 +1289,7 @@ WORK_TOOLS: dict[str, str] = {
 
 UNTRUSTED_SOURCES = frozenset({
     "web_search", "search_news", "fetch_page", "inspect_public_visual", "find_profiles",
-    "screenshot_page",
+    "screenshot_page", "satellite_image", "webcams_near",
     "local_places", "github", "github_write", "weather", "read_feeds", "mail_search",
     "mail_read",
     "news_tagesschau", "wikipedia", "currency", "holidays",
@@ -3400,7 +3465,8 @@ class Toolbox:
             return None
         if getattr(self, "_github_private", False) and (
                 name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual",
-                                                     "screenshot_page"}):
+                                                     "screenshot_page", "satellite_image",
+                                                     "webcams_near"}):
             import json
 
             data = json.dumps(arguments, ensure_ascii=False)
@@ -3440,6 +3506,130 @@ class Toolbox:
             return None
         return {"error": f"Vom Nutzer nicht erlaubt (Antwort: {antwort!r}). Lass es.",
                 "bestaetigung": False, "skipped_reason": "private_data"}
+
+    def _bild_pruefen(self, source_url: str, question: str,
+                      titel: str = "") -> dict[str, Any]:
+        """Laedt ein oeffentliches Bild, laesst es beschreiben und zeigt es im Chat."""
+        if self.visual_inspector is None:
+            return {"error": "Es ist kein Vision-Modell ausgewählt."}
+        loaded = None
+        loader = getattr(self._fetcher, "load_public_visual", None)
+        if loader is not None:
+            import base64
+
+            loaded, error = loader(source_url)
+            url = loaded.url if loaded else ""
+            vision_url = (
+                f"data:{loaded.content_type};base64,"
+                + base64.b64encode(loaded.content).decode("ascii")
+                if loaded
+                else ""
+            )
+            mime_type = loaded.content_type if loaded else ""
+        else:
+            url, error = self._fetcher.find_public_visual(source_url)
+            vision_url = url
+            mime_type = ""
+        if error:
+            return {"error": error}
+        try:
+            analysis = self.visual_inspector(vision_url, question)
+        except Exception as exc:
+            return {"error": str(exc), "url": url}
+        checked_at = datetime.now(UTC).isoformat(timespec="seconds")
+        media_id = ""
+        if loaded:
+            try:
+                from aquaticy.media import save_snapshot
+
+                media_id = save_snapshot(
+                    self.settings.data_dir, loaded.content, loaded.content_type
+                )
+            except (OSError, ValueError):
+                media_id = ""
+        self.stats.fetched.append(url)
+        visual = {
+            "url": url,
+            "source_url": source_url,
+            "title": titel or question or "Öffentliches aktuelles Bild",
+            "kind": "public_visual",
+        }
+        if loaded:
+            visual["captured_at"] = checked_at
+        if media_id:
+            visual["media_id"] = media_id
+        if mime_type:
+            visual["mime_type"] = mime_type
+        self.stats.visuals.append(visual)
+        return {
+            **visual,
+            "checked_at": checked_at,
+            "observation": analysis,
+        }
+
+    def _bild_ort(self, arguments: dict[str, Any], client: Any) -> tuple[float, float, str]:
+        """20.0.0: Ort aus lat/lon oder aus einem Ortsnamen (Open-Meteo, ohne Schluessel)."""
+        from aquaticy import bildquellen
+
+        ort = " ".join(str(arguments.get("place") or "").split())[:120]
+        if arguments.get("lat") not in (None, "") and arguments.get("lon") not in (None, ""):
+            lat, lon = bildquellen.koordinaten(arguments.get("lat"), arguments.get("lon"))
+            return lat, lon, ort or f"{lat:.4f}, {lon:.4f}"
+        gefunden = bildquellen.ort_finden(client, ort)
+        return gefunden["lat"], gefunden["lon"], gefunden["name"]
+
+    def satellite_image(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """20.0.0: Satellitenbild von NASA GIBS oder Esri, beschrieben vom Vision-Modell."""
+        from aquaticy import bildquellen
+
+        if self.visual_inspector is None:
+            return {"error": "Es ist kein Vision-Modell ausgewählt."}
+        try:
+            with bildquellen.client() as client:
+                lat, lon, ort = self._bild_ort(arguments, client)
+                plan = bildquellen.satellitenbild(
+                    client, lat, lon, quelle=str(arguments.get("source") or "auto"),
+                    km=arguments.get("size_km"), datum=arguments.get("date"))
+        except bildquellen.BildquellenFehler as exc:
+            return {"error": str(exc)}
+        frage = str(arguments.get("question") or "").strip() or (
+            "Beschreibe sachlich, was auf diesem Satellitenbild zu sehen ist.")
+        stand = plan["datum"] or "ohne Datum"
+        ergebnis = self._bild_pruefen(
+            plan["url"], frage, titel=f"Satellit: {ort} ({stand}) · {plan['credit']}")
+        if "error" in ergebnis:
+            return ergebnis
+        ergebnis.update({"ort": ort, "lat": round(lat, 5), "lon": round(lon, 5),
+                         "quelle": plan["quelle"], "aufnahmetag": plan["datum"],
+                         "ausschnitt_km": plan["km"], "credit": plan["credit"]})
+        if plan.get("hinweis"):
+            ergebnis["hinweis"] = plan["hinweis"]
+        return ergebnis
+
+    def webcams_near(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """20.0.0: Naechste Webcams aus offiziellen Katalogen, die naechste auf Wunsch geprueft."""
+        from aquaticy import bildquellen
+
+        try:
+            with bildquellen.client() as client:
+                lat, lon, ort = self._bild_ort(arguments, client)
+                liste = bildquellen.webcams_suchen(
+                    client, lat, lon, radius_km=arguments.get("radius_km", 25),
+                    anzahl=arguments.get("count", 3))
+        except bildquellen.BildquellenFehler as exc:
+            return {"error": str(exc)}
+        ergebnis: dict[str, Any] = {"ort": ort, **liste}
+        frage = str(arguments.get("question") or "").strip()
+        kameras = liste.get("kameras") or []
+        if frage and kameras:
+            if self.visual_inspector is None:
+                ergebnis["hinweis"] = "Es ist kein Vision-Modell ausgewählt."
+                return ergebnis
+            erste = kameras[0]
+            ergebnis["beobachtung"] = self._bild_pruefen(
+                erste["bild"], frage,
+                titel=f"Webcam: {erste['name']} ({erste['anbieter']}) · {erste['credit']}")
+        return ergebnis
 
     def _untrusted_gate(self, name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
         """Nach fremdem Text: Wirkung nach aussen nur, wenn der Mensch zustimmt."""
@@ -3544,64 +3734,12 @@ class Toolbox:
         if name == "fetch_page":
             return self.fetch_page(url=str(arguments.get("url", "")))
         if name == "inspect_public_visual":
-            if self.visual_inspector is None:
-                return {"error": "Es ist kein Vision-Modell ausgewählt."}
-            source_url = str(arguments.get("url", "")).strip()
-            loaded = None
-            loader = getattr(self._fetcher, "load_public_visual", None)
-            if loader is not None:
-                import base64
-
-                loaded, error = loader(source_url)
-                url = loaded.url if loaded else ""
-                vision_url = (
-                    f"data:{loaded.content_type};base64,"
-                    + base64.b64encode(loaded.content).decode("ascii")
-                    if loaded
-                    else ""
-                )
-                mime_type = loaded.content_type if loaded else ""
-            else:
-                url, error = self._fetcher.find_public_visual(source_url)
-                vision_url = url
-                mime_type = ""
-            if error:
-                return {"error": error}
-            question = str(arguments.get("question", "")).strip()
-            try:
-                analysis = self.visual_inspector(vision_url, question)
-            except Exception as exc:
-                return {"error": str(exc), "url": url}
-            checked_at = datetime.now(UTC).isoformat(timespec="seconds")
-            media_id = ""
-            if loaded:
-                try:
-                    from aquaticy.media import save_snapshot
-
-                    media_id = save_snapshot(
-                        self.settings.data_dir, loaded.content, loaded.content_type
-                    )
-                except (OSError, ValueError):
-                    media_id = ""
-            self.stats.fetched.append(url)
-            visual = {
-                "url": url,
-                "source_url": source_url,
-                "title": question or "Öffentliches aktuelles Bild",
-                "kind": "public_visual",
-            }
-            if loaded:
-                visual["captured_at"] = checked_at
-            if media_id:
-                visual["media_id"] = media_id
-            if mime_type:
-                visual["mime_type"] = mime_type
-            self.stats.visuals.append(visual)
-            return {
-                **visual,
-                "checked_at": checked_at,
-                "observation": analysis,
-            }
+            return self._bild_pruefen(str(arguments.get("url", "")).strip(),
+                                      str(arguments.get("question", "")).strip())
+        if name == "satellite_image":
+            return self.satellite_image(arguments)
+        if name == "webcams_near":
+            return self.webcams_near(arguments)
         if name == "search_news":
             return self.search_news(
                 query=str(arguments.get("query", "")),

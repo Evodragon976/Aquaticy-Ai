@@ -174,12 +174,7 @@ class Datenbank:
                     if frisch:
                         self._verbindung = self._verbinden()
                     if not self._bereit:
-                        for anweisung in TABELLEN:
-                            # Zwei Instanzen legen gleichzeitig an: die zweite sieht "gibt es".
-                            with contextlib.suppress(psycopg.errors.UniqueViolation,
-                                                     psycopg.errors.DuplicateTable,
-                                                     psycopg.errors.DuplicateSchema):
-                                self._verbindung.execute(anweisung)
+                        self._tabellen_anlegen(psycopg)
                         self._bereit = True
                     zeiger = self._verbindung.execute(sql, werte or None)
                     return list(zeiger.fetchall()) if zeiger.description else []
@@ -197,6 +192,24 @@ class Datenbank:
                         f"{self.name} lehnt ab ({type(fehler).__name__}, "
                         f"{getattr(fehler, 'sqlstate', '') or 'ohne Code'}).") from None
         return []
+
+    def _tabellen_anlegen(self, psycopg: Any) -> None:
+        """Legt Schema und Tabellen an -- 20.0.0: in einer Rundreise statt drei.
+
+        Beim Kaltstart kostete das je Datenbank drei Rundreisen, bei vier Datenbanken zwoelf.
+        Nur wenn zwei Instanzen gleichzeitig anlegen (die zweite sieht "gibt es schon"), geht
+        es Anweisung fuer Anweisung weiter.
+        """
+        doppelt = (psycopg.errors.UniqueViolation, psycopg.errors.DuplicateTable,
+                   psycopg.errors.DuplicateSchema)
+        try:
+            self._verbindung.execute("; ".join(TABELLEN))
+            return
+        except doppelt:
+            pass
+        for anweisung in TABELLEN:
+            with contextlib.suppress(*doppelt):
+                self._verbindung.execute(anweisung)
 
     def schliessen(self) -> None:
         with self._sperre:

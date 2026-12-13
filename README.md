@@ -1,4 +1,4 @@
-# Aquaticy AI 19.2.5
+# Aquaticy AI 20.0.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -69,7 +69,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Pro-Modus bis zu 50 gleichzeitig.
 - **Gegenprüfen:** sucht Ergebnisse auf anderen Seiten nach.
 - **Bilder:** Foto anhängen – Aquaticy erkennt, was darauf ist, und sucht danach.
-- **Webcams und Satellitenbilder** auf Wunsch.
+- **Webcams und Satellitenbilder** auf Wunsch – ohne Konto und ohne API-Schlüssel: NASA GIBS
+  (Sentinel-2, Landsat, VIIRS), Esri und offizielle Kamera-Kataloge von Verkehrsbehörden.
 - **Screenshots von Webseiten** (seit 19.0.0): „Wie sieht example.org aus?“ zeigt die Seite
   als Bild im Chat. Im normalen und im Pro-Modus, mit dem eingebauten Browser.
 - Geht auch ohne Websuche. Dann antwortet Aquaticy aus eigenem Wissen und sagt, wo es veraltet
@@ -135,7 +136,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 19.2.5
+aquaticy --version            # 20.0.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup

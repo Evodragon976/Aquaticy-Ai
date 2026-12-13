@@ -3,6 +3,22 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.0.0 Server:** Aquaticy-Server lädt auf Vercel viel schneller.
+
+- **Näher an den Daten:** Die Funktionen liefen in den USA (iad1), alle Datenbanken liegen in
+  Frankfurt. Jede Abfrage ging also über den Atlantik. Jetzt laufen sie in Frankfurt (fra1).
+  Eine Instanz bedient mehrere Anfragen gleichzeitig (Fluid Compute).
+- **Kein Installieren beim Kaltstart:** Vercel las `constraints.txt` nicht. Es nahm deshalb
+  die neuesten Pakete, andere als in den Tests: 350 MB, über der Grenze. Darum installierte
+  Vercel die Pakete bei jedem Kaltstart neu. Jetzt gelten dieselben festen Versionen wie in
+  den Tests (`[tool.uv]` in `pyproject.toml`). Ungenutzte Teile bleiben draußen, etwa die
+  Proxy-Oberfläche von LiteLLM und die AWS-Bibliotheken.
+- **Kaltstart:** Jede Datenbank legt ihre Tabellen in einer Abfrage an statt in drei. Den
+  Textauszug aus Webseiten lädt der Server erst, wenn er eine Seite liest (rund 0,3 s
+  weniger). LiteLLM holt beim Start keine Liste mehr von GitHub.
+- **Pakete:** `av` 18.1.0 wurde zurückgezogen (Speicherfehler beim Dekodieren). Jetzt 18.1.1.
+- **AGENTS.md:** Die Regel zu Rückfragen beschreibt jetzt, was seit 19.1.3 gilt.
+
 **Neu in 19.2.5 Server:** Funde aus der zweiten Prüfung von 19.2.4, soweit es den Code im
 Server gibt. Jeder hat einen Test, der auf 19.2.4 Server scheitert.
 
@@ -11,7 +27,8 @@ Server gibt. Jeder hat einen Test, der auf 19.2.4 Server scheitert.
   Prüfung eines Nachtrags bringt ihn zurück ins Eingabefeld.
 - **Kein Code für eine virtual machine:** 19.2.4 hatte eine /btw-Prüfung für den Code-Modus
   mit virtual machine mit übernommen. Die gibt es im Server nicht – der Code ist wieder weg.
-- **Vercel:** Die Builds scheitern, weil die verbundene Supabase-Datenbank pausiert ist.
+- **Vercel:** Die Builds scheiterten, weil die verbundene Supabase-Datenbank pausiert war.
+  Wieder gestartet, läuft 19.2.5 Server auf Vercel, gebaut aus `server/` von Aquaticy-Ai.
 
 **Neu in 19.2.4 Server:** Aquaticy-Server ist umgezogen: Er liegt jetzt im Ordner `server/`
 des Repos [Aquaticy-Ai](https://github.com/Evodragon976/Aquaticy-Ai), samt seiner ganzen

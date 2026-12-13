@@ -299,6 +299,8 @@ OUTBOUND: dict[str, dict[str, str]] = {
     "fetch_page": {"url": "url"},
     "screenshot_page": {"url": "url"},
     "inspect_public_visual": {"url": "url"},
+    "satellite_image": {"place": "text"},
+    "webcams_near": {"place": "text"},
     "desktop_type": {"text": "text"},
     "desktop_open": {"target": "text", "url": "url", "app": "text"},
     "vm_run": {"command": "code", "code": "code", "script": "code"},

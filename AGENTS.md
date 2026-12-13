@@ -87,8 +87,16 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
 ## Regeln
 
 - **Sicherheitsregeln nie abschwächen.** Das betrifft netguard, injection,
-  aiguard, guardrails, auth, sandbox und die Bestätigung vor folgenreichen
+  aiguard, guardrails, auth, sandbox und die Rückfragen vor folgenreichen
   Aktionen. Ein Feature, das daran vorbei müsste, wird nicht gebaut.
+- **Rückfragen (seit 19.1.3, auf Wunsch des Nutzers, Regeln in `aquaticy/rueckfrage.py`):**
+  - Immer gefragt wird bei Sicherheitsrelevantem (SSH an Geräte, private Inhalte nach
+    außen, GitHub Actions, gelöschte Dateien), bei allem ohne Art und nach fremdem Text
+    aus Web oder Mails.
+  - Ohne Rückfrage geht nur, was klar in der eigenen Nachricht des Nutzers steht, eine
+    gemerkte Antwort im selben Chat (ein Ja nur für wiederholbare Aktionen) oder der Modus
+    „Selbstständig“ im Code-Modus. Messenger, Coworker und Secure Pro bekommen das nicht.
+  - Diese Ausnahmen nie erweitern, ohne dass der Nutzer es ausdrücklich will.
 - **Tests nie abschwächen, überspringen oder löschen**, um grün zu werden.
   Ändert sich ein Text absichtlich, wird der Test an den neuen Text angepasst;
   ändert sich Verhalten, braucht es einen Grund im Commit.

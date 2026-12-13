@@ -3,8 +3,11 @@
 import os as _os
 
 _os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+# 20.0.0: LiteLLM holt sonst beim Import eine Liste von GitHub -- bei jedem Kaltstart
+# eine Netzanfrage. Die mitgelieferte Liste reicht.
+_os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
 
-__version__ = "19.2.5"
+__version__ = "20.0.0"
 
 
 __codename__ = "Server"

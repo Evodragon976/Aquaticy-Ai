@@ -183,7 +183,7 @@ nebeneinander lesen kann. Fehlende Werte als "–", niemals geraten.
 
 WEB_TOOLS = frozenset(
     {"web_search", "fetch_page", "search_news", "local_places", "find_profiles",
-     "inspect_public_visual", "screenshot_page"}
+     "inspect_public_visual", "screenshot_page", "satellite_image", "webcams_near"}
 )
 
 
@@ -194,7 +194,10 @@ VISUAL_SOURCES_PROMPT = """
 Öffentliche Bildquellen sind für diese Frage eingeschaltet:
 - Suche zusätzlich ausdrücklich nach einer passenden öffentlichen Live-Webcam und
   einer frei zugänglichen Satellitenquelle, etwa NASA FIRMS oder NASA Worldview.
-- Bevorzuge diese offiziellen Quellen und öffne die passendste davon:
+- Für ein Satellitenbild nimm zuerst `satellite_image` (NASA GIBS, Sentinel-2/Landsat mit
+  30 m oder VIIRS/MODIS täglich; Esri ist schärfer, aber ohne Datum). Für Webcams nimm zuerst
+  `webcams_near` (offizielle Kataloge mit Koordinaten). Nenne Quelle, Aufnahmetag und credit.
+- Reichen diese nicht, bevorzuge diese offiziellen Seiten und öffne die passendste davon:
   * NASA Worldview (`worldview.earthdata.nasa.gov`) für aktuelle globale Erdbeobachtung,
   * NASA FIRMS (`firms.modaps.eosdis.nasa.gov`) für aktive Feuer und thermische Anomalien,
   * Copernicus Browser (`browser.dataspace.copernicus.eu`) für Sentinel-Aufnahmen,
@@ -1721,7 +1724,9 @@ class Agent:
 
             extra.append(ADVISOR_SCHEMA)
         if self.visual_sources and self.online and clean_mode(self.mode) != "code":
-            extra.append(PUBLIC_VISUAL_SCHEMA)
+            from aquaticy.tools import SATELLITE_SCHEMA, WEBCAMS_SCHEMA
+
+            extra.extend((PUBLIC_VISUAL_SCHEMA, SATELLITE_SCHEMA, WEBCAMS_SCHEMA))
         if self.online and clean_mode(self.mode) != "code" and getattr(
                 self.settings, "enable_playwright", False):
             # 19.0.0: Screenshots von Webseiten -- im normalen und im Pro-Modus.

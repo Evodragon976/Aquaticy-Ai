@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
-import trafilatura
 import yaml
 from selectolax.parser import HTMLParser
 
@@ -174,6 +173,10 @@ def extract_text(html: str, url: str = "", rules: SiteRules | None = None) -> st
     if not html:
         return ""
     cleaned = strip_noise(html, rules)
+    # 20.0.0: erst hier laden -- der Import kostet rund 0,4 s und Speicher, bei jedem Start
+    # (auch bei jedem Kaltstart auf Vercel), obwohl viele Sitzungen nie eine Seite lesen.
+    import trafilatura
+
     text = (
         trafilatura.extract(
             cleaned,
