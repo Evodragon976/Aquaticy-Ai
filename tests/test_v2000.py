@@ -327,3 +327,10 @@ def test_starting_does_not_load_the_page_extractor() -> None:
     aus = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=ROOT, check=True, timeout=120)
     assert aus.stdout.strip() == "[]", aus.stdout + aus.stderr
+
+
+def test_courlan_without_babel_saves_33_mb() -> None:
+    # 20.0.0: courlan 1.5.0 braucht Babel nicht mehr (33 MB Sprachdaten weniger).
+    zeilen = (ROOT / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    assert "courlan==1.5.0" in zeilen
+    assert not any(z.startswith("babel==") for z in zeilen)

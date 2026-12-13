@@ -26,6 +26,7 @@ schneller.
   es eine Seite liest. Der Start dauert dadurch rund 0,3 s weniger. LiteLLM holt beim Start
   keine Liste mehr von GitHub.
 - **Pakete:** `av` 18.1.0 wurde zurückgezogen (Speicherfehler beim Dekodieren). Jetzt 18.1.1.
+  `courlan` 1.5.0 braucht Babel nicht mehr: 33 MB weniger auf der Platte.
 - **AGENTS.md:** Die Regel „vor folgenreichen Aktionen fragen“ beschreibt jetzt, was seit
   19.1.3 gilt: wann Aquaticy immer fragt und wann nicht. Die Ausnahmen werden nie ohne
   deinen Wunsch erweitert.

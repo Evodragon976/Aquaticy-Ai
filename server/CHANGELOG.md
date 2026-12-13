@@ -13,6 +13,7 @@ Zurück zur [README](README.md).
   installierte Vercel die Pakete bei jedem Kaltstart neu (rund 4 s). Jetzt gelten dieselben
   festen Versionen wie in den Tests (`[tool.uv]` in `pyproject.toml`). Ungenutzte Pakete
   bleiben ganz weg: boto3 und botocore (nur für AWS Bedrock) sowie huggingface-hub und hf-xet.
+  `courlan` 1.5.0 braucht Babel nicht mehr (33 MB weniger).
 - **Kaltstart:** Jede Datenbank legt ihre Tabellen in einer Abfrage an statt in drei. Den
   Textauszug aus Webseiten lädt der Server erst, wenn er eine Seite liest (rund 0,3 s
   weniger). LiteLLM holt beim Start keine Liste mehr von GitHub.

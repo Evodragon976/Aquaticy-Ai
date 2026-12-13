@@ -150,3 +150,10 @@ def test_unused_heavy_packages_stay_out_on_vercel() -> None:
     # Was Aquaticy wirklich braucht, darf nie so wegfallen.
     for paket in ("litellm", "tokenizers", "openai", "trafilatura", "psycopg", "babel"):
         assert not any(z.split(";")[0].strip().lower() == paket for z in weg), paket
+
+
+def test_courlan_without_babel_saves_33_mb() -> None:
+    # 20.0.0: courlan 1.5.0 braucht Babel nicht mehr (33 MB Sprachdaten weniger).
+    zeilen = (ROOT / "constraints.txt").read_text(encoding="utf-8").splitlines()
+    assert "courlan==1.5.0" in zeilen
+    assert not any(z.startswith("babel==") for z in zeilen)
