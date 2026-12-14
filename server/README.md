@@ -1,4 +1,4 @@
-# Aquaticy AI 20.1.0 Server
+# Aquaticy AI 20.2.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -121,7 +121,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 20.1.0 Server
+aquaticy --version            # 20.2.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -297,7 +297,12 @@ heraus. Solange der Vercel-Login als Schutz an ist (*Settings → Deployment Pro
 nur Mitglieder deines Vercel-Teams auf die Seite.
 
 **Modelle.** Voreingestellt ist **Aquaticy Standard**: Es antwortet ohne Sprachmodell und ohne
-Schlüssel. Mit eigenem Schlüssel wählst du unter *Modelle und Verbindungen → Modell* jedes Modell
+Schlüssel, rechnet, nennt Wetter, Datum und Wikipedia und schreibt dir die Nachrichten aus 21
+festen Quellen (seit 20.2.0). **Aquaticy Max** (seit 20.2.0) kann mehr, ebenfalls ohne
+Sprachmodell und ohne Schlüssel: Es fasst eingefügten Text oder eine öffentliche Webseite
+zusammen, recherchiert im Netz (bis zu drei Seiten, mit Quellen), füllt Vorlagen für Briefe und
+E-Mails und vergleicht zwei Begriffe. Es wählt Sätze aus, es schreibt nicht frei und erfindet
+nichts. Mit eigenem Schlüssel wählst du unter *Modelle und Verbindungen → Modell* jedes Modell
 von Mistral oder NVIDIA NIM, zum Beispiel Gemma 4 (`nvidia_nim/google/gemma-4-31b-it`). NVIDIA
 bietet Gemma 4 mit 2 Milliarden Parametern (E2B) nicht als Online-Dienst an. Das kleinste Gemma
 dort ist `nvidia_nim/google/gemma-3n-e2b-it`.
@@ -483,7 +488,7 @@ zeigt, was darin passiert ist. Fehler und Sperren bleiben sichtbar. „↻ Erneu
 die Frage noch einmal.
 
 **Modellauswahl** (gleich nach 📎 Anhängen):
-- **Modelle:** Aquaticy Standard (ohne Sprachmodell), Mistral, NVIDIA NIM und lokale Modelle.
+- **Modelle:** Aquaticy Standard und Max (ohne Sprachmodell), Mistral, NVIDIA NIM und lokale Modelle.
   Es steht nur da, was wirklich antwortet: ein Cloud-Modell nur mit
   Schlüssel, ein lokales nur, wenn es in Ollama installiert ist. Die Liste fragt Ollama bei jedem
   Öffnen neu; `aquaticy web` zeigt beim Start, welche Modelle Ollama hat, und startet Ollama,

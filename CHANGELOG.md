@@ -3,6 +3,38 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.0:** Aquaticy Standard schreibt Nachrichten, und neu ist **Aquaticy Max**. Beide
+kommen aus Aquaticy News 1.1.0 und antworten ohne Sprachmodell. Die Prüfung dabei fand zwei
+Fehler; jeder hat einen Test, der vorher scheitert.
+
+- **Standard schreibt Nachrichten:** „Was gibt es Neues?“ liefert einen Überblick aus 21 festen
+  Quellen (tagesschau, ZDFheute, Bundesregierung, Deutschlandfunk, NDR, WDR, FAZ, Frankfurter
+  Rundschau, ZEIT, Süddeutsche, SPIEGEL, Tagesspiegel, WELT, MDR, SWR, rbb24, SRF, Euronews, BBC,
+  UN News, France 24), nach Wichtigkeit geordnet (Schweres und Gutes zuerst, gleiche Themen
+  nicht hintereinander). „Nachrichten zur Ukraine“ zeigt nur passende Meldungen mit „Kurz
+  gesagt“. „Fasse … zusammen“ mit dem Link einer Meldung fasst den Artikel zusammen. Die Sätze
+  stammen aus dem Text (`aquaticy/schreiber.py`); nichts wird erfunden. Der Server liest dafür
+  nur Seiten der festen Quellen, ohne Weiterleitung. Al Jazeera, NPR und Deutsche Welle gibt es
+  nicht; der BR hat keinen öffentlichen Feed.
+- **Neu: Aquaticy Max** (`aquaticy/max_antwort.py`, `aquaticy/max`): fasst eingefügten Text
+  zusammen, kürzt ihn, macht Stichpunkte und Schlüsselwörter; fasst jede öffentliche
+  https-Seite zusammen; recherchiert im Netz (bis zu drei Seiten, Kernsätze mit Quellen);
+  füllt Vorlagen für Briefe und E-Mails; vergleicht zwei Begriffe über Wikipedia. Alles andere
+  beantwortet Standard. Max ist kein Sprachmodell und sagt das auch.
+- **Neu in der Modell-Auswahl:** „Aquaticy Max“ steht gleich nach „Aquaticy Standard“. Beide
+  gelten für Agenten nicht als Modell (sie können keine Werkzeuge nutzen).
+- **Fehler 1: Max hätte die Schranken der Werkzeuge umgangen.** Im Messenger und bei Coworkern
+  sperren Freigaben und Regeln das Lesen von Seiten und das Suchen. Max las und suchte trotzdem.
+  Jetzt fragt Max dieselbe Schranke ab (`gate`) und sagt, dass es das hier nicht darf.
+- **Fehler 2: Das Konto stand im User-Agent.** Die Abrufe der Nachrichten und Seiten nannten die
+  Adresse eines GitHub-Kontos. Jetzt steht nur noch „Aquaticy-Nachrichten/Version“ da.
+- **Links aus dem Netz** (Titel und Adressen von Suchtreffern) werden so kodiert, dass sie keinen
+  Markdown-Link verlassen können (Klammern, Anführungszeichen, Leerzeichen, Zeilenumbrüche).
+- **Neue Abhängigkeit:** `defusedxml` liest RSS und Atom ohne DOCTYPE und Entitäten.
+- **Tests:** neu `tests/test_nachrichten_2020.py` (Quellen, Rangfolge, nur feste Hosts),
+  `tests/test_news_110.py` (Standard schreibt) und `tests/test_max_110.py`. Geändert, weil sich
+  das Verhalten absichtlich ändert: die Modellliste in `tests/test_v1130.py` (Max steht dabei).
+
 **Neu in 20.1.0:** Aquaticy läuft auf dem Mac – und eine Prüfung von 20.0.0 fand drei
 Fehler. Jeder Fund hat einen Test, der auf 20.0.0 scheitert.
 

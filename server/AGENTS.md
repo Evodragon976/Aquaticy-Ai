@@ -48,6 +48,13 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - `agent.py` Schleife mit Werkzeugaufrufen, `tools.py` die Werkzeuge,
     `subagents.py`/`master.py` parallele Recherche, `ownservices.py` erkennt Fragen an
     Mails und Kalender (dann ohne Websuche), `standard.py` Aquaticy Standard (ohne Modell).
+  - `max_antwort.py` Aquaticy Max (seit 20.2.0): zweites Modell ohne Sprachmodell. Text
+    bearbeiten, Seiten lesen, im Netz recherchieren, Vorlagen, Vergleich; alles andere macht
+    Standard. Es fragt vor dem Lesen und Suchen die Schranken der Werkzeuge ab (`gate`).
+    `schreiber.py` wählt Sätze aus und liest Seiten (nur über netguard), `nachrichten.py`
+    holt die Meldungen der 21 festen Quellen. Beide Modelle sind **keine Sprachmodelle** und
+    sagen das; nie behaupten, sie könnten frei schreiben. Eine Quelle nur aufnehmen, wenn ihr
+    Feed live geprüft ist. User-Agent neutral halten (kein Konto, keine Adresse).
   - `web.py` Server und API, `webui.html` die ganze Oberfläche (HTML, CSS, JS).
   - `cli.py` Kommandozeile, `config.py` Einstellungen.
   - `quanten.py` Quantenrechnen ganz lokal (Qiskit, wenn installiert, sonst eingebauter

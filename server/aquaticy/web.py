@@ -256,7 +256,7 @@ def agent_model_choices(models: list[dict[str, Any]], settings: Any) -> list[dic
     Modelle). Verknuepfte Konten, Aquaticy Standard (kann keine Werkzeuge) und Cloud-Fassungen
     von Ollama stehen nicht zur Wahl. Was ``model_access`` dem Konto nicht erlaubt, fehlt auch.
     """
-    from aquaticy.config import STANDARD_MODEL_ID
+    from aquaticy.config import OHNE_MODELL_IDS
 
     erlaubt = getattr(settings, "model_access", None)
     wahl: list[dict[str, str]] = []
@@ -266,7 +266,7 @@ def agent_model_choices(models: list[dict[str, Any]], settings: Any) -> list[dic
             continue
         # available_models haengt das Hauptmodell an -- ist das Aquaticy Standard (etwa fuer
         # Gaeste auf Vercel), stand es sonst zur Wahl. Es kann keine Werkzeuge.
-        if kennung == STANDARD_MODEL_ID or kennung.startswith("hosted_vllm/aquaticy-"):
+        if kennung in OHNE_MODELL_IDS or kennung.startswith("hosted_vllm/aquaticy-"):
             continue
         if erlaubt is not None:
             try:
@@ -728,11 +728,12 @@ def header_for(settings: Settings) -> dict[str, Any]:
     if modell and not local_name(modell) and not model_usable(settings, modell):
         auto = str(kopf.get("model_label") or "").startswith("Auto · ")
         kopf["model_label"] = ("Auto · " if auto else "") + "Modell wählen"
-    from aquaticy import standard
+    from aquaticy import max_antwort, standard
 
-    if kopf.get("model") == standard.MODEL_ID:
+    if kopf.get("model") in (standard.MODEL_ID, max_antwort.MODEL_ID):
         # 16.0.0 (Aquaticy-Test): Hinweis auf eigene API-Schluessel, solange nur Standard da ist.
-        kopf["model_label"] = standard.LABEL
+        kopf["model_label"] = (standard.LABEL if kopf.get("model") == standard.MODEL_ID
+                               else max_antwort.LABEL)
         kopf["key_hint"] = not (getattr(settings, "own_key_names", None) or ())
     return kopf
 
@@ -3848,12 +3849,17 @@ class Handler(BaseHTTPRequestHandler):
             gesehen = {m.get("id") for m in alle}
             alle = alle + [m for m in verknuepft if m["id"] not in gesehen]
             # 16.0.0 (Aquaticy-Test): Aquaticy Standard antwortet ohne Sprachmodell -- immer da.
+            from aquaticy import max_antwort as max_mod
             from aquaticy import standard as standard_mod
 
             alle = [{"id": standard_mod.MODEL_ID, "label": standard_mod.LABEL, "kind": "Standard",
                      "note": "Ohne Sprachmodell und ohne Schlüssel", "source": "operator",
-                     "source_label": ""}] + [m for m in alle
-                                            if m.get("id") != standard_mod.MODEL_ID]
+                     "source_label": ""},
+                    {"id": max_mod.MODEL_ID, "label": max_mod.LABEL, "kind": "Standard",
+                     "note": "Ohne Sprachmodell: liest, sucht, recherchiert, schreibt Vorlagen",
+                     "source": "operator", "source_label": ""}
+                    ] + [m for m in alle
+                         if m.get("id") not in (standard_mod.MODEL_ID, max_mod.MODEL_ID)]
             antwort: dict[str, Any] = {
                 "models": alle,
                 # 17.2.1: fuer "Modell für die Agenten" im Modell-Menue (jeder Modus).

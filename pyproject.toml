@@ -1,6 +1,6 @@
 [project]
 name = "aquaticy"
-version = "20.1.0"
+version = "20.2.0"
 description = "Ein KI-Agent fuer Kommandozeile und Browser, der eigenstaendig das Web durchsucht, Seiten liest und die Ergebnisse ausgewertet zurueckgibt."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,6 +35,8 @@ dependencies = [
     "PyYAML>=6.0.3,<7",
     "pypdf>=6.21.4,<7",
     "cryptography>=50.0.1,<52",
+    # 20.2.0: RSS/Atom der Nachrichtenquellen sicher lesen (ohne DOCTYPE, Entitaeten, Verweise).
+    "defusedxml>=0.7.1,<0.8",
 
     "Pillow>=13.0.0,<14",
     "zxing-cpp>=3.1.1,<4",
@@ -111,7 +113,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 
 module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*",
-          "qiskit", "qiskit.*"]
+          "qiskit", "qiskit.*", "defusedxml", "defusedxml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

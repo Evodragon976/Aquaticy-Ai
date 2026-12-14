@@ -1,6 +1,6 @@
 [project]
 name = "aquaticy"
-version = "20.1.0"
+version = "20.2.0"
 description = "Ein KI-Agent fuer Kommandozeile und Browser, der eigenstaendig das Web durchsucht, Seiten liest und die Ergebnisse ausgewertet zurueckgibt."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,6 +35,8 @@ dependencies = [
     "PyYAML>=6.0.3,<7",
     "pypdf>=6.21.4,<7",
     "cryptography>=50.0.1,<52",
+    # 20.2.0: RSS/Atom der Nachrichtenquellen sicher lesen (ohne DOCTYPE, Entitaeten, Verweise).
+    "defusedxml>=0.7.1,<0.8",
     # 16.1.3: Treiber fuer den Speicher-Verbund auf Vercel (Neon, Supabase). Wird erst geladen,
     # wenn eine Datenbank verbunden ist (aquaticy/vercel_verbund.py).
     "psycopg[binary]>=3.2.3,<4",
@@ -104,6 +106,7 @@ constraint-dependencies = [
     "cryptography==50.0.1",
     "dateparser==1.4.3",
     "ddgs==9.16.0",
+    "defusedxml==0.7.1",
     "distro==1.9.0",
     "fastuuid==0.14.0",
     "filelock==4.2.4",
@@ -218,7 +221,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 
 module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*",
-          "qiskit", "qiskit.*"]
+          "qiskit", "qiskit.*", "defusedxml", "defusedxml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

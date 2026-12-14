@@ -1697,13 +1697,18 @@ def test_the_model_list_always_offers_aquaticy_standard(
     monkeypatch.setattr("aquaticy.local_model.installed_models", lambda base: ["qwen3:8b"])
     _, body = client("GET", "/api/models?mode=normal")
     daten = json.loads(body)
-    letztes = daten["models"][-1]
-    assert letztes["id"] == "aquaticy/standard" and letztes["label"] == "Aquaticy Standard"
+    # 20.2.0: Aquaticy Max steht direkt hinter Standard, ebenfalls ohne Sprachmodell.
+    vorletztes, letztes = daten["models"][-2:]
+    assert vorletztes["id"] == "aquaticy/standard" and vorletztes["label"] == "Aquaticy Standard"
+    assert vorletztes["kind"] == "Standard" and vorletztes["note"]
+    assert letztes["id"] == "aquaticy/max" and letztes["label"] == "Aquaticy Max"
     assert letztes["kind"] == "Standard" and letztes["note"]
     assert [m["id"] for m in daten["models"]].count("aquaticy/standard") == 1
+    assert [m["id"] for m in daten["models"]].count("aquaticy/max") == 1
     assert "aquaticy/standard" in [m["id"] for m in daten["picker"]["models"]]
     code = json.loads(client("GET", "/api/models?mode=code")[1])["picker"]["models"]
     assert "aquaticy/standard" not in [m["id"] for m in code], "Code nimmt ein starkes Modell"
+    assert "aquaticy/max" not in [m["id"] for m in code]
     status, data = client("POST", "/api/config", {"AQUATICY_MODEL": "aquaticy/standard"})
     assert status == 200, data
 

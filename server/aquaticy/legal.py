@@ -72,6 +72,15 @@ gewählte Suchsystem gehen; Ortsanfragen nutzen OpenStreetMap-Dienste. Gmail und
 Kalender laufen nur, wenn der Nutzer sie einschaltet und verbindet.
 Aquaticy Standard (ohne Sprachmodell) fragt nur feste öffentliche Dienste: Open-Meteo (Ort für
 Wetter und Uhrzeit), Frankfurter (Währungen), Tagesschau und Wikipedia (Suchbegriff).
+Für Nachrichten holt er die Meldungen der festen Quellen (tagesschau, ZDFheute, Bundesregierung,
+Deutschlandfunk, NDR, WDR, FAZ, Frankfurter Rundschau, ZEIT, Süddeutsche Zeitung, SPIEGEL,
+Tagesspiegel, WELT, MDR, SWR, rbb24, SRF, Euronews, BBC, UN News, France 24) und liest den Artikel
+einer Meldung nur auf der Seite der Quelle; dabei geht nichts über dich mit.
+Aquaticy Max (ohne Sprachmodell) kann auf Wunsch eine öffentliche Webseite lesen, die du nennst,
+oder im Netz suchen („Recherchiere …“). Dann geht dein Suchbegriff an eine Suchmaschine, und der
+Server lädt bis zu drei Seiten aus den Treffern. Max liest nur öffentliche https-Adressen, nie
+Adressen in deinem Heimnetz, und fragt vorher die Schranken des Chats ab. Eingefügte Texte
+verlassen den Server nicht.
 Installierte Add-ons ohne Anmeldung (Wetter, Tagesschau, Wikipedia, Währungsrechner, Feiertage)
 schicken nur das Nötige an den jeweiligen Dienst: den Ort, den Suchbegriff, die Währung oder
 Land und Jahr.

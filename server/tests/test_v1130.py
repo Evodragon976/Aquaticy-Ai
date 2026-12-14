@@ -207,7 +207,8 @@ def test_the_picker_in_every_mode_shows_only_usable_models(client, session,  # n
         auswahl = json.loads(body)["picker"]
         # 16.0.0 (Aquaticy-Test): Im normalen Modus geht Aquaticy Standard ohne Schluessel.
         # Pro und Code brauchen ein echtes Sprachmodell.
-        erwartet = ["aquaticy/standard"] if modus == "normal" else []
+        # 20.2.0: Dazu kommt Aquaticy Max -- ebenfalls ohne Sprachmodell, ohne Schluessel.
+        erwartet = ["aquaticy/standard", "aquaticy/max"] if modus == "normal" else []
         assert [m["id"] for m in auswahl["models"]] == erwartet, modus
         assert "Schlüssel" in auswahl["empty"]
     web._strong_cache.clear()

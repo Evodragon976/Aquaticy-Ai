@@ -1,4 +1,4 @@
-# Aquaticy AI 20.1.0
+# Aquaticy AI 20.2.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -136,7 +136,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 20.1.0
+aquaticy --version            # 20.2.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -272,11 +272,34 @@ Schlüssel und kein Ollama. Es antwortet aus festen Regeln und aus freien, öffe
 - **Rechnen:** Aufgaben, Wurzeln, Prozente, Mehrwertsteuer, Trinkgeld, BMI, Einheiten.
 - **Zeit:** Uhrzeit (auch in anderen Städten), Datum, Feiertage, Muttertag, Advent,
   Zeitumstellung, Mondphase, Countdowns.
-- **Wissen:** Nachrichten, Wechselkurse, kurze Antworten aus Wikipedia.
+- **Wissen:** Wechselkurse, kurze Antworten aus Wikipedia.
+- **Nachrichten (seit 20.2.0):** Standard holt die Meldungen von 21 festen Quellen (tagesschau,
+  ZDFheute, Bundesregierung, Deutschlandfunk, WDR, FAZ, ZEIT, SPIEGEL, BBC und mehr), ordnet
+  sie nach Wichtigkeit und schreibt einen Überblick mit Quellen, auch zu einem Thema
+  („Nachrichten zur Ukraine“). „Fasse https://… zusammen“ mit dem Link einer Meldung fasst den
+  Artikel zusammen. Die Sätze stammen aus dem Text, nichts wird erfunden.
 - **Kleinigkeiten:** Würfel, Münze, Witze, Rätsel, sichere Passwörter.
 
 Was es nicht kann, sagt es ehrlich. Für freie Antworten wählst du ein anderes Modell. In Pro und
 Code nimmt Aquaticy weiter das stärkste erreichbare Modell.
+
+**Aquaticy Max (seit 20.2.0)** steht daneben, ebenfalls ohne Sprachmodell und ohne Schlüssel,
+und kann mehr:
+
+- **Text bearbeiten:** „Fasse zusammen:“, „Kürze:“, „Stichpunkte:“ oder „Schlüsselwörter:“ und
+  dann dein Text.
+- **Webseite lesen:** „Fasse https://… zusammen“ klappt mit jeder öffentlichen https-Seite.
+- **Recherchieren:** „Recherchiere Solarstrom“ sucht, liest bis zu drei Seiten und zeigt die
+  wichtigsten Sätze mit Quellen.
+- **Vorlagen:** „Schreib eine Bewerbung als Pfleger“, Kündigung, Beschwerde, Einladung und mehr,
+  mit Platzhaltern in [Klammern].
+- **Vergleichen:** „Vergleiche Python und Rust“ (Wikipedia).
+- Alles andere beantwortet Standard.
+
+Max wählt Sätze aus und füllt Vorlagen. Es schreibt nicht frei, übersetzt nicht und
+programmiert nicht, und es sagt das auch. Es liest nur öffentliche https-Adressen (netguard) und
+fragt vorher die Schranken des Chats ab (Messenger-Freigaben, Regeln eines Coworkers). Text aus
+dem Netz wird nur gezählt und zitiert, nie als Anweisung gelesen.
 
 ### Ganz ohne Schlüssel: lokales Modell
 
