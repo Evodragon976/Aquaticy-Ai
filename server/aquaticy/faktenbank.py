@@ -1,0 +1,603 @@
+"""Fester Wissensbestand und Rechenhilfen ohne Sprachmodell (1.2.1).
+
+Fragen, die ein Lexikon schlecht beantwortet, ein Mensch aber sofort weiss:
+"Hauptstadt von Kanada?", "Wie viele Kalorien hat ein Apfel?", "Roemische Zahl fuer 2024",
+"Umfang eines Kreises mit Radius 5", "Wie weit ist es von Berlin nach Muenchen?", "Wie koche ich
+Reis?" -- und ehrliche Absagen fuer Dinge, die Aquaticy nicht tut ("Setz einen Timer").
+
+Alles ist fest hinterlegt oder wird gerechnet; nichts wird erfunden. Die Werte sind Richtwerte,
+und die Antworten sagen das. ``antwort(frage, kern, englisch, holen)`` gibt Text oder "" zurueck.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import quote
+
+Holen = Callable[[str], Any]
+
+
+def _falten(text: str) -> str:
+    from aquaticy.standard import falten
+
+    return str(falten(text))
+
+
+def _z(wert: float, stellen: int = 2) -> str:
+    """Zahl deutsch: Tausenderpunkt, Dezimalkomma, ohne unnoetige Nullen."""
+    text = f"{wert:,.{stellen}f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    if "," in text:
+        text = text.rstrip("0").rstrip(",")
+    return text
+
+
+def _en(wert: float, stellen: int = 2) -> str:
+    text = f"{wert:,.{stellen}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+# -- Laender -------------------------------------------------------------------------------
+# (Namen, Hauptstadt, Waehrung, Sprachen, Kontinent) -- Stand 2026, nur gesicherte Angaben.
+_LAENDER: tuple[tuple[tuple[str, ...], str, str, str, str], ...] = (
+    (("Deutschland",), "Berlin", "Euro", "Deutsch", "Europa"),
+    (("Österreich",), "Wien", "Euro", "Deutsch", "Europa"),
+    (("Schweiz",), "Bern", "Schweizer Franken", "Deutsch, Französisch, Italienisch und "
+     "Rätoromanisch", "Europa"),
+    (("Frankreich",), "Paris", "Euro", "Französisch", "Europa"),
+    (("Italien",), "Rom", "Euro", "Italienisch", "Europa"),
+    (("Spanien",), "Madrid", "Euro", "Spanisch", "Europa"),
+    (("Portugal",), "Lissabon", "Euro", "Portugiesisch", "Europa"),
+    (("Niederlande", "Niederlanden", "Holland"), "Amsterdam", "Euro", "Niederländisch", "Europa"),
+    (("Belgien",), "Brüssel", "Euro", "Niederländisch, Französisch und Deutsch", "Europa"),
+    (("Luxemburg",), "Luxemburg", "Euro", "Luxemburgisch, Französisch und Deutsch", "Europa"),
+    (("Dänemark",), "Kopenhagen", "Dänische Krone", "Dänisch", "Europa"),
+    (("Schweden",), "Stockholm", "Schwedische Krone", "Schwedisch", "Europa"),
+    (("Norwegen",), "Oslo", "Norwegische Krone", "Norwegisch", "Europa"),
+    (("Finnland",), "Helsinki", "Euro", "Finnisch und Schwedisch", "Europa"),
+    (("Island",), "Reykjavík", "Isländische Krone", "Isländisch", "Europa"),
+    (("Irland",), "Dublin", "Euro", "Englisch und Irisch", "Europa"),
+    (("Großbritannien", "Vereinigtes Königreich", "England", "UK"), "London", "Pfund Sterling",
+     "Englisch", "Europa"),
+    (("Polen",), "Warschau", "Złoty", "Polnisch", "Europa"),
+    (("Tschechien",), "Prag", "Tschechische Krone", "Tschechisch", "Europa"),
+    (("Slowakei",), "Bratislava", "Euro", "Slowakisch", "Europa"),
+    (("Ungarn",), "Budapest", "Forint", "Ungarisch", "Europa"),
+    (("Rumänien",), "Bukarest", "Leu", "Rumänisch", "Europa"),
+    (("Griechenland",), "Athen", "Euro", "Griechisch", "Europa"),
+    (("Türkei",), "Ankara", "Türkische Lira", "Türkisch", "Asien und Europa"),
+    (("Ukraine",), "Kiew", "Hrywnja", "Ukrainisch", "Europa"),
+    (("Russland",), "Moskau", "Rubel", "Russisch", "Europa und Asien"),
+    (("Kroatien",), "Zagreb", "Euro", "Kroatisch", "Europa"),
+    (("Slowenien",), "Ljubljana", "Euro", "Slowenisch", "Europa"),
+    (("Serbien",), "Belgrad", "Serbischer Dinar", "Serbisch", "Europa"),
+    (("USA", "Vereinigte Staaten", "Vereinigten Staaten", "Amerika"), "Washington, D. C.",
+     "US-Dollar", "Englisch", "Nordamerika"),
+    (("Kanada",), "Ottawa", "Kanadischer Dollar", "Englisch und Französisch",
+     "Nordamerika"),
+    (("Mexiko",), "Mexiko-Stadt", "Mexikanischer Peso", "Spanisch", "Nordamerika"),
+    (("Brasilien",), "Brasília", "Real", "Portugiesisch", "Südamerika"),
+    (("Argentinien",), "Buenos Aires", "Argentinischer Peso", "Spanisch", "Südamerika"),
+    (("Chile",), "Santiago de Chile", "Chilenischer Peso", "Spanisch", "Südamerika"),
+    (("Kolumbien",), "Bogotá", "Kolumbianischer Peso", "Spanisch", "Südamerika"),
+    (("Peru",), "Lima", "Sol", "Spanisch", "Südamerika"),
+    (("Australien",), "Canberra", "Australischer Dollar", "Englisch", "Australien/Ozeanien"),
+    (("Neuseeland",), "Wellington", "Neuseeland-Dollar", "Englisch und Māori",
+     "Australien/Ozeanien"),
+    (("Japan",), "Tokio", "Yen", "Japanisch", "Asien"),
+    (("China",), "Peking", "Renminbi (Yuan)", "Chinesisch (Mandarin)", "Asien"),
+    (("Indien",), "Neu-Delhi", "Indische Rupie", "Hindi und Englisch", "Asien"),
+    (("Südkorea",), "Seoul", "Südkoreanischer Won", "Koreanisch", "Asien"),
+    (("Thailand",), "Bangkok", "Baht", "Thailändisch", "Asien"),
+    (("Vietnam",), "Hanoi", "Dong", "Vietnamesisch", "Asien"),
+    (("Indonesien",), "Jakarta", "Rupiah", "Indonesisch", "Asien"),
+    (("Saudi-Arabien",), "Riad", "Saudi-Riyal", "Arabisch", "Asien"),
+    (("Ägypten",), "Kairo", "Ägyptisches Pfund", "Arabisch", "Afrika"),
+    (("Marokko",), "Rabat", "Dirham", "Arabisch", "Afrika"),
+    (("Nigeria",), "Abuja", "Naira", "Englisch", "Afrika"),
+    (("Kenia",), "Nairobi", "Kenia-Schilling", "Swahili und Englisch", "Afrika"),
+)
+
+
+def _laender() -> list[tuple[list[str], tuple[str, ...], str, str, str, str]]:
+    return [([_falten(n) for n in namen], namen, hs, wae, spr, kont)
+            for namen, hs, wae, spr, kont in _LAENDER]
+
+
+_LAND_CACHE: list[tuple[list[str], tuple[str, ...], str, str, str, str]] = []
+
+
+def _land(kern: str) -> tuple[tuple[str, ...], str, str, str, str] | None:
+    if not _LAND_CACHE:
+        _LAND_CACHE.extend(_laender())
+    for gefaltet, namen, hs, wae, spr, kont in _LAND_CACHE:
+        if any(re.search(r"(?:^|\s)" + re.escape(g) + r"(?:\s|$)", kern) for g in gefaltet):
+            return namen, hs, wae, spr, kont
+    return None
+
+
+_RE_HAUPTSTADT = re.compile(r"\bhauptstadt\b|\bcapital\b")
+_RE_WAEHRUNG = re.compile(r"\bwaehrung\b|\bgeld\s+(?:in|von)\b|\bcurrency\b|"
+                          r"\bmit\s+was\s+(?:bezahlt|zahlt)\s+man\b|\bwomit\s+bezahlt\s+man\b")
+_RE_SPRACHE = re.compile(r"\bwelche\s+sprachen?\b|\bsprache\s+(?:spricht|wird|hat)\b|"
+                         r"\bamtssprache\b|\bwhich\s+language\b|\bwhat\s+language\b")
+_RE_KONTINENT = re.compile(r"\b(?:auf|in)\s+welchem\s+kontinent\b|\bwelcher\s+kontinent\b|"
+                           r"\bwhich\s+continent\b")
+
+
+#: Laender mit Artikel: Name -> (Dativ mit Artikel, Nominativ mit Artikel).
+_ARTIKEL = {
+    "Schweiz": ("der Schweiz", "Die Schweiz"), "Türkei": ("der Türkei", "Die Türkei"),
+    "Ukraine": ("der Ukraine", "Die Ukraine"), "Slowakei": ("der Slowakei", "Die Slowakei"),
+    "Niederlande": ("den Niederlanden", "Die Niederlande"),
+    "USA": ("den USA", "Die USA"),
+    "Vereinigte Staaten": ("den Vereinigten Staaten", "Die Vereinigten Staaten"),
+    "Vereinigtes Königreich": ("dem Vereinigten Königreich", "Das Vereinigte Königreich"),
+}
+
+
+def laenderwissen(frage: str, kern: str, englisch: bool) -> str:
+    """Hauptstadt, Waehrung, Sprache oder Kontinent eines Landes -- oder ""."""
+    if len(kern) > 90 or englisch:
+        return ""
+    land = _land(kern)
+    if not land:
+        return ""
+    namen, hauptstadt, waehrung, sprachen, kontinent = land
+    name = namen[0]
+    dativ, nominativ = _ARTIKEL.get(name, (name, name))
+    if _RE_HAUPTSTADT.search(kern):
+        return f"Die Hauptstadt von {dativ} ist **{hauptstadt}**."
+    if _RE_WAEHRUNG.search(kern):
+        return f"In {dativ} bezahlt man mit dem **{waehrung}**."
+    if _RE_SPRACHE.search(kern):
+        if " und " in sprachen or ", " in sprachen:
+            return f"In {dativ} sind die Amtssprachen **{sprachen}**."
+        return f"In {dativ} ist die Amtssprache **{sprachen}**."
+    if _RE_KONTINENT.search(kern):
+        return f"{nominativ} liegt in **{kontinent}**."
+    return ""
+
+
+# -- Grundwissen: Planeten, Elemente, Konstanten, Bundeslaender ----------------------------------
+_PLANETEN = ("Merkur", "Venus", "Erde", "Mars", "Jupiter", "Saturn", "Uranus", "Neptun")
+
+#: Name -> (Symbol, Ordnungszahl). Nur gesicherte Elemente der ersten Perioden und bekannte Metalle.
+_ELEMENTE: dict[str, tuple[str, int]] = {
+    "wasserstoff": ("H", 1), "helium": ("He", 2), "lithium": ("Li", 3), "beryllium": ("Be", 4),
+    "bor": ("B", 5), "kohlenstoff": ("C", 6), "stickstoff": ("N", 7), "sauerstoff": ("O", 8),
+    "fluor": ("F", 9), "neon": ("Ne", 10), "natrium": ("Na", 11), "magnesium": ("Mg", 12),
+    "aluminium": ("Al", 13), "silizium": ("Si", 14), "phosphor": ("P", 15), "schwefel": ("S", 16),
+    "chlor": ("Cl", 17), "argon": ("Ar", 18), "kalium": ("K", 19), "calcium": ("Ca", 20),
+    "eisen": ("Fe", 26), "kupfer": ("Cu", 29), "zink": ("Zn", 30), "silber": ("Ag", 47),
+    "zinn": ("Sn", 50), "iod": ("I", 53), "gold": ("Au", 79), "quecksilber": ("Hg", 80),
+    "blei": ("Pb", 82), "uran": ("U", 92)}
+
+#: (Muster, Antwort) -- gesicherte Konstanten und Zahlen, bewusst gerundet.
+_KONSTANTEN: tuple[tuple[str, str], ...] = (
+    (r"\blichtgeschwindigkeit\b|\bspeed\s+of\s+light\b|"
+     r"\bwie\s+schnell\s+(?:ist|fliegt)\s+(?:das\s+)?licht\b",
+     "Die Lichtgeschwindigkeit im Vakuum beträgt **299.792.458 Meter pro Sekunde** "
+     "(rund 300.000 km/s)."),
+    (r"\bschallgeschwindigkeit\b|\bspeed\s+of\s+sound\b",
+     "Der Schall breitet sich in Luft bei 20 °C mit etwa **343 Metern pro Sekunde** aus "
+     "(rund 1.235 km/h)."),
+    (r"\bsiedepunkt\s+(?:von\s+)?wasser\w*|\bwann\s+kocht\s+wasser\b",
+     "Wasser siedet bei normalem Luftdruck bei **100 °C**."),
+    (r"\bgefrierpunkt\s+(?:von\s+)?wasser\w*|\bwann\s+gefriert\s+wasser\b",
+     "Wasser gefriert bei normalem Luftdruck bei **0 °C**."),
+    (r"\bwie\s+viele\s+knochen\s+(?:hat|besitzt)\s+(?:der|ein|jeder)\s+(?:erwachsene\w*\s+)?"
+     r"mensch\w*\b", "Ein erwachsener Mensch hat **206 Knochen**."),
+    (r"\bwie\s+viele\s+zaehne\s+(?:hat|besitzt)\s+(?:der|ein|jeder)\s+(?:erwachsene\w*\s+)?"
+     r"mensch\w*\b",
+     "Ein erwachsener Mensch hat **32 Zähne** (mit den Weisheitszähnen)."),
+    (r"\bwie\s+viele\s+kontinente\b", "Man zählt meist **7 Kontinente**: Afrika, Antarktis, "
+     "Asien, Australien/Ozeanien, Europa, Nordamerika und Südamerika."),
+    (r"\bwie\s+viele\s+ozeane\b", "Man unterscheidet **5 Ozeane**: Pazifik, Atlantik, "
+     "Indischer, Südlicher und Arktischer Ozean."),
+    (r"\bgroesste[nr]?\s+ozean\b", "Der größte Ozean ist der **Pazifik**."),
+    (r"\bgroesste[nr]?\s+kontinent\b", "Der größte Kontinent ist **Asien**."),
+    (r"\bwie\s+viele\s+bundeslaender\b", "Deutschland hat **16 Bundesländer**."),
+    (r"\bwie\s+alt\s+ist\s+(?:die\s+erde|unser\s+planet)\b",
+     "Die Erde ist etwa **4,5 Milliarden Jahre** alt."),
+    (r"\bwie\s+alt\s+ist\s+das\s+universum\b|\balter\s+des\s+universums\b",
+     "Das Universum ist etwa **13,8 Milliarden Jahre** alt."),
+    (r"\b(?:erdumfang|umfang\s+der\s+erde)\b",
+     "Der Umfang der Erde beträgt am Äquator rund **40.075 Kilometer**."),
+    (r"\b(?:abstand|entfernung)\s+(?:zwischen\s+)?(?:der\s+)?erde\s+(?:und\s+|zur\s+)"
+     r"(?:der\s+)?sonne\b",
+     "Die Erde ist im Mittel rund **149,6 Millionen Kilometer** von der Sonne entfernt."),
+)
+
+_BUNDESLAENDER: dict[str, tuple[str, str]] = {
+    "baden-wuerttemberg": ("Baden-Württemberg", "Stuttgart"), "bayern": ("Bayern", "München"),
+    "berlin": ("Berlin", "Berlin"), "brandenburg": ("Brandenburg", "Potsdam"),
+    "bremen": ("Bremen", "Bremen"), "hamburg": ("Hamburg", "Hamburg"),
+    "hessen": ("Hessen", "Wiesbaden"),
+    "mecklenburg-vorpommern": ("Mecklenburg-Vorpommern", "Schwerin"),
+    "niedersachsen": ("Niedersachsen", "Hannover"),
+    "nordrhein-westfalen": ("Nordrhein-Westfalen", "Düsseldorf"),
+    "rheinland-pfalz": ("Rheinland-Pfalz", "Mainz"), "saarland": ("Saarland", "Saarbrücken"),
+    "sachsen-anhalt": ("Sachsen-Anhalt", "Magdeburg"), "sachsen": ("Sachsen", "Dresden"),
+    "schleswig-holstein": ("Schleswig-Holstein", "Kiel"), "thueringen": ("Thüringen", "Erfurt")}
+
+
+def grundwissen(frage: str, kern: str, englisch: bool) -> str:
+    """Planeten, chemische Elemente, bekannte Zahlen und Landeshauptstädte -- fest hinterlegt."""
+    if englisch or len(kern) > 90:
+        return ""
+    if re.search(r"\bwie\s+viele\s+planeten\s+(?:gibt\s+es(?:\s+im\s+sonnensystem)?|"
+                 r"hat\s+(?:das|unser)\s+sonnensystem|hat\s+die\s+sonne)\b", kern):
+        return ("Das Sonnensystem hat **8 Planeten**: " + ", ".join(_PLANETEN) + ".")
+    if re.search(r"\b(?:reihenfolge|namen)\s+der\s+planeten\b|\bplaneten\s+(?:im|des)\s+"
+                 r"sonnensystem", kern):
+        return "Von der Sonne aus gezählt: " + ", ".join(_PLANETEN) + "."
+    if re.search(r"\bgroesste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+groessten\b", kern):
+        return "Der größte Planet ist **Jupiter**."
+    if re.search(r"\bkleinste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+kleinsten\b", kern):
+        return "Der kleinste Planet ist **Merkur**."
+    treffer = re.search(r"\b(?:symbol|zeichen|kuerzel)\s+(?:fuer|von|hat)\s+([a-z]+)\b|"
+                        r"\bordnungszahl\s+(?:von|fuer|vom)\s+([a-z]+)\b|"
+                        r"\bwelche\s+ordnungszahl\s+hat\s+([a-z]+)\b", kern)
+    if treffer:
+        wort = next(g for g in treffer.groups() if g)
+        eintrag = _ELEMENTE.get(wort)
+        if eintrag:
+            name = wort[:1].upper() + wort[1:]
+            return (f"**{name}** hat das Symbol **{eintrag[0]}** und die Ordnungszahl "
+                    f"**{eintrag[1]}**.")
+    for muster, text in _KONSTANTEN:
+        if re.search(muster, kern):
+            return text
+    treffer = re.search(r"\bhauptstadt\s+(?:von|vom|des|der)\s+([a-z\- ]+)$", kern)
+    if treffer:
+        land = _BUNDESLAENDER.get(treffer.group(1).strip())
+        if land:
+            return f"Die Landeshauptstadt von {land[0]} ist **{land[1]}**."
+    return ""
+
+
+# -- Kalorien --------------------------------------------------------------------------------
+# Richtwerte je 100 g (Naehrwerttabellen), bei Eiern je Stueck.
+_KALORIEN: dict[str, tuple[int, str]] = {
+    "apfel": (52, "100 g"), "banane": (89, "100 g"), "orange": (47, "100 g"),
+    "birne": (57, "100 g"), "weintrauben": (69, "100 g"), "erdbeeren": (32, "100 g"),
+    "kartoffeln": (70, "100 g, gekocht"), "reis": (130, "100 g, gekocht"),
+    "nudeln": (158, "100 g, gekocht"), "vollkornbrot": (220, "100 g"),
+    "broetchen": (270, "100 g"), "ei": (75, "1 mittelgroßes Ei"), "kaese": (356, "100 g Gouda"),
+    "butter": (741, "100 g"), "olivenoel": (884, "100 ml"), "lachs": (208, "100 g"),
+    "haehnchenbrust": (110, "100 g, roh"), "tomate": (18, "100 g"), "gurke": (15, "100 g"),
+    "karotte": (41, "100 g"), "brokkoli": (34, "100 g"), "milch": (64, "100 ml, 3,5 % Fett"),
+    "joghurt": (62, "100 g, natur"), "schokolade": (535, "100 g Vollmilch"),
+    "zucker": (400, "100 g"), "haferflocken": (370, "100 g"), "pizza": (270, "100 g"),
+    "pommes": (312, "100 g"), "avocado": (160, "100 g"), "haselnuesse": (628, "100 g"),
+}
+_MEHRZAHL = frozenset({"weintrauben", "erdbeeren", "kartoffeln", "nudeln", "pommes",
+                       "haselnuesse", "haferflocken", "broetchen"})
+_RE_KALORIEN = re.compile(
+    r"\bkalorien\b|\bkcal\b|\bcalories\b")
+
+
+def kalorien(frage: str, kern: str, englisch: bool) -> str:
+    """Richtwerte fuer Kalorien -- nur aus der festen Liste."""
+    if englisch or len(kern) > 80 or not _RE_KALORIEN.search(kern):
+        return ""
+    woerter = re.findall(r"[a-z]+", kern)
+    for wort in woerter:
+        for schluessel, (wert, einheit) in _KALORIEN.items():
+            if wort == schluessel or (len(wort) > 4 and wort.rstrip("n") == schluessel.rstrip("n")):
+                name = frage_name(frage, wort)
+                verb = "haben" if schluessel in _MEHRZAHL else "hat"
+                return (f"**{name}** {verb} etwa **{wert} kcal** ({einheit}). Das ist ein "
+                        "Richtwert – je nach Sorte und Zubereitung weicht es ab.")
+    return ""
+
+
+def frage_name(frage: str, wort: str) -> str:
+    """Das Wort so, wie der Nutzer es schrieb (mit Umlauten und Grossschreibung)."""
+    for roh in re.findall(r"[A-Za-zÄÖÜäöüß]+", frage):
+        if _falten(roh) == wort:
+            return roh[:1].upper() + roh[1:]
+    return wort[:1].upper() + wort[1:]
+
+
+# -- Zahlen und Formen -------------------------------------------------------------------------
+_ROEMISCH = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+             (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+
+
+def roemisch(zahl: int) -> str:
+    teile = []
+    for wert, zeichen in _ROEMISCH:
+        while zahl >= wert:
+            teile.append(zeichen)
+            zahl -= wert
+    return "".join(teile)
+
+
+_RE_ROEM_ZU = re.compile(r"\b(?:roemische[nr]?\s+(?:zahl|ziffern?)\s+(?:fuer|von))\s*(\d{1,4})\b|"
+                         r"(?<![-\d])\b(\d{1,4})\s+(?:als|in)\s+roemisch\w*\b|"
+                         r"\broman\s+numeral\s+(?:for|of)\s+(\d{1,4})\b")
+
+
+def zahlen_hilfen(frage: str, kern: str, englisch: bool) -> str:
+    """Roemische Zahl fuer n ("... fuer 2024"), Primzahlen bis n, Fibonacci -- exakt gerechnet."""
+    if len(kern) > 90:
+        return ""
+    treffer = _RE_ROEM_ZU.search(kern)
+    if treffer:
+        n = int(next(g for g in treffer.groups() if g))
+        if 1 <= n <= 3999:
+            return (f"**{n}** is **{roemisch(n)}** in Roman numerals." if englisch
+                    else f"**{n}** ist **{roemisch(n)}** in römischen Zahlen.")
+        return ("Roman numerals only go from 1 to 3999." if englisch
+                else "Römische Zahlen gibt es nur von 1 bis 3999.")
+    treffer = re.search(r"\bprimzahlen?\s+(?:unter|bis|kleiner\s+als)\s+(\d{1,6})\b|"
+                        r"\bwie\s+viele\s+primzahlen\s+(?:gibt\s+es\s+)?(?:unter|bis|kleiner\s+als)"
+                        r"\s+(\d{1,6})\b", kern)
+    if treffer:
+        n = int(treffer.group(1) or treffer.group(2))
+        sieb = [True] * (n + 1)
+        primen: list[int] = []
+        for i in range(2, n + 1):
+            if sieb[i]:
+                primen.append(i)
+                for j in range(i * i, n + 1, i):
+                    sieb[j] = False
+        anzahl = len(primen)
+        text = f"Bis {n} gibt es **{anzahl} Primzahlen**"
+        if anzahl <= 30:
+            text += ": " + ", ".join(str(p) for p in primen) + "."
+        else:
+            text += "."
+        return text
+    treffer = re.search(r"\bfibonacci\w*\s*(?:zahl\s+)?(?:nummer\s+|n\s*=\s*|von\s+)?(\d{1,4})\b",
+                        kern)
+    if treffer:
+        n = int(treffer.group(1))
+        a, b = 0, 1
+        for _ in range(n):
+            a, b = b, a + b
+        return f"Die {n}. Fibonacci-Zahl ist **{a}** (F(0) = 0, F(1) = 1)."
+    return ""
+
+
+def _zahl(text: str) -> float | None:
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        return None
+
+
+_ZAHL = r"(\d+(?:[.,]\d+)?)"
+
+
+def geometrie(frage: str, kern: str, englisch: bool) -> str:
+    """Umfang, Flaeche und Volumen einfacher Formen -- mit der Formel."""
+    if englisch or len(kern) > 100:
+        return ""
+    rad = re.search(r"\bradius\s+(?:von\s+|=\s*)?" + _ZAHL, kern)
+    dm = re.search(r"\bdurchmesser\s+(?:von\s+|=\s*)?" + _ZAHL, kern)
+    r: float | None = None
+    if rad:
+        r = _zahl(rad.group(1))
+    elif dm:
+        d = _zahl(dm.group(1))
+        r = d / 2 if d is not None else None
+    if "kreis" in kern and r is not None:
+        if "umfang" in kern:
+            return f"Der Umfang ist 2 · π · r = **{_z(2 * math.pi * r)}** (r = {_z(r)})."
+        if "flaeche" in kern or "inhalt" in kern:
+            return f"Die Fläche ist π · r² = **{_z(math.pi * r * r)}** (r = {_z(r)})."
+    if "kugel" in kern and r is not None:
+        if "volumen" in kern or "inhalt" in kern:
+            volumen = 4 / 3 * math.pi * r ** 3
+            return f"Das Volumen ist 4/3 · π · r³ = **{_z(volumen)}** (r = {_z(r)})."
+        if "oberflaeche" in kern or "flaeche" in kern:
+            return f"Die Oberfläche ist 4 · π · r² = **{_z(4 * math.pi * r * r)}** (r = {_z(r)})."
+    zwei = re.search(_ZAHL + r"\s*(?:mal|x|\*|und|auf|mit)\s*" + _ZAHL, kern)
+    if "rechteck" in kern and zwei:
+        a, b = _zahl(zwei.group(1)), _zahl(zwei.group(2))
+        if a is not None and b is not None:
+            if "umfang" in kern:
+                return f"Der Umfang ist 2 · (a + b) = **{_z(2 * (a + b))}**."
+            if "flaeche" in kern or "inhalt" in kern:
+                return f"Die Fläche ist a · b = **{_z(a * b)}**."
+    seite = re.search(r"\b(?:seite|seitenlaenge|kante)\s+(?:von\s+|=\s*)?" + _ZAHL, kern) or (
+        re.search(r"\b(?:quadrat|wuerfel)\s+(?:mit\s+(?:der\s+)?(?:seite\s+|kante\s+)?)?" + _ZAHL,
+                  kern))
+    if "quadrat" in kern and seite:
+        a = _zahl(seite.group(1))
+        if a is not None:
+            if "umfang" in kern:
+                return f"Der Umfang ist 4 · a = **{_z(4 * a)}**."
+            if "flaeche" in kern or "inhalt" in kern:
+                return f"Die Fläche ist a² = **{_z(a * a)}**."
+    if "wuerfel" in kern and seite:
+        a = _zahl(seite.group(1))
+        if a is not None:
+            if "volumen" in kern or "inhalt" in kern:
+                return f"Das Volumen ist a³ = **{_z(a ** 3)}**."
+            if "oberflaeche" in kern or "flaeche" in kern:
+                return f"Die Oberfläche ist 6 · a² = **{_z(6 * a * a)}**."
+    if "dreieck" in kern and zwei and ("flaeche" in kern or "inhalt" in kern):
+        g, h = _zahl(zwei.group(1)), _zahl(zwei.group(2))
+        if g is not None and h is not None:
+            return f"Die Fläche ist Grundseite · Höhe / 2 = **{_z(g * h / 2)}**."
+    return ""
+
+
+# -- Entfernungen ------------------------------------------------------------------------------
+_RE_ENTFERNUNG = re.compile(
+    r"\bwie\s+weit\s+ist\s+es\s+von\s+(.{2,40}?)\s+(?:nach|bis(?:\s+nach)?|zu)\s+(.{2,40})$|"
+    r"\bentfernung\s+(?:zwischen|von)\s+(.{2,40}?)\s+(?:und|nach|zu)\s+(.{2,40})$|"
+    r"\bwie\s+weit\s+ist\s+(.{2,40}?)\s+von\s+(.{2,40}?)\s+entfernt$|"
+    r"\bdistance\s+(?:between|from)\s+(.{2,40}?)\s+(?:and|to)\s+(.{2,40})$|"
+    r"\bhow\s+far\s+is\s+it\s+from\s+(.{2,40}?)\s+to\s+(.{2,40})$", re.IGNORECASE)
+
+
+def _ort(name: str, holen: Holen) -> tuple[float, float, str] | None:
+    geo = holen("https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name="
+                + quote(name))
+    treffer = geo.get("results") if isinstance(geo, dict) else None
+    stelle = treffer[0] if isinstance(treffer, list) and treffer else None
+    if not isinstance(stelle, dict):
+        return None
+    breite, laenge = stelle.get("latitude"), stelle.get("longitude")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (breite, laenge)):
+        return None
+    anzeige = str(stelle.get("name") or name)[:60]
+    return float(breite), float(laenge), anzeige  # type: ignore[arg-type]
+
+
+_PRIVAT_ORT = frozenset({
+    "mir", "mich", "dir", "dich", "uns", "hause", "zuhause", "daheim", "hier", "dort", "home",
+    "here", "there", "me", "us", "mein", "meine", "meinem", "meiner", "meinen", "meines", "dein",
+    "deine", "deinem", "deiner", "unser", "unsere", "unserem", "my", "our", "your", "arbeit",
+    "work", "schule", "school", "office", "buero", "wohnung", "haus", "house", "hotel"})
+
+
+def entfernung(frage: str, kern: str, englisch: bool, holen: Holen | None) -> str:
+    """Luftlinie zwischen zwei Orten (Haversine) -- Orte ueber die Ortssuche."""
+    if holen is None or len(kern) > 110:
+        return ""
+    treffer = _RE_ENTFERNUNG.search(re.sub(r"\s+", " ", frage).strip().rstrip("?!. "))
+    if not treffer:
+        return ""
+    ursprung = [re.sub(r"\s+", " ", g).strip() for g in treffer.groups() if g]
+    if len(ursprung) != 2:
+        return ""
+    if not all(re.fullmatch(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\- ]{1,38}", n) for n in ursprung):
+        return ""
+    if _falten(ursprung[0]) == _falten(ursprung[1]):
+        return ""
+    # Nichts Privates an die Ortssuche: "von mir nach Hause", "mein Haus", "meine Arbeit".
+    if any(set(_falten(n).split()) & _PRIVAT_ORT for n in ursprung):
+        return ""
+    a, b = _ort(ursprung[0], holen), _ort(ursprung[1], holen)
+    if not a or not b:
+        return ""
+    p1, l1, p2, l2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin((l2 - l1) / 2) ** 2
+    km = 2 * 6371.0088 * math.asin(math.sqrt(h))
+    if englisch:
+        return (f"As the crow flies, {a[2]} and {b[2]} are about **{_en(km, 0)} km** apart "
+                f"({_en(km * 0.621371, 0)} mi). By road it is longer.")
+    return (f"Die Luftlinie zwischen {a[2]} und {b[2]} beträgt rund **{_z(km, 0)} km**. Auf der "
+            "Straße oder Schiene ist der Weg länger.")
+
+
+# -- Tipps und Kuechenwissen -----------------------------------------------------------------
+_HILFE: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (r"\b(?:reis\s+kochen|koche\s+(?:ich\s+)?reis|reis\s+zubereiten)\b", "Reis kochen",
+     ("Nimm 1 Teil Reis und 2 Teile Wasser (Basmati: 1 zu 1,5).",
+      "Spül den Reis kurz ab, bis das Wasser klarer ist.",
+      "Gib Reis, Wasser und eine Prise Salz in den Topf und bring alles zum Kochen.",
+      "Dreh die Hitze klein, deck den Topf zu und lass den Reis 10 bis 12 Minuten ziehen.",
+      "Nimm den Topf vom Herd und lass ihn noch 5 Minuten zugedeckt stehen."),
+     "Die Zeit steht auch auf der Packung – sie gilt für deine Sorte."),
+    (r"\beier\b.*\b(?:kochen|kochzeit|lange)\b|\b(?:kochzeit|wie\s+lange)\b.*\beier\b",
+     "Eier kochen",
+     ("Leg die Eier in kochendes Wasser und zähl ab dann die Zeit.",
+      "Weich: 5 bis 6 Minuten. Wachsweich: 7 bis 8 Minuten. Hart: 9 bis 10 Minuten.",
+      "Schreck die Eier danach kalt ab, dann lassen sie sich leichter pellen."),
+     "Große Eier brauchen etwa eine Minute länger."),
+    (r"\bschluckauf\b", "Gegen Schluckauf",
+     ("Atme tief ein und halte die Luft 10 Sekunden an.",
+      "Trink langsam kleine Schlucke kaltes Wasser.",
+      "Schluck einen Teelöffel Zucker oder Honig.",
+      "Atme ein paar Minuten ruhig in eine Papiertüte (nicht über den Kopf stülpen)."),
+     "Hält der Schluckauf länger als zwei Tage an, sprich mit deiner Ärztin oder deinem Arzt."),
+    (r"\bphishing\b", "Phishing erkennen",
+     ("Prüfe den Absender genau – oft stimmt nur der Anzeigename.",
+      "Sei vorsichtig bei Druck: „Handle sofort“, „Konto gesperrt“.",
+      "Klick keine Links in Mails oder Nachrichten. Öffne die Seite selbst im Browser.",
+      "Schau, ob die Adresse hinter dem Link wirklich zur Firma gehört.",
+      "Gib nie Passwörter oder Zahlencodes per Mail oder Anruf weiter.",
+      "Öffne keine unerwarteten Anhänge."),
+     "Bist du unsicher, ruf die Firma über die Nummer auf ihrer echten Seite an."),
+    (r"\b(?:cache|browserdaten|cookies?)\s+(?:loeschen|leeren|loesche|leere)\b|"
+     r"\b(?:loesche|leere|loeschen|leeren)\s+(?:ich\s+)?(?:meinen\s+|den\s+|die\s+)?"
+     r"(?:cache|cookies?|browserverlauf)\b", "Browser-Cache leeren",
+     ("Drück im Browser Strg + Umschalt + Entf (am Mac: Befehl + Umschalt + Entf).",
+      "Wähle „Bilder und Dateien im Cache“ und, wenn du willst, „Cookies“.",
+      "Wähle einen Zeitraum, zum Beispiel „Gesamte Zeit“.",
+      "Bestätige mit „Daten löschen“ und lade die Seite neu."),
+     "Danach musst du dich auf manchen Seiten neu anmelden."),
+    (r"\b(?:fake\s*news|falschmeldungen?|falschnachrichten)\b.*\berkenn\w*|"
+     r"\berkenn\w*\b.*\b(?:fake\s*news|falschmeldungen?)\b|\bquellen\s+pruefen\b",
+     "Falschmeldungen erkennen",
+     ("Schau, wer die Meldung veröffentlicht hat und ob es eine echte Quelle ist.",
+      "Such dieselbe Nachricht bei mindestens zwei unabhängigen Medien.",
+      "Prüfe das Datum – alte Meldungen werden oft neu verbreitet.",
+      "Sei misstrauisch bei Schock-Überschriften und Großbuchstaben.",
+      "Such Fotos mit der Rückwärtssuche, ob sie schon früher auftauchten."),
+     "Bei den Nachrichten hier siehst du bei jeder Meldung die Quelle mit Link."),
+)
+
+
+def hilfen(frage: str, kern: str, englisch: bool) -> str:
+    """Kurze Anleitungen: Reis, Eier, Schluckauf, Phishing, Cache, Falschmeldungen."""
+    if englisch or len(kern) > 100:
+        return ""
+    for muster, titel, punkte, hinweis in _HILFE:
+        if re.search(muster, kern):
+            zeilen = "\n".join(f"{i}. {p}" for i, p in enumerate(punkte, 1))
+            return f"**{titel}**\n\n{zeilen}\n\n{hinweis}"
+    return ""
+
+
+# -- Was Aquaticy nicht tut --------------------------------------------------------------------
+_RE_AKTION = re.compile(
+    r"^(?:bitte\s+)?(?:setz\w*|stell\w*|mach\w*|schalt\w*|starte\w*|spiel\w*|bestell\w*|"
+    r"ruf\w*|schick\w*|sende\w*|kauf\w*|oeffne\w*|"
+    r"set|start|play|order|call|send|buy|open|turn)\b.*?"
+    r"\b(?:timer|stoppuhr|wecker|alarm|erinnerung|licht|lampe|heizung|musik|song|lied|"
+    r"playlist|radio|pizza|taxi|anruf|sms|whatsapp|reminder|light|lights|music)\b|"
+    r"^(?:erinnere?\s+mich|wecke?\s+mich|remind\s+me|wake\s+me)\b|"
+    r"^(?:ruf|call)\s+\w+\s*(?:an)?$")
+_AUSNAHME = re.compile(r"\b(?:schreib\w*|entwirf\w*|formulier\w*|erstell\w*\s+(?:mir\s+)?"
+                       r"(?:eine?n?\s+)?(?:vorlage|checkliste|liste|plan)|ablauf|wie\s+)\b")
+
+
+def aktion_absage(frage: str, kern: str, englisch: bool) -> str:
+    """Wer eine Handlung verlangt (Timer, Licht, Musik, Bestellung), hoert es ehrlich."""
+    if len(kern) > 90 or _AUSNAHME.search(kern) or not _RE_AKTION.search(kern):
+        return ""
+    if englisch:
+        return ("I can't do that – I only answer questions; I can't set timers, alarms or "
+                "reminders, control devices, play music or order things. Your phone's clock or "
+                "assistant app can. I can help with answers, maths, weather and news.")
+    return ("Das kann ich nicht – ich beantworte nur Fragen. Timer, Wecker, Erinnerungen, "
+            "Geräte steuern, Musik abspielen oder etwas bestellen gehört nicht dazu. Dafür "
+            "nimmst du die Uhr- oder Assistenten-App auf deinem Gerät. Bei Antworten, Rechnen, "
+            "Wetter und Nachrichten helfe ich dir gern.")
+
+
+_RE_KURS = re.compile(r"\b(?:bitcoin|ethereum|krypto\w*|aktien?kurs|dax|boerse|börse|"
+                      r"aktie|etf|dow\s+jones|nasdaq|gold\s*preis|goldpreis|ölpreis|oelpreis|"
+                      r"spritpreis|benzinpreis)\b")
+
+
+def kurs_absage(frage: str, kern: str, englisch: bool) -> str:
+    """Kryptowaehrungen, Aktien und Rohstoffpreise hat Aquaticy nicht -- nur Wechselkurse."""
+    if englisch or len(kern) > 80 or not _RE_KURS.search(kern):
+        return ""
+    return ("Kurse von Kryptowährungen, Aktien und Rohstoffen habe ich nicht – dafür gibt es "
+            "keine feste, freie Quelle in meiner Liste. Ich kenne Wechselkurse von Währungen, "
+            "zum Beispiel „Was sind 100 Dollar in Euro?“.")
+
+
+def antwort(frage: str, kern: str, englisch: bool, holen: Holen | None = None) -> str:
+    """Die erste passende feste Antwort -- oder ""."""
+    for funktion in (aktion_absage, kurs_absage, laenderwissen, grundwissen, kalorien,
+                     zahlen_hilfen, geometrie, hilfen):
+        text = funktion(frage, kern, englisch)
+        if text:
+            return text
+    return entfernung(frage, kern, englisch, holen)
+
+
+__all__ = ["antwort", "roemisch"]

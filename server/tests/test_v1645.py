@@ -125,7 +125,11 @@ def test_english_questions_get_english_numbers(frage, erwartet):
 @pytest.mark.parametrize("frage", ["Sing me a song", "Tell me a story"])
 def test_english_commands_get_an_english_fallback(frage):
     assert weltsprachen.sprache_von(frage) == "en"
-    assert frag(frage).startswith("Sorry")
+    antwort = frag(frage)
+    # 1.2.0: Freie Schreibaufgaben ("Tell me a story") bekommen eine ehrlichere, ausfuehrlichere
+    # Absage mit dem Weg weiter (ratgeber.kreativ_absage) -- weiter englisch, weiter ohne Erfindung.
+    assert antwort.startswith(("Sorry", "That's a free writing task"))
+    assert "language model" in antwort or "Sorry" in antwort
 
 
 def test_german_stays_german():

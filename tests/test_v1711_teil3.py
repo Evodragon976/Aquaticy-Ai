@@ -82,9 +82,11 @@ def test_relative_dates_and_times(frage: str, antwort: str) -> None:
     ("That's wrong", "Thanks for letting me know!"),
     # Fund 209 bis 212: Fragen an Aquaticy selbst -- auf Deutsch gab es Antworten.
     ("Who made you?", "I was programmed by Jonas."),
-    ("Are you human?", "I'm an AI assistant – Aquaticy."),
+    # 1.2.1: Standard nennt sich nicht mehr "AI assistant", sondern ehrlich ein Programm.
+    ("Are you human?", "No, I'm not a person. I'm a program"),
     ("How old are you?", "I don't count years, but versions."),
-    ("Do you like me?", "As an AI I can't really like anyone."),
+    # 1.2.1: Auch hier kein "As an AI" mehr -- Standard ist kein Sprachmodell.
+    ("Do you like me?", "I have no feelings – I'm a program."),
 ])
 def test_small_talk(frage: str, anfang: str) -> None:
     assert frag(frage).startswith(anfang), frag(frage)

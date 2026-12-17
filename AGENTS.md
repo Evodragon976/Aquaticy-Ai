@@ -56,7 +56,8 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - `standard.py` Aquaticy Standard: ein Modell in der Auswahl, das ohne Sprachmodell antwortet
     (feste Regeln, nur feste öffentliche HTTPS-Ziele). `smalltalk.py` beantwortet Hallo, Danke
     und Co. weiter vor jedem Modell.
-  - `max_antwort.py` Aquaticy Max (seit 20.2.0): zweites Modell ohne Sprachmodell. Text
+  - `max_antwort.py` die gemeinsame Engine von Standard und Max (seit 20.2.1 können beide
+    dasselbe, Max liest mehr: `GRENZEN`; `antwort(..., name="Standard"|"Max")`). Text
     bearbeiten, Seiten lesen, im Netz recherchieren, Vorlagen, Vergleich; alles andere macht
     Standard. Es fragt vor dem Lesen und Suchen die Schranken der Werkzeuge ab (`gate`).
     `schreiber.py` wählt Sätze aus und liest Seiten (nur über netguard), `nachrichten.py`

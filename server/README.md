@@ -1,4 +1,4 @@
-# Aquaticy AI 20.2.0 Server
+# Aquaticy AI 20.2.1 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -121,7 +121,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 20.2.0 Server
+aquaticy --version            # 20.2.1 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -306,6 +306,16 @@ nichts. Mit eigenem Schlüssel wählst du unter *Modelle und Verbindungen → Mo
 von Mistral oder NVIDIA NIM, zum Beispiel Gemma 4 (`nvidia_nim/google/gemma-4-31b-it`). NVIDIA
 bietet Gemma 4 mit 2 Milliarden Parametern (E2B) nicht als Online-Dienst an. Das kleinste Gemma
 dort ist `nvidia_nim/google/gemma-3n-e2b-it`.
+
+**Seit 20.2.1 können Standard und Max dasselbe.** Beide beantworten offene Fragen aus Wikipedia
+und aus dem Netz (mit Quellen), merken sich den ganzen Chat („Mehr dazu“, „Was habe ich vor 10
+Nachrichten gefragt?“, „Mehr zu Nummer 2“ bei den Nachrichten, „Stimmt das?“, „Warum?“), bearbeiten
+Text, lesen Webseiten, recherchieren, füllen Vorlagen, vergleichen und fassen mit „Nachrichten der
+Woche“ die Woche zusammen. Dazu kommt festes Wissen: Tipps, Rezepte, Länder, Kalorien, römische
+Zahlen, Formen, Planeten, Elemente und Luftlinien – und ehrliche Absagen (Timer, Licht, Kurse).
+Sie sind keine Sprachmodelle und sagen das („Bist du ein Sprachmodell?“ – Nein). **Max liest
+mehr:** bis zu 3 Seiten je Recherche (Standard 2). Bei einer Netzsuche geht nur deine Frage an eine
+Suchmaschine – nie Privates und nie bloße Aussagen über dich.
 
 **Deine Daten und Redeploys.** Eine Vercel-Funktion hat keine bleibende Festplatte. Deshalb packt
 Aquaticy nach jeder Änderung den ganzen Datenordner zusammen: Konten, Chats, Gedächtnis,

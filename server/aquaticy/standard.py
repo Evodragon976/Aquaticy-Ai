@@ -2453,7 +2453,7 @@ def _passt_zum_thema(meldung: dict[str, Any], thema: str) -> bool:
                                  for w in woerter)
 
 
-def _meldungszeile(m: dict[str, Any], jetzt: datetime, englisch: bool) -> str:
+def _meldungszeile(m: dict[str, Any], jetzt: datetime, englisch: bool, nummer: int = 0) -> str:
     link = str(m.get("link") or "")
     titel = _md(m.get("titel") or "")
     kopf = f"[{titel}]({link})" if link.startswith("https://") else titel
@@ -2462,14 +2462,15 @@ def _meldungszeile(m: dict[str, Any], jetzt: datetime, englisch: bool) -> str:
     anriss = str(m.get("anriss") or "").strip()
     from aquaticy import schreiber
 
-    zeile = f"- **{kopf}** ({quelle})"
+    # 1.2.0: nummeriert -- so laesst sich nachfragen ("Mehr zu Nummer 2").
+    zeile = f"{nummer}. **{kopf}** ({quelle})" if nummer else f"- **{kopf}** ({quelle})"
     if anriss and not anriss.lower().startswith(str(m.get("titel") or "")[:25].lower()):
-        zeile += " – " + schreiber.kuerzen(anriss, 190)
+        zeile += " – " + _md(schreiber.kuerzen(anriss, 190))
     return zeile
 
 
 def schreibe_nachrichten(ergebnis: dict[str, Any], sprache: str = "de", thema: str = "",
-                         jetzt: datetime | None = None) -> str:
+                         jetzt: datetime | None = None, ab: int = 0) -> str:
     """Ein Nachrichtenueberblick aus den Meldungen -- geschrieben ohne Sprachmodell.
 
     Ohne *thema*: die wichtigsten Meldungen (die Liste ist schon nach Wichtigkeit geordnet)
@@ -2493,21 +2494,31 @@ def schreibe_nachrichten(ergebnis: dict[str, Any], sprache: str = "de", thema: s
                     "the latest news in general." if englisch else
                     f"Zu „{thema}“ habe ich gerade keine Meldung gefunden. Probier ein anderes "
                     "Wort oder frag nach den Nachrichten allgemein.")
-        zeigen = passend[:5]
+        zeigen = passend[ab:ab + 5]
+        if not zeigen:
+            return ("That's all I have on this topic right now." if englisch
+                    else "Mehr habe ich zu diesem Thema gerade nicht.")
         kurz = schreiber.zusammenfassung(" ".join(str(m.get("anriss") or "") for m in zeigen),
                                          anzahl=2, frage=thema)
         kopf = (f"**Latest on “{thema}”** ({len(passend)} stories, as of {stand}):" if englisch
                 else f"**Aktuelles zu „{thema}“** ({len(passend)} Meldungen, Stand {stand} Uhr):")
         teile = [kopf]
-        if kurz:
+        if kurz and not ab:
             teile.append(("**In short:** " if englisch else "**Kurz gesagt:** ") + kurz)
     else:
-        zeigen = alle[:6]
-        kopf = (f"**Top news** (as of {stand}):" if englisch
-                else f"**Die wichtigsten Nachrichten** (Stand {stand} Uhr):")
+        zeigen = alle[ab:ab + 6]
+        if not zeigen:
+            return ("That's all the news I have for now." if englisch
+                    else "Mehr Meldungen habe ich gerade nicht.")
+        if ab:
+            kopf = (f"**More news** (stories {ab + 1}–{ab + len(zeigen)}):" if englisch
+                    else f"**Weitere Nachrichten** (Meldungen {ab + 1}–{ab + len(zeigen)}):")
+        else:
+            kopf = (f"**Top news** (as of {stand}):" if englisch
+                    else f"**Die wichtigsten Nachrichten** (Stand {stand} Uhr):")
         teile = [kopf]
         marken: dict[str, int] = {}
-        for m in alle[:20]:
+        for m in (alle[:20] if not ab else []):
             for marke in nachrichten._themen(str(m.get("titel", "")), str(m.get("anriss", "")))[0]:
                 marken[marke] = marken.get(marke, 0) + 1
         if marken:
@@ -2517,12 +2528,14 @@ def schreibe_nachrichten(ergebnis: dict[str, Any], sprache: str = "de", thema: s
                 teile.append(f"Much of today's news is about {wort}: {zahl} reports." if englisch
                               else f"Im Mittelpunkt steht heute {wort}: {zahl} Meldungen "
                                    "berichten darüber.")
-    teile.append("\n".join(_meldungszeile(m, jetzt, englisch) for m in zeigen))
+    teile.append("\n".join(_meldungszeile(m, jetzt, englisch, ab + i)
+                           for i, m in enumerate(zeigen, 1)))
     namen = list(dict.fromkeys(str(m.get("quelle_name") or "") for m in zeigen))
     teile.append(("Sources: " if englisch else "Quellen: ") + ", ".join(n for n in namen if n)
-                 + (" · " + ("Send me a story's link with “Summarize” and I'll summarise the "
-                             "article." if englisch else "Schick mir den Link einer Meldung mit "
-                             "„Fasse zusammen“, dann fasse ich den Artikel zusammen.")))
+                 + (" · " + ("Say “More on number 2” and I'll summarise that article in detail. "
+                             "“More news” shows the next ones."
+                             if englisch else "Sag „Mehr zu Nummer 2“, dann fasse ich den Artikel "
+                             "genauer zusammen. „Mehr Nachrichten“ zeigt die nächsten.")))
     return "\n\n".join(teile)
 
 
@@ -2565,7 +2578,7 @@ def meldung_zusammenfassen(frage: str, sprache: str = "de",
             "come from the article and were chosen without a language model.*" if englisch
             else f"\n\nQuelle: [{namen}]({link})\n\n*Geschrieben von Aquaticy Standard: Die "
                  "Sätze stammen aus dem Artikel und wurden ohne Sprachmodell ausgewählt.*")
-    kern = schreiber.zusammenfassung(text, anzahl=4, frage=titel) if len(text) >= 400 else ""
+    kern = _md(schreiber.zusammenfassung(text, anzahl=4, frage=titel)) if len(text) >= 400 else ""
     if kern:
         return f"{kopf}\n\n{kern}{fuss}"
     anriss = str(gemerkt.get("anriss") or "").strip()
@@ -2574,9 +2587,96 @@ def meldung_zusammenfassen(frage: str, sprache: str = "de",
                               "sperren ihn). ")
     if anriss:
         steht = "The story says" if englisch else "In der Meldung steht"
-        return f"{kopf}\n\n{nicht}{steht}: {anriss}{fuss}"
+        return f"{kopf}\n\n{nicht}{steht}: {_md(anriss)}{fuss}"
     hin = "Open the link to read it." if englisch else "Der Link führt hin."
     return f"{kopf}\n\n{nicht}{hin}{fuss}"
+
+
+def _verwandte(ergebnis: dict[str, Any] | None, titel: str, link: str) -> list[dict[str, Any]]:
+    """Bis zu drei andere Meldungen zum selben Thema (gleiche Themenmarke oder Woerter)."""
+    if not ergebnis:
+        return []
+    from aquaticy import nachrichten
+
+    alle = [m for m in ergebnis.get("meldungen", []) if isinstance(m, dict) and m.get("titel")]
+    eigen = next((m for m in alle if m.get("link") == link), {"titel": titel, "anriss": ""})
+    marken = set(nachrichten._themen(str(eigen.get("titel", "")), str(eigen.get("anriss", "")))[0])
+    stamm = {w[:6] for w in re.findall(r"[a-z]{5,}", falten(titel)) if w not in _FRAGEWOERTER}
+    treffer = []
+    for m in alle:
+        if m.get("link") == link or m.get("titel") == titel:
+            continue
+        stamm_m = {w[:6] for w in re.findall(r"[a-z]{5,}", falten(str(m.get("titel", ""))))}
+        marken_m = set(nachrichten._themen(str(m.get("titel", "")), str(m.get("anriss", "")))[0])
+        if len(stamm & stamm_m) >= 2 or (marken & marken_m and len(stamm & stamm_m) >= 1):
+            treffer.append(m)
+    return treffer[:3]
+
+
+def meldung_vertiefen(punkt: dict[str, Any], sprache: str = "de",
+                      seite: Callable[[str], tuple[str, str]] | None = None,
+                      ergebnis: dict[str, Any] | None = None, jetzt: datetime | None = None,
+                      geraten: bool = False, schon: str = "") -> str:
+    """"Mehr zu Nummer 2": der Artikel genauer -- Kernaussage, Einzelheiten, passende Meldungen.
+
+    Der Artikel wird nur auf dem Host seiner Quelle gelesen (ohne Weiterleitung). Laesst er sich
+    nicht laden, steht der Anriss da, mit dem Hinweis -- und ein Weg zum Weiterlesen.
+    """
+    from aquaticy import nachrichten, schreiber
+
+    englisch = sprache == "en"
+    link = str(punkt.get("link") or "")
+    quelle = nachrichten.quelle_zu_link(link)
+    if not quelle:
+        return ("I can only read the news sources I know." if englisch
+                else "Ich kann nur die Nachrichtenquellen lesen, die ich kenne.")
+    namen = nachrichten.NAMEN[quelle]
+    gemerkt = nachrichten.finden_link(link) or next(
+        (m for m in (ergebnis or {}).get("meldungen", [])
+         if isinstance(m, dict) and m.get("link") == link), {})
+    titel = str(gemerkt.get("titel") or punkt.get("titel") or namen)
+    lesen = seite or (lambda url: schreiber.seite_lesen(
+        url, hosts=nachrichten.LINK_HOSTS[quelle]))
+    _, text = lesen(link)
+    saetze = []
+    if len(text) >= 400:
+        saetze = [x for x in schreiber.kernsaetze(text, anzahl=7, frage=titel, max_zeichen=2000)
+                  if x[:50] not in schon]
+    teile = [f"**[{_md(titel)}]({link})** ({namen})"]
+    if geraten:
+        teile.append("I'm taking the first story. For another one, say “More on number 3”."
+                     if englisch else "Ich nehme die erste Meldung. Zu einer anderen sag „Mehr "
+                     "zu Nummer 3“.")
+    if saetze:
+        teile.append(("**In short:** " if englisch else "**Kurz gesagt:** ") + _md(saetze[0]))
+        if saetze[1:]:
+            teile.append(("**The details:**\n" if englisch else "**Die Einzelheiten:**\n")
+                         + "\n".join(f"- {_md(x)}" for x in saetze[1:]))
+    elif schon and len(text) >= 400:
+        teile.append("That's all I can pick from the article." if englisch
+                     else "Mehr kann ich dem Artikel nicht entnehmen.")
+    else:
+        anriss = str(gemerkt.get("anriss") or "").strip()
+        nicht = ("I couldn't load the full article right now (many newspapers block it). "
+                 if englisch else "Den ganzen Artikel konnte ich gerade nicht laden (viele "
+                                  "Zeitungen sperren ihn). ")
+        if anriss:
+            teile.append(nicht + ("The story says: " if englisch else "In der Meldung steht: ")
+                         + _md(anriss))
+        else:
+            teile.append(nicht + ("Open the link to read it." if englisch
+                                  else "Der Link führt zum Artikel."))
+    verwandt = _verwandte(ergebnis, titel, link)
+    if verwandt:
+        teile.append(("**Related:**\n" if englisch else "**Dazu passt:**\n") + "\n".join(
+            f"- [{_md(m['titel'])}]({m['link']}) ({m.get('quelle_name', '')})"
+            for m in verwandt if str(m.get("link") or "").startswith("https://")))
+    teile.append(f"Source: [{namen}]({link})" if englisch else f"Quelle: [{namen}]({link})")
+    teile.append("*Written by Aquaticy: the sentences come from the article and were chosen "
+                 "without a language model.*" if englisch else
+                 "*Geschrieben von Aquaticy: Die Sätze stammen aus dem Artikel und wurden ohne "
+                 "Sprachmodell ausgewählt.*")
+    return "\n\n".join(teile)
 
 
 # -- Wissen (Wikipedia) -------------------------------------------------------------------------
@@ -2717,7 +2817,10 @@ def wissen(thema: str, holen: Holen, sprache: str = "de") -> str:
     if not isinstance(link, str) or not link.startswith(basis + "/"):
         link = basis + "/wiki/" + quote(titel.replace(" ", "_"))
     quelle = "Quelle: [Wikipedia]" if sprache == "de" else "📖 [Wikipedia]"
-    return f"**{seite.get('title', titel)}:** {kurz}\n\n{quelle}({link})"
+    from aquaticy import kontext
+
+    angebot = kontext.ANGEBOT_EN if sprache == "en" else kontext.ANGEBOT_DE
+    return f"**{seite.get('title', titel)}:** {kurz}\n\n{quelle}({link})\n\n*{angebot}*"
 
 
 # -- Uhrzeit in anderen Staedten ----------------------------------------------------------------
@@ -3903,7 +4006,14 @@ HILFE = ("Ich bin Aquaticy Standard und komme ganz ohne Sprachmodell aus. Das ka
          "Durchschnitt, Primzahlen, römische Zahlen, Binär und Hex\n"
          "- **Zeit:** Uhrzeit (auch in anderen Städten), Datum, Feiertage, Muttertag, Advent, "
          "Zeitumstellung, Mondphase, Sternzeichen, Countdowns und dein Alter\n"
-         "- **Wissen:** Nachrichten, Wechselkurse und kurze Antworten aus Wikipedia\n"
+         "- **Wissen:** Wechselkurse und Antworten aus Wikipedia – auch auf Fragen wie „Wie weit "
+         "ist der Mond entfernt?“ (ich suche den passenden Satz im Artikel)\n"
+         "- **Nachrichten:** aus 21 Quellen, nach Wichtigkeit geordnet – und du kannst "
+         "nachfragen: „Mehr zu Nummer 2“, „Mehr Nachrichten“, „Und zu Gaza?“\n"
+         "- **Gedächtnis:** Ich lese unser ganzes Gespräch: „Mehr dazu“, „Wann wurde er "
+         "geboren?“, „mal 3“, „Was habe ich vor 10 Nachrichten gefragt?“\n"
+         "- **Ratgeber:** Tipps (Schlafen, Lernen, Strom sparen …), Checklisten (Umzug, "
+         "Koffer), Rezepte und Vokabeln\n"
          "- **Texte:** Buchstaben und Wörter zählen, rückwärts schreiben, buchstabieren\n"
          "- **Kleinigkeiten:** Würfeln, Münzwurf, „Pizza oder Pasta?“, Witze, Rätsel, "
          "Zungenbrecher, Zitate, Fun Facts, Ideen zum Kochen und gegen Langeweile, sichere "
@@ -4273,8 +4383,12 @@ def antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure: 
             wuerfel: random.Random | None = None, wohnort: str = "",
             gemerkt: list[str] | None = None,
             meldungen: Callable[[str], dict[str, Any]] | None = None,
-            seite: Callable[[str], tuple[str, str]] | None = None) -> str:
+            seite: Callable[[str], tuple[str, str]] | None = None,
+            rueckfall: bool = True) -> str:
     """Die Antwort von Aquaticy Standard -- nie leer und nie eine Ausnahme (16.1.6).
+
+    ``rueckfall=False``: Weiss Standard nichts, kommt "" statt der Absage -- so kann Max es
+    selbst versuchen (Netzsuche).
 
     Ein Fehler in einer einzelnen Antwort (etwa ein Dienst, der anders antwortet als erwartet)
     brach vorher den ganzen Zug ab. Jetzt gibt es eine freundliche Meldung; der Fehler steht im
@@ -4287,7 +4401,7 @@ def antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure: 
     try:
         return _antwort(frage, verlauf, secure=secure, holen=holen, jetzt=jetzt,
                         wuerfel=wuerfel, wohnort=wohnort, gemerkt=gemerkt,
-                        meldungen=meldungen, seite=seite)
+                        meldungen=meldungen, seite=seite, rueckfall=rueckfall)
     except Exception as fehler:
         print(f"  [Aquaticy Standard] {type(fehler).__name__} bei einer Antwort", flush=True)
         return FEHLER_TEXT
@@ -4298,7 +4412,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
              wuerfel: random.Random | None = None, wohnort: str = "",
              gemerkt: list[str] | None = None,
              meldungen: Callable[[str], dict[str, Any]] | None = None,
-             seite: Callable[[str], tuple[str, str]] | None = None) -> str:
+             seite: Callable[[str], tuple[str, str]] | None = None,
+             rueckfall: bool = True) -> str:
     """Die Antwort von Aquaticy Standard -- nie leer.
 
     Args:
@@ -4342,11 +4457,50 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         seite=seite)
     if zusammen:
         return zusammen
+    # 1.2.0: Gedaechtnis -- Fragen zum Gespraech, Nachrichten nachfragen, "mehr dazu", Rechnen
+    # weiter. Aquaticy liest dafuer den ganzen Verlauf, nicht nur die letzte Frage.
+    from aquaticy import kontext
+
+    en_frage = _klingt_englisch(frage) and not re.search(r"[äöüß]", frage)
+    liefern_k = meldungen
+    if liefern_k is None and not eigenes_holen:
+        from aquaticy import nachrichten as nachrichten_k
+
+        liefern_k = nachrichten_k.neueste
+    aus_verlauf = kontext.antwort(frage, kern, verlauf, en_frage, liefern=liefern_k,
+                                  seite=seite, holen=holen, jetzt=jetzt)
+    if aus_verlauf:
+        return aus_verlauf
+    weiter_rechnen = kontext.umschreiben(frage, kern, verlauf)
+    if weiter_rechnen:
+        return _antwort(weiter_rechnen, [], secure=secure, holen=holen, jetzt=jetzt,
+                        wuerfel=wuerfel, wohnort=wohnort, gemerkt=gemerkt, meldungen=meldungen,
+                        seite=seite, rueckfall=rueckfall)
     # 16.4.2: Andere Sprachen -- erkannt an typischen Woertern und an der Schrift. Worte einer
     # Krise zuerst, in jeder Sprache derselben Schrift: Hilfe haengt nie an der Erkennung.
     hilfe_sprache = welt_krise(frage)
     if hilfe_sprache:
         return hilfe_sprache
+    # 1.2.1: Fragen an Aquaticy selbst ("Bist du ein Sprachmodell?") und kurze Rueckfragen
+    # ("Warum?", "Stimmt das?") -- ehrlich und mit Bezug auf die letzte Antwort.
+    from aquaticy import selbst
+
+    ueber_mich = selbst.antwort(frage, kern, en_frage)
+    if ueber_mich:
+        return ueber_mich
+    from aquaticy import faktenbank
+
+    fakt = faktenbank.antwort(frage, kern, en_frage, holen)
+    if fakt:
+        return fakt
+    art_k, daten_k = kontext.letzte_art(verlauf)
+    rueck = selbst.rueckbezug(frage, kern, art_k, daten_k, verlauf, en_frage,
+                              holen)
+    if rueck:
+        return rueck
+    if selbst.ohne_bezug(frage, kern, art_k):
+        return selbst.ohne_bezug_text(en_frage, bool(kontext.letzte_antwort(verlauf)), art_k,
+                                      daten_k)
     sprache = welt_sprache(frage, verlauf)
     if sprache == "de" and re.fullmatch(r"(?:hi|hey|hello)\s+there[\s!.?]*", frage.lower()):
         sprache = ""  # 17.1.1: "Hi there" galt als deutsch und bekam die deutsche Absage.
@@ -4478,6 +4632,22 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             if englisch_gefragt and text in _RECHNEN_EN:
                 return _RECHNEN_EN[text]
             return _englisch(text) if englisch_gefragt else text
+    from aquaticy import woche
+
+    if woche.ist_wochenfrage(kern) and (meldungen is not None or not eigenes_holen):
+        # 1.2.2: News of the Week -- die Themen der letzten sieben Tage.
+        try:
+            liefern_w = meldungen
+            if liefern_w is None:
+                from aquaticy import nachrichten as nachrichten_w
+
+                liefern_w = nachrichten_w.neueste
+            wochentext = woche.schreibe(liefern_w("en" if sprache == "en" else "de"), sprache,
+                                        jetzt)
+        except Exception:
+            wochentext = ""
+        if wochentext:
+            return wochentext
     news_thema = nachrichten_thema(kern)
     if news_thema or re.search(
             r"\b(nachrichten|news|schlagzeilen|neuigkeiten|tagesschau|headlines|"
@@ -4577,19 +4747,46 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             return ort_fragen(art)
         return mit_ort(art, ort, kern, holen, heute)
 
+    # 1.2.0: Tipps, Checklisten, Rezepte, Vokabeln und Plauderei -- feste, vorher geschriebene
+    # Antworten (aquaticy/ratgeber.py), die kein Lexikon liefert.
+    from aquaticy import ratgeber
+
+    rat = ratgeber.antwort(frage, kern, sprache == "en")
+    if rat:
+        return rat
     if gemerkt:
         return ("Alles klar, das merke ich mir:\n" + "\n".join(f"- {g}" for g in gemerkt[:5])
                 + "\n\nIch nutze das später, zum Beispiel beim Wetter.")
     englisch = welt_texte("en") if sprache == "en" else {}
+    wiki_sprache = "en" if englisch else "de"
+    from aquaticy import wissensantwort
+
+    # 1.2.0: "Wann wurde er geboren?" -- das Fuerwort meint den letzten Artikel.
+    bezug = wissensantwort.pronomen(frage, kern, verlauf, bool(englisch), holen)
+    if bezug:
+        return bezug
     thema = thema_aus(frage)
     if thema:
-        text = wissen(thema, holen, "en" if englisch else "de")
+        # 1.2.0: Fragt die Frage nach etwas Bestimmtem ("Wie hoch ist ...?"), antwortet der
+        # passende Satz aus dem Artikel -- nicht nur dessen Einleitung.
+        text = ""
+        if not WISSEN_VORN.match(kern):
+            text = wissensantwort.beantworten(frage, holen, wiki_sprache, thema)
+        text = text or wissen(thema, holen, wiki_sprache)
         if text:
             return text
+        if not rueckfall:
+            return ""
         if englisch:
             return englisch["nichts"].format(x=thema) + KEY_HINT_EN
         return (f"Zu „{thema}“ finde ich auf Wikipedia leider nichts Passendes. Vielleicht hilft "
                 "eine andere Schreibweise?" + KEY_HINT)
+    # 1.2.0: Offene Fragen ("Warum ist der Himmel blau?"): die passenden Saetze aus Wikipedia.
+    text = wissensantwort.beantworten(frage, holen, wiki_sprache)
+    if text:
+        return text
+    if not rueckfall:
+        return ""
     if englisch:
         return englisch["rueckfall"] + KEY_HINT_EN
     return (waehle(("Hm, das kann ich ohne Sprachmodell leider nicht beantworten.",

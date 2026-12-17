@@ -32,7 +32,12 @@ _LAERM = re.compile(
     r"cookie|newsletter|\babo\b|abonnier|jetzt lesen|anmelden|registrier|©|alle rechte|"
     r"datenschutz|impressum|werbung|anzeige|teilen auf|mehr zum thema|lesen sie auch|"
     r"weiterlesen|zum seitenanfang|subscribe|sign up|advertisement|all rights reserved|"
-    r"javascript|bitte aktivieren|kommentar(?:e)? (?:lesen|schreiben)", re.IGNORECASE)
+    r"javascript|bitte aktivieren|kommentar(?:e)? (?:lesen|schreiben)|"
+    r"\b\d{1,2}:\d{2}\s*uhr\b", re.IGNORECASE)
+#: Zusammengeklebte Woerter aus Seitenresten: "DezemberHat", "MerzUS-Praesident".
+_KLEBT = re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]{3,}[A-ZÄÖÜ]")
+#: "bezeichnet?Eine": Satzzeichen direkt vor dem naechsten Satz.
+_OHNE_LUECKE = re.compile(r"([a-zäöüß]{3}[.!?])([A-ZÄÖÜ][a-zäöüß]{2})")
 _STOPP = frozenset({
     "aber", "alle", "auch", "dass", "dazu", "dein", "deine", "dies", "diese", "diesem",
     "diesen", "dieser", "dieses", "doch", "dort", "eine", "einem", "einen", "einer", "eines",
@@ -47,14 +52,40 @@ _STOPP = frozenset({
 })
 
 
+_MONAT = ("januar|februar|maerz|märz|april|mai|juni|juli|august|september|oktober|november|"
+          "dezember|january|february|march|may|june|july|august|september|october|november|"
+          "december")
+#: Ein Punkt, der keinen Satz beendet: "21. Juli", "Dr. Meier", "z. B. ein Hund", "Nr. 5".
+_KEIN_ENDE = re.compile(
+    r"(?:\b\d{1,2}\.|\b(?:Dr|Prof|Nr|St|bzw|ca|usw|etc|vgl|inkl|ggf|Mio|Mrd|Hr|Fr|Mr|Mrs|Ms"
+    r"|Jr|Sr|vs|approx|e\.g|i\.e|z\.\s?B|u\.\s?a|d\.\s?h|o\.\s?ä|s\.\s?o)\.|\b[A-ZÄÖÜa-zäöü]\.)$")
+
+
+def _zusammen(stuecke: list[str]) -> list[str]:
+    """Fuegt Stuecke wieder zusammen, die an einem Punkt ohne Satzende getrennt wurden."""
+    ergebnis: list[str] = []
+    for stueck in stuecke:
+        if ergebnis and _KEIN_ENDE.search(ergebnis[-1].rstrip()):
+            davor = ergebnis[-1].rstrip()
+            ordinal = re.search(r"\b\d{1,2}\.$", davor)
+            if not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck) or stueck[:1].islower():
+                ergebnis[-1] = davor + " " + stueck
+                continue
+        ergebnis.append(stueck)
+    return ergebnis
+
+
 def saetze(text: str, *, kurz: int = 35, lang: int = 420) -> list[str]:
     """Die Saetze eines Textes -- ohne Zeilenmuell, zu kurze und zu lange Stuecke."""
     ergebnis: list[str] = []
     gesehen: set[str] = set()
     for absatz in re.split(r"\n+", str(text or "")):
-        for satz in _SATZ_ENDE.split(absatz.strip()):
-            satz = " ".join(satz.split())
+        absatz = _OHNE_LUECKE.sub(r"\1 \2", absatz)
+        for satz in _zusammen(_SATZ_ENDE.split(absatz.strip())):
+            satz = " ".join(satz.lstrip("-–•· ").split())
             if len(satz) < kurz or len(satz) > lang or _LAERM.search(satz):
+                continue
+            if len(_KLEBT.findall(satz)) >= 2:
                 continue
             if satz.count("|") > 1 or satz.count("»") > 2 or satz.isupper():
                 continue
@@ -129,6 +160,96 @@ def kernsaetze(text: str, anzahl: int = 3, frage: str = "", max_zeichen: int = 1
         laenge += len(eintrag[2])
     gewaehlt.sort(key=lambda e: e[1])
     return [e[2] for e in gewaehlt]
+
+
+_FRAGEWORT = frozenset({
+    "wann", "warum", "weshalb", "wieso", "welche", "welcher", "welches", "welchen", "wieviel",
+    "wieviele", "viele", "viel", "gibt", "heisst", "heißt", "bedeutet", "kann", "kannst", "man",
+    "machen", "macht", "muss", "sollte", "soll", "wird", "werden", "wurde", "ist",
+    "sind", "hast", "hat", "habe", "haben", "when", "why", "which", "what", "does", "many",
+    "much", "tell", "about", "please", "bitte", "mir", "eigentlich", "genau", "erklaere",
+    "erklaer", "erzaehl", "erzaehle", "nenne", "sag", "sage", "zeig", "gib", "kurz", "einfach",
+})
+_ZAHLFRAGE = re.compile(
+    r"\b(?:wie\s*viele?\w*|wie\s+(?:hoch|weit|lang|alt|gross|schwer|teuer|tief|breit|schnell|"
+    r"lange|oft|warm|kalt)|wann|welches\s+jahr|in\s+welchem\s+jahr|how\s+(?:many|much|far|tall|"
+    r"old|long|big|fast|high|deep|often)|when|what\s+year)\b", re.IGNORECASE)
+
+
+def ist_zahlfrage(frage: str) -> bool:
+    """Fragt die Frage nach einer Zahl, Menge, Entfernung, einem Jahr oder Datum?"""
+    return bool(_ZAHLFRAGE.search(str(frage or "")))
+
+
+def _gleich(a: str, b: str) -> bool:
+    """Gleicher Wortstamm -- auch bei einem Laut Unterschied ("betret" / "betrat")."""
+    if a == b:
+        return True
+    return len(a) == len(b) >= 5 and sum(x != y for x, y in zip(a, b, strict=True)) <= 1
+
+
+def _trifft(fragestamm: set[str], satzstamm: set[str]) -> set[str]:
+    return {q for q in fragestamm if q in satzstamm or any(_gleich(q, s) for s in satzstamm)}
+
+
+def antwortsaetze(text: str, frage: str, anzahl: int = 3, *, min_treffer: int = 1,
+                  max_zeichen: int = 900, titel: str = "") -> list[str]:
+    """Wie ``antwortsaetze_bewertet``, nur die Saetze."""
+    return [satz for _, satz in antwortsaetze_bewertet(
+        text, frage, anzahl, min_treffer=min_treffer, max_zeichen=max_zeichen, titel=titel)]
+
+
+def antwortsaetze_bewertet(text: str, frage: str, anzahl: int = 3, *, min_treffer: int = 1,
+                           max_zeichen: int = 900, titel: str = "") -> list[tuple[float, str]]:
+    """Die Saetze, die die *frage* beantworten -- der beste zuerst, der Rest in Textreihenfolge.
+
+    Gezaehlt werden Woerter der Frage (ohne Fragewoerter). Seltene Woerter zaehlen mehr, bei
+    Fragen nach Zahlen oder Jahren auch Saetze mit Ziffern, und die ersten Saetze eines Artikels
+    bekommen einen kleinen Vorsprung. Ohne Treffer in einem Satz bleibt die Liste leer: Aquaticy
+    zeigt dann nichts, was nur nach Antwort aussieht.
+    """
+    alle = saetze(text, kurz=30, lang=420)
+    if not alle:
+        return []
+    stamm_frage = {_stamm(w) for w in woerter(frage) if w not in _FRAGEWORT}
+    if not stamm_frage:
+        return []
+    mengen = [{_stamm(w) for w in woerter(satz)} for satz in alle]
+    # Der Artikel handelt von seinem Titel: Ein Wort der Frage, das im Titel steht, gilt fuer
+    # jeden Satz ("Seine Entfernung ..." im Artikel "Mond"), zaehlt aber nie allein.
+    implizit = {_stamm(w) for w in woerter(titel)} & stamm_frage
+    haeufig: Counter[str] = Counter(s for m in mengen for s in _trifft(stamm_frage, m))
+    zahl = ist_zahlfrage(frage)
+    bewertet: list[tuple[float, int, str, set[str]]] = []
+    for index, (satz, stamm) in enumerate(zip(alle, mengen, strict=True)):
+        echt = _trifft(stamm_frage, stamm) - implizit
+        treffer = echt | (implizit if echt else set())
+        if not echt or len(treffer) < min_treffer:
+            continue
+        punkte = sum(1.0 + 2.0 / haeufig[s] for s in treffer if s in haeufig) + len(
+            treffer - set(haeufig))
+        punkte += 0.6 * len(treffer) / max(1, len(stamm_frage))
+        if zahl and re.search(r"\d", satz):
+            punkte += 1.5
+        punkte += max(0.0, 3.0 - index) * 0.25
+        punkte -= max(0, len(satz) - 300) / 80.0
+        bewertet.append((punkte, index, satz, stamm))
+    bewertet.sort(key=lambda e: (-e[0], e[1]))
+    gewaehlt: list[tuple[float, int, str, set[str]]] = []
+    laenge = 0
+    for eintrag in bewertet:
+        if len(gewaehlt) >= max(1, anzahl):
+            break
+        if any(_aehnlich(eintrag[3], g[3]) > 0.8 for g in gewaehlt):
+            continue
+        if gewaehlt and laenge + len(eintrag[2]) > max_zeichen:
+            continue
+        gewaehlt.append(eintrag)
+        laenge += len(eintrag[2])
+    if not gewaehlt:
+        return []
+    erste, rest = gewaehlt[0], sorted(gewaehlt[1:], key=lambda e: e[1])
+    return [(e[0], e[2]) for e in [erste, *rest]]
 
 
 def zusammenfassung(text: str, anzahl: int = 4, frage: str = "") -> str:

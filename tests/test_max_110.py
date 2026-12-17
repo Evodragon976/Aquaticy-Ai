@@ -24,6 +24,14 @@ ARTIKEL = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _nie_ins_netz(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Weder Wikipedia noch Suchmaschinen noch Seiten: alles ist nachgestellt."""
+    monkeypatch.setattr(standard, "holen_json", lambda url: None)
+    monkeypatch.setattr(max_antwort, "_suche_standard", lambda sprache: (lambda frage: []))
+    monkeypatch.setattr(schreiber, "_html_holen", lambda url, weiterleiten: "")
+
+
 def _html(titel: str = "Solar") -> str:
     return (f"<html><head><title>{titel}</title></head><body><article>"
             + "".join(f"<p>{s}.</p>" for s in ARTIKEL.split(". ")) + "</article></body></html>")

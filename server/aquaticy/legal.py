@@ -70,17 +70,22 @@ den Server selbst kontrolliert, könnte sie mit dem Schlüssel öffnen.</p>
 <p>Eine Frage kann an den ausgewählten Modellanbieter gehen. Suchbegriffe können an das
 gewählte Suchsystem gehen; Ortsanfragen nutzen OpenStreetMap-Dienste. Gmail und Google
 Kalender laufen nur, wenn der Nutzer sie einschaltet und verbindet.
-Aquaticy Standard (ohne Sprachmodell) fragt nur feste öffentliche Dienste: Open-Meteo (Ort für
-Wetter und Uhrzeit), Frankfurter (Währungen), Tagesschau und Wikipedia (Suchbegriff).
+Aquaticy Standard (ohne Sprachmodell) fragt feste öffentliche Dienste: Open-Meteo (Ort für
+Wetter, Uhrzeit und Entfernungen), Frankfurter (Währungen), Tagesschau und Wikipedia (Suchbegriff).
+Wie Max kann er außerdem im Netz suchen (siehe unten).
 Für Nachrichten holt er die Meldungen der festen Quellen (tagesschau, ZDFheute, Bundesregierung,
 Deutschlandfunk, NDR, WDR, FAZ, Frankfurter Rundschau, ZEIT, Süddeutsche Zeitung, SPIEGEL,
 Tagesspiegel, WELT, MDR, SWR, rbb24, SRF, Euronews, BBC, UN News, France 24) und liest den Artikel
 einer Meldung nur auf der Seite der Quelle; dabei geht nichts über dich mit.
-Aquaticy Max (ohne Sprachmodell) kann auf Wunsch eine öffentliche Webseite lesen, die du nennst,
-oder im Netz suchen („Recherchiere …“). Dann geht dein Suchbegriff an eine Suchmaschine, und der
-Server lädt bis zu drei Seiten aus den Treffern. Max liest nur öffentliche https-Adressen, nie
-Adressen in deinem Heimnetz, und fragt vorher die Schranken des Chats ab. Eingefügte Texte
-verlassen den Server nicht.
+Aquaticy Standard und Max (ohne Sprachmodell) können auf Wunsch eine öffentliche Webseite
+lesen, die du nennst, oder im Netz suchen („Recherchiere …“). Dann geht dein Suchbegriff an
+eine Suchmaschine, und der Server lädt Seiten aus den Treffern (Standard bis zu zwei, Max bis
+zu drei). Weiß Wikipedia auf eine Frage nichts, suchen sie auch ohne „Recherchiere“: Dann geht
+nur deine Frage hinaus – nie eine bloße Aussage über dich und nie E-Mail-Adressen, Telefon- oder
+Kontonummern oder Passwörter. Fragst du „Stimmt das?“ nach einem Wikipedia-Artikel, suchen sie
+eine zweite Quelle: Dann gehen nur der Artikeltitel und Wörter aus dem Wikipedia-Text hinaus,
+nie dein Text. Sie lesen nur öffentliche https-Adressen, nie Adressen in deinem Heimnetz, und
+fragen vorher die Schranken des Chats ab. Eingefügte Texte verlassen den Server nicht.
 Installierte Add-ons ohne Anmeldung (Wetter, Tagesschau, Wikipedia, Währungsrechner, Feiertage)
 schicken nur das Nötige an den jeweiligen Dienst: den Ort, den Suchbegriff, die Währung oder
 Land und Jahr.

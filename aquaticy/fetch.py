@@ -167,12 +167,22 @@ def drop_consent_paragraphs(text: str, rules: SiteRules | None = None) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
+#: Ein schliessendes Tag direkt vor einem oeffnenden ("</span><h1>"), und Satzzeichen direkt vor
+#: einem oeffnenden Tag ("Trump.<span>"): trafilatura klebt sonst die Texte ohne Leerzeichen
+#: zusammen ("DezemberHat Trump", "bezeichnet?Eine").
+_TAG_LUECKE = re.compile(r"(</[A-Za-z][A-Za-z0-9]*>)(?=<[A-Za-z])|([.!?:,;])(?=<[A-Za-z])")
+
+
+def _luecken(html: str) -> str:
+    return _TAG_LUECKE.sub(lambda m: (m.group(1) or m.group(2)) + " ", html)
+
+
 def extract_text(html: str, url: str = "", rules: SiteRules | None = None) -> str:
     """Stufe 1 komplett: saeubern, trafilatura, Consent-Absaetze streichen."""
     rules = rules or load_rules()
     if not html:
         return ""
-    cleaned = strip_noise(html, rules)
+    cleaned = _luecken(strip_noise(html, rules))
     # 20.0.0: erst hier laden -- der Import kostet rund 0,4 s und Speicher, bei jedem Start
     # (auch bei jedem Kaltstart auf Vercel), obwohl viele Sitzungen nie eine Seite lesen.
     import trafilatura

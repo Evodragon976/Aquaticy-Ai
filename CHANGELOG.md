@@ -3,6 +3,47 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.1:** Aquaticy Standard und Max aus Aquaticy News 1.2.0 bis 1.3.2 – mit den Fehlern
+und Sicherheitsfunden, die dabei gefunden wurden. Standard kann jetzt alles, was Max kann; Max liest
+mehr. Jeder Fund hat einen Test.
+
+- **Standard kann alles, was Max kann:** Netzsuche für offene Fragen, Webseiten lesen und
+  zusammenfassen, Recherche mit „Mehr dazu“, Text bearbeiten (zählen, sortieren, Duplikate,
+  ersetzen), Vorlagen, Vergleich, Pro und Contra, „Stimmt das?“ gegen eine zweite Quelle prüfen,
+  Folgefragen nach einem Artikel im Netz nachschlagen. Beide laufen durch dieselbe Engine
+  (`max_antwort.antwort(..., name="Standard"|"Max")`) mit denselben Schranken der Werkzeuge. Max
+  liest mehr: bis zu 3 Seiten je Recherche und 3 Artikel bei „Nachrichten der Woche“, Standard 2
+  und 2 (`max_antwort.GRENZEN`).
+- **Gedächtnis** (`kontext.py`): Beide lesen den ganzen Verlauf: „Was habe ich vor 10 Nachrichten
+  gefragt?“, „Wiederhole das“, „mal 3“, „Mehr dazu“, „Mehr zu Nummer 2“ nach den Nachrichten
+  (die Übersicht ist nummeriert), „Noch mehr Nachrichten“, „Und was ist mit der Ukraine?“.
+  Eine Absage reißt den Faden nicht mehr ab.
+- **Fragen beantworten** (`wissensantwort.py`): „Wie weit ist der Mond entfernt?“ mit dem
+  passenden Satz aus Wikipedia samt Quelle. Folgefragen: „Wann wurde er geboren?“, „Kürzer“,
+  „Quelle?“. Sätze mit „21. Juli“ oder „z. B.“ werden nicht mehr zerschnitten.
+- **Ehrlich über sich selbst** (`selbst.py`): „Bist du ein Sprachmodell?“ – Nein, Standard und Max
+  wählen nur Sätze aus. Dazu kurze Rückfragen: „Stimmt das?“, „Bist du sicher?“, „Warum?“,
+  „Wie meinst du das?“.
+- **News of the Week** (`woche.py`): „Nachrichten der Woche“ fasst die wichtigsten Themen der
+  letzten sieben Tage zusammen (Quelle, Tag, Link je Zeile). Zeigen die Quellen weniger, steht das
+  ehrlich dabei.
+- **Festes Wissen** (`ratgeber.py`, `faktenbank.py`, `texttools.py`): Tipps, Checklisten, Rezepte,
+  Vokabeln, Länder, Kalorien, römische Zahlen, Formen, Planeten, Elemente, Luftlinie zwischen zwei
+  Orten, Textwerkzeuge – und ehrliche Absagen („Setz einen Timer“, „Bitcoin-Kurs“).
+- **Sicherheit und Datenschutz:** Fremder Text aus Wikipedia, Artikeln und Suchtreffern wird nie
+  zu einem Link in der Antwort (eckige Klammern werden entschärft). Standard und Max schicken nie
+  Privates (E-Mail, Telefon- und Kontonummern, Passwörter) und nie bloße Aussagen über dich an
+  eine Suchmaschine; Fragen mit „mein“ oder „dein“ gehen nicht an Wikipedia. Orte wie „mir“,
+  „Hause“ oder „mein Haus“ gehen nie an die Ortssuche. Max prüft vor dem Lesen und Suchen die
+  Schranken der Werkzeuge. Der Datenschutztext nennt das jetzt für beide Modelle.
+- **Fehler behoben:** Seitentexte kamen verklebt an („DezemberHat Trump“, „MerzUS-Präsident“) –
+  jetzt steht zwischen Elementen ein Leerzeichen (`fetch.py`); Sätze mit Uhrzeiten oder
+  verklebten Wörtern werden nicht gezeigt. „Wie ist das gemeint?“ ging als Stichwort an
+  Wikipedia. „Stimmt das?“ nach einer Meldung zeigte den ganzen Artikel. „Was ist Max Planck?“
+  galt als Frage nach dem Modell Max. „-5 in römisch“ wurde als „5“ gelesen. Listen in der
+  Oberfläche zählten immer ab 1 (jetzt `<ol start>`).
+- **Tests:** `tests/conftest.py` sperrt die Netzsuche und das Lesen von Seiten für alle Tests.
+
 **Neu in 20.2.0:** Aquaticy Standard schreibt Nachrichten, und neu ist **Aquaticy Max**. Beide
 kommen aus Aquaticy News 1.1.0 und antworten ohne Sprachmodell. Die Prüfung dabei fand zwei
 Fehler; jeder hat einen Test, der vorher scheitert.

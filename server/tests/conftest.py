@@ -60,6 +60,19 @@ def _rechtspruefer_ohne_netz(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _antwort_engine_ohne_netz(monkeypatch):
+    """Standard und Max suchen im Netz und lesen Seiten (seit 1.3.2 beide) -- nie in Tests.
+
+    Die Netzsuche und das Lesen einer Seite finden hier nichts. Tests, die sie brauchen,
+    geben eigene ``suche`` und ``seite`` mit (tests/test_max_110.py, test_kontext_120.py).
+    """
+    from aquaticy import max_antwort, schreiber
+
+    monkeypatch.setattr(max_antwort, "_suche_standard", lambda sprache: (lambda frage: []))
+    monkeypatch.setattr(schreiber, "_html_holen", lambda url, weiterleiten: "")
+
+
+@pytest.fixture(autouse=True)
 def _gedaechtnis_ohne_netz(monkeypatch):
     """Das Gedaechtnis fragt nach einer Antwort das schnelle Modell nach Beilaeufigem (15.3.4).
 
