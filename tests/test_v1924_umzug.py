@@ -107,6 +107,29 @@ def test_an_old_server_clone_is_not_touched(tmp_path) -> None:
     assert not (tmp_path / "uv.log").exists(), "nichts installiert"
 
 
+def _klein_geschrieben(quelle: Path) -> Path:
+    """Dasselbe Repo unter kleingeschriebenem Namen (20.2.2).
+
+    macOS unterscheidet Gross- und Kleinschreibung im Dateisystem meist nicht: Dort ist
+    ``aquaticy-ai`` schon dasselbe wie ``Aquaticy-Ai``, und ein Link daneben warf
+    ``FileExistsError``. Ein Link entsteht nur, wo es den Namen noch nicht gibt (Linux).
+    """
+    klein = quelle.with_name(quelle.name.lower())
+    if not klein.exists():
+        klein.symlink_to(quelle)
+    return klein
+
+
+def test_lowercase_name_works_where_it_already_exists(tmp_path) -> None:
+    """Wie auf macOS: Der kleingeschriebene Name gibt es schon -- kein Fehler, dasselbe Repo."""
+    quelle = tmp_path / "Aquaticy-Ai"
+    quelle.mkdir()
+    (tmp_path / "aquaticy-ai").symlink_to(quelle)  # steht fuer das Dateisystem von macOS
+    klein = _klein_geschrieben(quelle)
+    assert klein.name == "aquaticy-ai"
+    assert klein.resolve() == quelle.resolve()
+
+
 @pytest.mark.parametrize("skript", ["install.sh", "install-server.sh"])
 def test_a_clone_with_other_letter_case_is_updated(tmp_path, skript) -> None:
     """Klone mit kleingeschriebener Adresse (github.com/x/aquaticy-ai) sind dieselben -- die
@@ -116,8 +139,7 @@ def test_a_clone_with_other_letter_case_is_updated(tmp_path, skript) -> None:
     ziel = tmp_path / "ziel"
     subprocess.run(["sh", str(ROOT / skript), str(ziel)], env=umgebung, check=True,
                    capture_output=True, timeout=120)
-    klein = tmp_path / "aquaticy-ai"  # dasselbe Repo, klein geschrieben
-    klein.symlink_to(quelle)
+    klein = _klein_geschrieben(quelle)
     subprocess.run(["git", "-C", str(ziel), "remote", "set-url", "origin", klein.as_uri()],
                    check=True)
     lauf = subprocess.run(["sh", str(ROOT / skript), str(ziel)], env=umgebung,

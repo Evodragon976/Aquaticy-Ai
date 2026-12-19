@@ -262,6 +262,7 @@ class Protokoll:
         self.geprueft = 0
 
     def abschnitt(self, titel: str) -> None:
+        luft_holen()
         print(f"\n{titel}")
 
     def pruefe(self, ok: bool, text: str) -> bool:
@@ -270,6 +271,30 @@ class Protokoll:
         if not ok:
             self.probleme.append(text)
         return bool(ok)
+
+
+def luft_holen(puffer: int = 150, hoechstens: float = 65.0) -> None:
+    """20.2.2: Vor jedem Abschnitt wartet der Rundgang, bis die Grenze je Konto Luft hat.
+
+    Er klickt viel schneller als ein Mensch: In der ersten Minute kamen rund 260 Anfragen bei
+    einer Grenze von 240. Je nach Takt antwortete der Server zu Recht mit 429, und Chrome
+    schrieb "Failed to load resource" in die Konsole. Jetzt wartet der Rundgang, bis in der
+    letzten Minute hoechstens ``puffer`` Anfragen gezaehlt sind. Die Grenze bleibt, wie sie ist;
+    der Rundgang liest sie nur.
+    """
+    web = sys.modules.get("aquaticy.web")
+    if web is None:
+        return
+    grenze = web.REQUEST_LIMIT
+    ende = time.monotonic() + hoechstens
+    while time.monotonic() < ende:
+        jetzt = time.monotonic()
+        with grenze._lock:
+            meiste = max((sum(1 for t in ereignisse if jetzt - t < grenze.window)
+                          for ereignisse in grenze._events.values()), default=0)
+        if meiste <= puffer:
+            return
+        time.sleep(0.5)
 
 
 def freier_port() -> int:

@@ -17,7 +17,6 @@ liest ja kein Modell mit. Aufgerufen wird nur ueber ``schreiber.seite_lesen`` un
 
 from __future__ import annotations
 
-import contextlib
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -153,10 +152,8 @@ def _md(text: object) -> str:
 
 def _link(titel: str, url: str) -> str:
     """Ein Markdown-Link nur auf https-Adressen; Klammern in der Adresse werden kodiert."""
-    sicher = str(url)
-    for zeichen in ('(', ')', ' ', '"', "'", '<', '>', '`', '\\', '\n', '\r', '\t'):
-        sicher = sicher.replace(zeichen, f"%{ord(zeichen):02X}")
-    if not sicher.startswith("https://"):
+    sicher = kontext.md_url(url)
+    if not sicher:
         return _md(titel)
     return f"[{_md(titel) or _md(urlsplit(url).hostname or '')}]({sicher})"
 
@@ -876,10 +873,7 @@ def _pro_contra(kern: str, englisch: bool, suche: Suche | None, seite: Seite | N
         return ""
     thema = treffer.group(1).strip(" ?!.")
     anfrage = f"pros and cons of {thema}" if englisch else f"Vor- und Nachteile {thema}"
-    text = _recherche(anfrage, englisch, suche, seite, erlaubt)
-    if "gesperrt" in text or "nichts gefunden" in text or "found nothing" in text:
-        return text
-    return text
+    return _recherche(anfrage, englisch, suche, seite, erlaubt)
 
 
 # -- Was Max kann --------------------------------------------------------------------
@@ -1024,6 +1018,19 @@ def _anreichern(frage: str, text: str, englisch: bool, suche: Suche | None,
     return "\n\n".join(teile)
 
 
+def _versucht(schritt: str, rueckfall: str, funktion: Callable[..., str], *args: Any) -> str:
+    """Ein Zusatzschritt der Antwort (20.2.2): Scheitert er, bleibt die Antwort wie sie war.
+
+    Vorher verschluckte ``contextlib.suppress(Exception)`` jeden Fehler lautlos. Jetzt steht die
+    Art des Fehlers im Log wie bei den anderen Schritten -- nie die Frage, nie der Text.
+    """
+    try:
+        return funktion(*args)
+    except Exception as fehler:
+        print(f"  [Aquaticy {_name()}] {type(fehler).__name__} bei {schritt}", flush=True)
+        return rueckfall
+
+
 def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure: bool = False,
             holen: standard.Holen | None = None, jetzt: datetime | None = None,
             wuerfel: Any = None, wohnort: str = "", gemerkt: list[str] | None = None,
@@ -1049,19 +1056,21 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         if eigene:
             return eigene
     if not secure and frage.strip():
-        with contextlib.suppress(Exception):
-            folge = _folgesuche(frage, verlauf, englisch, suche, seite, erlaubt)
-            if folge:
-                return hinweis_tauschen(folge)
+        folge = _versucht("der Folgesuche", "", _folgesuche, frage, verlauf, englisch, suche,
+                          seite, erlaubt)
+        if folge:
+            return hinweis_tauschen(folge)
     text = standard.antwort(frage, verlauf, secure=secure, holen=holen, jetzt=jetzt,
                             wuerfel=wuerfel, wohnort=wohnort, gemerkt=gemerkt,
                             meldungen=meldungen, seite=seite, rueckfall=secure)
     if text:
         if not secure:
-            with contextlib.suppress(Exception):
-                text = _anreichern(frage, text, englisch, suche, seite, erlaubt)
-            with contextlib.suppress(Exception):
-                text = _woche_vertiefen(text, englisch, meldungen, jetzt, seite, erlaubt)
+            text = _versucht("einer Ergaenzung", text, _anreichern, frage, text, englisch,
+                             suche, seite, erlaubt)
+            text = _versucht("der Woche", text, _woche_vertiefen, text, englisch, meldungen,
+                             jetzt, seite, erlaubt)
+            text = _versucht("dem Artikel-Ersatz", text, _artikel_ersatz, text, englisch, suche,
+                             seite, erlaubt)
         return hinweis_tauschen(text)
     try:
         netz = _web_antwort(frage, englisch, suche, seite, erlaubt)
@@ -1099,6 +1108,34 @@ def _folgesuche(frage: str, verlauf: list[dict[str, Any]] | None, englisch: bool
     kopf = (f"I searched the web for “{kontext._md(titel)}”:" if englisch
             else f"Dazu habe ich im Netz zu „{kontext._md(titel)}“ gesucht:")
     return kopf + "\n\n" + netz
+
+
+_GESPERRT = ("Den ganzen Artikel konnte ich gerade nicht laden",
+             "I couldn't load the full article right now")
+
+
+def _artikel_ersatz(text: str, englisch: bool, suche: Suche | None, seite: Seite | None,
+                    erlaubt: Erlaubt | None) -> str:
+    """Gesperrter Artikel (1.4.2): Standard und Max suchen den Titel im Netz und zeigen, was
+    andere Seiten dazu schreiben -- nur der oeffentliche Titel geht hinaus, nie Text des Nutzers.
+    """
+    if not any(g in text for g in _GESPERRT):
+        return text
+    kopf = re.match(r"^\*\*\[(.+?)\]\(https://[^)\s]+\)\*\*", text)
+    if not kopf:
+        return text
+    titel = re.sub(r"\\([\[\]])", r"\1", kopf.group(1))[:160]
+    netz = _web_antwort(titel, englisch, suche, seite, erlaubt, oeffentlich=True)
+    zeilen = [z for z in netz.splitlines() if z.startswith("- ")]
+    if not zeilen:
+        return text
+    block = ("**On the web about this:**\n" if englisch else "**Im Netz dazu:**\n") + "\n".join(
+        zeilen)
+    absaetze = text.split("\n\n")
+    # vor "Quelle:" und dem Hinweis am Ende einfuegen
+    stelle = next((i for i, a in enumerate(absaetze)
+                   if a.startswith(("Quelle:", "Source:", "Sag „", "Say “"))), len(absaetze))
+    return "\n\n".join([*absaetze[:stelle], block, *absaetze[stelle:]])
 
 
 def _woche_vertiefen(text: str, englisch: bool, meldungen: Callable[[str], dict[str, Any]] | None,

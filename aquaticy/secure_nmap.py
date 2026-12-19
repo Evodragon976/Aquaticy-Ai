@@ -109,9 +109,13 @@ def parse(xml_text: str) -> list[dict[str, Any]]:
     if "<!" in ohne_dtd.replace("<!--", "").replace("<![CDATA[", "") or "&" in re.sub(
             r"&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});", "", ohne_dtd):
         raise NmapError("Unerwartete nmap-Ausgabe.")
+    # 20.2.2: defusedxml statt xml.etree (bandit B314): DTD und Entitaeten lehnt es selbst ab.
+    from defusedxml import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as sicher_lesen
+
     try:
-        wurzel = ET.fromstring(ohne_dtd)
-    except ET.ParseError as exc:
+        wurzel = sicher_lesen(ohne_dtd, forbid_dtd=True)
+    except (ET.ParseError, DefusedXmlException) as exc:
         raise NmapError("Die nmap-Ausgabe ließ sich nicht lesen.") from exc
     hosts: list[dict[str, Any]] = []
     for host in wurzel.iter("host"):

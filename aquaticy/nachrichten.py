@@ -702,6 +702,13 @@ def quelle_zu_link(link: str) -> str:
     return ""
 
 
+def zwischengespeichert() -> list[dict[str, Any]]:
+    """Alle Meldungen, die gerade im Zwischenspeicher liegen -- ohne neuen Abruf (1.4.2)."""
+    with _SPERRE:
+        return [dict(m) for _, (_, ergebnis) in list(_SPEICHER.items())
+                for m in ergebnis.get("meldungen", []) if isinstance(m, dict)]
+
+
 def finden_link(link: str) -> dict[str, Any] | None:
     """Eine Meldung aus dem Zwischenspeicher zu ihrem Link -- nie eine Adresse von aussen."""
     with _SPERRE:

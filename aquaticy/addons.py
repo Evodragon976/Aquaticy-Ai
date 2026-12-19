@@ -1896,7 +1896,11 @@ def parse_feed(data: bytes, quelle: str) -> list[dict[str, Any]]:
     kopf = data[:4096].lower()
     if b"<!doctype" in kopf or b"<!entity" in data.lower() or _hat_dtd(data):
         raise ValueError("Feed mit DTD/Entitaeten -- wird nicht gelesen.")
-    wurzel = ET.fromstring(data)
+    # 20.2.2: defusedxml statt xml.etree -- es lehnt DTD und Entitaeten selbst ab, auch wenn
+    # die Pruefung oben eine Schreibweise uebersieht (bandit B314).
+    from defusedxml.ElementTree import fromstring as sicher_lesen
+
+    wurzel = sicher_lesen(data, forbid_dtd=True)
     eintraege: list[dict[str, Any]] = []
     bases: dict[ET.Element, str] = {}
     pending = [(wurzel, quelle)]

@@ -134,7 +134,7 @@ def _zeile(nr: int, m: dict[str, Any], weitere: list[dict[str, Any]], jetzt: dat
 
     link = str(m.get("link") or "")
     titel = standard._md(m.get("titel") or "")
-    kopf = f"[{titel}]({link})" if link.startswith("https://") else titel
+    kopf = f"[{titel}]({standard.kontext.md_url(link)})" if link.startswith("https://") else titel
     zeit_ = _zeit(str(m.get("datum") or ""), jetzt)
     quelle = str(m.get("quelle_name") or "") + (f", {_tag(zeit_, englisch)}" if zeit_ else "")
     zeile = f"{nr}. **{kopf}** ({quelle})"

@@ -17,6 +17,9 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 REPOSITORY = "https://github.com/Evodragon976/Aquaticy-Ai"
+#: 20.2.2: Die Seite nennt die Install-Skripte. Vorher stand dort "uv tool install git+..."
+#: ohne die geprueften Fassungen aus constraints.txt -- anders als install.sh und install.ps1.
+SKRIPTE = "https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai"
 
 PAGE = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,7 +42,12 @@ und nennt zu jeder Angabe die Quelle.</p>
 läuft: für deine Daten, die Coworker, Secure Pro, WhatsApp und Signal und die virtual machine.
 So startest du es selbst:</p>
 <h2>Auf deinem Rechner</h2>
-<pre>uv tool install git+{REPOSITORY}
+<p>Das Install-Skript lädt Aquaticy und installiert es mit den geprüften Paketfassungen
+(<code>constraints.txt</code>). macOS und Linux:</p>
+<pre>curl -fsSL {SKRIPTE}/install.sh | sh
+aquaticy</pre>
+<p>Windows (PowerShell):</p>
+<pre>irm {SKRIPTE}/install.ps1 | iex
 aquaticy</pre>
 <h2>Im Container</h2>
 <pre>git clone {REPOSITORY}

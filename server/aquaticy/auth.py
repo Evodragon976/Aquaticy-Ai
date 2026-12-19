@@ -60,6 +60,25 @@ USERS_COLUMNS = (
 )
 
 
+#: 20.2.2: Feste Befehle zum Loeschen der Kontodaten je Tabelle. Vorher setzte ein
+#: f-String Tabelle und Spalte ein (bandit B608 in der Baseline).
+_LOESCHEN: dict[tuple[str, str], str] = {
+    ("account_devices", "user_id"): "DELETE FROM account_devices WHERE user_id=?",
+    ("account_events", "user_id"): "DELETE FROM account_events WHERE user_id=?",
+    ("api_keys", "account_id"): "DELETE FROM api_keys WHERE account_id=?",
+    ("token_usage", "account_id"): "DELETE FROM token_usage WHERE account_id=?",
+    ("token_sessions", "account_id"): "DELETE FROM token_sessions WHERE account_id=?",
+    ("aiguard_flags", "user_id"): "DELETE FROM aiguard_flags WHERE user_id=?",
+    ("aiguard_chat_locks", "user_id"): "DELETE FROM aiguard_chat_locks WHERE user_id=?",
+}
+
+
+_EREIGNISSE = ("SELECT at, kind, detail, seen FROM account_events WHERE user_id=? "
+               "ORDER BY at DESC LIMIT 50")
+_EREIGNISSE_NEU = ("SELECT at, kind, detail, seen FROM account_events WHERE user_id=? "
+                   "AND seen=0 ORDER BY at DESC LIMIT 50")
+
+
 def _users_ddl(name: str) -> str:
     """Die Kontentabelle in ihrer heutigen Form -- mit Vorgaben fuer alte Daten."""
     return (
@@ -1645,10 +1664,8 @@ class AuthStore:
 
     def events(self, user_id: str, *, unseen_only: bool = False) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT at, kind, detail, seen FROM account_events WHERE user_id=?"
-                + (" AND seen=0" if unseen_only else "") + " ORDER BY at DESC LIMIT 50",
-                (str(user_id),)).fetchall()
+            rows = conn.execute(_EREIGNISSE_NEU if unseen_only else _EREIGNISSE,
+                                (str(user_id),)).fetchall()
         return [{"at": float(r[0]), "kind": str(r[1]),
                  "detail": self._secrets.open(str(r[2] or ""), "konto.ereignis"),
                  "seen": bool(r[3])} for r in rows]
@@ -1727,7 +1744,7 @@ class AuthStore:
                                   ("api_keys", "account_id")):
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                 (table,)).fetchone():
-                    conn.execute(f"DELETE FROM {table} WHERE {column}=?", (account.id,))
+                    conn.execute(_LOESCHEN[(table, column)], (account.id,))
             if profile.exists():
                 shutil.rmtree(profile)
             secure_directory(profile)
@@ -1759,7 +1776,7 @@ class AuthStore:
                                   ("api_keys", "account_id")):
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                 (table,)).fetchone():
-                    conn.execute(f"DELETE FROM {table} WHERE {column}=?", (account.id,))
+                    conn.execute(_LOESCHEN[(table, column)], (account.id,))
             if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
                             "AND name='aiguard_bans'").fetchone():
                 conn.execute("DELETE FROM aiguard_bans WHERE subject=?",

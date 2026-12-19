@@ -384,7 +384,7 @@ def ohne_bezug_text(englisch: bool, hat_verlauf: bool, art: str = "",
     daten = daten or {}
     if hat_verlauf and art == "artikel":
         titel = kontext._md(str(daten.get("titel") or ""))
-        link = str(daten.get("link") or "")
+        link = kontext.md_url(daten.get("link"))
         return (f"I can't answer that – I only pick sentences from the article. Say “More on "
                 f"this” for further sentences, or read it yourself: [{titel}]({link})."
                 if englisch else
@@ -441,14 +441,14 @@ def _quelle_zeile(art: str, daten: dict[str, Any], englisch: bool) -> str:
     if art == "wissen":
         titel = kontext._md(str(daten.get("titel", "")))
         link = str(daten.get("link", ""))
-        return (f"That's from the Wikipedia article “{titel}”: [Wikipedia]({link})."
+        return (f"That's from the Wikipedia article “{titel}”: [Wikipedia]({kontext.md_url(link)})."
                 if englisch else
-                f"Das steht im Wikipedia-Artikel „{titel}“: [Wikipedia]({link}).")
+                f"Das steht im Wikipedia-Artikel „{titel}“: [Wikipedia]({kontext.md_url(link)}).")
     if art == "artikel":
         link = str(daten.get("link", ""))
         quelle = kontext._md(str(daten.get("quelle", "")))
-        return (f"That's from {quelle}: [{quelle}]({link})." if englisch else
-                f"Das stammt von {quelle}: [{quelle}]({link}).")
+        return (f"That's from {quelle}: [{quelle}]({kontext.md_url(link)})." if englisch else
+                f"Das stammt von {quelle}: [{quelle}]({kontext.md_url(link)}).")
     if art == "nachrichten":
         return ("Each report names its source and links to the original."
                 if englisch else "Jede Meldung nennt ihre Quelle und verlinkt das Original.")

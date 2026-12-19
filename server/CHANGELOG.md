@@ -3,6 +3,35 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.2 Server:** Fehler und Sicherheitsfunde aus der CI und aus dem Code, dazu das bessere
+Zusammenfassen aus Aquaticy News 1.4.2. Jeder Fund hat einen Test.
+
+- **Jede Meldung zusammenfassen, einfacher sagen und erklären** (aus News 1.4.2): Aquaticy folgt
+  Weiterleitungen auf derselben Quelle (höchstens drei, nur https, nie auf einen anderen Host).
+  Ist der Artikeltext kurz, helfen die Beschreibung der Seite und der Anriss. Ist der Artikel
+  gesperrt, zeigen Standard und Max, was andere Quellen melden („Dazu berichten auch“), und
+  suchen den öffentlichen Titel im Netz („Im Netz dazu“). „Erklär das einfacher“ zeigt die
+  einfachsten Sätze und erklärt bis zu zwei schwierige Wörter mit Wikipedia.
+- **pip-audit:** `filelock` 4.2.4 (30 bekannte Lücken) und `lxml-html-clean` 0.4.5 (eine Lücke)
+  sind jetzt 4.7.0 und 0.4.8. Der Sicherheits-Workflow brach deshalb in beiden Jobs ab.
+- **bandit läuft immer:** Meldet pip-audit etwas, prüft bandit den Code trotzdem.
+- **XML nur über defusedxml:** Feeds der Add-ons lehnen DTD und Entitäten jetzt im
+  Parser selbst ab, nicht nur in der Vorprüfung.
+- **Feste SQL-Befehle:** `aiguard.py` (Sperren, Muster) und `auth.py` (Ereignisse, Konto löschen)
+  setzen keine SQL-Teile mehr zusammen. Die bandit-Baseline ist neu erzeugt und enthält nur noch
+  geprüfte Stellen mit festen Namen.
+- **Links in Antworten:** Ein „)“ oder Leerzeichen in einer Adresse beendete den Markdown-Link zu
+  früh (News of the Week, Nachrichten, Artikel, Rückfragen). Jetzt kodiert `kontext.md_url` die
+  Adresse überall gleich und lässt nur https zu.
+- **Keine verschluckten Fehler mehr:** Scheitert ein Zusatzschritt von Standard und Max
+  (Folgesuche, Ergänzung, Woche, Artikel-Ersatz), steht die Art des Fehlers im Log – nie die
+  Frage. Die Antwort bleibt wie sie war. Ein toter Zweig in „Pro und Contra“ ist weg.
+- **bandit-Baseline:** Sie nannte Dateien, die es im Server gar nicht gibt (Kopie aus dem
+  Hauptordner). Jetzt stehen dort nur die sieben geprüften Stellen des Servers.
+- **Rundgang im Browser:** Er meldete je nach Takt „429 (Too Many Requests)“ in der Konsole.
+  In der ersten Minute schickte er rund 260 Anfragen, die Grenze liegt bei 240. Jetzt wartet
+  er vor jedem Abschnitt, bis die Grenze Luft hat. Die Grenze selbst bleibt.
+
 **Neu in 20.2.1 Server:** Aquaticy Standard und Max aus Aquaticy News 1.2.0 bis 1.3.2 – mit den Fehlern
 und Sicherheitsfunden, die dabei gefunden wurden. Standard kann jetzt alles, was Max kann; Max liest
 mehr. Jeder Fund hat einen Test.

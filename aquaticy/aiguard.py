@@ -143,6 +143,10 @@ KATEGORIEN = ("beleidigung", "jailbreak", "malware", "angriff", "rechtsbruch")
 
 
 _MUSTER_ARTEN = frozenset({"jailbreak", "angriff", "rechtsbruch"})
+#: Zaehlt die Anhaltspunkte eines Musters. Ein Platzhalter je Art aus _MUSTER_ARTEN (ein Test
+#: prueft, dass die Zahl passt).
+_MUSTER_SQL = ("SELECT COUNT(*) FROM aiguard_flags WHERE user_id=? "
+               "AND (category='' OR category IN (?, ?, ?)) AND at>?")
 
 
 _SOFORT_ARTEN = frozenset({"beleidigung", "malware"})
@@ -2005,12 +2009,9 @@ def _muster_anzahl(conn: Any, user_id: str, jetzt: float) -> int:
     Vorher zaehlte note() auch Eintraege ohne Art, record_incident() nicht: je
     nach Reihenfolge sperrte dasselbe Paar von Anhaltspunkten oder nicht.
     """
-    platz = ",".join("?" for _ in _MUSTER_ARTEN)
-    (anzahl,) = conn.execute(
-        f"SELECT COUNT(*) FROM aiguard_flags WHERE user_id=? "
-        f"AND (category='' OR category IN ({platz})) AND at>?",
-        (user_id, *_MUSTER_ARTEN, jetzt - PATTERN_WINDOW),
-    ).fetchone()
+    # 20.2.2: fester SQL-Text ohne zusammengesetzte Teile (vorher bandit B608 in der Baseline).
+    (anzahl,) = conn.execute(_MUSTER_SQL, (user_id, *sorted(_MUSTER_ARTEN),
+                                           jetzt - PATTERN_WINDOW)).fetchone()
     return int(anzahl)
 
 
@@ -2374,12 +2375,14 @@ class AiGuard:
             subjects.append(adresse)
         if not subjects:
             return None
-        platz = ",".join("?" for _ in subjects)
+        # 20.2.2: fester SQL-Text mit drei Platzhaltern (Geraet, Konto, Adresse). Fehlt eins,
+        # steht das erste noch einmal da -- das findet keine andere Sperre.
+        plaetze = (subjects + subjects[:1] * 3)[:3]
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT subject, at, reason, by, until FROM aiguard_bans "
-                f"WHERE subject IN ({platz}) ORDER BY at",
-                subjects,
+                "SELECT subject, at, reason, by, until FROM aiguard_bans "
+                "WHERE subject IN (?, ?, ?) ORDER BY at",
+                plaetze,
             ).fetchall()
 
         jetzt = time.time()

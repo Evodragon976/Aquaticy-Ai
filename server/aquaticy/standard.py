@@ -48,6 +48,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+from aquaticy import kontext
+
 MODEL_ID = "aquaticy/standard"
 LABEL = "Aquaticy Standard"
 MAX_BYTES = 512 * 1024
@@ -2381,7 +2383,8 @@ def nachrichten(holen: Holen) -> str:
     for m in meldungen:
         link = str(m.get("shareURL") or m.get("detailsweb") or "")
         titel = str(m["title"]).replace("[", "(").replace("]", ")")
-        zeilen.append(f"- [{titel}]({link})" if link.startswith("https://") else f"- {titel}")
+        ziel = kontext.md_url(link)
+        zeilen.append(f"- [{titel}]({ziel})" if ziel else f"- {titel}")
     return "\n".join(zeilen) + "\n\nQuelle: [tagesschau.de](https://www.tagesschau.de)"
 
 
@@ -2456,7 +2459,7 @@ def _passt_zum_thema(meldung: dict[str, Any], thema: str) -> bool:
 def _meldungszeile(m: dict[str, Any], jetzt: datetime, englisch: bool, nummer: int = 0) -> str:
     link = str(m.get("link") or "")
     titel = _md(m.get("titel") or "")
-    kopf = f"[{titel}]({link})" if link.startswith("https://") else titel
+    kopf = f"[{titel}]({kontext.md_url(link)})" if link.startswith("https://") else titel
     wann = _vor(str(m.get("datum") or ""), jetzt, englisch)
     quelle = f"{m.get('quelle_name', '')}" + (f", {wann}" if wann else "")
     anriss = str(m.get("anriss") or "").strip()
@@ -2573,23 +2576,42 @@ def meldung_zusammenfassen(frage: str, sprache: str = "de",
         url, hosts=nachrichten.LINK_HOSTS[quelle]))
     seiten_titel, text = lesen(link)
     titel = titel or seiten_titel or namen
-    kopf = f"**[{_md(titel)}]({link})** ({namen})"
-    fuss = (f"\n\nSource: [{namen}]({link})\n\n*Written by Aquaticy Standard: the sentences "
+    ziel = kontext.md_url(link)
+    kopf = f"**[{_md(titel)}]({ziel})** ({namen})"
+    fuss = (f"\n\nSource: [{namen}]({ziel})\n\n*Written by Aquaticy Standard: the sentences "
             "come from the article and were chosen without a language model.*" if englisch
-            else f"\n\nQuelle: [{namen}]({link})\n\n*Geschrieben von Aquaticy Standard: Die "
+            else f"\n\nQuelle: [{namen}]({ziel})\n\n*Geschrieben von Aquaticy Standard: Die "
                  "Sätze stammen aus dem Artikel und wurden ohne Sprachmodell ausgewählt.*")
-    kern = _md(schreiber.zusammenfassung(text, anzahl=4, frage=titel)) if len(text) >= 400 else ""
-    if kern:
-        return f"{kopf}\n\n{kern}{fuss}"
     anriss = str(gemerkt.get("anriss") or "").strip()
+    # 1.4.2: Auch ein kurzer Text (nur Vorspann oder Beschreibung der Seite) reicht zusammen mit
+    # dem Anriss fuer eine Zusammenfassung -- vorher hiess es dann "konnte ich nicht laden".
+    quelle_text = text if len(text) >= 400 else (
+        f"{anriss} {text}".strip() if len(f"{anriss} {text}") >= 220 and len(text) >= 120
+        else "")
+    kern = _md(schreiber.zusammenfassung(quelle_text, anzahl=4, frage=titel)) if quelle_text else ""
+    angebot = ("\n\nSay “Explain it more simply” or “What do other sources say?”." if englisch
+               else "\n\nSag „Erklär das einfacher“ oder „Was sagen andere Quellen dazu?“.")
+    if kern:
+        return f"{kopf}\n\n{kern}{angebot}{fuss}"
     nicht = ("I couldn't load the full article right now (many newspapers block it). "
              if englisch else "Den ganzen Artikel konnte ich gerade nicht laden (viele Zeitungen "
                               "sperren ihn). ")
+    # 1.4.2: Gesperrt -- dann wenigstens, was andere feste Quellen zur selben Geschichte melden.
+    andere = [m for m in _verwandte({"meldungen": nachrichten.zwischengespeichert()}, titel, link)
+              if str(m.get("link") or "").startswith("https://")
+              and m.get("quelle_name") != namen]
+    auch = ""
+    if andere:
+        auch = ("\n\n**Other sources on this:**\n" if englisch
+                else "\n\n**Dazu berichten auch:**\n") + "\n".join(
+            f"- [{_md(m['titel'])}]({kontext.md_url(m['link'])}) ({_md(m.get('quelle_name', ''))})"
+            + (f" – {_md(schreiber.kuerzen(str(m.get('anriss') or ''), 160))}"
+               if m.get("anriss") else "") for m in andere)
     if anriss:
         steht = "The story says" if englisch else "In der Meldung steht"
-        return f"{kopf}\n\n{nicht}{steht}: {_md(anriss)}{fuss}"
+        return f"{kopf}\n\n{nicht}{steht}: {_md(anriss)}{auch}{angebot}{fuss}"
     hin = "Open the link to read it." if englisch else "Der Link führt hin."
-    return f"{kopf}\n\n{nicht}{hin}{fuss}"
+    return f"{kopf}\n\n{nicht}{hin}{auch}{fuss}"
 
 
 def _verwandte(ergebnis: dict[str, Any] | None, titel: str, link: str) -> list[dict[str, Any]]:
@@ -2642,7 +2664,7 @@ def meldung_vertiefen(punkt: dict[str, Any], sprache: str = "de",
     if len(text) >= 400:
         saetze = [x for x in schreiber.kernsaetze(text, anzahl=7, frage=titel, max_zeichen=2000)
                   if x[:50] not in schon]
-    teile = [f"**[{_md(titel)}]({link})** ({namen})"]
+    teile = [f"**[{_md(titel)}]({kontext.md_url(link)})** ({namen})"]
     if geraten:
         teile.append("I'm taking the first story. For another one, say “More on number 3”."
                      if englisch else "Ich nehme die erste Meldung. Zu einer anderen sag „Mehr "
@@ -2669,9 +2691,10 @@ def meldung_vertiefen(punkt: dict[str, Any], sprache: str = "de",
     verwandt = _verwandte(ergebnis, titel, link)
     if verwandt:
         teile.append(("**Related:**\n" if englisch else "**Dazu passt:**\n") + "\n".join(
-            f"- [{_md(m['titel'])}]({m['link']}) ({m.get('quelle_name', '')})"
+            f"- [{_md(m['titel'])}]({kontext.md_url(m['link'])}) ({m.get('quelle_name', '')})"
             for m in verwandt if str(m.get("link") or "").startswith("https://")))
-    teile.append(f"Source: [{namen}]({link})" if englisch else f"Quelle: [{namen}]({link})")
+    ziel = kontext.md_url(link)
+    teile.append(f"Source: [{namen}]({ziel})" if englisch else f"Quelle: [{namen}]({ziel})")
     teile.append("*Written by Aquaticy: the sentences come from the article and were chosen "
                  "without a language model.*" if englisch else
                  "*Geschrieben von Aquaticy: Die Sätze stammen aus dem Artikel und wurden ohne "

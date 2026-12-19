@@ -103,8 +103,10 @@ zu drei). Weiß Wikipedia auf eine Frage nichts, suchen sie auch ohne „Recherc
 nur deine Frage hinaus – nie eine bloße Aussage über dich und nie E-Mail-Adressen, Telefon- oder
 Kontonummern oder Passwörter. Fragst du „Stimmt das?“ nach einem Wikipedia-Artikel, suchen sie
 eine zweite Quelle: Dann gehen nur der Artikeltitel und Wörter aus dem Wikipedia-Text hinaus,
-nie dein Text. Sie lesen nur öffentliche https-Adressen, nie Adressen in deinem Heimnetz, und
-fragen vorher die Schranken des Chats ab. Eingefügte Texte verlassen den Server nicht.
+nie dein Text. Lässt sich der Artikel einer Meldung nicht lesen, suchen sie seinen Titel im
+Netz – nur den öffentlichen Titel. Sie lesen nur öffentliche https-Adressen, nie Adressen in
+deinem Heimnetz, und fragen vorher die Schranken des Chats ab. Eingefügte Texte verlassen den
+Server nicht.
 Die Einstellungsseite zeigt die aktive Auswahl. Für externe Anbieter gelten zusätzlich deren
 eigene Datenschutzhinweise.</p>
 <p><strong>Spracheingabe:</strong> Tippst du auf das Mikrofon, erkennt dein Browser das

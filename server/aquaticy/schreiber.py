@@ -19,7 +19,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 MAX_SEITE = 1_500_000
 MAX_TEXT = 40_000
@@ -296,19 +296,49 @@ def seite_lesen(url: str, *, hosts: tuple[str, ...] | None = None,
         if holen is not None:
             html = holen(str(url))
         else:
-            html = _html_holen(str(url), weiterleiten=hosts is None)
+            html = _html_holen(str(url), weiterleiten=hosts is None, hosts=hosts)
         if not html:
             return "", ""
         from aquaticy import fetch
 
         titel = fetch.page_title(html)
         text = fetch.extract_text(html, str(url))
+        if len(text) < 400:
+            # 1.4.2: Laesst sich der Artikel nicht lesen (Zustimmung, Bezahlschranke, Skript),
+            # steht oft wenigstens die Beschreibung der Seite da -- die zeigt die Seite selbst.
+            beschreibung = _beschreibung(html)
+            if beschreibung and beschreibung[:60] not in text:
+                text = (beschreibung + "\n" + text).strip()
         return titel, text[:MAX_TEXT]
     except Exception:
         return "", ""
 
 
-def _html_holen(url: str, *, weiterleiten: bool) -> str:
+def _beschreibung(html: str) -> str:
+    """og:description oder description einer Seite -- reiner Text, hoechstens 600 Zeichen."""
+    try:
+        from selectolax.parser import HTMLParser
+
+        baum = HTMLParser(html[:400_000])
+    except Exception:
+        return ""
+    for auswahl in ('meta[property="og:description"]', 'meta[name="description"]',
+                    'meta[name="twitter:description"]'):
+        knoten = baum.css_first(auswahl)
+        inhalt = (knoten.attributes.get("content") or "") if knoten is not None else ""
+        inhalt = " ".join(re.sub(r"<[^>]*>", " ", inhalt).split())
+        if len(inhalt) >= 40:
+            return inhalt[:600]
+    return ""
+
+
+#: Weiterleitungen innerhalb der Hosts einer Quelle (http -> https, Pfad mit Schraegstrich):
+#: hoechstens so viele, und nie auf einen anderen Host.
+MAX_WEITER = 3
+
+
+def _html_holen(url: str, *, weiterleiten: bool,
+                hosts: tuple[str, ...] | frozenset[str] | None = None) -> str:
     import httpx
 
     from aquaticy import __version__, netguard
@@ -320,6 +350,20 @@ def _html_holen(url: str, *, weiterleiten: bool) -> str:
         try:
             antwort = netguard.get(client, url, max_bytes=MAX_SEITE,
                                    follow_redirects=weiterleiten)
+            # 1.4.2: Mit festen Hosts (Nachrichtenquellen) folgt der Abruf einer Weiterleitung
+            # nur, wenn sie auf einem dieser Hosts bleibt und https ist -- sonst bricht er ab.
+            erlaubt = frozenset(hosts or ())
+            for _ in range(MAX_WEITER if erlaubt else 0):
+                if antwort.status_code not in (301, 302, 303, 307, 308):
+                    break
+                ziel = urljoin(url, antwort.headers.get("location", ""))
+                teile = urlsplit(ziel)
+                if (teile.scheme != "https" or (teile.hostname or "").lower() not in erlaubt
+                        or teile.username or teile.password or teile.port not in (None, 443)
+                        or len(ziel) > 2048):
+                    return ""
+                url = ziel
+                antwort = netguard.get(client, url, max_bytes=MAX_SEITE, follow_redirects=False)
         except (netguard.BlockedTarget, netguard.TooLarge, httpx.HTTPError):
             return ""
     art = antwort.headers.get("content-type", "").lower()

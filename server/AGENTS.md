@@ -56,6 +56,8 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     holt die Meldungen der 21 festen Quellen. Beide Modelle sind **keine Sprachmodelle** und
     sagen das; nie behaupten, sie könnten frei schreiben. Eine Quelle nur aufnehmen, wenn ihr
     Feed live geprüft ist. User-Agent neutral halten (kein Konto, keine Adresse).
+    Links in Antworten nur über `kontext.md_url` (nur https, Klammern und Leerraum
+    kodiert, seit 20.2.2).
   - `web.py` Server und API, `webui.html` die ganze Oberfläche (HTML, CSS, JS).
   - `cli.py` Kommandozeile, `config.py` Einstellungen.
   - `quanten.py` Quantenrechnen ganz lokal (Qiskit, wenn installiert, sonst eingebauter
