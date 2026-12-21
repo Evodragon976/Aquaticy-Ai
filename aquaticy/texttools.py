@@ -141,7 +141,8 @@ def _haeufig(text: str, englisch: bool) -> str:
 
 _FINDEN = {
     "zahlen": (r"-?\d+(?:[.,]\d+)?", "Zahlen", "Numbers"),
-    "mails": (r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "E-Mail-Adressen", "E-mail addresses"),
+    # 20.2.3: nur ab Wortanfang -- sonst quadratisch bei langen Woertern ohne "@".
+    "mails": (r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "E-Mail-Adressen", "E-mail addresses"),
     "links": (r"https?://[^\s<>\"')\]]+", "Links", "Links"),
     "hashtags": (r"#\w+", "Hashtags", "Hashtags"),
 }
@@ -222,6 +223,14 @@ def bearbeiten(frage: str, kern: str, englisch: bool) -> str:
         if not anzahl:
             return (f"“{alt}” doesn't appear in the text." if englisch
                     else f"„{alt}“ kommt im Text nicht vor.")
+        # 20.2.3: Vorher wurde aus 20 KB Anfrage eine Antwort mit 75 MB ("ersetze a durch
+        # <5000 Zeichen> in: <15000-mal a>") -- bei 200 KB genug, um den Server zu sprengen (und
+        # das Zusammensetzen allein dauerte fast eine Minute).
+        if len(text) + anzahl * (len(neu) - len(alt)) > MAX_TEXT:
+            return ("The result would be too long (over 200,000 characters). Replace fewer "
+                    "places or use a shorter text." if englisch else
+                    "Das Ergebnis wäre zu lang (über 200.000 Zeichen). Ersetze weniger Stellen "
+                    "oder nimm einen kürzeren Text.")
         kopf = (f"**Replaced** “{alt}” with “{neu}” ({anzahl}×):" if englisch
                 else f"**Ersetzt:** „{alt}“ durch „{neu}“ ({anzahl}×):")
         return f"{kopf}\n\n{_FENCE}text\n{text.replace(alt, neu)}\n{_FENCE}"

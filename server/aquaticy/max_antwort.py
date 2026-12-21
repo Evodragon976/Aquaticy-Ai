@@ -230,8 +230,12 @@ def _text_auftrag(frage: str, kern: str, englisch: bool) -> str:
 # -- Webseite ------------------------------------------------------------------------
 
 #: Was nie an eine Suchmaschine geht: Kontaktdaten und Kontonummern.
+#: 20.2.3: "(?<![\w.+-])" -- die Mail-Suche beginnt nur am Wortanfang. Vorher pruefte sie bei
+#: einem langen Wort ohne "@" jede Stelle bis zum Ende (80.000 Zeichen: 16 Sekunden). Sie findet
+#: dieselben Texte wie vorher.
 _PRIVAT = re.compile(
-    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,4})?\b|"
+    r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+|"
+    r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,4})?\b|"
     r"(?<!\d)(?:\+|00)?\d[\d\s/().-]{8,}\d(?!\d)|\b(?:\d[ -]?){13,19}\b|"
     r"\b(?:passwort|password|kennwort|pin|tan)\s*(?::|=|ist|is)\s*\S+", re.IGNORECASE)
 #: Eine Frage oder ein Auftrag -- nicht bloss eine Aussage ueber die eigene Person.

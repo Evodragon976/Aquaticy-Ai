@@ -284,11 +284,12 @@ def seite_lesen(url: str, *, hosts: tuple[str, ...] | None = None,
     """
     try:
         teile = urlsplit(str(url))
+        port = teile.port  # 20.2.3: wirft bei ungueltigem Port
     except ValueError:
         return "", ""
     if teile.scheme != "https" or not teile.hostname or teile.username or teile.password:
         return "", ""
-    if teile.port not in (None, 443) or len(str(url)) > 2048:
+    if port not in (None, 443) or len(str(url)) > 2048:
         return "", ""
     if hosts is not None and teile.hostname.lower() not in hosts:
         return "", ""
@@ -356,10 +357,16 @@ def _html_holen(url: str, *, weiterleiten: bool,
             for _ in range(MAX_WEITER if erlaubt else 0):
                 if antwort.status_code not in (301, 302, 303, 307, 308):
                     break
-                ziel = urljoin(url, antwort.headers.get("location", ""))
-                teile = urlsplit(ziel)
+                # 20.2.3: Eine kaputte Weiterleitung (":99999", "[::1") wirft ValueError -- dann
+                # bricht der Abruf ab wie bei jeder anderen fremden Weiterleitung.
+                try:
+                    ziel = urljoin(url, antwort.headers.get("location", ""))
+                    teile = urlsplit(ziel)
+                    port = teile.port
+                except ValueError:
+                    return ""
                 if (teile.scheme != "https" or (teile.hostname or "").lower() not in erlaubt
-                        or teile.username or teile.password or teile.port not in (None, 443)
+                        or teile.username or teile.password or port not in (None, 443)
                         or len(ziel) > 2048):
                     return ""
                 url = ziel

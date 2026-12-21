@@ -3,6 +3,23 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.3 Server:** Fehler- und Sicherheitssuche. Jeder Fund hat einen Test, der mit dem
+alten Code fehlschlägt.
+
+- **Ungültiger Port in Adressen:** Eine Adresse wie `https://…:99999/` oder `…:abc/` warf einen
+  Fehler, statt abgelehnt zu werden. Im Chat antworteten Standard und Max dann nur „Da ist bei
+  mir gerade etwas schiefgegangen“. Hatte ein Feed so einen Link, fiel die ganze Quelle aus.
+  Betroffen: `nachrichten.py`, `schreiber.py` (auch kaputte Weiterleitungen).
+- **Speicher sprengen mit „ersetze“:** Aus 20 KB Anfrage wurde eine Antwort mit 75 MB („ersetze a
+  durch <5000 Zeichen> in: <15000-mal a>“). Bei 200 KB dauerte das fast eine Minute und hätte den
+  Server sprengen können. Jetzt sagt Aquaticy: Das Ergebnis wäre zu lang (über 200.000 Zeichen).
+- **Langsame Mail-Erkennung:** Der Schutz privater Angaben und „finde E-Mails“ prüften bei einem
+  langen Wort ohne „@“ jede Stelle bis zum Ende: 80.000 Zeichen kosteten 16 Sekunden. Jetzt
+  beginnt die Suche nur am Wortanfang (0,1 Sekunden) und findet dieselben Adressen wie vorher.
+- **Geprüft, ohne Fund:** lange und gezielt gebaute Eingaben gegen Standard, Max, den Verlauf und
+  die Schutzfilter (injection, aiguard, guardrails), riesige Zahlen, Markdown und `innerHTML` in
+  der Oberfläche, Cookies, Medien-IDs, das Entpacken der Sicherung, pip-audit und bandit.
+
 **Neu in 20.2.2 Server:** Fehler und Sicherheitsfunde aus der CI und aus dem Code, dazu das bessere
 Zusammenfassen aus Aquaticy News 1.4.2. Jeder Fund hat einen Test.
 

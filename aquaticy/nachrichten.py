@@ -217,10 +217,11 @@ def _https_auf(url: Any, hosts: tuple[str, ...]) -> str:
         return ""
     try:
         teile = urlsplit(text)
+        # 20.2.3: ".port" wirft bei ":99999" oder ":abc" -- vorher fiel damit die ganze Quelle aus.
+        port = teile.port
     except ValueError:
         return ""
-    if teile.scheme != "https" or teile.username or teile.password or teile.port not in (None,
-                                                                                        443):
+    if teile.scheme != "https" or teile.username or teile.password or port not in (None, 443):
         return ""
     return text if (teile.hostname or "").lower() in hosts else ""
 
@@ -689,11 +690,12 @@ def quelle_zu_link(link: str) -> str:
     """Die Quelle (z. B. "faz") zu einem https-Link auf einem Host der Quellen -- sonst leer."""
     try:
         teile = urlsplit(str(link))
+        port = teile.port  # 20.2.3: wirft bei ungueltigem Port
     except ValueError:
         return ""
     if teile.scheme != "https" or teile.username or teile.password:
         return ""
-    if teile.port not in (None, 443):
+    if port not in (None, 443):
         return ""
     host = (teile.hostname or "").lower()
     for quelle, hosts in LINK_HOSTS.items():

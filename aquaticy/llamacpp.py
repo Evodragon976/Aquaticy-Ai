@@ -249,9 +249,14 @@ def download(asset: dict[str, Any], ziel: Path, *, http: httpx.Client,
     for _ in range(6):
         if time.monotonic() >= deadline:
             raise LlamaError("Der Download hat zu lange gedauert.")
-        teile = urlsplit(adresse)
+        try:
+            teile = urlsplit(adresse)
+            port = teile.port  # 20.2.3: wirft bei ungueltigem Port
+        except ValueError:
+            port = -1
+            teile = urlsplit("")
         if (teile.scheme != "https" or (teile.hostname or "").lower() not in DOWNLOAD_HOSTS
-                or teile.port not in (None, 443) or teile.username or teile.password):
+                or port not in (None, 443) or teile.username or teile.password):
             raise LlamaError("Aquaticy lädt nur von den Download-Servern von GitHub.")
         with http.stream("GET", adresse, headers={"Accept": "application/octet-stream",
                                                    "Accept-Encoding": "identity"},
