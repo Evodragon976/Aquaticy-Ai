@@ -29,6 +29,7 @@ from aquaticy.guardrails import SENSITIVE_TOOLS, Guard, event_payload, tool_refu
 from aquaticy.jsonutil import ohne_surrogate
 from aquaticy.models import PageResult, Product, SearchResult, domain_of
 from aquaticy.queries import MAX_VARIANTS, keywords, mentions_place, variants, with_place
+from aquaticy.rueckfrage import ist_ja, ist_nein
 from aquaticy.search import (
     OPEN_BACKEND_NAMES,
     SearchError,
@@ -54,8 +55,11 @@ MAX_BATCH = 5
 
 ASK_GAVE_UP_AFTER = 120.0
 
+#: 20.2.5: Der Schutz privater Angaben kennt alle Notizen. Vorher nur die 50 neuesten vom
+#: Merkzettel und 200 aus dem Speicher -- aeltere gingen ohne Rueckfrage hinaus.
+ALLE = 100_000
 
-YES_WORDS = frozenset({"ja", "j", "yes", "ok", "mach", "los", "klar", "ja, mach"})
+
 
 
 SUBAGENT_SCHEMA: dict[str, Any] = {
@@ -801,6 +805,18 @@ CONFIRM_AFTER_UNTRUSTED: dict[str, str] = {
     "lan_scan": "das Heimnetz durchsuchen",
     "lan_check": "ein Gerät im Heimnetz abfragen",
 }
+CONFIRM_ENGLISCH: dict[str, str] = {
+    "ha_call": "switch something in your home",
+    "change_setting": "change a setting",
+    "storage_add": "add something to the storage list",
+    "storage_edit": "change something in the storage list",
+    "remember": "remember something for good",
+    "save_memory": "save something to memory",
+    "forget_memory": "delete something from memory",
+    "messenger_send": "send you a message on WhatsApp or Signal",
+    "lan_scan": "search the home network",
+    "lan_check": "check a device in the home network",
+}
 
 
 GITHUB_SCHEMA: dict[str, Any] = {
@@ -1051,6 +1067,44 @@ def _ganzzahl(wert: Any) -> int:
     if zahl != zahl or zahl in (float("inf"), float("-inf")):
         return 0
     return int(max(-10**9, min(10**9, zahl)))
+
+
+def _ende_mitnehmen(bisher: dict[str, Any], start: str, whole_day: bool) -> str:
+    """Das neue Ende, wenn nur der Anfang verschoben wird: gleiche Dauer wie bisher (20.2.5).
+
+    Vorher blieb das alte Ende stehen: "verschieb 9 bis 10 Uhr auf 14 Uhr" lehnte Google ab,
+    und auf 7 Uhr verschoben dauerte der Termin auf einmal drei Stunden.
+    """
+    from datetime import datetime
+
+    try:
+        alt_start = datetime.fromisoformat(str(bisher.get("start") or ""))
+        alt_ende = datetime.fromisoformat(str(bisher.get("end") or ""))
+        neu = datetime.fromisoformat(str(start).strip().replace("Z", "+00:00"))
+        ganztags = whole_day or len(str(start).strip()) == 10
+        if bool(bisher.get("whole_day")) != ganztags or alt_ende < alt_start:
+            return ""
+        ende = neu + (alt_ende - alt_start)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    return ende.date().isoformat() if ganztags else ende.isoformat()
+
+
+def _gekuerzt(wert: Any, laenge: int) -> str:
+    """Text fuer eine Rueckfrage: Leerraum zusammengefasst, Gekuerztes mit "…"."""
+    text = " ".join(str(wert).split())
+    return text if len(text) <= laenge else (
+        f"{text[:laenge]}… (noch {len(text) - laenge} Zeichen)")
+
+
+def _schalter(wert: Any) -> bool:
+    """Ja/Nein vom Modell (20.2.5): "false", "nein" und 0 sind Nein.
+
+    Vorher galt bool("false") als Ja -- ein Termin um 14 Uhr wurde ein ganzer Tag.
+    """
+    if isinstance(wert, str):
+        return wert.strip().lower() in ("true", "1", "yes", "ja", "wahr", "on", "an")
+    return bool(wert)
 
 
 @dataclass
@@ -1570,9 +1624,13 @@ class Toolbox:
         return bool(getattr(s, "google_direct", False) and getattr(s, "google_write", False)
                     and not getattr(self, "_untrusted_hard", False))
 
+    def _frage(self, deutsch: str, englisch: str) -> str:
+        """Eine Rueckfrage in der Sprache der Oberflaeche (20.2.5, vorher immer deutsch)."""
+        return englisch if englisch and self.answer_language == "en" else deutsch
+
     def _confirm(self, question: str, tool: str = "", *, art: str = "", sicher: bool = False,
-                 ziel: str = "") -> str:
-        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen.
+                 ziel: str = "", en: str = "") -> str:
+        """Fragt nach. Returns: "" wenn zugestimmt, sonst der Grund dagegen. *en*: auf Englisch.
 
         19.1.3: Mit *art* (welche Aktion) kann die Rueckfrage entfallen -- nach den Regeln
         in aquaticy/rueckfrage.py. Ohne *art* oder mit *sicher* wird immer gefragt.
@@ -1588,12 +1646,14 @@ class Toolbox:
                 "wird bei Google nichts geaendert. Bitte den Nutzer, es selbst "
                 "zu tun."
             )
-        self._emit("ask", question=question, options=["ja", "nein"])
-        answer = (self.ask_handler(question, ["ja", "nein"]) or "").strip().lower()
-        self._emit("ask_done", question=question, answer=answer)
-        ja = answer in YES_WORDS
-        if art and not sicher and answer:
-            # Eine leere Antwort (Zeitlimit, Abbruch) merkt sich Aquaticy nicht.
+        gezeigt = self._frage(question, en)
+        self._emit("ask", question=gezeigt, options=["ja", "nein"])
+        answer = (self.ask_handler(gezeigt, ["ja", "nein"]) or "").strip().lower()
+        self._emit("ask_done", question=gezeigt, answer=answer)
+        ja = ist_ja(answer)
+        if art and not sicher and (ja or ist_nein(answer)):
+            # Eine leere Antwort (Zeitlimit, Abbruch) und eine Gegenfrage ("Welcher Termin?",
+            # 20.2.5) merkt sich Aquaticy nicht.
             self._gemerkt.merken(art, question, ja)
         if ja:
             return ""
@@ -1650,7 +1710,9 @@ class Toolbox:
             return {"error": problem}
         wann = start + (f" bis {end}" if end else "")
         nein = self._confirm(f"Soll ich \u201e{summary}\u201c am {wann} eintragen?",
-                             "calendar_add", art="calendar_add")
+                             "calendar_add", art="calendar_add",
+                             en=f"Shall I add “{summary}” on {start}"
+                                + (f" until {end}?" if end else "?"))
         if nein:
             return {"created": False, "note": nein}
         self._emit("calendar_write", what="anlegen", summary=summary, start=start)
@@ -1686,18 +1748,38 @@ class Toolbox:
         problem = self._google_write_ready("calendar_edit")
         if problem:
             return {"error": problem}
+        bisher = self._termin(event_id)
+        if start and not end:
+            end = _ende_mitnehmen(bisher, start, whole_day)
         was = ", ".join(
             teil
             for teil in (
                 f"Titel \u201e{summary}\u201c" if summary else "",
-                f"Zeit {start}" + (f" bis {end}" if end else "") if start else "",
+                # 20.2.5: auch ein neues Ende allein -- vorher stand nur "()" in der Frage.
+                (f"Zeit {start}" + (f" bis {end}" if end else "") if start
+                 else f"Ende {end}" if end else ""),
                 (f"Ort {location}" if location else "Ort löschen") if location is not None else "",
                 ("Notiz" if description else "Notiz löschen") if description is not None else "",
             )
             if teil
         )
-        nein = self._confirm(f"Soll ich den Termin wirklich ändern ({was})?", "calendar_edit",
-                             art="calendar_edit")
+        # 20.2.5: Die Frage nennt den Termin. Vorher wusste niemand, welcher gemeint ist -- und
+        # ein gemerktes Ja galt danach fuer jeden anderen Termin mit derselben Aenderung.
+        welcher = (f"\u201e{bisher['summary']}\u201c ({bisher['start']})" if bisher
+                   else f"mit der Kennung {event_id}")
+        neu = ", ".join(teil for teil in (
+            f"title “{summary}”" if summary else "",
+            (f"time {start}" + (f" to {end}" if end else "") if start
+             else f"end {end}" if end else ""),
+            (f"place {location}" if location else "remove the place")
+            if location is not None else "",
+            ("note" if description else "remove the note") if description is not None else "",
+        ) if teil)
+        which = (f"“{bisher['summary']}” ({bisher['start']})" if bisher
+                 else f"with the ID {event_id}")
+        nein = self._confirm(f"Soll ich den Termin {welcher} wirklich ändern? Neu: {was}.",
+                             "calendar_edit", art="calendar_edit",
+                             en=f"Shall I really change the event {which}? New: {neu}.")
         if nein:
             return {"updated": False, "note": nein}
         self._emit("calendar_write", what="aendern", summary=summary or event_id)
@@ -1718,6 +1800,18 @@ class Toolbox:
         self._emit("calendar_written", summary=summary or event_id)
         return answer
 
+    def _termin(self, event_id: str) -> dict[str, Any]:
+        """Der Termin, wie er jetzt im Kalender steht -- {} wenn Google ihn nicht nennt."""
+        from aquaticy.google import GoogleError
+
+        lesen = getattr(self._google(), "event", None)
+        if lesen is None:
+            return {}
+        try:
+            return dict(lesen(event_id))
+        except GoogleError:
+            return {}
+
     def mail_draft(self, subject: str, body: str, to: str = "", cc: str = "") -> dict[str, Any]:
         """Legt einen Mail-Entwurf an -- nach Rueckfrage. Verschickt wird nie."""
         from aquaticy.google import GoogleError
@@ -1736,7 +1830,10 @@ class Toolbox:
         nein = self._confirm(
             f"Soll ich einen Entwurf an {an} mit dem Betreff "
             f"\u201e{subject}\u201c anlegen? (Verschickt wird nichts.)", "mail_draft",
-            art="mail_draft"
+            art="mail_draft",
+            en=(f"Shall I create a draft to {to or 'nobody yet'}"
+                + (f" (copy to {cc})" if cc else "")
+                + f" with the subject “{subject}”? (Nothing will be sent.)")
         )
         if nein:
             return {"drafted": False, "note": nein}
@@ -1804,7 +1901,9 @@ class Toolbox:
             grund = " ".join(str(why or "").split())[:200]
             nein = self._confirm(f"Für deinen Auftrag stelle ich „{preference.label}“ auf "
                                  f"„{stored}“ um" + (f" ({grund})" if grund else "")
-                                 + ". Einverstanden?", art="einstellung")
+                                 + ". Einverstanden?", art="einstellung",
+                                 en=f"For your task I'll set “{preference.label}” to “{stored}”"
+                                    + (f" ({grund})" if grund else "") + ". Is that okay?")
             if nein:
                 return {"error": nein}
 
@@ -1823,7 +1922,7 @@ class Toolbox:
             }
 
         try:
-            written = preferences.store(preference, stored, self._profile_env())
+            preferences.store(preference, stored, self._profile_env())
         except OSError as exc:
             return {"error": f"Konnte die Einstellung nicht speichern: {exc}"}
 
@@ -1834,7 +1933,6 @@ class Toolbox:
         return {
             "changed": preference.label,
             "value": stored,
-            "path": str(written),
             "note": (
                 "Gespeichert. Aktiv ist es ab der naechsten Frage -- diese hier "
                 "laeuft noch mit den alten Werten weiter."
@@ -2062,11 +2160,11 @@ class Toolbox:
         texte.extend(getattr(self, "private_context", []))
         if self.cache is not None:
             with contextlib.suppress(Exception):
-                texte += [n.text for n in self.cache.list_notes(limit=50)]
+                texte += [n.text for n in self.cache.list_notes(limit=ALLE)]
         with contextlib.suppress(Exception):
             store = self._memory()
             if store is not None:
-                texte += [e.text for e in store.all_entries(limit=200)]
+                texte += [e.text for e in store.all_entries(limit=ALLE)]
         hart = [str(getattr(self.settings, "account_email", "") or "")]
         if getattr(self, "secure_mode", False):
             hart.extend(self._secure_dns)
@@ -2095,7 +2193,10 @@ class Toolbox:
                                  "eine persönliche Bestätigung.", "skipped_reason": "private_data"}
             refusal = self._confirm("Private GitHub-Inhalte wurden gelesen. Diese öffentliche "
                                     f"Anfrage an {name} erlauben? Prüfe, ob sie Code oder private "
-                                    f"Angaben enthält:\n{data}")
+                                    f"Angaben enthält:\n{data}",
+                                    en="Private GitHub content was read. Allow this public "
+                                       f"request to {name}? Check whether it contains code or "
+                                       f"private data:\n{data}")
             if refusal:
                 return {"error": refusal, "skipped_reason": "private_data"}
             return None
@@ -2106,12 +2207,15 @@ class Toolbox:
                                   said=getattr(self, "user_said", ""))
         if not begriff:
             return None
-        ziel = str(arguments.get("url") or arguments.get("query") or arguments.get("text")
-                   or arguments.get("command") or "")[:80]
+        ziel = _gekuerzt(arguments.get("url") or arguments.get("query") or arguments.get("text")
+                         or arguments.get("command") or arguments, 300)
         self._emit("injection", tool=name, kinds=["private Angabe nach aussen"])
         frage = (f"Aquaticy will '{name}' aufrufen und dabei eine private Angabe "
                  f"(„{begriff}“) mitschicken: {ziel}. Vorher stand fremder Inhalt im "
                  "Gespräch. Erlauben?")
+        frage = self._frage(frage, (
+            f"Aquaticy wants to call '{name}' and send a private detail along (“{begriff}”): "
+            f"{ziel}. There was outside content in this chat before. Allow it?"))
         if self.ask_handler is None:
             return {"error": (
                 "Das würde eine private Angabe des Nutzers nach außen tragen, nachdem "
@@ -2121,7 +2225,7 @@ class Toolbox:
         self._emit("ask", question=frage, options=["ja", "nein"])
         antwort = (self.ask_handler(frage, ["ja", "nein"]) or "").strip().lower()
         self._emit("ask_done", question=frage, answer=antwort)
-        if antwort in YES_WORDS:
+        if ist_ja(antwort):
             return None
         return {"error": f"Vom Nutzer nicht erlaubt (Antwort: {antwort!r}). Lass es.",
                 "bestaetigung": False, "skipped_reason": "private_data"}
@@ -2131,9 +2235,14 @@ class Toolbox:
         was = CONFIRM_AFTER_UNTRUSTED.get(name)
         if not was or not getattr(self, "untrusted_seen", False):
             return None
-        detail = ", ".join(f"{k}={str(v)[:60]}" for k, v in list(arguments.items())[:4])
+        # 20.2.5: Was nicht ganz in die Frage passt, steht als "…" da. Vorher fehlten das
+        # fuenfte Feld und alles ab 60 Zeichen, ohne dass man es sah.
+        detail = ", ".join(f"{k}={_gekuerzt(v, 300)}" for k, v in list(arguments.items())[:12])
         frage = (f"In diesem Gespräch stehen Inhalte aus dem Web oder aus Mails. "
                  f"Soll Aquaticy jetzt wirklich {was}? ({detail})")
+        frage = self._frage(frage, (
+            "This chat contains content from the web or from emails. Should Aquaticy really "
+            f"{CONFIRM_ENGLISCH[name]} now? ({detail})"))
         if self.ask_handler is None:
             return {"error": (
                 f"Nach dem Lesen fremder Inhalte darf Aquaticy nicht ohne Bestätigung {was} -- "
@@ -2142,7 +2251,7 @@ class Toolbox:
         self._emit("ask", question=frage, options=["ja", "nein"])
         antwort = (self.ask_handler(frage, ["ja", "nein"]) or "").strip().lower()
         self._emit("ask_done", question=frage, answer=antwort)
-        if antwort in YES_WORDS:
+        if ist_ja(antwort):
             return None
         return {"error": f"Vom Nutzer nicht bestätigt (Antwort: {antwort!r}).",
                 "bestaetigung": False}
@@ -2217,7 +2326,8 @@ class Toolbox:
             roh = arguments.get("platforms") or []
             return self.find_profiles(
                 name=str(arguments.get("name", "")),
-                platforms=[str(item) for item in roh] if isinstance(roh, list) else [],
+                platforms=[str(item) for item in (
+                    roh if isinstance(roh, list) else str(roh).replace(";", ",").split(","))],
             )
         if name == "local_places":
             try:
@@ -2237,7 +2347,7 @@ class Toolbox:
             return self.quantum(name, arguments)
         if name == "screenshot_page":
             return self.screenshot_page(str(arguments.get("url") or ""),
-                                        bool(arguments.get("full_page") is True))
+                                        _schalter(arguments.get("full_page")))
         if name == "remember":
             return self.remember(text=str(arguments.get("text", "")))
         if name == "save_memory":
@@ -2273,7 +2383,7 @@ class Toolbox:
                 end=str(arguments.get("end", "") or ""),
                 description=str(arguments.get("description", "") or ""),
                 location=str(arguments.get("location", "") or ""),
-                whole_day=bool(arguments.get("whole_day", False)),
+                whole_day=_schalter(arguments.get("whole_day")),
             )
         if name == "calendar_edit":
             return self.calendar_edit(
@@ -2285,7 +2395,7 @@ class Toolbox:
                              if "description" in arguments else None),
                 location=(str(arguments["location"] or "")
                           if "location" in arguments else None),
-                whole_day=bool(arguments.get("whole_day", False)),
+                whole_day=_schalter(arguments.get("whole_day")),
             )
         if name == "mail_draft":
             return self.mail_draft(
@@ -2417,6 +2527,7 @@ class Toolbox:
             return {"profiles": [], "error": "Ohne Namen geht es nicht."}
 
         gewuenscht = {str(item).strip().lower() for item in (platforms or []) if str(item).strip()}
+        gewuenscht = {"x" if item in ("twitter", "twitter.com") else item for item in gewuenscht}
         sites = [
             (label, domain)
             for label, domain in PROFILE_SITES
@@ -2425,6 +2536,9 @@ class Toolbox:
         if not gewuenscht:
             sites = sites[:MAX_PROFILE_SITES]
         sites = sites[:MAX_PROFILE_SITES]
+        if not sites:
+            return {"profiles": [], "error": "Diese Plattform kenne ich nicht. Es gibt: "
+                    + ", ".join(label for label, _ in PROFILE_SITES) + "."}
 
         key = cache_key("profiles", name.lower(), "|".join(domain for _, domain in sites))
         cached = self.cache.get(key) if self.cache else None
@@ -2449,9 +2563,11 @@ class Toolbox:
                     instance_url=self.settings.searxng_url,
                 )
             except SearchError:
+                ausfall.append(label)
                 return label, []
             return label, treffer
 
+        ausfall: list[str] = []
         gefunden: list[dict[str, str]] = []
         leer: list[str] = []
         with ThreadPoolExecutor(max_workers=max(1, min(4, len(sites)))) as pool:
@@ -2473,7 +2589,8 @@ class Toolbox:
             passend = [
                 item
                 for item in treffer
-                if domain in (item.source_domain or domain_of(item.url) or "")
+                # 20.2.5: ganze Domain -- "x.com" steckt auch in netflix.com und fedex.com.
+                if f".{item.source_domain or domain_of(item.url) or ''}".endswith(f".{domain}")
             ]
             if not passend:
                 leer.append(label)
@@ -2501,7 +2618,12 @@ class Toolbox:
                 "wirklich zu dem Namen gehoert -- gleiche Namen gibt es haeufig."
             ),
         }
-        if self.cache:
+        if ausfall:
+            # 20.2.5: Ein Ausfall der Suche ist kein "gibt es nicht" -- und wird nicht gemerkt.
+            payload["search_failed"] = ausfall
+            payload["note"] += (" Bei " + ", ".join(ausfall) + " ist die Suche ausgefallen: Sag, "
+                                "dass das offen ist, nicht dass es dort nichts gibt.")
+        elif self.cache:
             self.cache.set(key, payload, kind="profiles", label=name, ttl=6 * 3600)
         self._emit("profiles_done", name=name, hits=len(gefunden))
         return payload

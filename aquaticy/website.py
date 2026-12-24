@@ -72,6 +72,10 @@ RETRY_SECONDS = 6 * 3600
 TUNNEL_BACKOFF = (5.0, 15.0, 60.0, 300.0)
 #: So meldet cloudflared eine stehende Verbindung ("Registered tunnel connection connIndex=0").
 TUNNEL_STEHT = re.compile(rb"\bregistered\b", re.IGNORECASE)
+#: 20.2.5: ... und so, dass eine wieder weg ist ("Unregistered tunnel connection connIndex=0").
+TUNNEL_WEG = re.compile(rb"\bunregistered\b|\blost connection\b|\bconnection terminated\b|"
+                        rb"\bserve tunnel error\b", re.IGNORECASE)
+TUNNEL_NUMMER = re.compile(rb"\bconnIndex[=\":\s]+(\d{1,3})", re.IGNORECASE)
 
 DNS_WAIT_SECONDS = 90.0
 
@@ -858,6 +862,22 @@ def certificate_expiry(data_dir: Path, domain: str) -> datetime | None:
     return min(cert.not_valid_after_utc for cert in chain)
 
 
+def ist_testzertifikat(data_dir: Path) -> bool:
+    """Ist das gespeicherte Zertifikat eines aus dem Testbetrieb von Let's Encrypt?
+
+    20.2.5: Niemand vertraut ihm. Vorher galt es als echt: Wer AQUATICY_ACME_STAGING wieder
+    ausschaltete, hatte wochenlang eine Seite, die nur einen Fehler zeigte.
+    """
+    from cryptography import x509
+
+    try:
+        erstes = x509.load_pem_x509_certificates(cert_paths(data_dir)[0].read_bytes())[0]
+    except (OSError, ValueError, IndexError):
+        return False
+    aussteller = erstes.issuer.rfc4514_string().upper()
+    return "STAGING" in aussteller or "FAKE LE" in aussteller
+
+
 def certificate_valid(data_dir: Path, domain: str, *, now: datetime | None = None) -> bool:
     zert, key = cert_paths(data_dir)
     try:
@@ -867,9 +887,12 @@ def certificate_valid(data_dir: Path, domain: str, *, now: datetime | None = Non
     return True
 
 
-def needs_certificate(data_dir: Path, domain: str, *, now: datetime | None = None) -> bool:
+def needs_certificate(data_dir: Path, domain: str, *, now: datetime | None = None,
+                      staging: bool = False) -> bool:
     ablauf = certificate_expiry(data_dir, domain)
     jetzt = now or datetime.now(UTC)
+    if not staging and ist_testzertifikat(data_dir):
+        return True
     return (not certificate_valid(data_dir, domain, now=jetzt) or ablauf is None
             or ablauf - jetzt < timedelta(days=RENEW_DAYS))
 
@@ -953,7 +976,7 @@ def _self_signed_unlocked(data_dir: Path, domain: str) -> tuple[Path, Path]:
 def ca_pool_for(data_dir: Path, domain: str) -> str:
     """Wem cloudflared vertrauen soll: "" (echtes Zertifikat, die ueblichen
     Stellen) oder der Pfad des selbst ausgestellten."""
-    if certificate_valid(data_dir, domain):
+    if certificate_valid(data_dir, domain) and not ist_testzertifikat(data_dir):
         return ""
     zert, _ = self_signed(data_dir, domain)
     return str(zert.resolve())
@@ -969,7 +992,7 @@ def tls_context(data_dir: Path, domain: str) -> tuple[ssl.SSLContext, bool]:
 
 def load_certificate(kontext: ssl.SSLContext, data_dir: Path, domain: str) -> bool:
     """Laedt das beste Zertifikat in *kontext* -- neue Verbindungen bekommen es sofort."""
-    if certificate_valid(data_dir, domain):
+    if certificate_valid(data_dir, domain) and not ist_testzertifikat(data_dir):
         zert, key = cert_paths(data_dir)
         with contextlib.suppress(ssl.SSLError, OSError):
             kontext.load_cert_chain(zert, key)
@@ -1158,6 +1181,26 @@ class Tunnel:
         self._set("laedt", "Lade cloudflared …")
         return self._install()
 
+    def _verbindungen(self, text: bytes, offen: set[bytes]) -> bytes:
+        """Liest aus dem Protokoll, welche Verbindungen stehen. Returns: die angefangene Zeile.
+
+        20.2.5: Vorher blieb "Mit Cloudflare verbunden" stehen, auch wenn das Internet laengst
+        weg war -- cloudflared laeuft dann weiter und versucht es immer wieder.
+        """
+        *zeilen, rest = text.split(b"\n")
+        for zeile in zeilen:
+            nummer = TUNNEL_NUMMER.search(zeile)
+            kennung = nummer.group(1) if nummer else b""
+            if TUNNEL_WEG.search(zeile):
+                offen.discard(kennung)
+                if not offen and self.phase == "laeuft":
+                    self._set("startet", "Die Verbindung zu Cloudflare ist unterbrochen. "
+                                         "Neuer Versuch läuft …")
+            elif TUNNEL_STEHT.search(zeile):
+                offen.add(kennung)
+                self._set("laeuft", "Mit Cloudflare verbunden.")
+        return rest[-4096:]
+
     def _run(self) -> None:
         versuch = 0
         while not self._stop.is_set():
@@ -1195,11 +1238,11 @@ class Tunnel:
                     if stream is not None:
                         try:
                             read = getattr(stream, "read1", stream.read)
+                            rest, offen = b"", set[bytes]()
                             while chunk := read(16_384):
                                 # 20.2.4: erst "verbunden", wenn cloudflared es sagt. Vorher stand
                                 # es schon beim Start da, auch ganz ohne Internet.
-                                if self.phase == "startet" and TUNNEL_STEHT.search(chunk):
-                                    self._set("laeuft", "Mit Cloudflare verbunden.")
+                                rest = self._verbindungen(rest + chunk, offen)
                                 if ausgabe.tell() + len(chunk) > MAX_LOG_BYTES:
                                     # 15.7.8: auf 4 MB kuerzen, nicht auf 5 -- sonst schrieb
                                     # jede neue Zeile die ganzen 5 MB neu (Dauerlast).
@@ -1320,8 +1363,8 @@ class Website:
                 return
             if self.tunnel is not None:
                 self.tunnel.start()
-        if needs_certificate(self.data_dir, self.config.domain) and time.monotonic() >= \
-                self._next_try:
+        if needs_certificate(self.data_dir, self.config.domain,
+                             staging=self.config.staging) and time.monotonic() >= self._next_try:
             self.message = "Hole das Zertifikat von Let's Encrypt …"
             try:
                 with self._cloudflare() as cf:

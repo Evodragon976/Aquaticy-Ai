@@ -407,9 +407,10 @@ def blocked_upload(name: str) -> bool:
     "%00") trennen wie ein Punkt. So faengt die Pruefung auch
     "shell.php\\x00.jpg", "shell.php .png", "x.jsp;.png" und "shell.php."
     (Fund 9.5.18) -- ein harmloses "jsp-vs-php.pdf" aber nicht.
+    20.2.5: "shell.php/." auch: Path() laesst "/." am Ende weg, abgelegt wurde "shell.php".
     """
     basis = unicodedata.normalize("NFKC", str(name or "")).replace("\\", "/")
-    basis = basis.rstrip("/ ").rsplit("/", 1)[-1].casefold()
+    basis = next((t for t in reversed(basis.split("/")) if t.strip(" .")), "").casefold()
     teile = _UPLOAD_TRENNER.split(basis)[1:]
     return any(f".{teil}" in BLOCKED_UPLOAD_SUFFIXES for teil in teile if teil)
 
@@ -481,10 +482,10 @@ def datei_text(data: bytes) -> str | None:
     Deutschland eine CSV; mit einem Umlaut darin hiess es vorher "kein Text".
     """
     if data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
-        try:
-            return data.decode("utf-8-sig").strip()
-        except UnicodeDecodeError:
-            pass
+        with contextlib.suppress(UnicodeDecodeError):
+            text = data.decode("utf-8-sig").strip()
+            # 20.2.5: Ein tar-Archiv aus Textdateien ist gueltiges UTF-8 -- voller Nullbytes.
+            return None if "\0" in text else text
         steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
         if steuer or 127 in data:
             return None  # Bild, Archiv, Programm ...
@@ -511,6 +512,16 @@ Start im Terminal steht &mdash; die mit <code>?token=</code> am Ende.</p>
 
 
 GENERIC_ERROR = "Hoppla, da ist bei mir etwas schiefgelaufen. Versuch es gleich noch einmal."
+
+
+class Hinweis(str):
+    """Ein Satz fuer Menschen, der auch bei einem Status ab 500 ankommt (20.2.5).
+
+    Vorher ersetzte _json ab 500 jede Meldung durch die allgemeine. "Die QR-Erkennung fehlt.
+    Aktualisiere Aquaticy" sah deshalb nie jemand, obwohl nur das weiterhilft.
+    """
+
+    __slots__ = ()
 
 
 _TECHNISCH = re.compile(
@@ -805,10 +816,18 @@ def key_hint_due(data_dir: Path) -> bool:
 def storage_view(usage: dict[str, Any]) -> dict[str, Any]:
     """Der Speicherstand mit fertigem Satz ("3,1 von 20 MB belegt · 12 Notizen")."""
     anzahl = int(usage.get("entries") or 0)
-    text = (f"{usage.get('used_mb')} von {usage.get('limit_mb')} MB belegt · {anzahl} "
-            f"{'Notiz' if anzahl == 1 else 'Notizen'}")
-    return {**usage, "text": text, "title": f"{usage.get('used_mb')} von "
-            f"{usage.get('limit_mb')} MB belegt"}
+    belegt = f"{komma(usage.get('used_mb'))} von {komma(usage.get('limit_mb'))} MB belegt"
+    return {**usage, "text": f"{belegt} · {notizen(anzahl)}", "title": belegt}
+
+
+def komma(zahl: Any) -> str:
+    """3.1 -> "3,1" -- die Seite zeigt Zahlen wie im Deutschen (20.2.5: vorher "3.1 GB")."""
+    return str(zahl).replace(".", ",")
+
+
+def notizen(anzahl: int) -> str:
+    """ "1 Notiz", "2 Notizen" (20.2.5: der Chat schrieb "1 Notizen gelöscht")."""
+    return f"{anzahl} {'Notiz' if anzahl == 1 else 'Notizen'}"
 
 
 ROLE_LABELS = {"modelle": "Modelle und etwas Website", "website": "Nur Website"}
@@ -845,12 +864,13 @@ def _usage_warning(stand: dict[str, Any]) -> str:
     """Ein Satz, sobald ein Limit knapp wird (ab 80 %) -- sonst leer."""
     from aquaticy.quota import when_phrase
 
-    for key, name in (("week", "deines Wochenlimits"), ("session", "dieser Sitzung")):
+    for key, name, voll in (("week", "deines Wochenlimits", "Dein Wochenlimit"),
+                            ("session", "dieser Sitzung", "Das Limit dieser Sitzung")):
         teil = stand.get(key) or {}
         prozent = int(teil.get("percent") or 0)
         wann = when_phrase(str(teil.get("resets_text") or ""))
         if teil.get("exhausted"):
-            return f"Das Limit {name} ist erreicht — es setzt sich {wann} zurück."
+            return f"{voll} ist erreicht — es setzt sich {wann} zurück."
         if prozent >= 80:
             return f"Du hast {prozent} % {name} genutzt — es setzt sich {wann} zurück."
     return ""
@@ -1059,12 +1079,15 @@ def _move_keys_into_vault(tresor: Any, env_path: Path | None, raw: dict[str, str
     if not alte:
         return
     vorhanden = set(tresor.names())
-    for name, wert in alte.items():
-        if name not in vorhanden:
-            with contextlib.suppress(VaultError):
-                tresor.set(name, wert)
+    # 20.2.5: Lehnt der Schluesselbund einen Schluessel ab, bleibt er in der Datei. Vorher war
+    # er danach nirgends mehr.
+    umgezogen = {name for name in alte if name in vorhanden}
+    for name in alte.keys() - vorhanden:
+        with contextlib.suppress(VaultError):
+            tresor.set(name, alte[name])
+            umgezogen.add(name)
     if env_path is not None:
-        remove_env_keys(env_path, set(alte))
+        remove_env_keys(env_path, umgezogen)
 
 
 def remove_env_keys(path: Path, names: set[str]) -> None:
@@ -1157,6 +1180,9 @@ def _profile_settings(profile: Path, plan: str, account: Account | None = None) 
 
         settings.api_base = base.api_base
         settings.searxng_url = base.searxng_url
+        # 20.2.5: Hat der Betreiber den Browser fuer schwierige Seiten abgeschaltet, startet ihn
+        # kein normales Konto wieder (er laeuft auf seinem Server).
+        settings.enable_playwright = settings.enable_playwright and base.enable_playwright
         obergrenze = max(int(base.context_tokens or 0), NORMAL_CONTEXT_CAP)
         settings.context_tokens = min(int(settings.context_tokens or 0), obergrenze)
     else:
@@ -1208,6 +1234,8 @@ class ChatSession:
 
         self._frage_offen = False
         self._frage_lock = threading.Lock()
+        #: 20.2.5: Stopp gedrueckt, bevor der Agent selbst laeuft (er wird gebaut, Anhaenge).
+        self._stopp = False
 
         self._reload_after = False
 
@@ -1469,11 +1497,16 @@ class ChatSession:
 
         Eine offene Rueckfrage wird gleich mit geschlossen -- sonst haengt der
         Durchlauf noch bis zum Zeitlimit an ihr fest, obwohl er enden soll.
+
+        20.2.5: Auch waehrend Bilder beschrieben werden oder der Agent erst entsteht. Vorher
+        ging der Stopp dort verloren, und die ganze Antwort lief trotzdem.
         """
-        agent = self._agent
-        if agent is None or not self.busy():
+        if not self.busy():
             return False
-        agent.cancel()
+        self._stopp = True
+        agent = self._agent
+        if agent is not None:
+            agent.cancel()
         self.answer("")
         return True
 
@@ -1517,6 +1550,7 @@ class ChatSession:
             )
         try:
             with self._lock:
+                self._stopp = False
                 self._drain_answers()
                 with self._frage_lock:
                     self._frage_offen = False
@@ -1546,6 +1580,7 @@ class ChatSession:
                     agent.toolbox.on_settings_changed = self._settings_dirty
                     agent.set_ask_handler(self._ask_browser)
                     agent._agent_limit_override = agents
+                    agent.stopp_vorab = lambda: self._stopp
 
                     plugin = None
                     plugin_prompt = ""
@@ -1614,6 +1649,7 @@ class ChatSession:
                     return agent.ask(message, **ask_options)
                 finally:
                     agent._agent_limit_override = previous_agent_limit
+                    agent.stopp_vorab = None
                     agent.on_event = None
                     agent.toolbox.on_event = None
                     agent.toolbox.on_settings_changed = None
@@ -1645,6 +1681,9 @@ class ChatSession:
         finally:
             with self._frage_lock:
                 self._frage_offen = False
+                # 20.2.5: Ein Doppelklick oder eine Antwort genau im Moment des Zeitablaufs blieb
+                # liegen und beantwortete die naechste Rueckfrage ("Darf ich die Tuer oeffnen?").
+                self._drain_answers()
 
     def _drain_answers(self) -> None:
         """Antworten aus einer frueheren Runde wegwerfen."""
@@ -1692,6 +1731,8 @@ class ChatSession:
         """
         blocks: list[str] = []
         for item in attachments[:MAX_UPLOADS]:
+            if self._stopp:
+                break
             if blocked_upload(str(item.get("name") or "")):
                 blocks.append(f"[Anhang {safe_name(str(item.get('name') or 'datei'))}: "
                               "PHP- und JSP-Dateien werden nicht angenommen]")
@@ -1789,13 +1830,19 @@ class ChatSession:
             uploads = (self.settings().data_dir / "uploads").resolve()
             target = (uploads / target).resolve()
             if not target.is_relative_to(uploads):
-                raise PermissionError(
+                raise ValueError(
                     "Im Browser geht /image nur mit deinen eigenen hochgeladenen "
                     "Bildern – häng das Bild einfach an die Nachricht an."
                 )
         else:
             target = target.expanduser()
-        image = resolve_image(target)
+        try:
+            image = resolve_image(target)
+        except FileNotFoundError as exc:
+            if self.account is None:
+                raise
+            # 20.2.5: Der volle Pfad auf dem Server geht niemanden etwas an.
+            raise FileNotFoundError(f"Nicht gefunden: {argument}") from exc
         if image.suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError(
                 f"{image.name} ist kein Bild ({', '.join(IMAGE_SUFFIXES)})."
@@ -1925,11 +1972,11 @@ class ChatSession:
         wort, _, rest = argument.partition(" ")
         wort = wort.lower()
         if wort in ("clear", "leeren", "alle"):
-            return f"{cache.clear_notes()} Notizen gelöscht. Der Merkzettel ist leer."
+            return f"{notizen(cache.clear_notes())} gelöscht. Der Merkzettel ist leer."
         if wort in ("delete", "del", "löschen", "loeschen", "weg"):
             nummer = rest.strip().lstrip("#")
             # 18.2.2: isascii -- "²" oder "٣" gelten als Ziffer, int() wirft dort ValueError.
-            if not (nummer.isascii() and nummer.isdigit()):
+            if not (nummer.isascii() and nummer.isdigit() and len(nummer) < 19):
                 return ("Welche Notiz? Zum Beispiel `/notes delete 3` – die Nummer steht "
                         "bei `/notes`.")
             return (f"Notiz {nummer} gelöscht." if cache.delete_note(int(nummer))
@@ -1966,15 +2013,19 @@ class ChatSession:
         usage = store.usage()
         entries = store.all_entries(limit=30)
         head = (
-            f"### Speicher\n{usage['entries']} Notizen · "
-            f"{usage['used_mb']} von {usage['limit_mb']} MB belegt "
-            f"({usage['percent']} %), davon {human_size(int(usage['uploads']))} Dateien."
+            f"### Speicher\n{notizen(int(usage['entries']))} · "
+            f"{komma(usage['used_mb'])} von {komma(usage['limit_mb'])} MB belegt "
+            f"({komma(usage['percent'])} %), davon {human_size(int(usage['uploads']))} Dateien."
         )
         if not entries:
             return f"{head}\n\nNoch nichts abgelegt."
         lines = "\n".join(
             f"- **{entry.topic or 'Notiz'}** — {entry.text}" for entry in entries
         )
+        mehr = int(usage["entries"]) - len(entries)
+        if mehr > 0:  # 20.2.5: vorher sah die gekuerzte Liste vollstaendig aus
+            lines += (f"\n\nDazu {notizen(mehr)}, die älter sind. Alle stehen unter "
+                      "**Einstellungen → Speicher**.")
         return f"{head}\n\n{lines}"
 
     def _forget(self) -> str:
@@ -1984,7 +2035,7 @@ class ChatSession:
         count = self.memory().clear()
         if not count:
             return "Der Speicher war schon leer."
-        return f"{count} Notizen gelöscht. Hochgeladene Dateien bleiben – `/uploads clear`."
+        return f"{notizen(count)} gelöscht. Hochgeladene Dateien bleiben – `/uploads clear`."
 
     def _uploads(self, argument: str) -> str:
         """Hochgeladenes zeigen oder loeschen."""
@@ -2003,9 +2054,9 @@ class ChatSession:
         files = [item for item in files if item.is_file()]
         if not files:
             return "Es liegt nichts Hochgeladenes herum."
+        # Abgelegt wird "<Zeit>-<Zufall>-<Name>". 20.2.5: hier stand die Zufallskennung mit da.
         lines = "\n".join(
-
-            f"- {item.name.split('-', 1)[-1]} ({human_size(item.stat().st_size)})"
+            f"- {_UPLOAD_KENNUNG.sub('', item.name)} ({human_size(item.stat().st_size)})"
             for item in files[-30:]
         )
         total = human_size(sum(item.stat().st_size for item in files))
@@ -2103,6 +2154,8 @@ def resolve_image(target: Path) -> Path:
         return images[0]
     raise FileNotFoundError(f"Nicht gefunden: {target}")
 
+
+_UPLOAD_KENNUNG = re.compile(r"^\d+-(?:[0-9a-f]{16}-)?")
 
 DEFAULT_SESSION = ChatSession()
 _REQUEST = threading.local()
@@ -2641,6 +2694,13 @@ def save_values(payload: dict[str, Any]) -> Path:
     google_secret = str(payload.get(GOOGLE_SECRET_FIELD, "")).strip()
     if google_secret:
         geheim["GOOGLE_CLIENT_SECRET"] = google_secret
+    if session.profile is not None:
+        # 20.2.5: Erst pruefen, dann schreiben. Vorher stand der Rest schon in der Datei, wenn
+        # der Schluesselbund ein Geheimnis ablehnte -- gemeldet war "Fehler".
+        from aquaticy.keyvault import check_secret
+
+        for name, wert in geheim.items():
+            check_secret(name, wert)
     if geheim and session.profile is None:
         values.update(geheim)
         geheim = {}
@@ -2903,7 +2963,10 @@ def _json_int(wert: Any) -> int:
     """Eine Zahl aus einer JSON-Anfrage. Unsinn wirft TypeError, ValueError oder OverflowError."""
     if isinstance(wert, bool) or (isinstance(wert, float) and not wert.is_integer()):
         raise ValueError("Gib eine ganze Zahl ein.")
-    return int(wert)
+    zahl = int(wert)
+    if abs(zahl) >= 2 ** 63:  # 20.2.5: mehr fasst SQLite nicht, es gab Fehler 500
+        raise ValueError("Die Zahl ist zu groß.")
+    return zahl
 
 
 def _prune_uploads(folder: Path) -> None:
@@ -2926,6 +2989,14 @@ class TooLarge(ValueError):
 
 class BadRequest(ValueError):
     """Eine Anfrage, die so nicht gemeint sein kann -- 400 statt 500."""
+
+
+class LeseZeitAbgelaufen(TimeoutError):
+    """Der Koerper der Anfrage kam nicht rechtzeitig an -- 408.
+
+    20.2.5: Eine eigene Klasse. Vorher bekam jeder TimeoutError diese Meldung, auch "Eine
+    Chat-Antwort läuft noch" beim Loeschen des Kontos.
+    """
 
 
 def chat_markdown(title: str, entries: list[Any]) -> str:
@@ -3099,11 +3170,17 @@ def safe_name(name: str) -> str:
     Der Name kommt vom Browser und damit von aussen: "../../.ssh/authorized_keys"
     waere sonst ein gueltiger Ablageort.
     """
-    name = Path(name.replace("\\", "/")).name
+    # 20.2.5: NFC -- der Mac schickt "ü" als u und Punkte, daraus wurde "U_bersicht.pdf".
+    name = Path(unicodedata.normalize("NFC", name).replace("\\", "/")).name
     cleaned = "".join(
         character if character.isalnum() or character in "-_. " else "_" for character in name
     ).strip(". ")
-    return cleaned[:80] or "datei"
+    # 20.2.5: Die Endung bleibt, auch wenn der Name zu lang ist. Ohne ".pdf" galt ein PDF als
+    # "kein Text und kein bekanntes Bildformat".
+    endung = Path(cleaned).suffix
+    if len(cleaned) > 80 and 1 < len(endung) <= 12:
+        return cleaned[:80 - len(endung)].rstrip(". ") + endung
+    return cleaned[:80].rstrip(". ") or "datei"
 
 
 def same_secret(candidate: str, secret: str) -> bool:
@@ -3255,11 +3332,17 @@ class Handler(BaseHTTPRequestHandler):
             handler()
         except (BrokenPipeError, ConnectionResetError):
             pass
-        except TimeoutError:
+        except LeseZeitAbgelaufen:
             self.close_connection = True
             if not self.responded:
                 with contextlib.suppress(OSError):
                     self._json({"error": "Die Anfrage wurde nicht rechtzeitig übertragen."}, 408)
+        except TimeoutError as exc:
+            self.close_connection = True
+            if not self.responded:
+                print(f"  [Fehler] {self.command}: {type(exc).__name__}")
+                with contextlib.suppress(OSError):
+                    self._error(500)
         except TooLarge as exc:
             if not self.responded:
                 with contextlib.suppress(OSError):
@@ -3406,10 +3489,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, payload: dict[str, Any], status: int = 200) -> None:
         if isinstance(payload, dict) and isinstance(payload.get("error"), str):
-            payload = {**payload, "error": scrub_error(payload["error"])}
-
-            payload["error"] = (GENERIC_ERROR if status >= 500
-                                else public_error(payload["error"]))
+            allgemein = status >= 500 and not isinstance(payload["error"], Hinweis)
+            payload = {**payload, "error": GENERIC_ERROR if allgemein
+                       else public_error(scrub_error(payload["error"]))}
         self._send(status, json.dumps(payload, ensure_ascii=False).encode(), "application/json")
 
     def _wants_page(self) -> bool:
@@ -3572,7 +3654,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_body(self, limit: int) -> bytes:
         length = self._body_length(limit)
-        data = self.rfile.read(length) if length else b""
+        try:
+            data = self.rfile.read(length) if length else b""
+        except TimeoutError as exc:
+            raise LeseZeitAbgelaufen from exc
         if len(data) != length:
             raise BadRequest("Die Anfrage wurde nicht vollständig übertragen.")
         return data
@@ -3638,7 +3723,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             try:
-                nummer = int(eintrag)
+                nummer = _json_int(eintrag)
             except ValueError:
                 self._json({"error": "Keine gültige Kennung."}, 400)
                 return
@@ -3930,7 +4015,7 @@ class Handler(BaseHTTPRequestHandler):
                         "usage": storage_view(store.usage()),
                         "entries": [
                             {**eintrag, "when_text": webview.date_text(eintrag.get("when"))}
-                            for eintrag in (e.as_dict() for e in store.all_entries(limit=300))
+                            for eintrag in (e.as_dict() for e in store.all_entries(100_000))
                         ],
                     }
                 )
@@ -3980,7 +4065,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json_cookie({"ok": True}, CONSENT_COOKIE, "yes", 365 * 86400)
         elif route in {"/api/auth/register", "/api/auth/login"}:
             if AUTH is None:
-                self._json({"error": "Die Kontoverwaltung ist nicht gestartet."}, 503)
+                self._json({"error": Hinweis("Die Kontoverwaltung ist nicht gestartet.")}, 503)
                 return
             if self._cookie(CONSENT_COOKIE) != "yes":
                 self._json({"error": "Bestätige zuerst den Datenschutzhinweis."}, 403)
@@ -4582,7 +4667,20 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                                         pace_key=own_gate(api_key) if quelle == "own" else "")
         except Exception as exc:
             llm_ok, llm_msg = False, str(exc)
-        search_ok, search_msg = check_search(backend, search_key, engines, instance)
+        # 20.2.5: Die Testsuche ist Serverarbeit wie jede Suche. Vorher zaehlte sie nicht: Ein
+        # normales Konto konnte den bezahlten Suchdienst des Betreibers beliebig oft nutzen.
+        from aquaticy import metering
+
+        vorab = None
+        try:
+            vorab = metering.reserve_work(settings, "suche")
+            search_ok, search_msg = check_search(backend, search_key, engines, instance)
+            vorab.settle_work(metering.work_cost("suche"))
+        except metering.QuotaExceeded as exc:
+            search_ok, search_msg = False, str(exc)
+        finally:
+            if vorab is not None:
+                vorab.cancel()
 
         geheim = [api_key, search_key, *settings.secrets()]
         return {
@@ -4812,7 +4910,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         Bedingungen, Grenzen je Adresse, Bot-Schutz und Sperren. Nie im Einzelkonto.
         """
         if AUTH is None:
-            self._json({"error": "Die Kontoverwaltung ist nicht gestartet."}, 503)
+            self._json({"error": Hinweis("Die Kontoverwaltung ist nicht gestartet.")}, 503)
             return
         if AUTH.single:
             self._json({"ok": False, "error": "Im Einzelkonto gibt es keinen Gastzugang."}, 403)
@@ -4936,7 +5034,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             self._json({"ok": False, "error": f"Tippe zur Bestätigung {DELETE_WORD} ein."},
                        400)
             return
-        forget_account_runtime(konto)
+        try:
+            forget_account_runtime(konto)
+        except TimeoutError as exc:
+            self._json({"ok": False, "error": str(exc)}, 409)
+            return
         if route == "/api/account/wipe":
             try:
                 AUTH.wipe_data(konto)
@@ -4973,7 +5075,12 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                 )
                 return
         payload = self._read_json()
-        message = str(payload.get("message", "")).strip()[:MAX_MESSAGE_CHARS]
+        message, gekuerzt = str(payload.get("message", "")).strip(), ""
+        if len(message) > MAX_MESSAGE_CHARS:
+            # 20.2.5: Vorher fehlte das Ende still -- das Modell hielt den Anfang fuer alles.
+            grenze, laenge = MAX_MESSAGE_CHARS - 200, len(message)
+            gekuerzt = _gekuerzt(message, grenze).removeprefix(", ")
+            message = f"{message[:grenze]}\n\n[Nachricht {gekuerzt}]"
         raw = payload.get("attachments")
         attachments = (
             [item for item in raw if isinstance(item, dict)][:MAX_UPLOADS]
@@ -5072,6 +5179,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if session.chat_id():
             lauf.chat = session.chat_id()
             lauf.add({"type": "chat", "session_id": session.chat_id()})
+        if gekuerzt:
+            lauf.add({"type": "note",
+                      "text": f"Deine Nachricht ist {gekuerzt}. Häng lange Texte als Datei an.",
+                      "text_en": f"Your message was shortened: only the first {grenze:,} of "
+                                 f"{laenge:,} characters. Attach long texts as a file."})
         if kontingent is not None:
             kontingent.begin()
         seen_done = threading.Event()
@@ -5313,8 +5425,11 @@ def token_problem(token: str) -> str:
             f"Das Zugangswort darf keine Sonderzeichen enthalten ({umlauts}). "
             "Nimm ein Wort ohne Umlaute – also 'gruen' statt 'grün'."
         )
-    if any(character in token for character in "?&#/%"):
-        return "Das Zugangswort darf kein ?, &, #, / oder % enthalten – das zerlegt die Adresse."
+    # 20.2.5: auch + (in der Adresse ein Leerzeichen) und ; (dort endet das Cookie). Beides nahm
+    # Aquaticy an und sperrte danach alle aus.
+    if any(character in token for character in "?&#/%+;,\"\\"):
+        return ("Das Zugangswort darf keins dieser Zeichen enthalten: ? & # / % + ; , \" \\ – sie "
+                "zerlegen die Adresse oder das Cookie.")
     return ""
 
 

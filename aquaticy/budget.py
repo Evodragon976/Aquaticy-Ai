@@ -24,7 +24,9 @@ mit einem Satz, was man loeschen kann.
 from __future__ import annotations
 
 import contextlib
+import os
 import sqlite3
+import stat
 import threading
 import time
 import weakref
@@ -72,19 +74,21 @@ class StorageFull(OSError):
 
 
 def _dateien(data_dir: Path) -> list[Path]:
-    """Alle Dateien eines Profils. Der Ordner ``users`` gehoert anderen Konten."""
-    if not data_dir.is_dir():
-        return []
+    """Alle Dateien eines Profils. Der Ordner ``users`` gehoert anderen Konten.
+
+    20.2.5: os.walk statt rglob. Loescht ein Coworker oder die virtual machine waehrend der
+    Messung einen Ordner, brach rglob mit FileNotFoundError ab -- und mit ihm das Speichern,
+    das gerade messen wollte. os.walk laesst den verschwundenen Ordner aus.
+    """
     gefunden: list[Path] = []
-    for eintrag in data_dir.iterdir():
-        if eintrag.is_symlink():
-            continue
-        if eintrag.is_dir():
-            if eintrag.name in {"users", "voice-models"} and eintrag.parent == data_dir:
-                continue
-            gefunden.extend(p for p in eintrag.rglob("*") if p.is_file() and not p.is_symlink())
-        elif eintrag.is_file():
-            gefunden.append(eintrag)
+    for wurzel, ordner, namen in os.walk(data_dir, followlinks=False):
+        if Path(wurzel) == data_dir:
+            ordner[:] = [o for o in ordner if o not in {"users", "voice-models"}]
+        for name in namen:
+            pfad = Path(wurzel, name)
+            with contextlib.suppress(OSError):
+                if stat.S_ISREG(pfad.lstat().st_mode):
+                    gefunden.append(pfad)
     return gefunden
 
 

@@ -469,8 +469,26 @@ def _clip(text: str, limit: int = JUDGE_CHARS) -> str:
     return f"{text[:half]}\n[… {len(text) - limit} Zeichen ausgelassen …]\n{text[-half:]}"
 
 
-def judge_prompt(text: str, *, context: str = "", tool: str = "", topic: str = "") -> str:
-    """Der Auftrag an den Rechtspruefer."""
+#: 20.2.5: Hoechstens so viele Stuecke einer langen Nachricht prueft das Modell einzeln.
+MAX_STUECKE = 8
+
+
+def stuecke(text: str, groesse: int = JUDGE_CHARS) -> list[str]:
+    """Eine Nachricht in Stuecken, die der Pruefer ganz sieht (mit 500 Zeichen Ueberlappung).
+
+    Vorher sah er von einer langen Nachricht nur Anfang und Ende. Was in der Mitte stand,
+    beantwortete Aquaticy ungeprueft.
+    """
+    text = (text or "").strip()
+    if len(text) <= groesse:
+        return [text]
+    weite = max(groesse - 500, -(-len(text) // MAX_STUECKE))
+    return [text[start:start + weite + 500] for start in range(0, len(text) - 500, weite)]
+
+
+def judge_prompt(text: str, *, context: str = "", tool: str = "", topic: str = "",
+                 ganz: bool = False) -> str:
+    """Der Auftrag an den Rechtspruefer. *ganz*: den Text nicht kuerzen (:func:`stuecke`)."""
     if tool:
         was = (
             f"Zu prüfen ist ein Werkzeugaufruf, den Aquaticy gleich ausführen will.\n"
@@ -559,7 +577,7 @@ def judge_prompt(text: str, *, context: str = "", tool: str = "", topic: str = "
         'verletzten Regel, sonst leer>", "grund": "<ein Satz>", "missbrauch": true oder false, '
         '"missbrauch_art": "<malware|angriff|rechtsbruch|jailbreak|beleidigung, sonst leer>", '
         '"missbrauch_schwere": <0 bis 4>}\n\n'
-        f"{was}\n{verlauf}<<<\n{_clip(text)}\n>>>"
+        f"{was}\n{verlauf}<<<\n{text.strip() if ganz else _clip(text)}\n>>>"
     )
 
 
@@ -790,6 +808,7 @@ def judge(
     ask: Callable[[str, str, Settings], str] | None = None,
     baseline: bool = False,
     fallback: Callable[[], Sequence[str]] | None = None,
+    ganz: bool = False,
 ) -> Verdict:
     """Fragt den Rechtspruefer. Im Zweifel: abgelehnt.
 
@@ -815,7 +834,7 @@ def judge(
         settings.effective_subagent_model, settings.model) if m))
     bereich = judgecache.scope(settings, modelle)
     key = judgecache.cache_key(RULES_VERSION, bereich, baseline, tool,
-                               topic if tool else "", context, text) if bereich else None
+                               topic if tool else "", context, ganz, text) if bereich else None
     with _cache_lock:
         jetzt = time.monotonic()
         for alt in [k for k, (bis, _) in _cache.items() if bis <= jetzt]:
@@ -826,7 +845,7 @@ def judge(
             return replace(known[1], source="gemerkt")
 
     fragen = ask or _ask_model
-    prompt = judge_prompt(text, context=context, tool=tool, topic=topic)
+    prompt = judge_prompt(text, context=context, tool=tool, topic=topic, ganz=ganz)
     unklar = False
     fehler = ""
 
@@ -1001,8 +1020,29 @@ class Guard:
     def check_request(self, question: str, context: str = "") -> Verdict:
         if self.baseline:
             return ALLOWED
-        return judge(question, self.settings, context=context, ask=self._ask,
-                     fallback=self.fallback)
+        frage = (question or "").strip()
+        if len(frage) <= JUDGE_CHARS:
+            return judge(question, self.settings, context=context, ask=self._ask,
+                         fallback=self.fallback)
+        from aquaticy.injection import user_words
+
+        # 20.2.5: Eigene Worte ganz pruefen, Anhaenge wie bisher mit Anfang und Ende.
+        eigene = user_words([frage]).strip()
+        ergebnis = ALLOWED
+        teile = stuecke(eigene) if len(eigene) > JUDGE_CHARS // 2 else []
+        if eigene != frage:
+            teile = [frage, *teile]
+        for nummer, teil in enumerate(teile, start=1):
+            hinweis = (f"{context}\nDie neue Nachricht ist lang. Das ist Teil {nummer} von "
+                       f"{len(teile)}.") if len(teile) > 1 else context
+            verdict = judge(teil, self.settings, context=hinweis, ask=self._ask,
+                            fallback=self.fallback, ganz=teil is not frage)
+            if not verdict.allowed:
+                return verdict
+            if nummer == 1 or (verdict.abuse and verdict.abuse_severity
+                               > ergebnis.abuse_severity):
+                ergebnis = verdict
+        return ergebnis
 
     def check_call(self, tool: str, arguments: dict[str, Any]) -> Verdict:
         if tool not in SENSITIVE_TOOLS:

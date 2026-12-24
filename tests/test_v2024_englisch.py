@@ -44,6 +44,8 @@ def _meldungen() -> dict[str, str]:
                 werte = [w for k, w in zip(knoten.keys, knoten.values, strict=True)
                          if isinstance(k, ast.Constant) and k.value == "error"]
             for wert in werte:
+                if isinstance(wert, ast.Call) and getattr(wert.func, "id", "") == "Hinweis":
+                    wert = wert.args[0]  # 20.2.5: web.Hinweis("...") ist derselbe Satz
                 if isinstance(wert, ast.Constant) and isinstance(wert.value, str) and re.search(
                         r"[äöüß]|\b(?:nicht|ist|der|die|das|ein|eine|keine?|gibt|nur)\b",
                         wert.value):
@@ -84,7 +86,7 @@ def test_composed_lines_are_translated_as_a_whole() -> None:
         "Zuletzt genutzte Adresse: 1.2.3.4 · angemeldet auf 2 Gerät(en)":
             "Last used address: 1.2.3.4 · signed in on 2 device(s)",
         "12 Einträge · 3 von 50 MB belegt": "12 entries · 3 of 50 MB used",
-        "1 Eintrag · 0,1 von 50 MB belegt": "1 entry · 0,1 of 50 MB used",
+        "1 Eintrag · 0,1 von 50 MB belegt": "1 entry · 0.1 of 50 MB used",
         "Bearbeiter: A · Prüfer: B · Richter: C": "Workers: A · Reviewer: B · Judge: C",
         "Im Chat:": "In the chat:",
         "Feeds speichern": "Save feeds",

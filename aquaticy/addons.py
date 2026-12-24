@@ -874,8 +874,13 @@ def uninstall(settings: Any, addon_id: str, pro: bool = True) -> dict[str, Any]:
 
         runtime = werkstatt.find_runtime()
         if runtime is not None:
-            if werkstatt.remove_addon_volume(runtime, volume_name(settings, addon.id)):
-                entfernt.append(addon.id)
+            if not werkstatt.remove_addon_volume(runtime, volume_name(settings, addon.id)):
+                # 20.2.5: Vorher galt das Add-on trotzdem als deinstalliert -- die Anmeldung (etwa
+                # bei WhatsApp) lag weiter auf dem Datentraeger.
+                raise AddOnError(
+                    f"Der Datenträger von {addon.name} ließ sich nicht löschen — vielleicht "
+                    "nutzt ihn die virtual machine noch. Beende sie und versuch es noch einmal.")
+            entfernt.append(addon.id)
             andere_webapps = [
                 other for other in active_or_installed(settings)
                 if other != addon.id and CATALOG[other].programm == "webapp"
@@ -946,8 +951,14 @@ def forget_github_token(settings: Any) -> None:
             _update(settings, "github", login_attempt="")
         if (github_token(settings) or getattr(settings, "secret_vault", None) is not None
                 or _env_target(settings).is_file()):
-            with contextlib.suppress(OSError, ValueError):
+            # 20.2.5: Ein Fehler steht da. Vorher hiess es "abgemeldet", obwohl der Schluessel noch
+            # gespeichert war.
+            try:
                 _write_secret(settings, GITHUB_TOKEN_KEY, "")
+            except (OSError, ValueError) as exc:
+                raise AddOnError("Der GitHub-Schlüssel ließ sich nicht löschen: "
+                                 f"{type(exc).__name__}. Versuch es noch einmal oder widerrufe "
+                                 "ihn auf GitHub.") from exc
 
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_]{20,255}$")
@@ -1161,7 +1172,6 @@ def _github_headers(token: str) -> dict[str, str]:
 
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
-REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 GITHUB_ACTIONS = ("ich", "repos", "repo", "issues", "issue", "pulls", "pull", "datei",
                   "commits", "commit", "vergleich", "suche", "baum", "branches", "review")
 MAX_GITHUB_TEXT = 20_000
@@ -1270,9 +1280,9 @@ def github_call(
     state = state if state in ("open", "closed", "all") else "open"
     base = (base or "").strip()
     if action in ("commit", "vergleich"):
-        if not ref or not REF_RE.fullmatch(ref) or ".." in ref:
+        if not ref or not github_repo.valid_ref(ref):
             return {"error": "ref bitte als Commit-SHA, Branch oder Tag."}
-        if action == "vergleich" and (not base or not REF_RE.fullmatch(base) or ".." in base):
+        if action == "vergleich" and (not base or not github_repo.valid_ref(base)):
             return {"error": "base bitte als Branch, Tag oder Commit (zum Beispiel main)."}
 
     eigener = client is None
@@ -1430,26 +1440,38 @@ def _github_action(hole: Any, action: str, repo: str, nummer: int, path: str, re
                 "standard_branch": r.get("default_branch"), "sprache": r.get("language"),
                 "aktualisiert": r.get("updated_at")}
     if action == "issues":
-        eintraege = hole(f"/repos/{repo}/issues", state=state, per_page=20)
+        # 20.2.5: GitHub liefert Issues und Pull Requests gemischt. Waren die 20 neuesten alle
+        # Pull Requests, hiess es vorher "keine Issues". Und "page" wirkte hier nicht.
+        issues: list[Any] = []
+        for _ in range(5):
+            eintraege = hole(f"/repos/{repo}/issues", state=state, per_page=30, page=page)
+            issues = [i for i in eintraege if "pull_request" not in i]
+            page += 1
+            if issues or len(eintraege) < 30:
+                break
         return {"issues": [{"nummer": i.get("number"), "titel": i.get("title"),
                             "zustand": i.get("state"), "von": (i.get("user") or {}).get("login"),
                             "kommentare": i.get("comments"), "aktualisiert": i.get("updated_at")}
-                           for i in eintraege if "pull_request" not in i][:20]}
+                           for i in issues], "next_page": page if len(eintraege) == 30 else None}
     if action == "issue":
         i = hole(f"/repos/{repo}/issues/{nummer}")
-        kommentare = hole(f"/repos/{repo}/issues/{nummer}/comments", per_page=20)
+        kommentare = hole(f"/repos/{repo}/issues/{nummer}/comments", per_page=20, page=page)
         return {"nummer": i.get("number"), "titel": i.get("title"), "zustand": i.get("state"),
                 "von": (i.get("user") or {}).get("login"),
                 "text": github_repo.redact(_kurz(i.get("body"), 4000)),
                 "kommentare": [{"von": (k.get("user") or {}).get("login"),
                                 "text": github_repo.redact(_kurz(k.get("body"), 1200))}
-                               for k in kommentare[:20]]}
+                               for k in kommentare[:20]],
+                # 20.2.5: vorher sahen 20 von 80 Kommentaren wie alle aus.
+                "kommentare_gesamt": i.get("comments"),
+                "next_page": page + 1 if len(kommentare) == 20 else None}
     if action == "pulls":
-        eintraege = hole(f"/repos/{repo}/pulls", state=state, per_page=20)
+        eintraege = hole(f"/repos/{repo}/pulls", state=state, per_page=20, page=page)
         return {"pulls": [{"nummer": p.get("number"), "titel": p.get("title"),
                            "zustand": p.get("state"), "von": (p.get("user") or {}).get("login"),
                            "entwurf": p.get("draft"), "aktualisiert": p.get("updated_at")}
-                          for p in eintraege[:20]]}
+                          for p in eintraege[:20]],
+                "next_page": page + 1 if len(eintraege) == 20 else None}
     if action == "pull":
         p = hole(f"/repos/{repo}/pulls/{nummer}")
         dateien = hole(f"/repos/{repo}/pulls/{nummer}/files", per_page=10, page=page)
@@ -1562,6 +1584,19 @@ def _wetterlage(code: Any) -> str:
     return WMO.get(int(code), "unbekannt")
 
 
+_LAND_KURZ = {"usa": "us", "u.s.a.": "us", "u.s.": "us", "vereinigte staaten": "us", "uk": "gb",
+              "u.k.": "gb", "großbritannien": "gb", "grossbritannien": "gb", "england": "gb"}
+
+
+def _im_ort(ort: dict[str, Any], zusatz: str) -> bool:
+    """Passt der Zusatz ("Sachsen", "DE", "USA") zu diesem Treffer von Open-Meteo?"""
+    land = _LAND_KURZ.get(zusatz, zusatz if len(zusatz) == 2 and zusatz.isalpha() else "")
+    if land and str(ort.get("country_code") or "").casefold() == land:
+        return True
+    return len(zusatz) > 2 and any(zusatz in str(ort.get(k) or "").casefold()
+                                   for k in ("country", "admin1", "admin2", "admin3"))
+
+
 def weather(place: str, days: Any = 3, *, client: httpx.Client | None = None) -> dict[str, Any]:
     """Wetter von Open-Meteo: erst den Ort finden, dann die Vorhersage."""
     ort = " ".join(str(place or "").split())[:120]
@@ -1571,25 +1606,29 @@ def weather(place: str, days: Any = 3, *, client: httpx.Client | None = None) ->
         tage = max(1, min(7, int(str(days or 3))))
     except ValueError:
         tage = 3
-    name, _, zusatz = ort.partition(",")
+    # 20.2.5: "Paris, Texas, USA" hat zwei Zusaetze, "Berlin, Germany" einen englischen. Vorher
+    # hiess es bei beiden "kennt Open-Meteo nicht" -- und bei haeufigen Namen ("Neustadt,
+    # Sachsen") auch, weil nur die fuenf groessten Orte geprueft wurden.
+    name, *zusaetze = [teil.strip() for teil in ort.split(",")]
+    zusaetze = [teil.casefold() for teil in zusaetze if teil]
     eigener = client is None
     client = client or httpx.Client(timeout=15, headers={"User-Agent": user_agent()})
     try:
-        _takt("open-meteo.com")
-        geo = client.get(OPEN_METEO_GEO, params={"name": name.strip(), "count": 5,
-                                                 "language": "de", "format": "json"})
-        geo.raise_for_status()
-        raw_places = _objekt(geo.json()).get("results")
-        orte = [item for item in raw_places if isinstance(item, dict)] \
-            if isinstance(raw_places, list) else []
-        if zusatz.strip():
-            suffix = zusatz.strip().casefold()
-            if len(suffix) == 2 and suffix.isalpha():
-                orte = [o for o in orte if str(o.get("country_code") or "").casefold() == suffix]
-            else:
-                orte = [o for o in orte if any(
-                    suffix in str(o.get(k) or "").casefold()
-                    for k in ("country", "admin1", "admin2"))]
+        orte: list[dict[str, Any]] = []
+        # Englische Laendernamen kennt nur die englische Antwort; Kuerzel brauchen sie nicht.
+        englisch = any(len(teil) > 2 and teil not in _LAND_KURZ for teil in zusaetze)
+        for sprache in ("de", "en") if englisch else ("de",):
+            _takt("open-meteo.com")
+            geo = client.get(OPEN_METEO_GEO, params={
+                "name": name, "count": 100 if zusaetze else 5, "language": sprache,
+                "format": "json"})
+            geo.raise_for_status()
+            raw_places = _objekt(geo.json()).get("results")
+            orte = [item for item in raw_places if isinstance(item, dict)
+                    and all(_im_ort(item, teil) for teil in zusaetze)] \
+                if isinstance(raw_places, list) else []
+            if orte:
+                break
         if not orte:
             return {"error": f"Einen Ort '{ort}' kennt Open-Meteo nicht."}
         treffer = orte[0]
@@ -1807,6 +1846,17 @@ def currency(amount: Any = 1, base: str = "EUR", to: str = "",
     }
 
 
+BUNDESLAENDER = {
+    "BADEN-WÜRTTEMBERG": "BW", "BADEN-WUERTTEMBERG": "BW", "BAYERN": "BY", "BERLIN": "BE",
+    "BRANDENBURG": "BB", "BREMEN": "HB", "HAMBURG": "HH", "HESSEN": "HE",
+    "MECKLENBURG-VORPOMMERN": "MV", "NIEDERSACHSEN": "NI", "NORDRHEIN-WESTFALEN": "NW",
+    "NRW": "NW", "RHEINLAND-PFALZ": "RP", "SAARLAND": "SL", "SACHSEN": "SN",
+    "SACHSEN-ANHALT": "ST", "SCHLESWIG-HOLSTEIN": "SH", "THÜRINGEN": "TH", "THUERINGEN": "TH",
+    "BAVARIA": "BY", "SAXONY": "SN", "LOWER-SAXONY": "NI", "HESSE": "HE", "THURINGIA": "TH",
+    "NORTH-RHINE-WESTPHALIA": "NW", "RHINELAND-PALATINATE": "RP", "SAXONY-ANHALT": "ST",
+}
+
+
 def holidays(country: str = "DE", year: Any = None, region: str = "",
              *, client: httpx.Client | None = None) -> dict[str, Any]:
     """Gesetzliche Feiertage eines Landes (und optional eines Bundeslandes)."""
@@ -1819,9 +1869,15 @@ def holidays(country: str = "DE", year: Any = None, region: str = "",
         return {"error": "Das Jahr ist keine Zahl."}
     if not 1990 <= jahr <= 2100:
         return {"error": "Nur Jahre von 1990 bis 2100."}
-    bundesland = str(region or "").strip().upper()
+    # 20.2.5: "Bayern" ist "BY". Vorher suchte Aquaticy "DE-BAYERN", fand nichts dazu und nannte
+    # nur die bundesweiten Feiertage -- ohne ein Wort, dass Heilige Drei Könige fehlt.
+    bundesland = " ".join(str(region or "").split()).upper()
+    if land == "DE":
+        bundesland = BUNDESLAENDER.get(bundesland.replace(" ", "-"), bundesland)
     if bundesland and not bundesland.startswith(f"{land}-"):
         bundesland = f"{land}-{bundesland}"
+    if bundesland and not re.fullmatch(rf"{land}-[A-Z0-9]{{1,3}}", bundesland):
+        return {"error": f"Das Gebiet „{region}“ kenne ich nicht. Nenne das Kürzel, z. B. BY."}
     client, eigener = _eigener_client(client)
     try:
         _takt("date.nager.at")
@@ -1893,8 +1949,10 @@ def _hat_dtd(data: bytes) -> bool:
 
 def parse_feed(data: bytes, quelle: str) -> list[dict[str, Any]]:
     """RSS 2.0 und Atom. Ohne DTD -- Entitaeten-Tricks kommen gar nicht an."""
-    kopf = data[:4096].lower()
-    if b"<!doctype" in kopf or b"<!entity" in data.lower() or _hat_dtd(data):
+    # 20.2.5: ohne CDATA -- dort ist "<!DOCTYPE html>" nur Text eines Artikels. Vorher galt ein
+    # ganzer Feed deshalb als gefaehrlich. Der Parser prueft den vollen Text selbst (_hat_dtd).
+    ohne_cdata = re.sub(rb"<!\[CDATA\[.*?\]\]>", b"", data, flags=re.DOTALL).lower()
+    if b"<!doctype" in ohne_cdata[:4096] or b"<!entity" in ohne_cdata or _hat_dtd(data):
         raise ValueError("Feed mit DTD/Entitäten -- wird nicht gelesen.")
     # 20.2.2: defusedxml statt xml.etree -- es lehnt DTD und Entitaeten selbst ab, auch wenn
     # die Pruefung oben eine Schreibweise uebersieht (bandit B314).
@@ -1981,6 +2039,13 @@ def parse_feed(data: bytes, quelle: str) -> list[dict[str, Any]]:
     return eintraege
 
 
+_FUELLWORTE = frozenset({
+    "und", "oder", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "zu", "zum",
+    "zur", "über", "ueber", "im", "in", "am", "an", "von", "vom", "für", "fuer", "mit", "auf",
+    "aus", "gibt", "es", "was", "neues", "news", "nachrichten", "meldungen", "the", "and", "of",
+    "about", "for", "on", "or", "latest", "new"})
+
+
 def read_feeds(
     feeds: list[str], query: str = "", limit: Any = 15, *, client: httpx.Client | None = None,
 ) -> dict[str, Any]:
@@ -1994,7 +2059,10 @@ def read_feeds(
         grenze = max(1, min(MAX_FEED_ITEMS, int(str(limit or 15))))
     except ValueError:
         grenze = 15
-    worte = [wort for wort in re.findall(r"\w+", (query or "").lower()) if len(wort) > 2]
+    # 20.2.5: "KI" und "EU" zaehlen (als ganze Woerter), "die" und "ueber" nicht. Vorher kamen bei
+    # "KI" alle Meldungen, und bei "die Bahn" jede mit "die" darin.
+    alle_worte = re.findall(r"\w+", (query or "").lower())
+    worte = [wort for wort in alle_worte if wort not in _FUELLWORTE and len(wort) > 1] or alle_worte
     eigener = client is None
     from aquaticy import netguard
 
@@ -2035,8 +2103,10 @@ def read_feeds(
         if eigener:
             client.close()
     if worte:
-        alle = [e for e in alle if any(
-            wort in f"{e['titel']} {e['zusammenfassung']}".lower() for wort in worte)]
+        muster = re.compile("|".join(
+            re.escape(w) if len(w) > 3 else rf"\b{re.escape(w)}\b" for w in worte))
+        alle = [e for e in alle if muster.search(
+            f"{e['titel']} {e['zusammenfassung']}".lower())]
     alle.sort(key=lambda e: e["_zeit"], reverse=True)
     for eintrag in alle:
         eintrag.pop("_zeit", None)

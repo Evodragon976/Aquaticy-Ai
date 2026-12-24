@@ -350,7 +350,7 @@ def matches_number(titel: str, eintrag: str) -> bool:
 
 
 def decide(config: dict[str, Any], titel: str, gruppe: bool | None,
-           nur_ausgehend: bool = True) -> Decision:
+           nur_ausgehend: bool = True, messenger: str = "whatsapp") -> Decision:
     """Darf Aquaticy in diesem Chat antworten -- und mit welchen Rechten?
 
     Args:
@@ -360,6 +360,8 @@ def decide(config: dict[str, Any], titel: str, gruppe: bool | None,
         nur_ausgehend: Stammen alle sichtbaren Nachrichten vom Besitzer? Nur dann ist es
             sein eigener Chat. Steht dort eine Nachricht von jemand anderem, ist der Titel
             "Nachricht an dich selbst" nur ein Name.
+        messenger: Bei WhatsApp steht vor fremden Profilnamen eine Tilde. Signal zeigt sie wie
+            einen Kontakt: Dort nennt sich jeder, wie er will.
     """
     titel = " ".join(str(titel or "").split())[:80]
     if not titel:
@@ -376,7 +378,11 @@ def decide(config: dict[str, Any], titel: str, gruppe: bool | None,
         return Decision(False, group=True, why="Gruppen sind nicht erlaubt.")
     if wer != "selbst" and any(
             matches_number(titel, eintrag) for eintrag in config.get("nummern", [])):
-        return Decision(True, trusted=True, why="freigegebene Nummer")
+        # 20.2.5: Ein Name aus Signal gibt keine privaten Dienste frei. Vorher reichte es, sich
+        # im Profil "Mama" zu nennen, wenn "Mama" in der Liste steht.
+        echt = messenger != "signal" or len(_digits(titel)) >= 7
+        return Decision(True, trusted=echt,
+                        why="freigegebene Nummer" if echt else "freigegebener Name (Signal)")
     if wer == "selbst":
         return Decision(False, why="Nur der eigene Chat ist erlaubt.")
     if wer == "nummern":
@@ -643,10 +649,12 @@ def to_chat_text(antwort: str, *, wide: bool = False, limit: int = 0,
     text = _LANGER_LEERRAUM.sub(_kurzer_leerraum, text)
     text = _MD_LINK.sub(r"\1 (\2)", text)
     text = re.sub(r"https?://[^\s<>]+", lambda match: preserve(str(match[0])), text)
-    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
-    text = re.sub(r"\*\*([^\n]+?)\*\*|__([^\n]+?)__",
+    # 20.2.5: Eine Ueberschrift braucht ein Leerzeichen nach der Raute ("#1 der Charts" bleibt),
+    # und Betonung beginnt und endet an einem Zeichen: "2 * 3 * 4" kam vorher als "2 3 4" an.
+    text = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "", text)
+    text = re.sub(r"\*\*(?=\S)([^\n]+?)(?<=\S)\*\*|__(?=\S)([^\n]+?)(?<=\S)__",
                   lambda match: str(match[1] or match[2]), text)
-    text = re.sub(r"(?<!\w)\*([^*\n]+)\*(?!\w)", r"\1", text)
+    text = re.sub(r"(?<![\w*])\*(?=[^\s*])([^*\n]+)(?<=\S)\*(?![\w*])", r"\1", text)
     text = text.replace("`", "")
     # 20.2.4: Trennzeilen nur innerhalb ihrer Zeile. "\\s" nahm die Umbrueche davor und danach
     # mit, und in jeder Tabelle klebte die erste Zeile am Kopf ("Laden – PreisRewe – 2 €").
@@ -1381,7 +1389,8 @@ class Bridge:
         neu: dict[str, str] = {}
         todo: list[ChatEntry] = []
         for eintrag in scan.chats:
-            if not decide(config, eintrag.titel, eintrag.gruppe is True).allow:
+            if not decide(config, eintrag.titel, eintrag.gruppe is True,
+                          messenger=messenger).allow:
                 continue
             key = chat_key(messenger, eintrag.titel)
             jetzt = preview_hash(eintrag.vorschau)
@@ -1417,7 +1426,7 @@ class Bridge:
             return
         gruppe = group_flag(eintrag.gruppe, protokoll.gruppe)
         nur_ausgehend = all(m.von == "ich" for m in protokoll.nachrichten)
-        entscheidung = decide(config, titel, gruppe, nur_ausgehend)
+        entscheidung = decide(config, titel, gruppe, nur_ausgehend, messenger)
         if not entscheidung.allow:
             rep.uebersprungen.append(f"{titel}: {entscheidung.why}")
             return

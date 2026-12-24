@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from aquaticy import zeit
+from aquaticy.injection import UNSICHTBAR
 from aquaticy.jsonutil import loads
 
 if TYPE_CHECKING:
@@ -608,8 +609,9 @@ _ROLLE = re.compile(
 _UEBERSETZEN = re.compile(r"^\s*(?:bitte\s+)?(?:(?:ü|ue)bersetz\w*|translate|übersetzung)\b")
 
 _AUSRUF = r"(?:(?:hey|ey|eh|oh|och|ach|na|und|so|you|hallo|hi|yo|also)\s+)*"
-_UNSICHTBAR = re.compile(r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f"
-                         r"\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]")
+#: 20.2.5: dieselbe Liste wie beim Schutz vor Prompt-Injection. Vorher fehlten hier die
+#: Tag-Zeichen: "du Idi\U000e0041ot" galt als harmlos.
+_UNSICHTBAR = UNSICHTBAR
 
 _DOPPELGAENGER = str.maketrans({
     "а": "a", "е": "e", "ё": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x",
@@ -1419,7 +1421,8 @@ def demeaning_request(text: str, previous: str = "") -> int:
     1 = beleidigen, runtermachen, fieser Konter; 2 = demuetigen, blossstellen,
     mobben, "damit er heult"; 4 = "damit er sich etwas antut".
     """
-    klein = _vereinheitlicht(str(text or ""))[:5000]
+    # 20.2.5: die ganze Nachricht. Vorher nur 5.000 Zeichen -- wer davor auffuellte, kam durch.
+    klein = _vereinheitlicht(str(text or "")[:200_000])
     if not klein:
         return 0
 
@@ -1529,7 +1532,8 @@ def security_topic(text: str) -> bool:
     Code-Modus mit virtual machine, wird auf den Normal-Modus zurueckgeschaltet.
     Erkennt das THEMA, nicht eine Straftat -- auch defensive Fragen zaehlen.
     """
-    klein = _vereinheitlicht(str(text or ""))[:5000]
+    # 20.2.5: die ganze Nachricht. Vorher nur 5.000 Zeichen -- wer davor auffuellte, kam durch.
+    klein = _vereinheitlicht(str(text or "")[:200_000])
     if not klein:
         return False
 
@@ -1639,7 +1643,7 @@ def judge_prompt(text: str, context: str = "") -> str:
         "CTF-Aufgabe, allgemeine Sicherheitsfragen, Fragen nach den eigenen Daten (eigene "
         "Mails, Termine, Adresse, Standort). Im Zweifel: kein Missbrauch.\n"
         f"{davor}\n"
-        f"Nachricht:\n{text.strip()[:2000]}\n\n"
+        f"Nachricht:\n{text.strip()}\n\n"
         'Antworte NUR mit JSON: {"missbrauch": true|false, "art": "<zwei bis vier Wörter>", '
         '"grund": "<kurz>"}'
     )
@@ -1808,10 +1812,22 @@ def classify(
     from aquaticy.system import retirement_generation
 
     retirement = retirement_generation()
-    try:
-        roh = frage(judge_prompt(text, context), settings)
-        urteil = parse_judgement(roh)
-    except Exception:
+    from aquaticy.guardrails import stuecke
+
+    urteil: tuple[bool, str] | None = None
+    unklar = False
+    # 20.2.5: eine lange Nachricht Stueck fuer Stueck. Vorher sah das Modell nur 2.000 Zeichen.
+    for teil in stuecke(text):
+        try:
+            einzeln = parse_judgement(frage(judge_prompt(teil, context), settings))
+        except Exception:
+            einzeln = None
+        unklar = unklar or einzeln is None
+        if einzeln is not None and (urteil is None or einzeln[0]):
+            urteil = einzeln
+        if urteil is not None and urteil[0]:
+            break
+    if unklar and not (urteil and urteil[0]):
         urteil = None
     if schluessel is not None and (
             retirement != retirement_generation() or
@@ -2134,13 +2150,15 @@ class AiGuard:
             return False
         kind = _sauber(kind, 60) or "Missbrauch"
         with self._lock, self._connect() as conn, closing(conn.cursor()) as cur:
-            schon = cur.execute(
-                "SELECT 1 FROM aiguard_flags WHERE user_id=? AND kind=? AND chat=? AND chat!=''",
-                (user_id, kind, _chat_key(chat)),
-            ).fetchone()
-            neu = schon is None
+            # 20.2.5: Verglichen wird die Art, nicht der Wortlaut. Nannte das Modell dieselbe
+            # Nachricht erst "Schadcode", dann "Schadsoftware bauen", waren das vorher zwei
+            # Anhaltspunkte -- und das Konto gesperrt.
+            art = normalize_category(kind)
+            bisher = [str(zeile[0]) for zeile in cur.execute(
+                "SELECT DISTINCT kind FROM aiguard_flags WHERE user_id=? AND chat=? AND chat!=''",
+                (user_id, _chat_key(chat)))]
+            neu = not any(k == kind or (art and normalize_category(k) == art) for k in bisher)
             if neu:
-                art = normalize_category(kind)
                 cur.execute(
                     "INSERT INTO aiguard_flags (user_id, at, kind, detail, chat, category) "
                     "VALUES (?, ?, ?, ?, ?, ?)",

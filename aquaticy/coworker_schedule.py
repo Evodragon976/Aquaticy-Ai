@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import operator
 import re
 import time
 from dataclasses import dataclass
@@ -141,36 +142,88 @@ def _number(value: str) -> float | None:
         return None
 
 
-def price_condition_met(question: str, products: list[Any]) -> bool | None:
-    """Evaluate common price limits from structured, page-derived product data."""
+_ZAHL = (r"(?P<zahl>[0-9]{1,3}(?:[ \u00a0\u202f'’][0-9]{3})+(?![0-9])(?:[.,][0-9]{1,2})?"
+         r"|[0-9][0-9.,]*)(?:\s*(?P<mal>k|tsd\.?|tausend|mio\.?|million(?:en)?)(?![a-zäöüß]))?")
+_WAEHRUNGEN = {
+    "EUR": r"€|eur|euros?", "USD": r"us-?\$|\$|usd|us-dollar|dollars?",
+    "GBP": r"£|gbp|pfund|pounds?",
+    "CHF": r"chf|sfr\.?|franken|francs?", "PLN": r"zł|pln|złoty|zloty", "CZK": r"kč|czk|kronen",
+    "DKK": r"dkk", "SEK": r"sek", "NOK": r"nok", "JPY": r"¥|jpy|yen",
+}
+_WAEHRUNG = "|".join(_WAEHRUNGEN.values())
+#: Zahlen mit diesen Einheiten sind kein Preis ("unter 2 kg", "bis 20 Uhr").
+_EINHEIT = (r"zoll|ms|hz|khz|mhz|ghz|gb|tb|mb|kg|g|cm|mm|m|km|l|ml|w|kw|kwh|v|mah|jahre?n?|"
+            r"monate?n?|wochen?|tage?n?|stunden?|minuten?|sekunden?|personen|stück|mal|sternen?|"
+            r"uhr|h|prozent|%|\"|''")
+#: 20.2.5: Womit eine Preisgrenze anfaengt. Vorher galten nur "unter", "weniger als",
+#: "höchstens", "maximal" und "bis" -- bei "günstiger als 500 €", "max. 500 €" oder "below
+#: €500" meldete sich der Preisalarm nie.
+_VERGLEICH = {
+    "<": r"unter(?:halb)?(?:\s+von)?|(?:weniger|günstiger|guenstiger|billiger|kleiner|niedriger)\s+"
+         r"als|(?:less|cheaper|lower)\s+than|under|below|<(?!=)",
+    "<=": r"höchstens|hoechstens|maximal|maximum|max\.?|nicht\s+(?:mehr|teurer|höher)\s+als|"
+          r"nicht\s+über|bis(?:\s+zu)?|at\s+most|(?:no|not)\s+more\s+than|up\s+to|<=|≤",
+    ">": r"über|ueber|oberhalb(?:\s+von)?|(?:mehr|teurer|höher|hoeher)\s+als|"
+         r"(?:more|higher)\s+than|over|above|>(?!=)",
+    ">=": r"mindestens|wenigstens|ab|at\s+least|nicht\s+(?:unter|weniger\s+als)|>=|≥",
+}
+_WORTE = "|".join(f"(?P<v{n}>{muster})" for n, muster in enumerate(
+    (_VERGLEICH["<="], _VERGLEICH[">="], _VERGLEICH["<"], _VERGLEICH[">"])))
+_GRENZE = re.compile(
+    rf"(?<![\wäöüß])(?:{_WORTE})\s*(?:zu\s*)?(?P<vorn>{_WAEHRUNG})?\s*{_ZAHL}"
+    rf"(?:\s*(?:(?P<hinten>{_WAEHRUNG})|(?P<einheit>{_EINHEIT}))(?![a-zäöüß]))?")
+_NACHGESTELLT = re.compile(
+    rf"(?P<vorn>{_WAEHRUNG})?\s*{_ZAHL}\s*(?P<hinten>{_WAEHRUNG})?\s+(?:oder|or)\s+"
+    r"(?P<richtung>weniger|günstiger|billiger|less|lower|mehr|teurer|more|higher)(?![a-zäöüß])")
 
-    kandidaten = [
-        m for m in re.finditer(
-            # 20.2.4: "1 500 €" und "1'500 €" sind eine Zahl. Vorher galt "unter 1 500 €" als
-            # "unter 1 €", und der Preisalarm meldete sich nie.
-            r"\b(?:unter|weniger als|höchstens|maximal|bis)\s*(?:zu\s*)?"
-            r"([0-9]{1,3}(?:[ \u00a0\u202f'’][0-9]{3})+(?![0-9])(?:,[0-9]{1,2})?|[0-9][0-9.,]*)"
-            r"(?:\s*(€|eur\b|euro\b|zoll\b|ms\b|hz\b|gb\b|tb\b|mb\b|kg\b|g\b|cm\b|mm\b|m\b|km\b|"
-            r"l\b|w\b|kw\b|v\b|mah\b|jahre?\b|monate?\b|tage?\b|stunden?\b|minuten?\b|"
-            r"personen\b|%|\"|''))?",
-            question.lower())
-    ]
-    mit_euro = [m for m in kandidaten if m.group(2) in ("€", "eur", "euro")]
-    ohne_einheit = [m for m in kandidaten if not m.group(2)]
-    auswahl = mit_euro or ohne_einheit
-    if not auswahl:
+
+def _waehrung(treffer: re.Match[str]) -> str:
+    genannt = treffer["vorn"] or treffer["hinten"] or ""
+    return next((code for code, muster in _WAEHRUNGEN.items()
+                 if genannt and re.fullmatch(muster, genannt)), "")
+
+
+def _grenzwert(treffer: re.Match[str]) -> float | None:
+    zahl = _number(treffer["zahl"])
+    mal = treffer["mal"] or ""
+    return None if zahl is None else zahl * (
+        1_000_000 if mal.startswith("mi") else 1000 if mal else 1)
+
+
+def price_condition_met(question: str, products: list[Any]) -> bool | None:
+    """Ist die Preisbedingung erfuellt? None, wenn es keine Grenze oder keinen Preis gibt.
+
+    20.2.5: auch fuer steigende Preise ("über 400 €"), "450 € oder weniger" und andere
+    Waehrungen. "Unter 500 CHF" verglich vorher mit Euro-Preisen.
+    """
+    text = question.lower()
+    grenzen: list[tuple[int, str, float, str]] = []
+    for treffer in _GRENZE.finditer(text):
+        wert = _grenzwert(treffer)
+        if treffer["einheit"] or wert is None:
+            continue
+        art = next(a for n, a in enumerate(("<=", ">=", "<", ">")) if treffer[f"v{n}"])
+        if re.search(r"\bnicht\s+$", text[:treffer.start()]):
+            art = {"<": ">=", "<=": ">", ">": "<=", ">=": "<"}[art]
+        grenzen.append((treffer.start(), art, wert, _waehrung(treffer)))
+    for treffer in _NACHGESTELLT.finditer(text):
+        wert = _grenzwert(treffer)
+        if wert is not None:
+            weniger = treffer["richtung"] in ("weniger", "günstiger", "billiger", "less", "lower")
+            grenzen.append((treffer.start(), "<=" if weniger else ">=", wert, _waehrung(treffer)))
+    grenzen = [g for g in grenzen if g[3]] or grenzen
+    if not grenzen:
         return None
-    match = auswahl[-1]
-    limit = _number(match.group(1))
-    prices = [_number(str(getattr(product, "price", "") or "")) for product in products
-              if not mit_euro or str(getattr(product, "currency", "") or "EUR").upper() == "EUR"]
-    known = [price for price in prices if price is not None]
-    if limit is None or not known:
+    _, art, grenze, waehrung = max(grenzen)
+    preise = [_number(str(getattr(product, "price", "") or "")) for product in products
+              if not waehrung
+              or str(getattr(product, "currency", "") or "EUR").upper() == waehrung]
+    bekannt = [preis for preis in preise if preis is not None]
+    if not bekannt:
         return None
-    strict = "unter" in match.group(0) or "weniger als" in match.group(0)
-    negated = bool(re.search(r"\bnicht\s+$", question[:match.start()], re.I))
-    return any((price >= limit if strict else price > limit) if negated
-               else (price < limit if strict else price <= limit) for price in known)
+    pruefen: dict[str, Any] = {"<": operator.lt, "<=": operator.le, ">": operator.gt,
+                               ">=": operator.ge}
+    return any(pruefen[art](preis, grenze) for preis in bekannt)
 
 
 @dataclass(slots=True)
@@ -379,7 +432,23 @@ def clean_schedule(raw: Any) -> dict[str, Any]:
             "image_id": image, "image_note": str(raw.get("image_note") or "")[:6000]}
 
 
-OFFER_URL_RE = re.compile(r"https?://[^\s<>\]\)\"']{6,}")
+OFFER_URL_RE = re.compile(r"https?://[^\s<>\]\"'`|]{6,}")
+
+
+def _genannte_adressen(text: str) -> list[str]:
+    """Die Adressen in einer Antwort -- ohne das, was zum Satz oder zur Auszeichnung gehoert.
+
+    20.2.5: "**https://shop.de/x**" und "https://shop.de/x!" sind dieselbe Seite wie
+    https://shop.de/x. Vorher hiess es dann "kein Angebot gefunden".
+    """
+    adressen = []
+    for treffer in OFFER_URL_RE.finditer(text or ""):
+        url = treffer.group(0)
+        while url and (url[-1] in ".,;:!?*…~" or (
+                url[-1] == ")" and url.count(")") > url.count("("))):
+            url = url[:-1]
+        adressen.append(url)
+    return adressen
 
 
 TRACKING_PARAMS = frozenset({
@@ -434,11 +503,14 @@ def verified_offer_url(text: str, sources: list[Any]) -> str:
         identity = _offer_identity(str(url or ""))
         if identity is not None:
             read.add(identity)
-    genannt = [match.group(0).rstrip(".,;:") for match in OFFER_URL_RE.finditer(text or "")]
+    genannt = _genannte_adressen(text)
     if not genannt:
         return ""
-    angebot = genannt[-1]
-    return angebot if _offer_identity(angebot) in read else ""
+    # Ein Unterstrich am Ende kann zur Adresse gehoeren oder zu "_kursiv_": beides versuchen.
+    for angebot in (genannt[-1], genannt[-1].rstrip("_")):
+        if _offer_identity(angebot) in read:
+            return angebot
+    return ""
 
 
 def describe_job_image(agent: Any, job: Job, settings: Any) -> str:

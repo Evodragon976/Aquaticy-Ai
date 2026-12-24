@@ -394,19 +394,25 @@ class Quota:
         now = time.time() if now is None else now
         stand = self.status(now)
         benutzt = stand["_used"]
-        if benutzt["week"] >= self.week_tokens or self.week_tokens - benutzt["week"] < need:
+        if benutzt["week"] >= self.week_tokens:
             raise QuotaExceeded(
                 "Dein Wochenkontingent ist aufgebraucht. Es setzt sich "
                 f"{when_phrase(stand['week']['resets_text'])} zurück. {self._mehr()}",
                 "week", public(stand))
-        if stand["session"]["active"] and (
-            benutzt["session"] >= self.session_tokens
-            or self.session_tokens - benutzt["session"] < need
-        ):
+        if stand["session"]["active"] and benutzt["session"] >= self.session_tokens:
             raise QuotaExceeded(
                 "Das Kontingent dieser 5-Stunden-Sitzung ist aufgebraucht. Es setzt sich "
                 f"{when_phrase(stand['session']['resets_text'])} zurück. {self._mehr()}",
                 "session", public(stand))
+        sitzung = self.session_tokens - (benutzt["session"] if stand["session"]["active"] else 0)
+        woche = self.week_tokens - benutzt["week"]
+        if min(sitzung, woche) < need:
+            # 20.2.5: Es ist noch etwas frei, nur zu wenig. Vorher hiess es bei 97 % schon
+            # "ist aufgebraucht", und der Rat zur kuerzeren Frage kam nie.
+            raise QuotaExceeded(
+                "Der Rest deines Kontingents reicht für diese Anfrage nicht mehr. Eine "
+                f"kürzere Frage oder ein neuer Chat braucht weniger. {self._mehr()}",
+                "week" if woche < sitzung else "session", public(stand))
 
     def _mehr(self) -> str:
         """Der Hinweis auf mehr Kontingent -- passend zum Tarif (seit 9.5.17 hat

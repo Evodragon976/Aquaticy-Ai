@@ -42,26 +42,57 @@ _RAT = re.compile(
     # 19.2.4: Erklaer- und Wissensfragen sind kein Auftrag ("Was ist ein PR?", "Erklär mir
     # Push-Benachrichtigungen", "Kannst du mir sagen, wann ich das eintragen muss?").
     r"|\b(?:was\s+(?:ist|sind|bedeutet|bedeuten|hei(?:ß|ss)t|macht)|erkl(?:ä|ae)r\w*|"
-    r"wann|warum|wieso|weshalb|sag\w*\s+mir|explain\w*|what\s+(?:is|are|does)|what'?s|"
-    r"when|why|tell\s+me)\b",
+    r"wann|warum|wieso|weshalb|sag\w*\s+mir|explain\w*|what\s+(?:is|are|does)|what['’]?s|"
+    r"when(?!\s+you(?:['’]re|\s+are)\s+(?:done|finished|ready)\b)|why|tell\s+me)\b",
     re.IGNORECASE)
-_NEIN = re.compile(r"\b(?:nicht|nichts|kein\w*|nie|niemals|noch\s+nicht|not|don'?t|do\s+not|"
-                   r"never|no)\b", re.IGNORECASE)
+#: 20.2.5: Verneinungen auch mit geschwungenem Apostroph ("Don’t push"), umschrieben ("ohne zu
+#: pushen", "stop", "avoid") und als Bedingung, die noch aussteht ("Bevor du pushst, zeig mir
+#: den Diff", "erst wenn ich ok sage"). Vorher galt das alles als klarer Auftrag.
+_NEIN = re.compile(
+    r"\b(?:nicht|nichts|kein\w*|nie|niemals|not|never|no|cannot|\w+n['’´`]t|dont|cant|wont|"
+    r"shouldnt|avoid\w*|refrain\w*|skip\w*|stopp?(?:e|en|ing)?|wait(?:ing)?|warte[nt]?|weder|"
+    r"vermeid\w*|verzicht\w*|unterlass\w*|(?:ü|ue)berspring\w*|hold\s+(?:off|on|back)|"
+    r"(?:an)?statt\s+(?:[\w./-]+\s+){0,4}?zu\s|instead\s+of\s+\w+ing|"
+    r"ohne\s+(?:[\w./-]+\s+){0,6}?zu\s+(?!fragen\b)\w+n|without\s+(?!asking\b)\w+ing|"
+    r"bevor|ehe\s+(?:du|ich|wir|das|es)|erst|sobald|falls|if|unless|"
+    r"(?:before|once|until)\s+(?:i|you|we|it|the|all|everything)|"
+    r"wenn(?!\s+(?:(?:du|alles|das|es)\s+)?(?:(?:damit|soweit)\s+)?"
+    r"(?:fertig|bereit|durch|m(?:ö|oe)glich)\b))\b"
+    r"|\blass\w*\b[^.!?;]{0,60}\b(?:sein|bleiben|weg)\b", re.IGNORECASE)
+#: 20.2.5: "Pushe alles ohne den Ordner build" schraenkt ein, was hinausgeht -- das pruefst du.
+#: "Ohne Rückfrage" ist dagegen genau der Auftrag.
+_AUSSER = re.compile(r"\b(?:ohne|au(?:ß|ss)er|without|except)\b(?!\s+(?:(?:weitere|noch\s?mal|"
+                     r"further|any)\s+)?(?:r(?:ü|ue)ckfrage|nachfrage|frage|zu\s+fragen|"
+                     r"nachzufragen|asking|question|confirm))", re.IGNORECASE)
+#: 20.2.5: Fragen nach dem Stand sind kein Auftrag ("Did you push it?", "Welche Einstellung
+#: schaltet das Licht aus?"). Sie zaehlen nur fuer ihren eigenen Satz.
+_STAND = re.compile(
+    r"\s*(?:(?:und|and|ok|okay|hey)[\s,]+)?(?:welche[rsnm]?|which|wer|wen|wem|who|wo|wohin|where|"
+    r"wie\s*viele?|how\s+(?:many|much|often|long)|hast|hat|habt|haben|hattest|did|do|does|have|"
+    r"has|had|ist|sind|war|waren|wurden?|is|are|was|were|gibt|zeig\w*|show|list\w*|lies|read)\b",
+    re.IGNORECASE)
 
 _VERBEN: dict[str, re.Pattern[str]] = {
     "github_push": re.compile(
         # 19.2.4: ohne "commit" (ein Commit bleibt lokal) und ohne "Push-..." als Wortteil.
-        r"\b(?:push(?:e|en|t|st|ed|ing)?\b(?!-)|gepusht|hochlad\w*|"
-        r"lade?\s+(?:[\w/.-]+\s+){0,8}?hoch|upload\w*|"
+        # 20.2.5: ohne "gepusht", "pushed" und "uploaded" -- das ist Erzaehltes, kein Auftrag.
+        r"\b(?:push(?:e|en|t|st|ing)?\b(?!-)|gepusht\s+werden|hochlad\w*|"
+        r"lade?\s+(?:[\w/.-]+\s+){0,8}?hoch|upload(?:e|en|ing)?\b|"
         r"auf\s+github\s+(?:stell\w*|leg\w*|pack\w*|lad\w*|bring\w*))",
         re.IGNORECASE),
     "github_branch": re.compile(
-        r"\b(?:branch\w*\s+(?:[\w/.-]+\s+){0,3}?(?:an(?:legen|lege|leg)|erstell\w*|create)|"
+        r"\b(?:branch\w*\s+(?:[\w/.-]+\s+){0,3}?(?:an(?:legen|lege|leg)|erstelle?n?|create)|"
         r"(?:neue[nr]?|create\s+a)\s+branch|leg\w*\s+(?:[\w/.-]+\s+){0,4}?branch)\b",
         re.IGNORECASE),
-    "github_pr": re.compile(r"\b(?:pull[\s-]?request|pr|merge[\s-]?request)\b",
+    # 20.2.5: "Open PR 12 and summarize it" meint einen vorhandenen PR, "Read the comments on
+    # PR #5" keinen neuen Kommentar.
+    "github_pr": re.compile(r"\b(?:pull[\s-]?request|pr|merge[\s-]?request)\b"
+                            r"(?!\s*(?:(?:nr\.?|nummer|no\.?|number)\s*)?#?\d)",
                             re.IGNORECASE),
-    "github_comment": re.compile(r"\b(?:kommentier\w*|comment\w*)\b", re.IGNORECASE),
+    "github_comment": re.compile(
+        r"\b(?:kommentier(?:e|en|st)?\b|comment\s*(?:on|in|under|at|to|that|with|[:#])|"
+        r"(?:add|leave|post|write|schreib\w*|hinterlass\w*|poste?n?|f(?:ü|ue)ge?)\s+"
+        r"(?:[\w.#/-]+\s+){0,6}?(?:comment|kommentar)\b)", re.IGNORECASE),
     "calendar_add": re.compile(
         r"\b(?:trag\w*\s+(?:[\w.:-]+\s+){0,10}?ein|eintragen|termin\w*\s+(?:[\w.:-]+\s+){0,6}?"
         r"(?:an(?:legen|lege|leg)|erstell\w*|mach\w*)|add\s+(?:[\w.:-]+\s+){0,8}?"
@@ -74,8 +105,8 @@ _VERBEN: dict[str, re.Pattern[str]] = {
         r"\b(?:entw(?:u|ü|ue)rf\w*|draft\w*|schreib\w*\s+(?:[\w.@-]+\s+){0,8}?(?:e-?mail|mail)|"
         r"verfass\w*|write\s+(?:[\w.@-]+\s+){0,6}?(?:e-?mail|mail))\b", re.IGNORECASE),
     "coworker": re.compile(
-        r"\b(?:coworker\w*\s+(?:[\w.-]+\s+){0,4}?(?:an(?:legen|lege|leg)|erstell\w*|"
-        r"einricht\w*|create|set\s+up)|(?:leg\w*|erstell\w*|richt\w*|create|set\s+up)\s+"
+        r"\b(?:coworker\w*\s+(?:[\w.-]+\s+){0,4}?(?:an(?:legen|lege|leg)|erstelle?n?|"
+        r"einrichten?|create|set\s+up)|(?:lege?n?|erstelle?n?|richten?|create|set\s+up)\s+"
         r"(?:[\w.-]+\s+){0,4}?coworker)\b", re.IGNORECASE),
     "einstellung": re.compile(
         r"\b(?:stell\w*\s+(?:[\w.-]+\s+){0,8}?(?:um|ein|an|aus)|schalt\w*\s+(?:[\w.-]+\s+)"
@@ -87,9 +118,19 @@ _VERBEN: dict[str, re.Pattern[str]] = {
 #: waeren "Schau dir PR 12 an", "Kommentiere den Code ausführlich" und "Trag mir die
 #: Ergebnisse in die Tabelle ein" Auftraege gewesen.
 _DAZU: dict[str, re.Pattern[str]] = {
+    "github_branch": re.compile(
+        r"\b(?:lege?n?|an(?:legen|lege|leg)|erstelle?n?|mache?n?|pushe?n?|nimm|nutze?n?|"
+        r"verwende?n?|packe?n?|stelle?n?|lade?n?|create|make|start|open|use|put)\b",
+        re.IGNORECASE),
     "github_pr": re.compile(
-        r"\b(?:(?:ö|oe)ffne\w*|erstell\w*|mach\w*|stell\w*|an(?:legen|lege|leg)|leg\w*|"
-        r"open\w*|create\w*|submit\w*|raise\w*|file)\b", re.IGNORECASE),
+        r"\b(?:(?:ö|oe)ffnen?|erstelle?n?|mache?n?|stelle?n?|an(?:legen|lege|leg)|lege?n?|"
+        r"(?<!the )(?<!an )(?<!any )(?<!my )(?<!this )(?<!that )(?<!your )open|create|submit|"
+        r"raise|file)\b", re.IGNORECASE),
+    # 20.2.5: "Zeig mir meine Entwürfe" und "Lies den letzten Entwurf vor" sind kein neuer Entwurf.
+    "mail_draft": re.compile(
+        r"\b(?:schreib\w*|verfass\w*|formulier\w*|entwirf|entwerfe?n?|erstelle?n?|mache?n?|"
+        r"lege?n?|speicher\w*|bereite?n?|write|compose|create|make|prepare|save|"
+        r"(?<!the )(?<!my )(?<!last )(?<!a )draft)\b", re.IGNORECASE),
     "github_comment": re.compile(
         r"(?:#\d+|\b(?:issue\w*|pull[\s-]?request\w*|pr|github|ticket\w*)\b|"
         r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})", re.IGNORECASE),
@@ -107,6 +148,31 @@ _REPO = re.compile(r"(?<![/\w.-])([A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})(?![/
 #: galt als Auftrag fuer jedes Repo.
 _REPO_URL = re.compile(r"github\.com[/:]([A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})",
                        re.IGNORECASE)
+
+
+#: 20.2.5: Was als Ja und was als Nein gilt. Vorher zaehlten nur acht genaue Woerter: "Ja.",
+#: "Ja bitte" und "Okay" galten als Nein -- und Aquaticy merkte sich diese Absage.
+_JA = re.compile(
+    r"(?:(?:ja|jo|jap|jup|jawohl|jepp?|j|yes|yep|yeah|y|ok|okay|okey|oki|klar|gerne?|sicher|"
+    r"sure|los|einverstanden|passt|genau|richtig|correct|best(?:ä|ae)tigt?|confirm(?:ed)?|"
+    r"in\s+ordnung|alles\s+klar|go\s+ahead|do\s+it|mach(?:e|s)?(?:\s+(?:das|es|mal|weiter|so))?|"
+    r"bitte|please|danke|thanks|doch|auf\s+jeden\s+fall|nat(?:ü|ue)rlich|of\s+course|absolut)"
+    r"(?:[\s,.!]+|$))+", re.IGNORECASE)
+_NUR_HOEFLICH = re.compile(r"(?:(?:bitte|please|danke|thanks|doch)(?:[\s,.!]+|$))+", re.IGNORECASE)
+_ABSAGE = re.compile(
+    r"(?:n|ne+|nee|n(?:ö|oe)|nein|no|nope|nicht|lass(?:\s+es)?|stopp?|abbrechen|cancel|"
+    r"auf\s+keinen\s+fall|don'?t|niemals|never)\b", re.IGNORECASE)
+
+
+def ist_ja(antwort: object) -> bool:
+    """Ist das eine klare Zustimmung? "Ja, aber ..." und Rueckfragen sind keine."""
+    text = " ".join(str(antwort or "").replace("👍", "ja ").split())
+    return bool(text) and bool(_JA.fullmatch(text)) and not _NUR_HOEFLICH.fullmatch(text)
+
+
+def ist_nein(antwort: object) -> bool:
+    """Ist das eine klare Absage? Nur die merkt sich Aquaticy fuer diesen Chat."""
+    return bool(_ABSAGE.match(" ".join(str(antwort or "").split())))
 
 
 def sauber(modus: object) -> str:
@@ -141,8 +207,11 @@ def auftrag(art: str, text: str, ziel: str = "") -> bool:
     # du pruefen kannst -- vorher zaehlte nur der erste passende Satz.
     if any(_RAT.search(satz) or _NEIN.search(satz) for satz in saetze):
         return False
+    if art.startswith("github_") and _AUSSER.search(text):
+        return False
     dazu = _DAZU.get(art)
-    return any(muster.search(satz) and (dazu is None or dazu.search(satz)) for satz in saetze)
+    return any(muster.search(satz) and not _STAND.match(satz)
+               and (dazu is None or dazu.search(satz)) for satz in saetze)
 
 
 class Gemerkt:

@@ -41,6 +41,16 @@ def valid_path(path: str) -> bool:
             and not any(p in (".", "..", "") for p in path.split("/") if path))
 
 
+def valid_ref(ref: str) -> bool:
+    """Ein Branch, Tag oder Commit nach den Regeln von git.
+
+    20.2.5: auch "feature/c++" und "fix#12". Vorher galten nur Buchstaben, Ziffern und ``._/-``.
+    Zeichen, die eine Shell deutet (; | & $ und Anfuehrungszeichen), bleiben verboten.
+    """
+    return bool(re.fullmatch(r"[^\s\x00-\x20\x7f~^:?*\[\\%;|&$`'\"<>]{1,200}", ref)) and not (
+        ".." in ref or "@{" in ref or any(p in (".", "..", "") for p in ref.split("/")))
+
+
 def target(repo: str, ref: str = "", path: str = "", number: Any = None
            ) -> tuple[str, str, str, Any]:
     text = str(repo or "").strip().rstrip("/")
@@ -61,8 +71,13 @@ def target(repo: str, ref: str = "", path: str = "", number: Any = None
             raise GitHubError("repo bitte als 'besitzer/name'.")
         text = "/".join(parts[:2])
         tail = parts[2:]
-        if tail and tail[0] == "pull" and len(tail) >= 2 and tail[1].isdigit():
+        # 20.2.5: auch die Adresse eines Issues oder Commits, wie man sie aus dem Browser kopiert.
+        if tail and tail[0] in ("pull", "issues") and len(tail) >= 2 and tail[1].isdigit():
             number = number or tail[1]
+        elif tail and tail[0] == "commit" and len(tail) >= 2:
+            ref = ref or tail[1]
+        elif tail and tail[0] in ("pulls", "issues", "commits", "branches") and len(tail) == 1:
+            pass
         elif tail and tail[0] in ("tree", "blob") and len(tail) >= 2:
             rest = unquote("/".join(tail[1:]))
             if ref and (rest == ref or rest.startswith(ref + "/")):
@@ -85,8 +100,8 @@ def target(repo: str, ref: str = "", path: str = "", number: Any = None
     path = str(path or "").strip().strip("/")
     if not valid_path(path):
         raise GitHubError("Ungültiger Pfad.")
-    if ref and (not re.fullmatch(r"[\w./-]{1,200}", ref)
-                or any(p in (".", "..", "") for p in ref.split("/"))):
+    ref = str(ref or "").strip()
+    if ref and not valid_ref(ref):
         raise GitHubError("Ungültiger Branch/Commit.")
     return text, ref, path, number
 
@@ -268,6 +283,10 @@ def redact(text: str) -> str:
     return "".join(lines)
 
 
+def _zeilen(text: str) -> list[str]:
+    return re.findall(r"[^\n]*\n|[^\n]+", text)
+
+
 def read_file(hole: Callable[..., Any], repo: str, path: str, ref: str, *,
               start: int = 1, lines: int = 300, page: int = 1,
               contents: bool = True, chars: int = 19_500) -> dict[str, Any]:
@@ -310,8 +329,10 @@ def read_file(hole: Callable[..., Any], repo: str, path: str, ref: str, *,
         return {**result, "hinweis": "Die Zeichenkodierung der Textdatei ist beschädigt."}
     if "\x00" in decoded:
         return {**result, "hinweis": "Binärdatei; nicht als Code geprüft."}
-    source = decoded.splitlines(keepends=True)
-    safe_source = redact("".join(source)).splitlines(keepends=True)
+    # 20.2.5: Zeilen wie GitHub zaehlen, nur am Umbruch. splitlines trennt auch bei
+    # Seitenvorschub und U+2028 -- danach stimmte keine Zeilennummer mehr.
+    source = _zeilen(decoded)
+    safe_source = _zeilen(redact(decoded))
     chosen = safe_source[start - 1:start - 1 + lines]
     text = ""
     count = 0

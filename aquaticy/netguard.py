@@ -250,6 +250,29 @@ def url_allowed(url: str) -> bool:
     return not url_problem(url)
 
 
+def url_plausible(url: str) -> bool:
+    """Wie :func:`url_allowed`, aber ohne Namensaufloesung: Schema, Name, woertliche Adresse.
+
+    Nur zum Vorsortieren langer Listen aus fremden Seiten (20.2.5). Abgerufen wird weiter erst
+    nach :func:`check_url`.
+    """
+    try:
+        ziel = httpx.URL(str(url or "").strip())
+        name = ziel.host.strip("[]").rstrip(".").lower()
+    except (httpx.InvalidURL, TypeError, ValueError):
+        return False
+    if ziel.scheme not in ("http", "https") or not name:
+        return False
+    if name in BLOCKED_NAMES or name.endswith(BLOCKED_SUFFIXES):
+        return False
+    try:
+        ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        kurz = _numeric_ipv4(name)
+        return not kurz or ip_allowed(kurz)
+    return ip_allowed(name)
+
+
 def check_url(url: str, request: httpx.Request | None = None) -> None:
     """Wirft ``BlockedTarget`` (``Unresolvable`` bei einem DNS-Aussetzer),
     wenn *url* nicht oeffentlich ist."""
@@ -517,13 +540,31 @@ class _Entpacker:
     kleine "Zip-Bombe" belegte weit ueber 100 MB, bevor TooLarge kam.
     """
 
+    #: 20.2.5: So viele gzip-Teile hintereinander packt Aquaticy hoechstens aus.
+    MAX_TEILE = 1000
+
     def __init__(self, verfahren: str) -> None:
         self._roh = verfahren == "deflate"
 
         self._d = zlib.decompressobj(zlib.MAX_WBITS | 32)
         self._erstes = True
+        self._teile = 1
 
     def __call__(self, daten: bytes, hoechstens: int) -> bytes:
+        aus = self._auspacken(daten, hoechstens)
+        # 20.2.5: Eine Antwort darf aus mehreren gzip-Teilen bestehen (RFC 1952). Vorher endete
+        # die Seite still nach dem ersten.
+        while (not self._roh and self._d.eof and len(aus) < hoechstens
+               and self._d.unused_data[:2] == b"\x1f\x8b"):
+            self._teile += 1
+            if self._teile > self.MAX_TEILE:
+                raise zlib.error("zu viele gzip-Teile")
+            weiter = self._d.unused_data
+            self._d = zlib.decompressobj(zlib.MAX_WBITS | 32)
+            aus += self._auspacken(weiter, hoechstens - len(aus))
+        return aus
+
+    def _auspacken(self, daten: bytes, hoechstens: int) -> bytes:
         try:
             aus = self._d.decompress(daten, hoechstens)
         except zlib.error:
@@ -550,12 +591,15 @@ def _stuecke(response: httpx.Response, rest: Callable[[], int]) -> Iterator[byte
         yield from response.iter_raw()
         return
     entpacker = _Entpacker("deflate" if verfahren == "deflate" else "gzip")
+    leer = True
     try:
         for roh in response.iter_raw():
+            leer = leer and not roh
             stueck = entpacker(roh, rest() + 1)
             if stueck:
                 yield stueck
-        if not entpacker._d.eof:
+        # 20.2.5: Ganz ohne Inhalt (oft bei 404) ist nichts abgeschnitten.
+        if not leer and not entpacker._d.eof:
             raise httpx.DecodingError("Komprimierte Antwort ist abgeschnitten.",
                                       request=response.request)
     except zlib.error as exc:

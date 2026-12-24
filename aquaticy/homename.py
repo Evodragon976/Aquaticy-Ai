@@ -72,6 +72,8 @@ CA_DAYS = 3650
 SERVER_DAYS = 397  # Apple nimmt Serverzertifikate mit hoechstens 398 Tagen
 RENEW_BEFORE = timedelta(days=21)
 RECHECK_SECONDS = 24 * 3600
+#: So lange schaut Aquaticy, ob das Werkzeug fuer die Ansage gleich wieder endet.
+ANSAGE_PROBE = 0.7
 _PRIVATE_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
 
 
@@ -320,10 +322,16 @@ class Announcer:
             if not programm:
                 continue
             with contextlib.suppress(OSError):
-                self._process = subprocess.Popen(
+                process = subprocess.Popen(
                     [programm, *befehl[1:]], stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-                return True
+                # 20.2.5: Das Werkzeug muss laufen bleiben. Laeuft der avahi-Dienst nicht oder ist
+                # der Name vergeben, endet es sofort -- vorher stand trotzdem "aquaticy.local" da.
+                try:
+                    process.wait(timeout=ANSAGE_PROBE)
+                except subprocess.TimeoutExpired:
+                    self._process = process
+                    return True
         self.reason = ("aquaticy.local braucht mDNS: installiere avahi-utils (Linux) oder "
                        "„pip install zeroconf“. Bis dahin geht die Adresse mit IP.")
         return False
@@ -435,13 +443,13 @@ def instructions_page() -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zertifikat – Aquaticy</title>
 <style>
-:root{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa}
+:root{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa;--auf:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#191a17;--fg:#f2f1ea;--muted:#b6b3a8;
-  --accent:#5fcf8f;--card:#22231f}}
+  --accent:#5fcf8f;--card:#22231f;--auf:#10231a}}
 body{margin:0;background:var(--bg);color:var(--fg);padding:16px;
   font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:40rem;margin:0 auto;background:var(--card);border-radius:16px;padding:24px}
-a.knopf{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+a.knopf{display:inline-block;background:var(--accent);color:var(--auf);text-decoration:none;
   border-radius:999px;padding:9px 20px;font-weight:600}
 h2{font-size:18px;margin:22px 0 4px}p,li{color:var(--muted)}
 </style>

@@ -613,8 +613,12 @@ class WhatsAppTransport(Transport):
     def voice_download(self, msg: Incoming) -> bytes:
         from urllib.parse import urlsplit
 
-        if msg.audio is None or msg.audio.audioMessage.seconds > 90:
-            raise ValueError("Sprachnachricht zu lang.")
+        from aquaticy.voice import MAX_SECONDS, ZU_LANG, SprachFehler
+
+        if msg.audio is None:
+            raise ValueError("Ungültiger Anhang.")
+        if msg.audio.audioMessage.seconds > MAX_SECONDS:
+            raise SprachFehler(ZU_LANG)
         media = msg.audio.audioMessage
         if not media.URL and str(media.directPath).startswith("/v/"):
             media.URL = "https://mmg.whatsapp.net" + media.directPath
@@ -679,6 +683,7 @@ class SignalTransport(Transport):
 
     messenger = "signal"
     RESTARTS = 3
+    STABIL_SEKUNDEN = 600.0
 
     def __init__(self, *args: Any, binary: str = "",
                  popen: Callable[..., Any] | None = None, **kwargs: Any) -> None:
@@ -733,9 +738,14 @@ class SignalTransport(Transport):
                     return
             versuch = 0
             while not self._stopping.is_set() and versuch <= self.RESTARTS:
+                beginn = self._clock()
                 ende = self._daemon(nummer)
                 if self._stopping.is_set():
                     return
+                # 20.2.5: Nur Abbrueche kurz hintereinander zaehlen. Vorher blieb Signal nach dem
+                # vierten Abbruch aus, auch wenn Wochen dazwischen lagen.
+                if self._clock() - beginn >= self.STABIL_SEKUNDEN:
+                    versuch = 0
                 versuch += 1
                 self._set(FAILED, error=ende or "signal-cli wurde beendet.")
                 if versuch > self.RESTARTS:

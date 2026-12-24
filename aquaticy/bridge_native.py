@@ -280,11 +280,16 @@ class NativeResponder:
         if msg.audio is not None:
             from aquaticy import voice
 
-            data = transport.voice_download(msg)
-            if (msg.from_me and hashlib.sha256(data).digest()
-                    in getattr(transport, "_sent_audio", ())):
-                return None
-            auftrag = voice.transcribe(data)
+            try:
+                data = transport.voice_download(msg)
+                if (msg.from_me and hashlib.sha256(data).digest()
+                        in getattr(transport, "_sent_audio", ())):
+                    return None
+                auftrag = voice.transcribe(data)
+            except voice.SprachFehler as exc:
+                # 20.2.5: der Grund statt "Versuch es gleich noch einmal" -- noch einmal dieselbe
+                # zu lange Nachricht hilft nicht.
+                return f"{SIGNATURE} {exc}"
             if not voice.enabled() or not delivery_allowed(
                     self._settings, msg.messenger, config, self._paused):
                 raise ValueError("Freigabe geändert.")

@@ -424,6 +424,8 @@ def test_ui_exposes_legal_links_and_keyboard_controls() -> None:
 
 def test_every_palette_keeps_small_text_at_wcag_aa_contrast() -> None:
     css = web.UI_FILE.read_text(encoding="utf-8")
+    # 20.2.5: nur der Stil. Ueber die ganze Seite brauchte der Ausdruck unten vier Minuten.
+    css = css[css.index("<style>"):css.index("</style>")]
 
     def luminance(colour: str) -> float:
         channels = [int(colour[pos : pos + 2], 16) / 255 for pos in (1, 3, 5)]
@@ -1511,7 +1513,7 @@ def test_memory_command_shows_what_is_stored(client, session: web.ChatSession) -
 def test_forget_empties_the_store(client, session: web.ChatSession) -> None:
     session.memory().remember("weg damit")
     _, body = client("POST", "/api/command", {"line": "/forget"})
-    assert "1 Notizen" in json.loads(body)["text"]
+    assert "1 Notiz gelöscht" in json.loads(body)["text"]
     assert session.memory().count() == 0
 
 

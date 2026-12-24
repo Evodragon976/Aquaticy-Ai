@@ -99,6 +99,9 @@ DEAD_AFTER = 15.0
 IDLE_SECONDS = 600.0
 
 INVITE_SECONDS = 300.0
+#: 20.2.5: So viele gefundene Server und Einladungen merkt sich ein Server hoechstens.
+MAX_FOUND = 200
+MAX_INVITES = 30
 
 CLOCK_SKEW = 120.0
 
@@ -375,6 +378,15 @@ def _objekt(antwort: Any) -> dict[str, Any]:
     if not isinstance(antwort, dict):
         raise ClusterError("Der andere Server hat ungültig geantwortet.")
     return antwort
+
+
+def _anzeige(text: Any, laenge: int) -> str:
+    """Ein Name oder eine Fassung aus einer fremden Meldung -- nur sichtbare Zeichen (20.2.5).
+
+    Vorher kam der Text so ins Terminal, wie ihn ein Geraet im Heimnetz schickte: Mit
+    Steuerzeichen und Umbruechen liess sich dort eine falsche Meldung samt Code hinschreiben.
+    """
+    return "".join(z for z in str(text or "") if z.isprintable())[:laenge]
 
 
 def _ziffern(code: Any) -> str:
@@ -745,12 +757,16 @@ class SharedDb:
         finally:
             conn.close()
 
-    def user_ids(self) -> set[str]:
-        conn = self._connect()
+    def user_ids(self) -> set[str] | None:
+        """Alle Konten -- oder None, wenn die Datenbank gerade nicht lesbar ist."""
+        try:
+            conn = self._connect()
+        except sqlite3.Error:
+            return None
         try:
             return {str(r[0]) for r in conn.execute("SELECT id FROM users")}
         except sqlite3.Error:
-            return set()
+            return None
         finally:
             conn.close()
 
@@ -1043,7 +1059,9 @@ class Cluster:
         """Startet Finden und Abgleich -- nur, wenn der Schalter an ist."""
         if not self.enabled or self._threads:
             return
-        self._stop.clear()
+        # 20.2.5: ein eigenes Ereignis je Start. Vorher hob clear() das Halt fuer noch laufende
+        # Faeden wieder auf -- nach schnellem Aus und An glichen zwei nebeneinander ab.
+        self._stop = threading.Event()
         if self.joined:
             with contextlib.suppress(Exception):
                 self.db.install()
@@ -1075,8 +1093,8 @@ class Cluster:
                 "master": self.is_master}
 
     def _beacon_loop(self) -> None:
-        sock = None
-        while not self._stop.is_set():
+        sock, halt = None, self._stop
+        while not halt.is_set():
             with contextlib.suppress(Exception):
                 self.poll_answers()
             try:
@@ -1090,13 +1108,13 @@ class Cluster:
                 if sock is not None:
                     sock.close()
                 sock = None
-            self._stop.wait(BEACON_SECONDS)
+            halt.wait(BEACON_SECONDS)
         if sock is not None:
             sock.close()
 
     def _listen_loop(self) -> None:
-        sock = None
-        while not self._stop.is_set():
+        sock, halt = None, self._stop
+        while not halt.is_set():
             try:
                 if sock is None:
                     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1112,7 +1130,7 @@ class Cluster:
                 if sock is not None:
                     sock.close()
                 sock = None
-                self._stop.wait(5.0)
+                halt.wait(5.0)
                 continue
             self.note_beacon(daten, adresse)
         if sock is not None:
@@ -1147,19 +1165,28 @@ class Cluster:
                     and _now() - alt["seen"] <= DISCOVERY_TTL:
                 alt["conflict"] = True
                 return
+            if alt is None and len(self.discovered) >= MAX_FOUND:
+                # 20.2.5: Vorher merkte sich der Server jede Meldung. Ein Geraet im Heimnetz
+                # konnte mit erfundenen Kennungen den Speicher fuellen.
+                self._alte_funde_weg()
+                if len(self.discovered) >= MAX_FOUND:
+                    return
             self.discovered[knoten] = {
-                "node": knoten, "name": str(b.get("name", ""))[:60], "address": adresse,
-                "port": port, "version": str(b.get("version", ""))[:40],
+                "node": knoten, "name": _anzeige(b.get("name"), 60), "address": adresse,
+                "port": port, "version": _anzeige(b.get("version"), 40),
                 "cluster": str(b.get("cluster", ""))[:64], "seen": _now(),
                 "conflict": bool(alt and alt.get("conflict"))}
 
-    def found(self) -> list[dict[str, Any]]:
+    def _alte_funde_weg(self) -> None:
         jetzt = _now()
+        for knoten in [k for k, v in self.discovered.items()
+                       if jetzt - v["seen"] > DISCOVERY_TTL]:
+            self.discovered.pop(knoten, None)
+
+    def found(self) -> list[dict[str, Any]]:
         mitglieder = {m.get("node") for m in self.members()}
         with self._lock:
-            for knoten in [k for k, v in self.discovered.items()
-                           if jetzt - v["seen"] > DISCOVERY_TTL]:
-                self.discovered.pop(knoten, None)
+            self._alte_funde_weg()
             return [dict(v, member=v["node"] in mitglieder)
                     for v in sorted(self.discovered.values(), key=lambda v: v["name"])]
 
@@ -1788,9 +1815,19 @@ class Cluster:
         return len(verteilt)
 
     def remove(self, node: str, notify: bool = True) -> None:
-        """Master: nimmt einen Server aus dem Verbund."""
+        """Master: nimmt einen Server aus dem Verbund.
+
+        20.2.5: Vorher holt der Master die Konten, die dort wohnen. Sonst fehlte alles, was
+        seit dem letzten Abgleich dazukam -- und der entfernte Server hatte den neueren Stand.
+        """
         if not self.is_master or node == self.node_id:
             return
+        if self.alive(node):
+            for user in [u for u, n in list(self.homes.items()) if n == node]:
+                with self._runtime_lock(user), contextlib.suppress(
+                        ClusterError, OSError, ValueError, sqlite3.Error):
+                    if self.homes.get(user) == node:
+                        self._move(user, node, self.node_id)
         if notify:
             with contextlib.suppress(ClusterError, OSError, ValueError):
                 self.call(node, "kick", {}, timeout=5.0)
@@ -1850,7 +1887,8 @@ class Cluster:
                     self.call(m["node"], "kick", {}, timeout=5.0)
         else:
             with contextlib.suppress(ClusterError, OSError, ValueError):
-                self.call(self.master_node(), "leave", {}, timeout=5.0)
+                # Der Master holt vorher noch die Konten von hier -- das dauert.
+                self.call(self.master_node(), "leave", {}, timeout=120.0)
         self._leave_local()
 
     def _leave_local(self) -> None:
@@ -1868,8 +1906,8 @@ class Cluster:
         print("  [Verbund] Dieser Server ist nicht mehr im Verbund und arbeitet allein.")
 
     def _sync_loop(self) -> None:
-        runde = 0
-        while not self._stop.wait(SYNC_SECONDS):
+        runde, halt = 0, self._stop
+        while not halt.wait(SYNC_SECONDS):
             if not self.joined:
                 continue
             runde += 1
@@ -2153,6 +2191,11 @@ class Cluster:
         if not users.is_dir():
             return
         bekannt = self.db.user_ids()
+        if bekannt is None:
+            # 20.2.5: Vorher galt eine gesperrte oder kaputte Datenbank als "keine Konten" --
+            # nach einer Minute waren alle Kopien geloescht und kamen nicht wieder.
+            self._orphans.clear()
+            return
         jetzt = _now()
         for ordner in users.iterdir():
             user = ordner.name
@@ -2164,6 +2207,7 @@ class Cluster:
             if jetzt - seit > 60.0:
                 shutil.rmtree(ordner, ignore_errors=True)
                 self._orphans.pop(user, None)
+                self._gens_done.pop(user, None)
                 self.synced.pop(user, None)
 
     def _root_files(self) -> list[str]:
@@ -2318,8 +2362,8 @@ class Cluster:
         einladung.key, einladung.code, einladung.code_back = pairing_secrets(
             geteilt, kem_geteilt, pairing_transcript(einladung.id, oeffentlich, fremd, kem_pub),
             kem_ct)
-        einladung.peer.update(node=knoten, name=str(antwort.get("name", ""))[:60],
-                              version=str(antwort.get("version", ""))[:40])
+        einladung.peer.update(node=knoten, name=_anzeige(antwort.get("name"), 60),
+                              version=_anzeige(antwort.get("version"), 40))
         with self._lock:
             self.invites_out[einladung.id] = einladung
         threading.Thread(target=self._watch_invite, args=(einladung,), daemon=True).start()
@@ -2453,9 +2497,12 @@ class Cluster:
                 or len(festlegung) != 32:
             return {"error": "Ungültige Einladung."}
         with self._lock:
+            for alt in [k for k, e in self.invites_in.items()
+                        if _now() - e.created >= 2 * INVITE_SECONDS]:
+                self.invites_in.pop(alt, None)
             offen = [e for e in self.invites_in.values() if e.status == "pending"
                      and _now() - e.created < INVITE_SECONDS]
-            if len(offen) >= 3:
+            if len(offen) >= 3 or len(self.invites_in) >= MAX_INVITES:
                 return {"error": "Zu viele offene Anfragen."}
             if einladung_id in self.invites_in:
                 return {"error": "Diese Einladung ist schon da."}
@@ -2471,8 +2518,8 @@ class Cluster:
         # unsichtbar: keine Rueckfrage im Terminal, nichts in pending.json.
         einladung = Invite(id=einladung_id, source=source_ip, commit=festlegung,
                            revealed=False, peer={
-            "node": knoten, "name": str(payload.get("name", ""))[:60], "address": source_ip,
-            "port": port, "version": str(payload.get("version", ""))[:40]})
+            "node": knoten, "name": _anzeige(payload.get("name"), 60), "address": source_ip,
+            "port": port, "version": _anzeige(payload.get("version"), 40)})
         einladung.secret = privat.private_bytes(Encoding.Raw, PrivateFormat.Raw,
                                                 NoEncryption())
         einladung.own_pub = oeffentlich

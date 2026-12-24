@@ -21,6 +21,7 @@ Woche) steht getrennt davon am Konto in der Kontendatenbank
 
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 import threading
@@ -264,9 +265,12 @@ def kurz(zahl: Any) -> str:
         n = float(zahl or 0)
     except (TypeError, ValueError):
         n = 0.0
-    if n >= 1e9:
+    if not math.isfinite(n):
+        n = 0.0
+    # 20.2.5: Gerundet zaehlt die naechste Einheit -- vorher "1000,0 Tsd" und "1000,00 Mio".
+    if n >= 999_995_000:
         return f"{n / 1e9:.2f}".replace(".", ",") + " Mrd"
-    if n >= 1e6:
+    if n >= 999_950:
         return f"{n / 1e6:.2f}".replace(".", ",") + " Mio"
     if n >= 1e3:
         return f"{n / 1e3:.1f}".replace(".", ",") + " Tsd"

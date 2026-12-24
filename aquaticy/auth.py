@@ -1566,23 +1566,28 @@ class AuthStore:
         anders als :meth:`is_known_device` ohne Ausnahme fuer das erste Geraet:
         Ohne Konto oder ohne gespeichertes Geraet gilt es als neu. Verraet
         nicht, ob es das Konto gibt: neu ist beides gleich.
+
+        20.2.5: Auch mit dem Nutzernamen, so wie sich das Einzelkonto anmeldet. Vorher
+        zaehlte nur die E-Mail-Adresse, und das eigene Geraet galt immer als neu.
         """
         from aquaticy.devices import DeviceInfo
 
         if not isinstance(device, DeviceInfo):
             return False
-        try:
-            schluessel = self._email_key(normalize_email(email))
-        except ValueError:
+        wer = " ".join(str(email or "").split())
+        konto = self.owner() if self.single else None
+        if konto is not None and not (name_key(wer) == name_key(konto.username)
+                                      or wer.casefold() == konto.email.casefold()):
+            konto = None
+        if not self.single:
+            with suppress(ValueError):
+                konto = self.account_by_name(wer)
+        if konto is None:
             return False
         geraet = self._keyed(device)
         with self._connect() as conn:
-            zeile = conn.execute("SELECT id FROM users WHERE email = ?",
-                                 (schluessel,)).fetchone()
-            if zeile is None:
-                return False
             rows = conn.execute("SELECT cookie_hash FROM account_devices WHERE user_id=?",
-                                (zeile["id"],)).fetchall()
+                                (konto.id,)).fetchall()
 
         return bool(geraet.cookie_hash) and any(
             hmac.compare_digest(str(geraet.cookie_hash), str(r["cookie_hash"] or ""))

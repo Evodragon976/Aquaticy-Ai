@@ -3784,7 +3784,8 @@ function openAsk(bubble, question, options, index, total){
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ask-opt";
-    button.textContent = option;
+    // 20.2.5: Auf Englisch steht "yes"/"no" da; gesendet wird weiter "ja"/"nein".
+    button.textContent = sp(option, { ja: "yes", nein: "no" }[option] || option);
     button.addEventListener("click", () => finishAsk(option));
     box.appendChild(button);
   });
@@ -3818,7 +3819,9 @@ async function finishAsk(text, quiet){
     note.className = "askcard";
     note.innerHTML = '<div class="q"></div><div class="given"></div>';
     note.querySelector(".q").textContent = open.question;
-    note.querySelector(".given").textContent = text ? "→ " + text : "→ (übersprungen)";
+    note.querySelector(".given").textContent = text
+      ? "→ " + sp(text, { ja: "yes", nein: "no" }[text] || text)
+      : sp("→ (übersprungen)", "→ (skipped)");
     open.bubble.parentNode.insertBefore(note, open.bubble);
     scroll();
   }
@@ -6107,6 +6110,9 @@ const EN = {
 "Der Anbieter hat keine gültige Modellliste geschickt.": "The provider didn't send a valid list of models.",
 "Für den AI Council braucht es mindestens zwei verknüpfte Konten.": "The AI Council needs at least two linked accounts.",
 "Für das Erscheinungsbild geht 'hell' oder 'dunkel'.": "The appearance can be 'hell' (light) or 'dunkel' (dark).",
+"Die Zahl ist zu groß.": "The number is too large.",
+"Ein Pro-Konto hat mehr, ein Ultra-Konto gar kein Limit.": "A Pro account has more, an Ultra account has no limit at all.",
+"Mit einem Ultra-Konto gibt es kein Limit.": "An Ultra account has no limit.",
 "Der Rest deines Kontingents reicht für diese Anfrage nicht mehr. Eine kürzere Frage oder ein neuer Chat braucht weniger.": "What's left of your quota isn't enough for this request. A shorter question or a new chat needs less.",
 "Es läuft noch eine früher gestellte Anfrage — ich bin gleich da.": "An earlier request is still running — I'll be right with you.",
 "Nutzung: /image pfad/zum/bild.jpg (oder ein Ordner)": "Usage: /image path/to/picture.jpg (or a folder)",
@@ -6153,7 +6159,17 @@ const EN_MUSTER = [
    "Last used address: $1 · signed in on $2 device(s)"],
   [/^Bearbeiter: (.+) · Prüfer: (.+) · Richter: (.+)$/, "Workers: $1 · Reviewer: $2 · Judge: $3"],
   [/^(\d+) Eintr(?:ag|äge)(?: · (.+) von (.+) MB belegt)?$/, (m, n, b, v) =>
-    `${n} ${n === "1" ? "entry" : "entries"}` + (b ? ` · ${b} of ${v} MB used` : "")],
+    `${n} ${n === "1" ? "entry" : "entries"}` + (b ? ` · ${enZahl(b)} of ${enZahl(v)} MB used` : "")],
+  // 20.2.5: Kontingent (vorher deutsch in der englischen Seite).
+  [/^Du hast (\d+) % (deines Wochenlimits|dieser Sitzung) genutzt — es setzt sich (.+) zurück\.$/,
+   (m, n, was, w) => `You've used ${n} % of ${was === "dieser Sitzung" ? "this session" : "your weekly limit"}`
+     + ` — it resets ${enWann(w)}.`],
+  [/^(Dein Wochenlimit|Das Limit dieser Sitzung) ist erreicht — es setzt sich (.+) zurück\.$/,
+   (m, was, w) => `${was === "Dein Wochenlimit" ? "Your weekly limit" : "This session's limit"} is reached`
+     + ` — it resets ${enWann(w)}.`],
+  [/^(Dein Wochenkontingent|Das Kontingent dieser 5-Stunden-Sitzung) ist aufgebraucht\. Es setzt sich (.+) zurück\. (.+)$/,
+   (m, was, w, rest) => `${was === "Dein Wochenkontingent" ? "Your weekly quota" : "This 5-hour session's quota"}`
+     + ` is used up. It resets ${enWann(w)}. ${enOder(rest)}`],
   // 17.1.1: Sperre von Ai-guard -- Dauer, Grund und Rest (vorher deutsch in der englischen Seite).
   [/^noch (\d+) Tag\(e\)(?:, (\d+) Std\.)?(?: \(bis (.+?), (\d\d:\d\d) Uhr\))?$/,
    (m, t, h, d, u) => `${t} day(s)` + (h ? `, ${h} h` : "") + (d ? ` left (until ${d}, ${u})` : " left")],
@@ -6212,12 +6228,14 @@ const EN_MUSTER = [
   [/^Verteilt auf (\d+) Server$/, "Spread across $1 servers"],
   [/^Neueste Version · (.+) stärker$/, "Latest version · $1 stronger"],
   [/^Auto · Modell wählen$/, "Auto · Choose model"],
-  [/^(\d+) Kerne · Last (.+)$/, "$1 cores · load $2"],
+  [/^(\d+) Kerne · Last (.+)$/, (m, k, l) => `${k} cores · load ${enZahl(l)}`],
   [/^(\d+) Kerne$/, "$1 cores"],
-  [/^von ([\d.]+) GB$/, "of $1 GB"],
-  [/^([\d.]+) GB frei$/, "$1 GB free"],
-  [/^von ([\d.]+) MB · (\d+) Notizen$/, "of $1 MB · $2 notes"],
-  [/^(.+) · ([\d.]+) von ([\d.]+) GB$/, "$1 · $2 of $3 GB"],
+  [/^von ([\d.,]+) GB$/, (m, g) => `of ${enZahl(g)} GB`],
+  [/^([\d.,]+) GB frei$/, (m, g) => `${enZahl(g)} GB free`],
+  [/^von ([\d.,]+) MB · (\d+) Notiz(?:en)?$/, (m, g, n) =>
+    `of ${enZahl(g)} MB · ${n} ${n === "1" ? "note" : "notes"}`],
+  [/^(.+) · ([\d.,]+) von ([\d.,]+) GB$/, (m, name, a, b) => `${name} · ${enZahl(a)} of ${enZahl(b)} GB`],
+  [/^\d+,\d+ (?:GB|MB|kB|%)$/, m => enZahl(m)],
   [/^Vorherige Version · wählbar bis (.+)$/, "Previous version · selectable until $1"],
   [/^(.+) · noch nicht freigegeben · nur Ultra$/, "$1 · not released yet · Ultra only"],
   [new RegExp("^(.+): PHP- und JSP-Dateien lassen sich nicht hochladen\\. "
@@ -6296,9 +6314,10 @@ const EN_MUSTER = [
   [/^1 Datei$/, "1 file"], [/^(\d+) Dateien$/, "$1 files"],
   [/^1 Eintrag$/, "1 entry"], [/^(\d+) Einträge$/, "$1 entries"],
   [/^1 Notiz$/, "1 note"], [/^(\d+) Notizen$/, "$1 notes"],
-  [/^(.+) von (.+) (GB|MB) belegt$/, "$1 of $2 $3 used"],
+  [/^(.+) von (.+) (GB|MB) belegt$/, (m, a, b, g) => `${enZahl(a)} of ${enZahl(b)} ${g} used`],
   [/^noch (\d+) Min\.$/, "$1 min left"],
   [/^Denktiefe (\w+)$/, "thinking depth $1"],
+  [/^Sitzung (\d+) % · Woche (\d+) %$/, "Session $1 % · Week $2 %"], [/^Stand: (\d\d:\d\d)$/, "As of $1"],
   [/^Sitzung (.+)$/, "Session $1"], [/^Woche (.+)$/, "Week $1"],
   [/^(\S+) fehlt \(für Modell (.+)\)$/, "$1 missing (for model $2)"],
   [/^(\S+) fehlt \(für Suchmaschine (.+)\)$/, "$1 missing (for search engine $2)"],
@@ -6354,6 +6373,16 @@ function aufEnglisch(text, tiefe = 0, nurFest = false){
   return "";
 }
 
+// 20.2.5: "3,1" -> "3.1". Die Seite zeigt Zahlen jetzt auf Deutsch mit Komma.
+const enZahl = text => String(text).replace(/(\d),(\d)/g, "$1.$2");
+const EN_TAGE = {Montag: "Monday", Dienstag: "Tuesday", Mittwoch: "Wednesday",
+  Donnerstag: "Thursday", Freitag: "Friday", Samstag: "Saturday", Sonntag: "Sunday"};
+// "in 3 Std. 12 Min. (um 14:32)", "morgen um 14:32", "am Montag, 28.12. um 14:32" (quota.py)
+const enWann = text => String(text).replace(/^am /, "")
+  .replace(/^morgen um /, "tomorrow at ")
+  .replace(/^(\w+), (\d\d\.\d\d\.) um /, (m, t, d) => `on ${EN_TAGE[t] || t}, ${d} at `)
+  .replace(/(\d+) Tage?\b/, (m, n) => `${n} ${n === "1" ? "day" : "days"}`)
+  .replace(/(\d+) Std\./, "$1 h").replace(/(\d+) Min\./, "$1 min").replace(/\(um /, "(at ");
 function enOder(text){ return aufEnglisch(text) || text; }
 
 function enOderDe(text){ return sprache === "en" ? aufEnglisch(text) || text : text; }

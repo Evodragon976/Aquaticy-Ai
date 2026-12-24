@@ -28,7 +28,8 @@ MAX_TARBALL = 20 * 1024 * 1024
 MAX_RESPONSE = 2 * 1024 * 1024
 WORKFLOWS = ".github/workflows/"
 ACTIONS = ("checkout", "branch", "commit", "push", "pull_request", "comment")
-_BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,200}")
+#: 20.2.5: auch "feature/c++", "fix#12" und Umlaute -- git erlaubt sie, GitHub auch.
+_BRANCH = re.compile(r"[\w./+#@=,()!-]{1,200}")
 
 
 class WriteError(ValueError):
@@ -39,7 +40,7 @@ def valid_branch(name: str) -> bool:
     """Ein Branch-Name nach den Regeln von git (die wichtigsten davon)."""
     return bool(_BRANCH.fullmatch(name)) and not (
         name.startswith(("-", "/", ".")) or name.endswith(("/", ".", ".lock"))
-        or ".." in name or "//" in name or "/." in name or name == "HEAD"
+        or ".." in name or "//" in name or "/." in name or name in ("HEAD", "@")
         or any(part.endswith(".lock") for part in name.split("/")))
 
 
@@ -128,10 +129,16 @@ class Api:
 
     def send(self, method: str, route: str, payload: dict[str, Any]) -> Any:
         self._count()
-        with self.client.stream(method, API + route, headers=self.headers, json=payload,
-                                follow_redirects=False) as antwort:
-            status = antwort.status_code
-            content = _read_response(antwort, MAX_RESPONSE, self.check_allowed)
+        try:
+            with self.client.stream(method, API + route, headers=self.headers, json=payload,
+                                    follow_redirects=False) as antwort:
+                status = antwort.status_code
+                content = _read_response(antwort, MAX_RESPONSE, self.check_allowed)
+        except (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError) as exc:
+            # 20.2.5: Die Anfrage war schon draussen. Vorher hiess es "nicht erreichbar", das
+            # Modell versuchte es noch einmal -- und der Kommentar stand doppelt da.
+            raise WriteError("GitHub hat nicht geantwortet. Unklar, ob der Schritt angekommen "
+                             "ist. Sieh auf GitHub nach, bevor du ihn wiederholst.") from exc
         try:
             daten = json.loads(content) if content else {}
         except ValueError:

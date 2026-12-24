@@ -13,6 +13,14 @@ from pathlib import Path
 from aquaticy import lan
 
 
+def keep(router: str, subnet: str) -> str:
+    """Der bisherige Router, solange er im (neuen) Netz liegt -- sonst "" (20.2.5)."""
+    try:
+        return router if ipaddress.IPv4Address(router) in lan.parse_subnet(subnet) else ""
+    except ValueError:
+        return ""
+
+
 def private_address(value: str) -> str:
     # 20.2.4: Die Meldung der Bibliothek ist englisch ("Expected 4 octets in …").
     meldung = "Gib eine private IPv4-Adresse für den Router ein."

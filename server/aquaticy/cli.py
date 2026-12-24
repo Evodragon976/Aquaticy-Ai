@@ -2232,6 +2232,9 @@ def _show_memory(settings: Settings) -> None:
     for entry in entries:
         table.add_row(_roh(entry.topic or "-"), _roh(entry.text))
     console.print(table)
+    mehr = int(usage["entries"]) - len(entries)
+    if mehr > 0:
+        console.print(f"[dim]… und {mehr} ältere. Alle stehen in den Einstellungen.[/dim]")
 
 
 def _clear_memory(settings: Settings) -> None:

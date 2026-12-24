@@ -56,6 +56,8 @@ MAX_PDF_PAGES = 40
 #: 20.2.4: so lange (Sekunden) und so viele Zeichen liest Aquaticy hoechstens aus einer PDF.
 PDF_ZEIT = 20.0
 MAX_PDF_CHARS = 1_000_000
+#: 20.2.5: So viele Zeichenbefehle einer Seite (oder Grafik darin) liest Aquaticy hoechstens.
+PDF_BEFEHLE = 500_000
 
 
 @dataclass(slots=True)
@@ -272,14 +274,28 @@ def pdf_lesen(data: bytes) -> PdfText:
 
     20.2.4 (wie in Aquaticy-Drive): Eine kaputte Seite nimmt die anderen nicht mehr mit, ein
     Passwort heisst Passwort und nicht "Scan", und nach :data:`PDF_ZEIT` Sekunden ist Schluss.
+    20.2.5: Auch mitten in einer Seite. Vorher galt die Zeit nur zwischen den Seiten, und eine
+    PDF von 50 KB mit einer einzigen riesigen Seite rechnete minutenlang.
     """
-    import io
-
     try:
-        from pypdf import PdfReader
+        from pypdf import apply_configuration
     except ImportError:
         return PdfText()
+    with apply_configuration(stream_parsing_work_maximum_count=PDF_BEFEHLE):
+        return _pdf_lesen(data)
+
+
+def _pdf_lesen(data: bytes) -> PdfText:
+    import io
+
+    from pypdf import PdfReader
+
     beginn = time.monotonic()
+
+    def uhr(*_args: Any) -> None:
+        if time.monotonic() - beginn > PDF_ZEIT:
+            raise TimeoutError
+
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
@@ -293,7 +309,9 @@ def pdf_lesen(data: bytes) -> PdfText:
         if time.monotonic() - beginn > PDF_ZEIT or zeichen > MAX_PDF_CHARS:
             break
         try:
-            teil = (reader.pages[nummer].extract_text() or "").strip()
+            teil = (reader.pages[nummer].extract_text(visitor_operand_before=uhr) or "").strip()
+        except TimeoutError:
+            break
         except Exception:
             teil = ""
         gelesen = nummer + 1
@@ -534,7 +552,10 @@ class RobotsPolicy:
             return self._GESPERRT, ROBOTS_ERROR_TTL
         if response.status_code >= 400:
             return None, ROBOTS_TTL
-        return RobotsRules.parse(response.text, self._user_agent), ROBOTS_TTL
+        # 20.2.5: nie response.text -- httpx nimmt den Zeichensatz, den die Quelle nennt. Mit
+        # "charset=punycode" hielt eine fremde robots.txt Aquaticy lange an.
+        text = zeichensatz.lesen(response.content, response.headers.get("content-type", ""))
+        return RobotsRules.parse(text, self._user_agent), ROBOTS_TTL
 
 
 class DomainThrottle:
@@ -957,11 +978,12 @@ class Fetcher:
                 current = EUMETSAT_LATEST_IMAGE
                 continue
 
-            if dynamic_visual_page(final) or live_player_page(response.text):
+            seite = zeichensatz.lesen(response.content, response.headers.get("content-type", ""))
+            if dynamic_visual_page(final) or live_player_page(seite):
                 captured = self._capture(final)
                 if captured is not None:
                     return captured, ""
-            tree = HTMLParser(handlich(response.text[:MAX_HTML_BYTES]))
+            tree = HTMLParser(handlich(seite[:MAX_HTML_BYTES]))
             candidates: list[tuple[int, str]] = []
             for selector in ('meta[property="og:image"]', 'meta[name="twitter:image"]'):
                 node = tree.css_first(selector)

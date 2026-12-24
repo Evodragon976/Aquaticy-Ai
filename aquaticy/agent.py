@@ -3426,7 +3426,6 @@ class Agent:
             return None
         self._system_dirty = True
         self.max_run = False
-        self._stop = threading.Event()
         self.toolbox.stats.reset()
         self._emit("triage", decision="chat", source="standardantwort")
         ergebnis = self.toolbox.call(auftrag[0], dict(auftrag[1]))
@@ -4340,6 +4339,7 @@ class Agent:
                 zweite Runde. Gilt nur in Normal und Code. `None` laesst den Stand stehen.
         """
         question = question.strip()
+        self._neue_marke()
         if self.secure_pro:
             mode, structured, recheck = "normal", False, False
             sandbox, visual_sources = False, False
@@ -4433,11 +4433,15 @@ class Agent:
             if gerechnet is not None:
                 return gerechnet
         if not standard and not self._plugin_turn and self._standard_model():
-            standard = self._standard_answer(question)
+            try:
+                # 20.2.5: Auch Standard und Max lesen Seiten und suchen im Netz -- "Stopp" gilt
+                # sofort. Vorher lief die Suche zu Ende, und die ganze Antwort erschien doch.
+                standard = self._abbrechbar(lambda: self._standard_answer(question))
+            except Abgebrochen:
+                return self._finish(AgentResult(answer="", stopped=True), question)
         if standard:
             self._system_dirty = True
             self.max_run = False
-            self._stop = threading.Event()
             self.toolbox.stats.reset()
             self._emit("triage", decision="chat", source="standardantwort")
             self.messages.append({"role": "user", "content": question})
@@ -4461,10 +4465,6 @@ class Agent:
                 text="/max gibt es nur im Pro-Modus – die Frage läuft normal.",
                 text_en="/max is only available in Pro mode – the question runs normally.",
             )
-        # 15.3.4: eine neue Marke statt clear(): Was von einer abgebrochenen Anfrage noch im
-        # Hintergrund laeuft (Modellaufruf, Werkzeug, Subagenten), sieht weiter "abgebrochen".
-        self._stop = threading.Event()
-
         self._loading_told = False
         self.toolbox.stats.reset()
         result = AgentResult(answer="")
@@ -4915,6 +4915,19 @@ class Agent:
             stroeme.vergessen(strom)
             with contextlib.suppress(Exception):
                 llmcall.close_stream(strom)
+
+    def _neue_marke(self) -> None:
+        """Eine frische Abbruch-Marke fuer diese Frage.
+
+        15.3.4: eine neue Marke statt clear(): Was von einer abgebrochenen Anfrage noch im
+        Hintergrund laeuft (Modellaufruf, Werkzeug, Subagenten), sieht weiter "abgebrochen".
+        20.2.5: Sie entsteht ganz am Anfang der Frage. Vorher kam sie erst nach dem Lesen der
+        Anhaenge und nach der Suche von Standard und Max -- ein Stopp bis dahin war weg.
+        """
+        self._stop = threading.Event()
+        vorab = getattr(self, "stopp_vorab", None)
+        if vorab is not None and vorab():
+            self._stop.set()
 
     @property
     def stopped(self) -> bool:

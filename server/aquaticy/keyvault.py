@@ -104,6 +104,20 @@ def check_key(name: str, value: str) -> str:
     return wert
 
 
+def check_secret(name: str, value: str) -> str:
+    """Prueft ein internes Geheimnis (:data:`INTERNAL_SECRETS`), ohne es abzulegen (20.2.5).
+
+    Raises:
+        VaultError: unbekannter Name oder keine Schluesselform.
+    """
+    if name not in INTERNAL_SECRETS:
+        raise VaultError("Dieses Geheimnis gibt es hier nicht.")
+    wert = str(value or "").strip()
+    if wert and not KEY_RE.fullmatch(wert):
+        raise VaultError("Das sieht nicht nach einem Zugangsschlüssel aus.")
+    return wert
+
+
 def masked(value: str) -> str:
     """"••••ab12" -- genug, um den eigenen Schluessel wiederzuerkennen."""
     return "••••" + (value[-4:] if len(value) >= 12 else "")
@@ -200,14 +214,10 @@ class KeyVault:
 
     def set_secret(self, name: str, value: str) -> None:
         """Legt ein internes Geheimnis ab (:data:`INTERNAL_SECRETS`); leer = entfernen."""
-        if name not in INTERNAL_SECRETS:
-            raise VaultError("Dieses Geheimnis gibt es hier nicht.")
-        wert = str(value or "").strip()
+        wert = check_secret(name, value)
         if not wert:
             self.remove(name)
             return
-        if not KEY_RE.fullmatch(wert):
-            raise VaultError("Das sieht nicht nach einem Zugangsschlüssel aus.")
         token = self._sealer.encrypt(wert)
         with self._lock, self._connect() as conn:
             conn.execute(

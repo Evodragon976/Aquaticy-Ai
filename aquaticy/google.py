@@ -614,6 +614,11 @@ class Google:
             "event": _event(data),
         }
 
+    def event(self, event_id: str) -> dict[str, Any]:
+        """Ein einzelner Termin -- damit die Rueckfrage sagen kann, welcher gemeint ist."""
+        kennung = _resource_id(str(event_id))
+        return _event(self._get(f"{CALENDAR_API}/calendars/primary/events/{kennung}", {}))
+
     def update_event(
         self,
         event_id: str,

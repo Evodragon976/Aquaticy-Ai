@@ -44,12 +44,17 @@ KI-gesteuert zu erkennen.
 from __future__ import annotations
 
 import base64
+import contextlib
+import itertools
 import re
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
 from aquaticy import metering
+from aquaticy.injection import UNSICHTBAR
 from aquaticy.jsonutil import loads
+from aquaticy.rueckfrage import ist_ja
 
 WIDTH, HEIGHT = 1280, 800
 
@@ -97,6 +102,13 @@ ADDON_APPS = frozenset({"whatsapp", "signal", "blender"})
 KINDS = ("harmlos", "senden", "kaufen", "loeschen", "anmelden", "captcha", "alle_akzeptieren")
 
 
+#: 20.2.5: dieselben Gruende fuer die englische Oberflaeche.
+CONFIRM_EN: dict[str, str] = {
+    "senden": "This sends something to others (a form, message, post or sign-in).",
+    "kaufen": "This buys, books or pays for something.",
+    "loeschen": "This deletes something outside the virtual machine.",
+    "unklar": "I couldn't tell from the screen what this will do.",
+}
 CONFIRM: dict[str, str] = {
     "senden": "Damit geht etwas an andere (Formular, Nachricht, Beitrag oder Anmeldung).",
     "kaufen": "Damit wird etwas gekauft, gebucht oder bezahlt.",
@@ -153,6 +165,8 @@ TRIGGER_KEYS = frozenset({"Return", "KP_Enter", "ISO_Enter", "Linefeed", "space"
 
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_]{1,24}(\+[A-Za-z0-9_]{1,24}){0,3}$")
+#: 20.2.5: Tasten, die ein Zeichen schreiben -- fuer sie gelten dieselben Regeln wie beim Tippen.
+_ZEICHEN_TASTE = re.compile(r"(?:shift\+)?(?:KP_)?([A-Za-z0-9])", re.IGNORECASE)
 
 
 URL_RE = re.compile(r"^https?://[^\s\"'<>]{1,2000}$", re.IGNORECASE)
@@ -161,7 +175,6 @@ URL_RE = re.compile(r"^https?://[^\s\"'<>]{1,2000}$", re.IGNORECASE)
 MAX_TYPE_CHARS = 5_000
 
 
-YES = frozenset({"ja", "j", "yes", "ok", "mach", "los", "klar", "ja, mach"})
 
 NO_VISION = (
     "Für den User mode braucht es ein Vision-Modell -- ohne sieht Aquaticy den "
@@ -258,9 +271,19 @@ def _iban_at(text: str, start: int) -> bool:
     return any(_iban(kompakt[:laenge]) for laenge in range(min(34, len(kompakt)), 14, -1))
 
 
+#: Was Menschen zwischen Zifferngruppen schreiben: jeder Leerraum, Striche, Punkte, Schraegstrich.
+_GRUPPEN_TRENNER = re.compile(
+    r"(?<=[0-9A-Za-z])[\s._/\\\-\u2010-\u2015\u2212\u00b7]+(?=[0-9A-Za-z])")
+
+
 def payment_data(text: str) -> bool:
-    """Steht in *text* eine Kartennummer oder IBAN?"""
-    text = text or ""
+    """Steht in *text* eine Kartennummer oder IBAN?
+
+    20.2.5: auch mit geschuetzten oder doppelten Leerzeichen, Punkten, Umbruechen, unsichtbaren
+    Zeichen und breiten Ziffern. Vorher kam "4111.1111.1111.1111" durch.
+    """
+    text = UNSICHTBAR.sub("", unicodedata.normalize("NFKC", str(text or "")))
+    text = _GRUPPEN_TRENNER.sub(" ", text)
     if any(_card_in(treffer.group(0)) for treffer in _DIGIT_RUN.finditer(text)):
         return True
     gross = text.upper()
@@ -436,7 +459,9 @@ class Desktop:
         ask: Ask | None = None,
         emit: Emit | None = None,
         vision: Callable[[bytes, str], str] | None = None,
+        englisch: bool = False,
     ) -> None:
+        self.englisch = englisch
         self.box = box
         self.settings = settings
         self.ask = ask
@@ -474,13 +499,14 @@ class Desktop:
         self._emit("desktop", action="abgelehnt", detail=what, kind=kind)
         return {"error": text, "skipped_reason": code, "was": what}
 
-    def _gate(self, kind: str, what: str, action: str) -> dict[str, Any] | None:
+    def _gate(self, kind: str, what: str, action: str, action_en: str) -> dict[str, Any] | None:
         """Entscheidet ueber eine Handlung. None heisst: darf.
 
         Args:
             kind: Die Art, die das Vision-Modell vergeben hat.
             what: Was dort ist, in den Worten des Modells.
             action: Was Aquaticy tun will, als Satzteil ("auf 'Senden' klicken").
+            action_en: Dasselbe auf Englisch ("click 'Send'").
         """
         if kind in REFUSE:
             return self._refuse(kind, what)
@@ -497,11 +523,12 @@ class Desktop:
                 "skipped_reason": "needs_confirmation",
                 "was": what,
             }
-        frage = f"Darf ich in der virtual machine {action}? {grund}"
+        frage = (f"May I {action_en} in the virtual machine? {CONFIRM_EN[kind]}" if self.englisch
+                 else f"Darf ich in der virtual machine {action}? {grund}")
         self._emit("ask", question=frage, options=["ja", "nein"])
         antwort = (self.ask(frage, ["ja", "nein"]) or "").strip().lower()
         self._emit("ask_done", question=frage, answer=antwort)
-        if antwort in YES:
+        if ist_ja(antwort):
             return None
         self._emit("desktop", action="nicht bestaetigt", detail=what, kind=kind)
         return {
@@ -516,8 +543,11 @@ class Desktop:
 
         try:
             info = self._helper("windows", timeout=20)
-        except (DesktopError, OSError, ValueError):
-            return "", {}
+        except (DesktopError, OSError, ValueError) as exc:
+            # 20.2.5: Unklar heisst nicht "kein Messenger". Vorher galten bei einem Fehler keine
+            # Rechte -- Aquaticy haette in WhatsApp getippt, obwohl nur Lesen erlaubt war.
+            raise DesktopError("Gerade ist nicht zu erkennen, welches Fenster vorn ist. "
+                               "Versuch es gleich noch einmal.") from exc
         name = messenger_of(str(info.get("aktiv_klasse") or ""), str(info.get("aktiv") or ""))
         return (name, messenger_rights(self.settings, name)) if name else ("", {})
 
@@ -623,13 +653,43 @@ class Desktop:
                 return verweigert
             if chat:
                 was = f"{was} (Einzelchat: {chat})"
-        verweigert = self._gate(art, was, f"auf '{was}' klicken")
+        verweigert = self._gate(art, was, f"auf '{was}' klicken", f"click '{was}'")
         if verweigert is not None:
             return verweigert
         extra = ["--button", knopf, *(("--double",) if double else ())]
         ergebnis = self._helper("click", str(px), str(py), *extra)
         self._emit("desktop", action="klickt", detail=was)
         return {"geklickt": [px, py], "was": was, "fenster": ergebnis.get("fenster", "")}
+
+    def _zahlung(self, text: str) -> bool:
+        """Ergibt *text* mit dem zuletzt Getippten eine Kartennummer oder IBAN? (20.2.5)
+
+        Vorher kam eine Kartennummer in zwei Haelften oder Taste fuer Taste durch.
+        """
+        davor = str(getattr(self.box, "zuletzt_getippt", "") or "")
+        return payment_data(text) or any(payment_data(davor + mitte + text)
+                                         for mitte in ("", " "))
+
+    def _getippt(self, text: str) -> None:
+        with contextlib.suppress(AttributeError):
+            self.box.zuletzt_getippt = (
+                str(getattr(self.box, "zuletzt_getippt", "") or "") + text)[-60:]
+
+    def _feld(self, text: str) -> tuple[dict[str, Any] | None, str]:
+        """Darf *text* in das aktive Feld? Returns: (Ablehnung oder None, Art des Feldes)."""
+        antwort = parse_object(self._see(self.box.screenshot(), type_prompt(text)))
+        feld = str((antwort or {}).get("feld") or "").strip().lower()
+        art = kind_of((antwort or {}).get("art")) if antwort else "unklar"
+        if feld == "passwort":
+            return self._refuse("anmelden", "Passwortfeld"), feld
+        if feld == "zahlung":
+            return self._refuse("zahlung", "Zahlungsfeld"), feld
+        if art in ("captcha", "anmelden"):
+            return self._refuse(art, "Eingabefeld"), feld
+        if antwort is None:
+            return self._gate("unklar", "unbekanntes Feld", "hier Text eintippen",
+                              "type text here"), feld
+        return None, feld
 
     def type(self, text: Any) -> dict[str, Any]:
         """Tippt Text in das aktive Feld. Vorher: Zahlungsdaten, Feldart."""
@@ -643,7 +703,7 @@ class Desktop:
                     "vm_write in eine Datei und öffne sie."
                 )
             }
-        if payment_data(text):
+        if self._zahlung(text):
             return self._refuse("zahlung", "Zahlungsdaten im Text")
         ausserhalb = sorted({zeichen for zeichen in text if ord(zeichen) > 0xFFFF})
         if ausserhalb:
@@ -664,15 +724,9 @@ class Desktop:
             )
             if verweigert is not None:
                 return verweigert
-        antwort = parse_object(self._see(self.box.screenshot(), type_prompt(text)))
-        feld = str((antwort or {}).get("feld") or "").strip().lower()
-        art = kind_of((antwort or {}).get("art")) if antwort else "unklar"
-        if feld == "passwort":
-            return self._refuse("anmelden", "Passwortfeld")
-        if feld == "zahlung":
-            return self._refuse("zahlung", "Zahlungsfeld")
-        if art in ("captcha", "anmelden"):
-            return self._refuse(art, "Eingabefeld")
+        verweigert, feld = self._feld(text)
+        if verweigert is not None:
+            return verweigert
 
         if "\n" in text and feld not in ("dokument", "terminal"):
             return {
@@ -682,16 +736,18 @@ class Desktop:
                     "desktop_key('Return'), dann wird vorher geprüft."
                 )
             }
-        if antwort is None:
-            verweigert = self._gate("unklar", "unbekanntes Feld", "hier Text eintippen")
-            if verweigert is not None:
-                return verweigert
         ergebnis = self._helper("type", stdin=text.encode("utf-8"), timeout=320)
+        self._getippt(text)
         self._emit("desktop", action="tippt", detail=f"{len(text)} Zeichen ({feld or 'Feld'})")
         return {"getippt": len(text), "feld": feld, "fenster": ergebnis.get("fenster", "")}
 
     def key(self, keys: Any) -> dict[str, Any]:
-        """Drueckt Tasten. Vor Enter und Leertaste: pruefen wie vor einem Klick."""
+        """Drueckt Tasten. Vor Enter und Leertaste: pruefen wie vor einem Klick.
+
+        20.2.5: der Reihe nach. Vorher galt eine einzige Pruefung fuer alle Tasten -- bei
+        "Tab Return" sah sie das Feld vor dem Tab, und bei "alt+Tab Return" das falsche Fenster.
+        Buchstaben und Ziffern gelten als Tippen (Passwort- und Zahlungsfelder).
+        """
         if isinstance(keys, str):
             liste = keys.split()
         elif isinstance(keys, list):
@@ -711,24 +767,52 @@ class Desktop:
             fremd = [taste for taste in liste if taste not in READ_ONLY_KEYS]
             if fremd:
                 return self._refuse("messenger_lesen", f"{messenger}: {' '.join(fremd)}")
-        ausloeser = [taste for taste in liste if taste.split("+")[-1] in TRIGGER_KEYS]
-        if ausloeser:
-            antwort = parse_object(self._see(self.box.screenshot(),
-                                             key_prompt(ausloeser[0])))
-            art = kind_of(antwort.get("art")) if antwort else "unklar"
-            was = str((antwort or {}).get("was") or ausloeser[0])[:200]
-            if messenger:
-                verweigert, chat = self._messenger_gate(messenger, rechte, "taste", art, was)
-                if verweigert is not None:
-                    return verweigert
-                if chat:
-                    was = f"{was} (Einzelchat: {chat})"
-            verweigert = self._gate(art, was, f"{ausloeser[0]} drücken ({was})")
+        gedrueckt: list[str] = []
+        fenster = ""
+        for nummer, (art, gruppe) in enumerate(itertools.groupby(liste, key=self._tastenart)):
+            tasten = list(gruppe)
+            for teil in ([[t] for t in tasten] if art == "ausloeser" else [tasten]):
+                if art != "frei":
+                    if nummer or gedrueckt:
+                        messenger, rechte = self._messenger()
+                    verweigert = (self._ausloeser(teil[0], messenger, rechte)
+                                  if art == "ausloeser" else self._zeichen(teil))
+                    if verweigert is not None:
+                        return {**verweigert, **({"gedrueckt": gedrueckt} if gedrueckt else {})}
+                fenster = self._helper("key", *teil).get("fenster", "")
+                gedrueckt += teil
+                self._emit("desktop", action="drueckt", detail=" ".join(teil))
+        return {"gedrueckt": gedrueckt, "fenster": fenster}
+
+    @staticmethod
+    def _tastenart(taste: str) -> str:
+        if taste.split("+")[-1] in TRIGGER_KEYS:
+            return "ausloeser"
+        return "zeichen" if _ZEICHEN_TASTE.fullmatch(taste) else "frei"
+
+    def _zeichen(self, tasten: list[str]) -> dict[str, Any] | None:
+        """Buchstaben und Ziffern: dieselben Regeln wie :meth:`type`."""
+        text = "".join(str(_ZEICHEN_TASTE.sub(r"\1", taste)) for taste in tasten)
+        if self._zahlung(text):
+            return self._refuse("zahlung", "Zahlungsdaten im Text")
+        verweigert, _ = self._feld(text)
+        if verweigert is None:
+            self._getippt(text)
+        return verweigert
+
+    def _ausloeser(self, taste: str, messenger: str,
+                   rechte: dict[str, str]) -> dict[str, Any] | None:
+        """Enter und Leertaste koennen absenden: hinsehen und im Zweifel fragen."""
+        antwort = parse_object(self._see(self.box.screenshot(), key_prompt(taste)))
+        art = kind_of(antwort.get("art")) if antwort else "unklar"
+        was = str((antwort or {}).get("was") or taste)[:200]
+        if messenger:
+            verweigert, chat = self._messenger_gate(messenger, rechte, "taste", art, was)
             if verweigert is not None:
                 return verweigert
-        ergebnis = self._helper("key", *liste)
-        self._emit("desktop", action="drueckt", detail=" ".join(liste))
-        return {"gedrueckt": liste, "fenster": ergebnis.get("fenster", "")}
+            if chat:
+                was = f"{was} (Einzelchat: {chat})"
+        return self._gate(art, was, f"{taste} drücken ({was})", f"press {taste} ({was})")
 
     def scroll(self, direction: str = "down", amount: Any = 3, x: Any = None,
                y: Any = None) -> dict[str, Any]:

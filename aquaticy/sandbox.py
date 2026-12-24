@@ -212,6 +212,10 @@ class Runtime:
         }[self.kind]
 
 
+#: Steht zwischen Anfang und Ende einer gekuerzten Ausgabe.
+GEKUERZT = "\n… [gekürzt] …\n"
+
+
 def _runs(binary: str, *args: str, timeout: float = 8.0) -> subprocess.CompletedProcess[str]:
     """Ruft die Laufzeit auf -- ohne Shell, damit nichts interpretiert wird."""
     # 19.0.1: UTF-8 mit Ersatzzeichen -- eine Binaerdatei, ein halb abgeschnittenes Zeichen
@@ -234,6 +238,36 @@ def cleanup_command(command: str) -> bool:
     return bool(_CLEANUP_RE.fullmatch(command or ""))
 
 
+class _Rohr:
+    """Anfang und Ende einer Ausgabe -- die Mitte faellt weg, wenn es zu viel wird.
+
+    20.2.5: Vorher blieb nur der Anfang. Bei einer langen Ausgabe fehlte genau das Ende, in dem
+    die Fehlermeldung oder die Zusammenfassung der Tests steht.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.haelfte = (limit - len(GEKUERZT.encode())) // 2
+        self.anfang = bytearray()
+        self.ende = bytearray()
+        self.gekuerzt = False
+
+    def leeren(self, pipe: Any) -> None:
+        while chunk := pipe.read(8192):
+            frei = self.haelfte - len(self.anfang)
+            if frei > 0:
+                self.anfang.extend(chunk[:frei])
+                chunk = chunk[frei:]
+            self.ende.extend(chunk)
+            zu_viel = len(self.ende) - self.haelfte
+            if zu_viel > 0:
+                self.gekuerzt = True
+                del self.ende[:zu_viel]
+
+    def text(self) -> str:
+        mitte = GEKUERZT.encode() if self.gekuerzt else b""
+        return bytes(self.anfang + mitte + self.ende).decode("utf-8", errors="replace")
+
+
 def _runs_capped(
     binary: str, *args: str, timeout: float = 8.0
 ) -> subprocess.CompletedProcess[str]:
@@ -244,39 +278,31 @@ def _runs_capped(
     Hauptprozess puffert.
     """
     command = [binary, *args]
-    stdout = bytearray()
-    stderr = bytearray()
-
-    def drain(pipe: Any, target: bytearray, limit: int) -> None:
-        while chunk := pipe.read(8192):
-            remaining = limit - len(target)
-            if remaining > 0:
-                target.extend(chunk[:remaining])
-
+    stdout, stderr = _Rohr(MAX_OUTPUT * 2), _Rohr(MAX_OUTPUT)
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert process.stdout is not None and process.stderr is not None
 
     readers = [
-        threading.Thread(target=drain, args=(process.stdout, stdout, MAX_OUTPUT * 2)),
-        threading.Thread(target=drain, args=(process.stderr, stderr, MAX_OUTPUT)),
+        threading.Thread(target=stdout.leeren, args=(process.stdout,)),
+        threading.Thread(target=stderr.leeren, args=(process.stderr,)),
     ]
     for reader in readers:
         reader.start()
+    abgelaufen = False
     try:
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        abgelaufen = True
         process.kill()
         process.wait()
-        raise
     finally:
         for reader in readers:
             reader.join()
-    return subprocess.CompletedProcess(
-        command,
-        process.returncode,
-        stdout.decode("utf-8", errors="replace"),
-        stderr.decode("utf-8", errors="replace"),
-    )
+    if abgelaufen:
+        # 20.2.5: mit dem, was bis dahin ausgegeben wurde. Vorher war es weg.
+        raise subprocess.TimeoutExpired(command, timeout, output=stdout.text(),
+                                        stderr=stderr.text())
+    return subprocess.CompletedProcess(command, process.returncode, stdout.text(), stderr.text())
 
 
 def _works(binary: str) -> bool:
@@ -433,12 +459,19 @@ class RunResult:
 def _cut(text: str, limit: int = MAX_OUTPUT) -> tuple[str, bool]:
     """Kuerzt lange Ausgaben und sagt, ob gekuerzt wurde."""
     if len(text) <= limit:
-        return text, False
+        return text, GEKUERZT in text
     half = limit // 2
-    return text[:half] + "\n… [gekürzt] …\n" + text[-half:], True
+    return text[:half] + GEKUERZT + text[-half:], True
 
 
-PATH_CHARS = re.compile(r"^[A-Za-z0-9._/\- ]+$")
+def _ausgabe(wert: Any) -> str:
+    return wert.decode("utf-8", "replace") if isinstance(wert, bytes) else str(wert or "")
+
+
+#: 20.2.5: auch Umlaute, andere Schriften und "Rechnung (1).pdf". Zeichen, die eine Shell deutet
+#: (Anfuehrungszeichen, $, `, ;, &, |, <, >, *, ?, \\), bleiben draussen -- obwohl der Pfad seit
+#: 20.2.5 ohnehin als Angabe an die Shell geht und nie in den Befehl eingesetzt wird.
+PATH_CHARS = re.compile(r"[\w./\- ()\[\]+,@=%#!~]+")
 
 
 def safe_path(path: str) -> str:
@@ -458,8 +491,8 @@ def safe_path(path: str) -> str:
         raise ValueError("Ohne Pfad geht es nicht.")
     if not PATH_CHARS.fullmatch(raw):
         raise ValueError(
-            "Im Pfad sind nur Buchstaben, Ziffern, Punkt, Strich, Unterstrich und "
-            f"Schrägstrich erlaubt -- '{raw}' hat anderes darin."
+            "Im Pfad sind keine Anführungszeichen, Umbrüche und Zeichen wie $ ; & | < > * ? "
+            f"erlaubt -- '{raw}' hat so etwas darin."
         )
     full = raw if raw.startswith("/") else posixpath.join(WORKDIR, raw)
     full = posixpath.normpath(full)
@@ -710,6 +743,7 @@ class Sandbox:
         # 19.0.2: Wie viele Befehle gerade laufen -- solange raeumt der Ruhe-Timer nicht auf.
         self._beschaeftigt = 0
         self._over_quota = False
+        self._zuletzt_gb = 0.0
 
         self._quota_ok = True
 
@@ -743,6 +777,10 @@ class Sandbox:
             if self._name and self._running():
                 self._touch_locked()
                 return self._name
+            if self._name or self._volume:
+                # 20.2.5: Der Behaelter laeuft nicht mehr (Docker neu gestartet, abgestuerzt).
+                # Vorher blieben er und sein Datentraeger bis zum naechsten Start liegen.
+                self._destroy_locked("nicht mehr da")
             self._name = ""
             runtime = self.runtime or find_runtime()
             if runtime is None:
@@ -1149,14 +1187,17 @@ class Sandbox:
                 seconds=time.monotonic() - started,
                 truncated=cut_out or cut_err,
             )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             self._kill_processes()
+            out, cut_out = _cut(_ausgabe(exc.output))
+            err, cut_err = _cut(_ausgabe(exc.stderr), MAX_OUTPUT // 2)
             result = RunResult(
                 exit_code=124,
-                stdout="",
-                stderr="",
+                stdout=out,
+                stderr=err,
                 seconds=time.monotonic() - started,
                 timed_out=True,
+                truncated=cut_out or cut_err,
             )
         finally:
             stop.set()
@@ -1242,7 +1283,7 @@ class Sandbox:
             [
                 runtime.binary, "exec", "--interactive",
                 "--user", RUN_AS, "--workdir", WORKDIR, name,
-                "sh", "-c", f'mkdir -p "{parent}" && cat > "{full}"',
+                "sh", "-c", 'mkdir -p -- "$1" && cat > "$2"', "sh", parent, full,
             ],
             input=data,
             capture_output=True,
@@ -1266,7 +1307,7 @@ class Sandbox:
         done = _runs(
             runtime.binary,
             "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
-            "sh", "-c", f'head -c {limit + 1} "{full}"',
+            "sh", "-c", f'head -c {limit + 1} -- "$1"', "sh", full,
             timeout=60,
         )
         self.touch()
@@ -1299,7 +1340,7 @@ class Sandbox:
             [
                 runtime.binary, "exec", "--interactive",
                 "--user", RUN_AS, "--workdir", WORKDIR, name,
-                "sh", "-c", f'mkdir -p "{parent}" && cat > "{full}"',
+                "sh", "-c", 'mkdir -p -- "$1" && cat > "$2"', "sh", parent, full,
             ],
             input=data,
             capture_output=True,
@@ -1328,7 +1369,7 @@ class Sandbox:
         done = subprocess.run(
             [
                 runtime.binary, "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
-                "sh", "-c", f'test -f "{full}" && head -c {limit + 1} "{full}"',
+                "sh", "-c", f'test -f "$1" && head -c {limit + 1} -- "$1"', "sh", full,
             ],
             capture_output=True,
             timeout=120,
@@ -1358,9 +1399,10 @@ class Sandbox:
             self.runtime.binary,
             "exec", "--user", RUN_AS, "--workdir", WORKDIR, self._name,
             "sh", "-c",
-            f'find "{full}" -type f -not -path "*/.git/*" 2>/dev/null '
+            'find "$1" -type f -not -path "*/.git/*" 2>/dev/null '
 
             f"| head -n {MAX_LIST} | tr '\\n' '\\000' | xargs -0 -r stat -c '%s %n' 2>/dev/null",
+            "sh", full,
             timeout=30,
         )
         self.touch()
@@ -1377,19 +1419,24 @@ class Sandbox:
         return dateien
 
     def usage_gb(self) -> float:
-        """Wie voll die virtual machine ist -- in Gigabyte."""
+        """Wie voll die virtual machine ist -- in Gigabyte.
+
+        20.2.5: Dauert das Messen zu lange (sehr viele Dateien), gilt der letzte Wert. Vorher
+        beendete die Ausnahme den Waechter, und der Datentraeger lief ohne Grenze voll.
+        """
         if not self.alive or self.runtime is None:
             return 0.0
-        done = _runs(
-            self.runtime.binary,
-            "exec", "--user", RUN_AS, self._name,
-            "sh", "-c", f"du -sk {WORKDIR} 2>/dev/null | cut -f1",
-            timeout=30,
-        )
         try:
-            return round(int(done.stdout.strip() or 0) / (1024 * 1024), 2)
-        except ValueError:
-            return 0.0
+            done = _runs(
+                self.runtime.binary,
+                "exec", "--user", RUN_AS, self._name,
+                "sh", "-c", f"du -sk {WORKDIR} 2>/dev/null | cut -f1",
+                timeout=30,
+            )
+            self._zuletzt_gb = round(int(done.stdout.strip() or 0) / (1024 * 1024), 2)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        return self._zuletzt_gb
 
     def touch(self) -> None:
         """Setzt die Uhr zurueck: erst zwanzig Minuten Ruhe raeumen auf."""
@@ -1681,5 +1728,7 @@ def forget_shared(settings: Any = None) -> None:
             boxes = [*list(_shared.values()), *list(_ssh_boxes.values())]
             _shared.clear()
             _ssh_boxes.clear()
-        for box in boxes:
-            box.stop("neu aufgebaut")
+    # 20.2.5: ausserhalb der Sperre. Das Anhalten dauert bis zu zwei Minuten, und solange
+    # wartete vorher jedes andere Konto auf seine virtual machine.
+    for box in boxes:
+        box.stop("neu aufgebaut")

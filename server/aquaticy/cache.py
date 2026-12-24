@@ -775,8 +775,12 @@ class Cache:
         note_written(self.db_path.parent, growth)
         return entry_id
 
-    def list_notes(self, limit: int = 50) -> list[Note]:
-        """Alle Notizen, neueste zuletzt."""
+    def list_notes(self, limit: int = 100_000) -> list[Note]:
+        """Alle Notizen, neueste zuletzt.
+
+        20.2.5: wirklich alle. Vorher zeigten /notes, die Oberflaeche und ``aquaticy notes`` nur
+        die 50 neuesten -- aeltere konnte niemand mehr sehen oder einzeln loeschen.
+        """
         with self._connect() as conn, closing(conn.cursor()) as cur:
             cur.execute("SELECT * FROM notes ORDER BY id DESC LIMIT ?", (limit,))
             rows = cur.fetchall()

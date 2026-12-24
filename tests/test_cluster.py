@@ -324,7 +324,10 @@ def test_web_returns_503_instead_of_using_stale_profile(
         antwort = verbindung.getresponse()
         assert antwort.status == 503
 
-        assert web.GENERIC_ERROR.encode() in antwort.read()
+        # 20.2.5: der Satz, der weiterhilft, statt der allgemeinen Meldung -- ohne Technisches.
+        text = antwort.read().decode()
+        assert "Die Antwort des Heimservers fehlt" in text and "Prüfe vor einer" in text
+        assert "ausgefallen" not in text and "OSError" not in text
         verbindung.close()
     finally:
         server.shutdown()

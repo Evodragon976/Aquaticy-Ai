@@ -679,10 +679,19 @@ class CoworkerStore:
                          (self._seal(json.dumps(timing), "coworkers.schedule"), cw.id))
 
     def set_enabled(self, coworker_id: int, enabled: bool) -> bool:
+        from aquaticy.coworker_schedule import next_time
+
+        # 20.2.5: Ein geplanter Coworker wartet nach dem Einschalten auf seinen Termin. Vorher
+        # lief "jeden Montag um 8" sofort los -- auch am Mittwochabend.
+        cw = self.get(coworker_id) if enabled else None
+        plan = cw.schedule if cw is not None else {}
+        wach = (next_time(plan["rhythm"], plan["hour"], plan["minute"], plan["weekday"])
+                if plan else time.time())
         with self._lock, self._connect() as conn:
             cur = conn.execute(
                 "UPDATE coworkers SET enabled = ?, next_wake = ?, wake_reason = ? WHERE id = ?",
-                (1 if enabled else 0, time.time(), "fortgesetzt" if enabled else "pausiert",
+                (1 if enabled else 0, wach,
+                 "pausiert" if not enabled else "Zeitplan" if plan else "fortgesetzt",
                  int(coworker_id)))
             return bool(cur.rowcount)
 
@@ -1443,14 +1452,17 @@ def _box(settings: Any, coworker_id: int) -> Any:
     with _BOX_LOCK:
         cached = _BOXES.get(schluessel)
         box = cached[0] if cached is not None else None
+        alt = None
         if cached is not None and cached[1] != options:
-            cached[0].stop("Die Einstellungen der virtual machine wurden geändert")
-            _BOXES.pop(schluessel)
+            alt = _BOXES.pop(schluessel)[0]
             box = None
         if box is None:
             box = werkstatt.Sandbox(**options)
             _BOXES[schluessel] = (box, options)
-        return box
+    if alt is not None:
+        # 20.2.5: ausserhalb der Sperre -- vorher warteten alle Coworker auf das Anhalten.
+        alt.stop("Die Einstellungen der virtual machine wurden geändert")
+    return box
 
 
 _BOXES: dict[tuple[str, int], tuple[Any, dict[str, Any]]] = {}

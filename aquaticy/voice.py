@@ -19,6 +19,17 @@ from aquaticy import private_json
 
 MAX_BYTES = 12 * 1024 * 1024
 MAX_SECONDS = 90
+ZU_LANG = (f"Die Sprachnachricht ist zu lang. Ich verstehe höchstens {MAX_SECONDS} Sekunden. "
+           "Schick sie in Teilen oder schreib mir.")
+NICHTS_GEHOERT = "Ich habe in der Sprachnachricht nichts verstanden. Sprich sie noch einmal ein."
+
+
+#: Steht in der Fehlerausgabe des Unterprozesses (_recognize).
+LAENGER = "Sprachnachricht laenger als erlaubt"
+
+
+class SprachFehler(ValueError):
+    """Ein Fehler, dessen Text der Absender lesen soll (20.2.5)."""
 _slot = threading.BoundedSemaphore(1)
 
 
@@ -101,15 +112,35 @@ def transcribe(data: bytes) -> str:
             raise ValueError("Sprachnachrichten sind aus.")
         source = Path(temp) / "input"
         source.write_bytes(data)
-        result = subprocess.run(
-            [sys.executable, "-m", "aquaticy.voice", str(source), str(root() / "voice-models")],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=180, check=True,
-            env=dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_OFFLINE="1",
-                     PYTHONIOENCODING="utf-8"))
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "aquaticy.voice", str(source),
+                 str(root() / "voice-models")],
+                capture_output=True, encoding="utf-8", errors="replace", timeout=180, check=True,
+                env=dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_OFFLINE="1",
+                         PYTHONIOENCODING="utf-8"))
+        except subprocess.CalledProcessError as exc:
+            if LAENGER in str(exc.stderr or ""):
+                raise SprachFehler(ZU_LANG) from exc
+            raise
         text = result.stdout.strip()[:4000]
         if not text:
-            raise ValueError("Keine Sprache erkannt.")
+            raise SprachFehler(NICHTS_GEHOERT)
         return text
+
+
+#: 20.2.5: Stimmen von espeak-ng. Vorher las die deutsche Stimme auch englische Antworten vor.
+STIMMEN = frozenset({"de", "en", "fr", "es", "it", "nl", "pl", "pt", "sv", "da", "tr", "ru", "uk",
+                     "cs", "ro", "hu", "el", "fi", "no", "hr", "sk", "bg", "ar", "hi", "ja", "zh",
+                     "ko"})
+
+
+def stimme(text: str) -> str:
+    """Die Stimme zur Sprache des Textes; im Zweifel Deutsch."""
+    from aquaticy.weltsprachen import sprache_von
+
+    sprache = sprache_von(text)
+    return {"no": "nb", "zh": "cmn"}.get(sprache, sprache) if sprache in STIMMEN else "de"
 
 
 def synthesize(text: str) -> bytes:
@@ -119,7 +150,7 @@ def synthesize(text: str) -> bytes:
         if not enabled():
             raise ValueError("Sprachnachrichten sind aus.")
         wav, opus = Path(temp) / "speech.wav", Path(temp) / "speech.ogg"
-        spoken = subprocess.run(["espeak-ng", "-v", "de", "--stdin", "--stdout"],
+        spoken = subprocess.run(["espeak-ng", "-v", stimme(text), "--stdin", "--stdout"],
                                 input=text[:1800].encode(), capture_output=True,
                                 timeout=30, check=True)
         wav.write_bytes(spoken.stdout)
@@ -145,7 +176,7 @@ def _recognize(source: Path, models: Path) -> None:
 
         with wave.open(str(wav)) as audio:
             if audio.getnframes() / audio.getframerate() > MAX_SECONDS:
-                raise ValueError("Sprachnachricht länger als 90 Sekunden.")
+                raise ValueError(LAENGER)
         model = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=2,
                              download_root=str(models), local_files_only=True)
         segments, _ = model.transcribe(str(wav), beam_size=1)

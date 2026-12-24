@@ -197,18 +197,41 @@ def _first_image(value: Any, base_url: str) -> str | None:
     return None
 
 
+def _angebots_preis(offer: dict[str, Any], tiefe: int = 0) -> tuple[str | None, str | None]:
+    """Preis und Waehrung eines Angebots.
+
+    20.2.5: auch aus "priceSpecification" (WooCommerce schreibt ihn nur dorthin) und aus den
+    einzelnen Angeboten eines AggregateOffer. Vorher stand bei solchen Shops kein Preis da.
+    """
+    for feld in ("price", "lowPrice", "minPrice"):
+        price, currency = parse_price(offer.get(feld))
+        if price is not None:
+            return price, _text_or_none(offer.get("priceCurrency")) or currency
+    if tiefe >= 3:
+        return None, None
+    for feld in ("priceSpecification", "offers"):
+        innen = offer.get(feld)
+        for teil in innen[:50] if isinstance(innen, list) else [innen]:
+            if not isinstance(teil, dict):
+                continue
+            # Der durchgestrichene Listenpreis ist nicht der Preis.
+            if re.search(r"ListPrice|Strikethrough|SRP", str(teil.get("priceType") or "")):
+                continue
+            price, currency = _angebots_preis(teil, tiefe + 1)
+            if price is not None:
+                return price, currency or _text_or_none(offer.get("priceCurrency"))
+    return None, None
+
+
 def _offer_fields(obj: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
     offers = obj.get("offers")
     if isinstance(offers, list):
         candidates = [item for item in offers if isinstance(item, dict)]
-        offers = next((item for item in candidates if parse_price(
-            item.get("price") if item.get("price") is not None else item.get("lowPrice"))[0]
-                       is not None), candidates[0] if candidates else None)
+        offers = next((item for item in candidates if _angebots_preis(item)[0] is not None),
+                      candidates[0] if candidates else None)
     if not isinstance(offers, dict):
         return None, None, None
-    raw_price = offers.get("price")
-    price, currency = parse_price(raw_price if raw_price is not None else offers.get("lowPrice"))
-    currency = _text_or_none(offers.get("priceCurrency")) or currency
+    price, currency = _angebots_preis(offers)
     availability = _text_or_none(offers.get("availability"))
     if availability:
         availability = availability.rsplit("/", 1)[-1]
