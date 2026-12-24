@@ -13,6 +13,7 @@ from typing import ClassVar
 import pytest
 
 from tests.test_v1122 import _en, _ui
+from tests.test_v1645 import _md
 
 #: Diese ARIA-Angaben kennt ein Textfeld (WAI-ARIA 1.2, Rolle textbox) zusaetzlich zu den globalen.
 AM_TEXTFELD = {
@@ -125,3 +126,67 @@ def test_the_legal_links_are_large_enough_to_tap():
     regeln = re.findall(r"\n[^\n{]*\.legal-links a[^{]*\{([^}]*)\}", text)
     hoehe = [int(z) for r in regeln for z in re.findall(r"min-height:(\d+)px", r)]
     assert hoehe and max(hoehe) >= 24 and any("inline-flex" in r for r in regeln)
+
+
+# -- Antworten: Tabellen und lange Adressen --------------------------------------------------
+@pytest.mark.parametrize("text, kopf, zeilen", [
+    ("| Stadt | Zahl |\n|---|---:|\n| Berlin | 3 |\n| Köln | 1 |\n\nEnde",
+     ["Stadt", "Zahl"], [["Berlin", "3"], ["Köln", "1"]]),
+    ("a | b\n--- | :-:\n1 | 2\nText danach", ["a", "b"], [["1", "2"]]),
+    ("|A|B|\r\n|-|-|\r\n|`x|y`|c\\|d|\r\n|nur eine|", ["A", "B"],
+     [["<code>x|y</code>", "c|d"], ["nur eine", ""]]),
+    ("| A |\n|---|\n| eins<br>zwei |", ["A"], [["eins<br>zwei"]]),
+])
+def test_tables_in_answers_are_tables(text, kopf, zeilen):
+    """Fuer Tabellen gab es Farben und Linien, im Chat standen aber die rohen Striche."""
+    html = _md(text)
+    assert re.findall(r"<th(?: [^>]*)?>(.*?)</th>", html) == kopf
+    koerper = html[html.index("<tbody>"):html.index("</tbody>")]
+    reihen = [re.findall(r"<td(?: [^>]*)?>(.*?)</td>", z) for z in koerper.split("</tr>")]
+    assert reihen[:-1] == zeilen
+    assert "|---" not in html and "<p>|" not in html
+
+
+@pytest.mark.parametrize("text", [
+    "Entweder a | b\noder c | d", "| a | b |\n|---|\n| 1 | 2 |", "- a | b\n- c | d",
+    "```\n| a | b |\n|---|---|\n```", "| a | b |", "Titel\n---\na | b"])
+def test_not_every_line_with_a_bar_is_a_table(text):
+    assert "<table" not in _md(text)
+
+
+def test_table_cells_never_carry_html():
+    html = _md("| <img src=x onerror=alert(1)> | b |\n|---|---|\n"
+               '| "><script>1</script> | <br onload=x> |')
+    assert re.findall(r"<(\w+)", html) == ["table", "thead", "tr", "th", "th", "tbody", "tr",
+                                          "td", "td"]
+
+
+def test_long_words_break_instead_of_pushing_the_chat_aside():
+    """Eine lange Adresse schob den ganzen Chat zur Seite."""
+    text = _ui()
+    assert re.search(r"\n\.bubble\{[^}]*overflow-wrap:anywhere", text)
+    # In Tabellen nur, wenn es sein muss -- sonst wird jede Spalte einen Buchstaben breit.
+    assert re.search(r"\n\.bubble table\{[^}]*overflow-wrap:break-word", text)
+
+
+def test_every_text_field_has_the_same_look(seite):
+    """Zahl, Uhrzeit und Adresse hatten das nackte Aussehen des Browsers."""
+    regel = re.search(r"\n(input\[type=text\][^{]*)\{", _ui()).group(1)
+    ohne = {"checkbox", "radio", "range", "file", "hidden", "color", "search"}
+    arten = {a.get("type") or "text" for tag, a, _ in seite.alle if tag == "input"} - ohne
+    assert arten >= {"text", "password"}
+    assert {art for art in arten if f"input[type={art}]" not in regel} == set()
+
+
+def test_no_field_makes_the_iphone_zoom_in():
+    """Unter 16 px vergroessert Safari beim Antippen die ganze Seite."""
+    assert re.search(r"\n  input,select\{font-size:max\(16px, [^;}]+\) !important\}", _ui())
+
+
+def test_the_browser_knows_that_the_design_is_dark():
+    """In WebKit war die Auswahl im dunklen Design weiss mit heller, unsichtbarer Schrift."""
+    text = _ui()
+    hell = text[text.index("\n:root{"):]
+    dunkel = text[text.index('\n:root[data-theme="dark"]{'):]
+    assert "color-scheme:light;" in hell[:hell.index("}")]
+    assert "color-scheme:dark;" in dunkel[:dunkel.index("}")]

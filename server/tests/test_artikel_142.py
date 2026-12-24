@@ -45,7 +45,7 @@ class _Antwort:
     def __init__(self, status: int, ort: str = "", text: str = "") -> None:
         self.status_code = status
         self.headers = {"location": ort, "content-type": "text/html; charset=utf-8"}
-        self.text = text
+        self.text, self.content = text, text.encode()
 
 
 class _Client:

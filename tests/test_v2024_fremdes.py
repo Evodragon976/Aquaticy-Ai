@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from aquaticy import (
+    export,
     extract,
     fetch,
     google,
@@ -319,3 +320,13 @@ def test_short_names_stay_in_the_search(frage: str, stichworte: str) -> None:
     """Aus "Vitamin C und Vitamin D" wurde die Suche "Vitamin Vitamin"."""
     assert queries.variants(frage) == [frage, stichworte]
     assert queries.variants("Wie viel ist 7 mal 8") == ["Wie viel ist 7 mal 8"]
+
+
+# -- Export --------------------------------------------------------------------------------------
+
+def test_a_search_query_cannot_put_html_into_the_export() -> None:
+    """Fremde Seiten koennen das Modell zu so einer Suche bringen. Ein Markdown-Betrachter, der
+    HTML zeigt, fuehrte es aus."""
+    zug = export.Turn("Frage", "Antwort", searches=["a` <img src=x onerror=alert(1)> `b\n<b>", "c"])
+    zeile = next(z for z in export.to_markdown([zug]).splitlines() if "Suchanfragen" in z)
+    assert zeile == "**Suchanfragen:** `a' <img src=x onerror=alert(1)> 'b <b>`, `c`"

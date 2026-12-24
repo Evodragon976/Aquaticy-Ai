@@ -37,7 +37,7 @@ def running_version(port: int, timeout: float = 2.0) -> str:
             with client.stream("GET", f"http://127.0.0.1:{int(port)}/",
                                headers={"User-Agent": "aquaticy-startcheck"}) as response:
                 raw = read_response(response, 400_000, time.monotonic() + timeout, truncate=True)
-                page = raw.decode(response.encoding or "utf-8", "replace")
+                page = raw.decode("utf-8", "replace")
     except (httpx.HTTPError, ValueError, OSError):
         return ""
     treffer = _VERSION.search(page)

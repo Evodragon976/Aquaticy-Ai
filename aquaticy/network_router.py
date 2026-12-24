@@ -14,9 +14,14 @@ from aquaticy import lan
 
 
 def private_address(value: str) -> str:
-    address = ipaddress.IPv4Address(value.strip())
+    # 20.2.4: Die Meldung der Bibliothek ist englisch ("Expected 4 octets in …").
+    meldung = "Gib eine private IPv4-Adresse für den Router ein."
+    try:
+        address = ipaddress.IPv4Address(value.strip())
+    except ValueError:
+        raise ValueError(meldung) from None
     if not lan.is_private_net(ipaddress.IPv4Network(f"{address}/32")):
-        raise ValueError("Gib eine private IPv4-Adresse für den Router ein.")
+        raise ValueError(meldung)
     return str(address)
 
 

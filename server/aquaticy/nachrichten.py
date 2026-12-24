@@ -429,9 +429,9 @@ _SCHWER_MITTEL = re.compile(
     r"präsidentschaftswahl|wahlen?|wahlkampf|wahlergebnis|bundestag|bundesrat|haushalt\w*|"
     r"regierung\w*|koalition|kanzler\w*|inflation|rezession|insolvenz\w*|sanktion\w*|gipfel|"
     r"urteil\w*|ermittlung\w*|festnahme\w*|verhaftet|unfall|unfälle|unfaelle|(?<!an)sturm|"
-    r"orkan|unwetter|hochwasser|überflutung\w*|zölle|zoll|klimawandel|energiepreis\w*|strompreis\w*|"
-    r"ukraine|gaza|nahost|israel|iran|putin|selenskyj|kreml|hamas|hisbollah|taiwan|nato|"
-    r"crisis|strike|resign\w*|election|parliament|budget|recession|sanction\w*|summit|"
+    r"orkan|unwetter|hochwasser|überflutung\w*|zölle|zoll|klimawandel|energiepreis\w*|"
+    r"strompreis\w*|ukraine|gaza|nahost|israel|iran|putin|selenskyj|kreml|hamas|hisbollah|taiwan|"
+    r"nato|crisis|strike|resign\w*|election|parliament|budget|recession|sanction\w*|summit|"
     r"verdict|arrest\w*|accident|storm|hurricane|flood\w*|tariff\w*)\b", _FLAGS)
 #: Gute Nachrichten stehen auch eher oben: Heilmittel gefunden, Menschen gerettet, Waffenruhe.
 _GUT = re.compile(

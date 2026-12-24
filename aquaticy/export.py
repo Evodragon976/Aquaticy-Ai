@@ -244,7 +244,9 @@ def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> s
             lines.append("")
 
         if turn.searches:
-            lines.append("**Suchanfragen:** " + ", ".join(f"`{q}`" for q in turn.searches))
+            # 20.2.4: Eine Suchanfrage mit ` beendete den Code-Teil. Was danach kam, war HTML.
+            lines.append("**Suchanfragen:** " + ", ".join(
+                "`" + " ".join(str(q).split()).replace("`", "'") + "`" for q in turn.searches))
             lines.append("")
         if turn.sources:
             lines.append("**Gelesene Quellen:**")

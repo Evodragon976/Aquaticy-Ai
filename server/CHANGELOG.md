@@ -3,6 +3,112 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.4 Server:** Große Fehler- und Sicherheitssuche in Aquaticy, Aquaticy-Server,
+Aquaticy News und Aquaticy Drive: zusammen 158 Funde, 118 davon steckten auch hier. Jeder Fund hat
+einen Test, der mit dem alten Code fehlschlägt.
+
+*Sicherheit*
+
+- **Stillstand durch eine Nachricht:** Sehr lange oder gezielt gebaute Texte (100.000 Punkte,
+  Leerzeichen oder Anführungszeichen) ließen die Textmuster minutenlang rechnen. So lange standen
+  alle Konten still. Betroffen waren Small Talk, Standard und Max, das Gedächtnis, die
+  Schutzfilter, der Export und die Code-Prüfung. Jetzt wächst die Zeit nur noch mit der Länge.
+- **Stillstand durch fremde Mails und Webseiten:** Eine Mail oder Seite aus lauter `<` oder
+  `<div>` hielt Aquaticy 10 bis 30 Minuten an. Eine Mail mit dem Zeichensatz `punycode` konnte das
+  auch.
+- **Anhang als eigenes Wort:** Stand in einer Datei eine Marke wie `[Ortsfilter:`, hielt Aquaticy
+  fremden Text für deine eigenen Worte. Private Angaben konnten dann ohne Rückfrage hinausgehen.
+- **Export:** Ein Backtick in einer Suchanfrage beendete den Code-Teil der Markdown-Datei. Was
+  danach kam, stand als rohes HTML darin.
+- **pypdf** 7.4.2 statt 6.21.4 (CVE-2026-150312).
+
+*Speicher auf Vercel*
+
+- **Verlorene Änderungen:** Änderte eine zweite Anfrage Daten, während die erste sie sicherte,
+  galt die Änderung als gesichert und ging verloren. Dateien über 50 MB fielen ohne Meldung aus
+  der Sicherung.
+- **Gelöscht statt gesichert:** Scheiterte das Entpacken, galt das Konto als gelöscht. Die nächste
+  Sicherung löschte es dann überall.
+- **Ein Konto bremste alle:** Eine gesperrte Datenbank eines Kontos brach das Sichern für alle ab.
+  Eine beschädigte Datenbank überschrieb die letzte gute Kopie. Eine zweite Anfrage konnte Dateien
+  ersetzen, während die erste damit arbeitete.
+- **Aus Aquaticy Drive übernommen:** Zugriffe auf den Blob-Speicher werden bei kurzen Störungen
+  wiederholt. Und sie haben eine Grenze je 30 Tage, damit Vercel den Speicher nicht sperrt
+  (`AQUATICY_BLOB_SCHREIBEN`, `AQUATICY_BLOB_LESEN`, `AQUATICY_BLOB_MB`).
+
+*Rechnen und Zeit*
+
+- **Rechnen:** „0,3 - 0,1 - 0,2“ ist jetzt 0, „200 + 10 % - 10 %“ rechnet bis zum Ende, und „5 ·
+  3“, „1/2 Liter in ml“ und „Kannst du 5 + 3 ausrechnen?“ gehen. Kleine Werte bei Einheiten waren
+  bis zu 31 % daneben. „1.000 m“ galt bei Flächen als ein Meter.
+- **Zeit:** „Wann ist der letzte Montag im August 2027?“ nannte den letzten Montag von heute aus,
+  „Wann ist die Zeitumstellung 2029?“ immer die nächste. In der Nacht der Umstellung waren „in 5
+  Stunden“ und „bis 8 Uhr“ eine Stunde daneben. Kurz nach Mitternacht stand in Briefen das Datum
+  vom Vortag.
+- **Mengen und Zahlen:** „Kalorien von 200 g Reis“ nannte den Wert für 100 g. „Primzahlen unter 7“
+  zählte die 7 mit. „die Hälfte“ nach einem Ergebnis ging nicht. Auf Englisch galt „2,500“ in
+  Folgefragen als 2,5.
+
+*Standard und Max*
+
+- **Antworten auf eine andere Frage:** „Wer war der erste Mensch auf dem Mond?“ bekam die
+  Mondphase, „Wie warm ist die Sonne?“ die Frage nach dem Ort, „Wie lange sind Eier haltbar?“ das
+  Kochrezept, „Was ist eine Aktie?“ eine Absage, „Wie viele Feiertage hat Japan?“ die von
+  Deutschland und „Siedepunkt von Wasserstoff“ den von Wasser. Dazu rund zwanzig ähnliche Fälle.
+- **Texte bearbeiten:** Beim Sortieren und Entfernen von Duplikaten fielen Mengen weg („10 Eier“ →
+  „Eier“). „1.000“ kam vor „900“, und „3,5; 1,2“ zerfiel in vier Zahlen. „Finde alle Zahlen“
+  trennte „1.234,56“. „Entferne alle Leerzeichen“ tat nichts.
+- **Vorlagen:** Eine „Entschuldigung für die Schule“ ist jetzt eine Krankmeldung. Eine englische
+  Kündigung für das Fitnessstudio kündigt nicht mehr den Job. Briefe an „Frau Meier“ bleiben beim
+  „Sie“, und „Ich bin Student“ ist kein Name mehr. Englische Vorlagen kommen ganz auf Englisch.
+- **Vergleiche:** „Vergleiche Berlin und Hamburg“ zählte Fußzeilen wie „Quelle“ und „https“ als
+  Gemeinsamkeit.
+
+*Nachrichten, Webseiten und Dateien*
+
+- **Rangfolge der Meldungen:** Das deutsche „war“ galt als englischer Krieg und stand ganz oben.
+  „Merz“ steckte in „Commerzbank“ und „Schmerz“, „Sport“ in „Transport“. Ein unmögliches Datum in
+  einem Feed nahm die ganze Quelle mit.
+- **Umlaute:** Alte Seiten und Feeds, die ihren Zeichensatz nur im Text nennen, zeigten „M?nchen“.
+  Textdateien aus Excel und Windows galten als „kein Text“.
+- **Lesen:** Seiten, deren Adresse auf „.pdf“ endet (Wikipedia, GitHub), Klartext mit spitzen
+  Klammern und PDFs mit einer kaputten Seite sind jetzt lesbar. In Produktangaben kleben Wörter
+  nicht mehr zusammen („60cm“). Ist ein Anhang zu lang, erfährt das Modell, dass etwas fehlt.
+- **Mails:** Eine einzige Mail mit abgeschnittenem Betreff ließ die ganze Suche in Gmail
+  scheitern.
+- **Karte und Suche:** Aquaticy nennt die nächsten Orte statt der ältesten Einträge. „H&M“ findet
+  H&M. „Vitamin C und D“, „C++ oder C#“ und „iPhone 5“ bleiben in der Suche erhalten.
+- **Langer Chat:** Beim Kürzen alter Nachrichten blieb der Anhang stehen und deine Frage fiel weg.
+  Jetzt ist es umgekehrt.
+
+*Oberfläche*
+
+- **Antworten:** Tabellen stehen als Tabellen da, vorher sah man rohe Striche. Eine lange Adresse
+  schiebt den Chat nicht mehr zur Seite.
+- **iPhone und Safari:** Beim Antippen eines Feldes, auch bei der Anmeldung, vergrößerte sich die
+  ganze Seite. Im dunklen Design war eine Auswahl weiß mit unsichtbarer Schrift. Die Leiste in den
+  Einstellungen zeigt am Handy, wo du bist.
+- **Vorleseprogramme:** Sie lesen jetzt die Liste der Befehle vor, finden den Einstieg und die
+  Hauptüberschrift. Der Hinweis zur KI ist kräftiger, die Links unten sind größer.
+- **Englisch:** Rund 100 Meldungen und 15 zusammengesetzte Zeilen blieben deutsch. Rund 120
+  deutsche Meldungen hatten keine Umlaute („laeuft“).
+- **Anmeldung:** Ein fremder Cookie auf derselben Adresse konnte dich immer wieder abmelden. Das
+  passierte vor allem auf `localhost`. Wer beim Verbinden mit Google die falsche Zeile einfügte,
+  bekam einen Fehler 500 ohne Erklärung.
+
+*Server und Worker*
+
+- **HEAD auf die Startseite** antwortete mit 405 oder 404. Überwachungen hielten die Seite für
+  kaputt. Ein Umlaut im SMTP-Passwort führte zu einem Fehler 500.
+- **Worker:** Er liest `robots.txt` richtig („User-agent: 008“ galt für alle), kennt „&eacute;“
+  und „&deg;“, schneidet Beschreibungen nicht am Apostroph ab und verwechselt Wissensfragen nicht
+  mehr mit Fragen nach Uhrzeit oder Wetter.
+
+*Für Entwickler*
+
+- Die Prüfkette ist rot, wenn Playwright fehlt. Vorher war sie grün, ohne die Oberfläche zu
+  prüfen.
+
 **Neu in 20.2.3 Server:** Fehler- und Sicherheitssuche. Jeder Fund hat einen Test, der mit dem
 alten Code fehlschlägt.
 

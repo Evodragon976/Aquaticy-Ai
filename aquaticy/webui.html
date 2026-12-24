@@ -10,7 +10,8 @@
 <style>
 
 :root{
-
+  /* 20.2.4: Ohne diese Angabe malt der Browser eigene Teile (Auswahl, Uhr) auch dunkel hell. */
+  color-scheme:light;
   --fs:1;
 
   --switch-off:#8f8d82;
@@ -29,6 +30,7 @@
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
 }
 :root[data-theme="dark"]{
+  color-scheme:dark;
   --switch-off:#8a877d;
   --bg:#232320; --surface:#2c2c28; --surface-2:#343330; --sidebar:#1e1e1b;
   --text:#f2f1ea; --text-2:#b6b3a8; --text-3:#96938a;
@@ -319,6 +321,8 @@ body:not(.start) .hint{display:none}
 .msg.user .bubble{background:var(--user-bubble);border-radius:var(--radius);
   padding:11px 16px;max-width:85%;white-space:pre-wrap;font-size:calc(15.5px * var(--fs))}
 .msg.bot .bubble{font-size:calc(16px * var(--fs))}
+/* 20.2.4: Eine lange Adresse bricht um -- vorher schob sie den ganzen Chat zur Seite. */
+.bubble{overflow-wrap:anywhere}
 .bubble h1,.bubble h2,.bubble h3{font:600 1.05em/1.35 var(--sans);margin:1.4em 0 .5em}
 .bubble p{margin:.7em 0}
 .bubble ul,.bubble ol{margin:.6em 0;padding-left:1.35em}
@@ -339,9 +343,11 @@ body:not(.start) .hint{display:none}
   border-radius:11px;overflow-x:auto}
 .bubble pre code{background:none;padding:0}
 .bubble a{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
-.bubble table{border-collapse:collapse;margin:.9em 0;display:block;overflow-x:auto;font-size:calc(14px * var(--fs))}
+.bubble table{border-collapse:collapse;margin:.9em 0;display:block;overflow-x:auto;
+  overflow-wrap:break-word;font-size:calc(14px * var(--fs))}
 .bubble th,.bubble td{border:1px solid var(--line);padding:7px 11px;text-align:left}
 .bubble th{background:var(--surface-2)}
+.bubble .z-mitte{text-align:center} .bubble .z-rechts{text-align:right}
 .bubble blockquote{border-left:2px solid var(--line-2);margin:.8em 0;padding-left:14px;
   color:var(--text-2)}
 .result-media{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
@@ -931,7 +937,8 @@ legend{color:var(--accent-text);font-size:calc(11px * var(--fs));text-transform:
   padding:0 9px 0 0;font-weight:600}
 label{display:block;margin:12px 0}
 label .lbl{display:block;font-size:calc(12.5px * var(--fs));color:var(--text-2);margin-bottom:5px}
-input[type=text],input[type=email],input[type=password],select{width:100%;background:var(--surface);
+input[type=text],input[type=email],input[type=password],input[type=url],input[type=number],
+input[type=time],select{width:100%;min-width:0;background:var(--surface);
   border:1px solid var(--line-2);color:var(--text);border-radius:10px;padding:9px 12px;
   font:inherit;font-size:calc(14px * var(--fs));outline:none}
 input:focus,select:focus{border-color:var(--accent)}
@@ -1012,6 +1019,8 @@ input:focus,select:focus{border-color:var(--accent)}
   .composer{border-radius:18px;padding:10px 11px 8px}
 
   textarea{font-size:16px}
+  /* 20.2.4: Unter 16px vergroessert das iPhone beim Antippen eines Feldes die ganze Seite. */
+  input,select{font-size:max(16px, calc(14px * var(--fs))) !important}
   .msg.user .bubble{max-width:92%;font-size:calc(15px * var(--fs))}
   .msg.bot .bubble{font-size:calc(15.5px * var(--fs))}
   .step .tag{min-width:54px;font-size:calc(11px * var(--fs))}
@@ -2966,7 +2975,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.2.3";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.2.4";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3725,7 +3734,7 @@ function md(text){
   h = h.replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g,
                 (m, label, href) => link(href, label));
   // Satzzeichen am Ende ("… https://example.com.") gehoeren nicht zum Link.
-  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+)/g, (m, vor, href) => {
+  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)|\u0000]+)/g, (m, vor, href) => {
     const rest = href.match(/(?:[.,;:!?]|&#39;|&quot;)+$/);
     const ende = rest ? rest[0] : "";
     const sauber = href.slice(0, href.length - ende.length);
@@ -3733,7 +3742,29 @@ function md(text){
   });
   const lines = h.split("\n"); const out = []; let list = null;
   const closeList = () => { if (list){ out.push(`</${list}>`); list = null; } };
-  for (const line of lines){
+  // 20.2.4: Tabellen ("| a | b |", darunter "|---|--:|"). Vorher standen die Striche roh da.
+  const zellen = (zeile) => zeile.trim().replace(/\\\|/g, "\u0000P").replace(/^\|/, "")
+    .replace(/\|$/, "").split("|").map((zelle) => zelle.trim().replace(/\u0000P/g, "|")
+      .replace(/&lt;br ?\/?&gt;/gi, "<br>"));
+  const tabelle = (von) => {
+    const kopf = zellen(lines[von]), lage = zellen(lines[von + 1]);
+    if (kopf.length !== lage.length || !lage.every((z) => /^:?-+:?$/.test(z))) return 0;
+    const art = lage.map((z) => !z.endsWith(":") ? ""
+      : ` class="${z.startsWith(":") ? "z-mitte" : "z-rechts"}"`);
+    const reihe = (werte, tag) => `<tr>${art.map((klasse, i) =>
+      `<${tag}${klasse}>${werte[i] || ""}</${tag}>`).join("")}</tr>`;
+    let bis = von + 2, koerper = "";
+    while (bis < lines.length && lines[bis].includes("|")) koerper += reihe(zellen(lines[bis++]), "td");
+    closeList();
+    out.push(`<table><thead>${reihe(kopf, "th")}</thead><tbody>${koerper}</tbody></table>`);
+    return bis;
+  };
+  for (let nr = 0; nr < lines.length; nr++){
+    const line = lines[nr];
+    if (line.includes("|") && (lines[nr + 1] || "").includes("|")){
+      const bis = tabelle(nr);
+      if (bis){ nr = bis - 1; continue; }
+    }
     const codeblock = line.match(/^\u0000B(\d+)\u0000$/);
     if (codeblock){ closeList(); out.push(bloecke[Number(codeblock[1])]); continue; }
     const head = line.match(/^(#{1,4})\s+(.*)$/);
@@ -7403,6 +7434,8 @@ const EN_MUSTER = [
   [/^Regeln — was (.+) ohne dich darf$/, "Rules — what $1 may do without you"],
   [/^Gib auf (.+) im Terminal diesen Code ein: (\S+)\. Danach zeigt er dir einen Code für hier\.$/,
    "Enter this code in the terminal on $1: $2. It will then show you a code for here."],
+  [/^„(.+)“ ist kein Netz\. Beispiel: 192\.168\.1\.0\/24\.$/,
+   "“$1” is not a network. Example: 192.168.1.0/24."],
   [/^(\d+) Konten$/, "$1 accounts"],
   [/^(\d+) laufende Antworten$/, "$1 running answers"],
   // 17.1.1: Sperre von Ai-guard -- Dauer, Grund und Rest (vorher deutsch in der englischen Seite).
@@ -8474,6 +8507,13 @@ function buildSectionNav(){
       if (!entry.isIntersecting) continue;
       nav.querySelectorAll("button").forEach(chip =>
         chip.classList.toggle("on", chip.dataset.section === entry.target.id));
+    }
+    // 20.2.4: Am Handy rollt die Leiste mit, sonst ist der gewaehlte Abschnitt nicht zu sehen.
+    const an = nav.querySelector("button.on");
+    if (an && nav.scrollWidth > nav.clientWidth){
+      const weg = an.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+      nav.scrollTo({ left: nav.scrollLeft + weg - (nav.clientWidth - an.offsetWidth) / 2,
+                     behavior: "smooth" });
     }
   }, { root: form.closest(".sheet"), rootMargin: "-25% 0px -60% 0px" });
   sections.forEach(section => spot.observe(section));

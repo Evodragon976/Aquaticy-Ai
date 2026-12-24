@@ -200,7 +200,11 @@ def parse_subnet(subnet: str) -> ipaddress.IPv4Network:
             text = f"{text}/24"
         else:
             raise ValueError(f"Damit kann Aquaticy AI nichts anfangen: {subnet}")
-    network = ipaddress.ip_network(text, strict=False)
+    try:
+        network = ipaddress.ip_network(text, strict=False)
+    except ValueError:
+        # 20.2.4: Die Meldung der Bibliothek ist englisch. Secure Pro zeigte sie so an.
+        raise ValueError(f"„{str(subnet)[:60]}“ ist kein Netz. Beispiel: 192.168.1.0/24.") from None
     if not isinstance(network, ipaddress.IPv4Network):
         raise ValueError("Nur IPv4-Netze.")
     if not is_private_net(network):
@@ -252,10 +256,11 @@ def web_title(address: str, port: int, timeout: float = 1.5) -> str:
                           follow_redirects=False, trust_env=False) as response:
             if response.status_code >= 500:
                 return ""
+            from aquaticy import zeichensatz
             from aquaticy.netguard import read_response
 
             daten = read_response(response, MAX_TITLE_BYTES, frist, truncate=True)
-            text = daten.decode(response.encoding or "utf-8", "replace")
+            text = zeichensatz.lesen(daten, response.headers.get("Content-Type") or "")
     except Exception:
         return ""
     from selectolax.parser import HTMLParser

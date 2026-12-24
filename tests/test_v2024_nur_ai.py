@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 from aquaticy import (
@@ -17,6 +18,7 @@ from aquaticy import (
     homeassistant,
     homename,
     lan,
+    network_router,
     secure_devices,
     secure_pro,
     storage,
@@ -189,3 +191,31 @@ def test_the_exception_for_pillow_stays_true() -> None:
     ablauf = (wurzel.parent / ".github" / "workflows" / "security.yml").read_text("utf-8")
     assert re.findall(r"--ignore-vuln (\S+)", ablauf) == ["CVE-2026-137940"]
     assert "pillow==13.0.0\n" in (wurzel.parent / "constraints.txt").read_text("utf-8")
+
+
+@pytest.mark.parametrize("netz", ["192.168.1.256/24", "192.168.1.0-255", "31.02.2026",
+                                  "192.168.1.0/33"])
+def test_a_wrong_network_gets_a_german_answer(netz: str, tmp_path: Path) -> None:
+    """Secure Pro zeigte: '…' does not appear to be an IPv4 or IPv6 network."""
+    with pytest.raises(ValueError, match="ist kein Netz") as fehler:
+        secure_pro.configure(tmp_path, netz)
+    assert netz in str(fehler.value) and "Beispiel: 192.168.1.0/24" in str(fehler.value)
+    assert "appear" not in str(fehler.value)
+
+
+@pytest.mark.parametrize("adresse", ["", "abc", "192.168.1.999", "fe80::1", "8.8.8.8"])
+def test_a_wrong_router_gets_a_german_answer(adresse: str) -> None:
+    with pytest.raises(ValueError, match="Gib eine private IPv4-Adresse"):
+        network_router.private_address(adresse)
+
+
+@pytest.mark.parametrize("kopf", ["text/html", "text/html; charset=hex",
+                                  "text/html; charset=iso-8859-1"])
+def test_an_old_router_keeps_its_umlauts(kopf: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Der Titel im Heimnetz hiess "Ger?te", oder er fehlte ganz."""
+    seite = ('<html><head><meta charset="iso-8859-1"><title>Geräte in der Küche</title>'
+             "</head></html>").encode("latin-1")
+    klient = httpx.Client(transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, content=seite, headers={"Content-Type": kopf})))
+    monkeypatch.setattr(httpx, "stream", lambda art, url, **_: klient.stream(art, url))
+    assert lan.web_title("192.168.1.7", 80) == "Geräte in der Küche"

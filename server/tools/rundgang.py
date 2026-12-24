@@ -125,6 +125,12 @@ class FakeAgent:
 
 
 
+        if "breite-probe" in text:
+            antwort = ("| Stadt | Einwohner |\n|---|---:|\n| Berlin | 3.700.000 |\n\n"
+                       "Quelle: https://example.org/" + "sehrlangeadresse" * 12)
+            self.on_event("answer_chunk", {"text": antwort})
+            self.on_event("done", {"tool_calls": 0, "hit_limit": False})
+            return type("R", (), {"answer": antwort, "stopped": False})()
         if "altbild-probe" in text:
 
             self.on_event("model_auto", {"model": "mistral/mistral-large-latest",
@@ -2281,6 +2287,15 @@ def geraet(pg: Any, log: Protokoll, name: str, nummer: str,
             box = pg.locator(control).bounding_box()
             log.pruefe(box is not None and box["width"] >= 44 and box["height"] >= 44,
                        f"{control} behält mindestens 44px große Trefferfläche")
+        # 20.2.4: Tabellen standen als Striche da, lange Adressen schoben den Chat zur Seite.
+        pg.fill("#input", "Zeig mir die breite-probe")
+        pg.click("#send")
+        pg.wait_for_selector("#thread a[href*='sehrlangeadresse']", timeout=25000)
+        pg.wait_for_selector("#stop", state="hidden", timeout=25000)
+        log.pruefe(pg.locator("#thread table tbody td").count() == 2,
+                   "eine Tabelle in der Antwort steht als Tabelle da")
+        log.pruefe(pg.eval_on_selector("#main", "e => e.scrollWidth <= e.clientWidth + 1"),
+                   "eine lange Adresse schiebt den Chat nicht zur Seite")
         pg.click("#btn-new-top")
         pg.wait_for_timeout(350)
         log.pruefe(pg.locator("body.start").count() == 1 and
@@ -2424,6 +2439,21 @@ def handy(pg: Any, log: Protokoll, bilder: Path | None) -> None:
         pg.eval_on_selector("body", "e => e.scrollWidth <= window.innerWidth + 1"),
         "die Seite scrollt nicht quer",
     )
+    # 20.2.4: Ist die Schrift kleiner, vergroessert das iPhone beim Antippen die ganze Seite.
+    klein = pg.evaluate("""() => [...document.querySelectorAll("input, select, textarea")]
+      .filter(e => !/^(checkbox|radio|range|file|hidden|color)$/.test(e.type)
+                   && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id || e.name)""")
+    log.pruefe(not klein, f"jedes Feld hat mindestens 16px Schrift ({klein[:4]})")
+    # 20.2.4: Die Leiste der Abschnitte zeigt immer, wo man gerade ist.
+    pg.evaluate("() => { const k = document.querySelectorAll('#secnav button');"
+                " k[Math.floor(k.length * 0.6)].click(); }")
+    pg.wait_for_timeout(1500)
+    marke = pg.evaluate("""() => {
+      const k = document.querySelector("#secnav button.on")?.getBoundingClientRect();
+      return k ? [Math.round(k.left), Math.round(k.right), window.innerWidth] : null;
+    }""")
+    log.pruefe(bool(marke) and marke[0] >= 0 and marke[1] <= marke[2],
+               f"der gewählte Abschnitt ist in der Leiste zu sehen ({marke})")
     if bilder:
         pg.screenshot(path=str(bilder / "12-handy.png"))
     pg.click("#cancel")
