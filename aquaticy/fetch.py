@@ -27,7 +27,7 @@ import httpx
 import yaml
 from selectolax.parser import HTMLParser
 
-from aquaticy import netguard
+from aquaticy import netguard, zeichensatz
 from aquaticy.extract import extract_product, has_spec_heading
 from aquaticy.models import PageResult, domain_of
 
@@ -668,19 +668,23 @@ def visual_score(text: str) -> int:
     return score
 
 
+_SRCSET = re.compile(r"(?<![^\s,])([^\s,]\S*?)(?:,(?=\s)|\s+([\d.]+[wx])?\s*(?:,|$)|$)")
+
+
 def _srcset_bild(srcset: str) -> str:
-    """Das groesste Bild aus einem ``srcset`` (Breite in ``w`` oder Dichte in ``x``)."""
+    """Das groesste Bild aus einem ``srcset`` (Breite in ``w`` oder Dichte in ``x``).
+
+    20.2.4: Ein Komma darf auch in der Adresse stehen (".../w_400,h_300/cam.jpg 400w"). Es trennt
+    nur am Ende einer Adresse oder nach der Groesse.
+    """
     beste, groesse = "", -1.0
-    for eintrag in (srcset or "").split(","):
-        teile = eintrag.strip().split()
-        if not teile:
-            continue
+    for adresse, angabe in _SRCSET.findall(srcset or ""):
         try:
-            wert = float(teile[1][:-1]) if len(teile) > 1 else 1.0
+            wert = float(angabe[:-1]) if angabe else 1.0
         except ValueError:
             wert = 1.0
         if wert > groesse:
-            beste, groesse = teile[0], wert
+            beste, groesse = adresse, wert
     return beste
 
 
@@ -847,14 +851,19 @@ class Fetcher:
 
         content_type = response.headers.get("content-type", "").lower()
         final_path = urlparse(result.final_url or url).path.lower()
-        if "application/pdf" in content_type or final_path.endswith(".pdf"):
+        # 20.2.4: Der Inhalt entscheidet, nicht die Adresse. Wikipedia, GitHub und andere zeigen
+        # unter ".../Bericht.pdf" eine normale Seite -- die hiess vorher "PDF nicht lesbar".
+        if ("application/pdf" in content_type or b"%PDF-" in response.content[:1024]
+                or (final_path.endswith(".pdf") and "html" not in content_type)):
             return self._finish_pdf(result, response.content)
         if content_type and not any(kind in content_type for kind in HTML_CONTENT_TYPES):
             result.skipped_reason = "unsupported_content_type"
             return result
 
-        html = handlich(response.text[:MAX_HTML_BYTES])
-        return self._finish(result, html, want_products=want_products)
+        seite = zeichensatz.lesen(response.content, content_type)[:MAX_HTML_BYTES]
+        if "text/plain" in content_type:
+            return self._finish_klartext(result, seite)
+        return self._finish(result, handlich(seite), want_products=want_products)
 
     def _blocked_domain(self, domain: str) -> bool:
         return any(domain == blocked or domain.endswith(f".{blocked}")
@@ -1127,6 +1136,19 @@ class Fetcher:
         result.ok = True
         result.via = "pdf"
         result.title = title or Path(urlparse(result.final_url or result.url).path).name
+        result.truncated = len(text) > MAX_TEXT_CHARS
+        result.text = text[:MAX_TEXT_CHARS]
+        return result
+
+    def _finish_klartext(self, result: PageResult, text: str) -> PageResult:
+        """Reiner Text (20.2.4). Als HTML gelesen fehlte alles in spitzen Klammern: aus
+        ``#include <stdio.h>`` wurde ``#include``, aus ``<name@firma.de>`` nichts."""
+        text = text.replace("\r\n", "\n").strip()
+        if len(text) < MIN_CONTENT_CHARS:
+            result.skipped_reason = "empty"
+            return result
+        result.ok = True
+        result.title = unquote(urlparse(result.final_url or result.url).path).rsplit("/", 1)[-1]
         result.truncated = len(text) > MAX_TEXT_CHARS
         result.text = text[:MAX_TEXT_CHARS]
         return result

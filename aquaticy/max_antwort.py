@@ -34,6 +34,7 @@ from aquaticy import (
     texttools,
     wissensantwort,
     woche,
+    zeit,
 )
 
 MODEL_ID = "aquaticy/max"
@@ -845,7 +846,7 @@ def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> s
         was = _WAS_ANLASS_EN.search(frage) or was
     an = _AN.search(frage)
     ich = _ICH.search(frage)
-    jetzt = jetzt or datetime.now().astimezone()
+    jetzt = jetzt or zeit.jetzt()
     absender = (ich.group(1) or ich.group(2)) if ich else (
         "[Your name]" if englisch else "[Dein Name]")
     empfaenger = an.group(1) if an else ("[Recipient]" if englisch else "[Empfänger]")

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from aquaticy import bridge
+from aquaticy import bridge, standard
+from aquaticy.config import Settings
 from tests.test_v2024_lange_texte import zeitgrenze
 
 
@@ -37,3 +38,23 @@ def test_a_table_keeps_its_rows_apart() -> None:
 @pytest.mark.parametrize("linie", ["---", "- - -", "***", "___"])
 def test_a_ruler_becomes_a_blank_line(linie: str) -> None:
     assert bridge.to_chat_text(f"a\n{linie}\nb") == "[Aquaticy] a\n\nb"
+
+
+@pytest.mark.parametrize(("wer", "kennt_den_ort"), [
+    (bridge.Decision(True), False), (bridge.Decision(True, group=True), False),
+    (bridge.Decision(True, trusted=True), True),
+    (bridge.Decision(True, trusted=True, selbst=True), True),
+], ids=["fremd", "gruppe", "freigegeben", "selbst"])
+def test_strangers_never_learn_where_the_owner_lives(
+        wer: bridge.Decision, kennt_den_ort: bool, settings: Settings,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """Auf "Wie wird das Wetter?" nannte Aquaticy jeder fremden Person den Ort des Besitzers."""
+    gefragt: list[str] = []
+    monkeypatch.setattr(standard, "holen_json", lambda url, *_, **__: gefragt.append(url) or {})
+    settings.model, settings.location, settings.memory_enabled = (
+        "aquaticy/standard", "Erkelenz", False)
+    config = bridge.normalize_config({"an": True, "wer": "gruppen", "dienste": {"web": "an"}})
+    antwort = bridge.AgentAnswerer(lambda: settings)("Wie wird das Wetter?", wer, config, "chat",
+                                                     "whatsapp")
+    assert ("Erkelenz" in antwort + "".join(gefragt)) is kennt_den_ort
+    assert settings.location == "Erkelenz", "die Einstellung der App bleibt"

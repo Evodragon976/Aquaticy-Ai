@@ -98,8 +98,8 @@ def _tailscale(*args: str, timeout: float = 30.0) -> subprocess.CompletedProcess
     if not programm:
         return None
     try:
-        return subprocess.run([programm, *args], capture_output=True, text=True,
-                              timeout=timeout, check=False)
+        return subprocess.run([programm, *args], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -224,7 +224,8 @@ def local_names(addresses: list[str]) -> tuple[list[str], list[str]]:
     """Namen und private Adressen fuer das Heimnetz-Zertifikat."""
     namen = [LOCAL_NAME]
     rechner = socket.gethostname().split(".")[0].lower()
-    if rechner and rechner.replace("-", "").isalnum() and rechner != "aquaticy":
+    # 20.2.4: nur ASCII. Mit einem Umlaut im Namen ("JÖRG-PC") gab es vorher gar kein Zertifikat.
+    if rechner.isascii() and rechner.replace("-", "").isalnum() and rechner != "aquaticy":
         namen.append(f"{rechner}.local")
     ips = []
     for adresse in addresses:

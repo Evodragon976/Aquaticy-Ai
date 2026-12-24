@@ -1029,7 +1029,7 @@ def test_browsing_walks_the_three_levels(settings: Settings) -> None:
 def test_adding_picks_the_level_from_the_given_id(settings: Settings) -> None:
     box, fake = _storage_box(settings)
     assert box.storage_add("Schraube", furniture_id=3)["created"] == "Artikel"
-    assert box.storage_add("Regal", room_id=1)["created"] == "Moebel"
+    assert box.storage_add("Regal", room_id=1)["created"] == "Möbel"
     assert box.storage_add("Dachboden")["created"] == "Raum"
     assert [name for name, _ in fake.calls] == ["add_item", "add_furniture", "add_room"]
 

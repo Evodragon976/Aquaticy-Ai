@@ -93,9 +93,10 @@ def test_f096_invalid_map_result_coordinates_use_the_unknown_location_fallback(
     monkeypatch.setattr(places, '_client', lambda *a: httpx.Client(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=data))))
     result, _ = places.find_places('cafe', 'Town', 'aquaticy')
-    assert [item.name for item in result] == ['Incorrect', 'Correct']
-    assert (result[0].lat, result[0].lon) == (0.0, 0.0)
-    assert (result[1].lat, result[1].lon) == (52, 8)
+    # 20.2.4: die naechsten zuerst -- ein Ort ohne brauchbare Lage steht deshalb hinten.
+    assert [item.name for item in result] == ['Correct', 'Incorrect']
+    assert (result[1].lat, result[1].lon) == (0.0, 0.0)
+    assert (result[0].lat, result[0].lon) == (52, 8)
 
 
 @pytest.mark.parametrize('link', ['javascript:alert(1)', 'data:text/html,bad',

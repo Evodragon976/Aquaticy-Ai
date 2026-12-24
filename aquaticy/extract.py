@@ -55,8 +55,14 @@ _CURRENCY_SYMBOLS = {"ca$": "CAD", "c$": "CAD", "au$": "AUD", "a$": "AUD",
                      "chf": "CHF", "fr.": "CHF"}
 
 
+#: Ein Zeilenumbruch oder ein neuer Block trennt Woerter, auch ohne Leerzeichen im HTML.
+_BLOCK = re.compile(r"(?=<(?:br|/?(?:p|div|li|ul|ol|dl|dt|dd|tr|td|th|table|h[1-6]))[\s/>])",
+                    re.IGNORECASE)
+
+
 def _text(node: Node | None) -> str:
-    return re.sub(r"\s+", " ", node.text(deep=True, strip=True)).strip() if node else ""
+    """Der Text mit den Leerzeichen der Seite (20.2.4: vorher "60cm" aus "<b>60</b> cm")."""
+    return re.sub(r"\s+", " ", node.text(deep=True, strip=False)).strip() if node else ""
 
 
 def _absolute(url: Any, base_url: str) -> str | None:
@@ -419,7 +425,7 @@ def extract_product(html: str, base_url: str) -> Product | None:
     """
     if not html:
         return None
-    tree = HTMLParser(html)
+    tree = HTMLParser(_BLOCK.sub(" ", html))
 
     product = product_from_jsonld(tree, base_url)
     from_og = product_from_opengraph(tree, base_url)

@@ -120,6 +120,7 @@ export async function zielProblem(roh, holen = fetch) {
 }
 
 // -- robots.txt -----------------------------------------------------------------
+const NAME = KENNUNG.split("/")[0].toLowerCase();
 /** Die Regeln fuer uns aus einer robots.txt: [{erlaubt, pfad}] */
 export function robotsRegeln(text) {
   const gruppen = [];
@@ -140,8 +141,10 @@ export function robotsRegeln(text) {
       zuletztAgent = false;
     }
   }
-  const eigene = gruppen.filter((g) => g.agenten.some((a) => a !== "*" && "aquaticy"
-    .includes(a.replace(/[^a-z]/g, ""))));
+  // 20.2.4: nur Namen, die wirklich zu uns passen. Vorher galt auch "User-agent: 008" (ein anderer
+  // Bot) als unsere Gruppe: Ohne Buchstaben blieb "" uebrig, und das steckt in jedem Namen.
+  const eigene = gruppen.filter((g) => g.agenten.some((a) => /[a-z]/.test(a)
+    && NAME.includes(a)));
   const passend = eigene.length ? eigene : gruppen.filter((g) => g.agenten.includes("*"));
   return passend.flatMap((g) => g.regeln);
 }
@@ -182,7 +185,31 @@ async function robotsPruefen(url, holen) {
 }
 
 // -- Abrufen ----------------------------------------------------------------------
-async function begrenztLesen(antwort) {
+/**
+ * Bytes als Text: Marke am Anfang (BOM), Kopfzeile, dann die Angabe in der Seite -- wie
+ * aquaticy/zeichensatz.py. Vorher galt immer UTF-8: Aeltere Seiten zeigten "M\ufffdnchen".
+ */
+export function textLesen(bytes, art = "") {
+  const vorn = String.fromCharCode(...bytes.subarray(0, 4096));
+  const angabe = /charset\s*=\s*["']?\s*([\w.:-]{2,40})/i.exec(art)?.[1]
+    || (/text\/plain/i.test(art) ? "" : /^\s{0,64}<\?xml\s[^>]{0,200}?encoding\s*=\s*["']([\w.:-]{2,40})/
+      .exec(vorn)?.[1] || /<meta\s[^>]{0,300}?charset\s*=\s*["']?\s*([\w.:-]{2,40})/i.exec(vorn)?.[1]);
+  const marke = vorn.startsWith("\xff\xfe") ? "utf-16le" : vorn.startsWith("\xfe\xff") ? "utf-16be"
+    : vorn.startsWith("\xef\xbb\xbf") ? "utf-8" : "";
+  try {
+    const name = marke || angabe || "utf-8";
+    if (marke || !/^utf-?(?:8|16)/i.test(name)) return new TextDecoder(name).decode(bytes);
+  } catch {
+    // ein Name, den es nicht gibt: weiter mit UTF-8
+  }
+  const text = new TextDecoder().decode(bytes);
+  const kaputt = text.split("\ufffd").length - 1;
+  // Ein paar kaputte Stellen machen aus UTF-8 noch kein altes Windows-Alphabet.
+  return kaputt && 2 * kaputt >= (text.match(/[^\x00-\x7f\ufffd]/g) || []).length
+    ? new TextDecoder("windows-1252").decode(bytes) : text;
+}
+
+async function begrenztLesen(antwort, art) {
   const leser = antwort.body?.getReader();
   if (!leser) return "";
   const teile = [];
@@ -200,7 +227,7 @@ async function begrenztLesen(antwort) {
     alles.set(t, stelle);
     stelle += t.byteLength;
   }
-  return new TextDecoder().decode(alles);
+  return textLesen(alles, art);
 }
 
 /**
@@ -227,7 +254,11 @@ export async function seiteAbrufen(roh, holen = fetch) {
     if ([301, 302, 303, 307, 308].includes(antwort.status)) {
       const weiter = antwort.headers.get("Location");
       if (!weiter) return { fehler: "Die Seite leitet ins Leere weiter." };
-      url = new URL(weiter, url).toString();
+      try {
+        url = new URL(weiter, url).toString();
+      } catch {
+        return { fehler: "Die Seite leitet zu einer ungültigen Adresse weiter." };
+      }
       continue;
     }
     if (antwort.status === 401 || antwort.status === 402 || antwort.status === 403) {
@@ -238,7 +269,7 @@ export async function seiteAbrufen(roh, holen = fetch) {
     if (!/text\/html|application\/xhtml|text\/plain/.test(art)) {
       return { fehler: "Das ist keine Textseite (z. B. ein Bild oder eine Datei)." };
     }
-    const roh = await begrenztLesen(antwort);
+    const roh = await begrenztLesen(antwort, art);
     return { url, ...(art.includes("text/plain") ? { titel: "", beschreibung: "",
       text: roh.slice(0, 50_000) } : htmlLesen(roh)) };
   }
@@ -246,43 +277,98 @@ export async function seiteAbrufen(roh, holen = fetch) {
 }
 
 // -- HTML in Text -----------------------------------------------------------------
-const ENTITAETEN = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", auml: "ä",
-  ouml: "ö", uuml: "ü", Auml: "Ä", Ouml: "Ö", Uuml: "Ü", szlig: "ß", ndash: "–", mdash: "—",
-  hellip: "…", laquo: "«", raquo: "»", bdquo: "„", ldquo: "“", rdquo: "”", rsquo: "’",
-  lsquo: "‘", euro: "€", copy: "©", shy: "" };
+// Die Namen fuer die Zeichen 160 bis 255, in dieser Reihenfolge (Latin-1), dazu die haeufigen.
+const LATIN1 = ("nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr "
+  + "deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 "
+  + "iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave "
+  + "Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute "
+  + "Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave "
+  + "eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml "
+  + "divide oslash ugrave uacute ucirc uuml yacute thorn yuml").split(" ");
+const ENTITAETEN = {
+  ...Object.fromEntries(LATIN1.map((name, i) => [name, String.fromCharCode(160 + i)])),
+  nbsp: " ", shy: "", amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", ndash: "–", mdash: "—",
+  hellip: "…", bdquo: "„", ldquo: "“", rdquo: "”", rsquo: "’", lsquo: "‘", sbquo: "‚",
+  lsaquo: "‹", rsaquo: "›", euro: "€", bull: "•", trade: "™", dagger: "†", permil: "‰",
+  minus: "−", rarr: "→", larr: "←", asymp: "≈", ne: "≠", le: "≤", ge: "≥", infin: "∞",
+  ensp: " ", emsp: " ", thinsp: " ", zwnj: "", zwj: "", Scaron: "Š", scaron: "š", OElig: "Œ",
+  oelig: "œ" };
 
 export function entschluesseln(text) {
-  return String(text).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (ganz, e) => {
+  return String(text).replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (ganz, e) => {
     if (e[0] === "#") {
       const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
-      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : "";
+      // Alte Seiten schreiben „ als &#132; -- das ist die Nummer in Windows-1252.
+      if (n >= 128 && n < 160) return new TextDecoder("windows-1252").decode(Uint8Array.of(n));
+      return n > 0 && n < 0x110000 && !(n >= 0xd800 && n < 0xe000) ? String.fromCodePoint(n) : "";
     }
     return Object.hasOwn(ENTITAETEN, e) ? ENTITAETEN[e] : ganz;
   });
 }
 
-const ohneTags = (html) => entschluesseln(html.replace(/<[^>]+>/g, " "))
+const ohneTags = (html) => entschluesseln(html.replace(/<[^<>]+>/g, " "))
   .replace(/\s+/g, " ").trim();
+
+/** Kommentare und Teile ohne Artikeltext weg -- in einem Durchgang, egal wie die Seite aussieht. */
+function ohneBeiwerk(h) {
+  const anfang = /<(?:!--|(script|style|noscript|svg|nav|footer|header|aside|form|template|iframe)\b)/gi;
+  const offen = new Set();   // wird im Rest der Seite nie geschlossen: nicht noch einmal suchen
+  const teile = [];
+  let stelle = 0;
+  for (let m; (m = anfang.exec(h));) {
+    const name = (m[1] || "!--").toLowerCase();
+    if (offen.has(name)) continue;
+    const zu = m[1] ? new RegExp(`</${name}>`, "gi") : /-->/g;
+    zu.lastIndex = anfang.lastIndex;
+    if (!zu.exec(h)) {
+      offen.add(name);
+      continue;
+    }
+    teile.push(h.slice(stelle, m.index), " ");
+    stelle = anfang.lastIndex = zu.lastIndex;
+  }
+  return teile.join("") + h.slice(stelle);
+}
+
+/** Das erste <article> oder <main> mit Ende -- sonst die ganze Seite. */
+function hauptteil(h) {
+  for (const m of [/<article\b/i.exec(h), /<main\b/i.exec(h)].filter(Boolean)
+    .sort((a, b) => a.index - b.index)) {
+    const zu = new RegExp(`</${m[0].slice(1)}>`, "gi");
+    zu.lastIndex = m.index;
+    if (zu.exec(h)) return h.slice(m.index, zu.lastIndex);
+  }
+  return h;
+}
+
+const ABSATZ = /<(p|h[1-3]|li|blockquote)\b[^<>]*>/gi;
+const BLOCK = /<\/?(?:p|h[1-6]|li|ul|ol|dl|blockquote|div|table|section|article|main)\b/gi;
 
 /** Titel, Beschreibung und lesbarer Text einer HTML-Seite. */
 export function htmlLesen(html) {
   let h = String(html || "");
-  const meta = (name) => {
-    const m = new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]*>`, "i").exec(h);
-    const inhalt = m && /content=["']([^"']*)["']/i.exec(m[0]);
-    return inhalt ? ohneTags(inhalt[1]) : "";
-  };
-  const titel = ohneTags((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(h) || [])[1] || "")
-    || meta("og:title");
-  const beschreibung = meta("description") || meta("og:description");
-  h = h.replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|template|iframe)\b[\s\S]*?<\/\1>/gi, " ");
-  const kern = /<(article|main)\b[\s\S]*?<\/\1>/i.exec(h);
-  if (kern) h = kern[0];
+  const angaben = {};
+  for (const [, tag] of h.slice(0, 200_000)
+    .matchAll(/<meta\s((?:[^<>"']|"[^"]{0,5000}"|'[^']{0,5000}'){1,300})>/gi)) {
+    const wert = (name) => {
+      const m = new RegExp(`(?:^|\\s)(?:${name})\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag);
+      return m ? m[1] ?? m[2] : "";
+    };
+    const name = wert("name|property").toLowerCase();
+    if (name && !Object.hasOwn(angaben, name)) angaben[name] = ohneTags(wert("content"));
+  }
+  const titel = ohneTags((/<title[^<>]*>([\s\S]{0,2000}?)<\/title>/i.exec(h.slice(0, 200_000))
+    || [])[1] || "") || angaben["og:title"] || "";
+  const beschreibung = angaben.description || angaben["og:description"] || "";
+  h = hauptteil(ohneBeiwerk(h));
   const absaetze = [];
-  for (const m of h.matchAll(/<(p|h[1-3]|li|blockquote)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    const text = ohneTags(m[2]);
-    if (text.length >= 25 || /^h/i.test(m[1])) absaetze.push(text);
+  // 20.2.4: Ein Absatz endet am naechsten Block. "</p>" darf in HTML fehlen -- vorher war dann
+  // der ganze Rest der Seite ein einziger Absatz oder fehlte.
+  for (const m of h.matchAll(ABSATZ)) {
+    BLOCK.lastIndex = m.index + m[0].length;
+    const ende = BLOCK.exec(h);
+    const text = ohneTags(h.slice(m.index + m[0].length, ende ? ende.index : h.length));
+    if (text.length >= 25 || (/^h/i.test(m[1]) && text)) absaetze.push(text);
   }
   const text = (absaetze.length ? absaetze.join("\n") : ohneTags(h)).slice(0, 50_000);
   return { titel: titel.slice(0, 200), beschreibung: beschreibung.slice(0, 400), text };

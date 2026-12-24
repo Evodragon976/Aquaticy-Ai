@@ -283,6 +283,7 @@ Pro und Code, Gedächtnis, Notizen und die Modellwahl (`aquaticy/vercel.py`, ein
 |---|---|
 | `AQUATICY_VERCEL_SECRET` | Schlüssel für die Sicherung, mindestens 32 Zeichen. Gut aufheben: Ohne ihn lässt sich die Sicherung nicht mehr öffnen. |
 | `BLOB_STORE_ID` | Kommt von selbst, wenn du deinen **privaten** Blob-Speicher mit dem Projekt verbindest (*Storage → Connect*). Aquaticy meldet sich dann wie das Blob-SDK über OIDC an. Ältere Speicher liefern stattdessen `BLOB_READ_WRITE_TOKEN`; ein eigenes Token geht als `AQUATICY_BLOB_TOKEN`. |
+| `AQUATICY_BLOB_SCHREIBEN`, `AQUATICY_BLOB_LESEN`, `AQUATICY_BLOB_MB` | Wie viel Aquaticy in 30 Tagen vom Blob-Speicher verbrauchen darf: 200 Mal schreiben, 1.000 Mal lesen, 1.000 MB lesen. Vercel sperrt den Speicher sonst für alle deine Projekte, wenn die freie Menge verbraucht ist. Danach übernehmen die Datenbanken. `0` heißt: keine Grenze. |
 
 **Konten.** Hier läuft das Kontensystem, ohne Code. Das **erste Konto bekommt Ultra**, das
 bist du. **Jedes weitere bekommt Pro**, ohne Token-Grenze. Was in der App aus Sicherheitsgründen

@@ -2595,7 +2595,7 @@ class Toolbox:
             )
             if teil
         )
-        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit",
+        nein = self._confirm(f"Soll ich den Termin wirklich ändern ({was})?", "calendar_edit",
                              art="calendar_edit")
         if nein:
             return {"updated": False, "note": nein}
@@ -2678,7 +2678,7 @@ class Toolbox:
 
     def storage_find(self, query: str, limit: int = 20) -> dict[str, Any]:
         """Sucht einen Artikel im Lager."""
-        from aquaticy.storage import StorageError
+        from aquaticy.storage import LAGER_MEHR, MAX_ROWS, StorageError
 
         problem = self._storage_ready()
         if problem:
@@ -2699,13 +2699,13 @@ class Toolbox:
                 "Nichts gefunden. Das heisst nicht, dass es der Nutzer nicht hat -- "
                 "nur, dass es nicht eingetragen ist."
                 if not hits
-                else ""
+                else LAGER_MEHR if len(hits) >= max(1, min(int(limit or 20), MAX_ROWS)) else ""
             ),
         }
 
     def storage_browse(self, room_id: int = 0, furniture_id: int = 0) -> dict[str, Any]:
         """Zeigt Raeume, die Moebel eines Raums oder die Artikel eines Moebels."""
-        from aquaticy.storage import StorageError
+        from aquaticy.storage import LAGER_MEHR, MAX_ROWS, StorageError
 
         problem = self._storage_ready()
         if problem:
@@ -2719,14 +2719,16 @@ class Toolbox:
                 self._emit("storage", action="ansehen", detail=f"Raum {room_id}")
                 rows, kind = client.furniture(room_id), "furniture"
             else:
-                self._emit("storage", action="ansehen", detail="Uebersicht")
+                self._emit("storage", action="ansehen", detail="Übersicht")
                 rows, kind = client.rooms(), "rooms"
         except StorageError as exc:
             self._emit("error", message=str(exc))
             return {"error": str(exc)}
         self.stats.storage_reads += 1
         self._emit("storage_done", found=len(rows))
-        return {"level": kind, "count": len(rows), kind: rows}
+        # 20.2.4: Bei mehr als 50 Eintraegen hiess es vorher einfach "count: 50".
+        return {"level": kind, "count": len(rows), kind: rows,
+                **({"note": LAGER_MEHR} if len(rows) >= MAX_ROWS else {})}
 
     def storage_add(
         self, name: str, furniture_id: int = 0, room_id: int = 0, quantity: int = 1
@@ -2749,7 +2751,7 @@ class Toolbox:
                 kind = "Artikel"
             elif room_id:
                 created = client.add_furniture(room_id, name)
-                kind = "Moebel"
+                kind = "Möbel"
             else:
                 created = client.add_room(name)
                 kind = "Raum"
@@ -2774,7 +2776,7 @@ class Toolbox:
         if problem:
             return {"error": problem}
         client = self._storage()
-        self._emit("storage", action="aendern", detail=f"Artikel {item_id}")
+        self._emit("storage", action="ändern", detail=f"Artikel {item_id}")
         try:
             from aquaticy.storage import integer
 
@@ -2790,7 +2792,7 @@ class Toolbox:
             self._emit("error", message=str(exc))
             return {"error": str(exc)}
         self.stats.storage_writes += 1
-        self._emit("storage_done", found=1, action="geaendert")
+        self._emit("storage_done", found=1, action="geändert")
         return {"changed": entry}
 
     def _profile_env(self) -> Path | None:
@@ -5136,7 +5138,7 @@ class Toolbox:
                     + (f" Hinweis: {hint}" if hint else "")
                 )
             }
-        self._emit("ha_read", search=search or domain or "Uebersicht")
+        self._emit("ha_read", search=search or domain or "Übersicht")
         try:
             if not search and not domain:
                 counts = client.domains()
@@ -5212,7 +5214,7 @@ class Toolbox:
                         "bestaetigen. Bitte den Nutzer, es selbst zu tun."
                     )
                 }
-            question = f"Soll ich wirklich {service} fuer {target} ausfuehren?"
+            question = f"Soll ich wirklich {service} für {target} ausführen?"
             # 16.4.7: _untrusted_gate fragt hier nicht noch einmal -- also gehoert seine
             # Warnung in diese Frage (SEC-11 einer externen Pruefung).
             if getattr(self, "untrusted_seen", False):

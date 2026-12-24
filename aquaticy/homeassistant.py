@@ -21,12 +21,13 @@ import threading
 import time
 import weakref
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from aquaticy import dns_lookup
+from aquaticy import dns_lookup, zeit
 
 COMMON_URLS: tuple[str, ...] = (
     "http://homeassistant.local:8123",
@@ -402,8 +403,20 @@ def _entity(raw: dict[str, Any]) -> Entity:
         state=str(raw.get("state") or ""),
         name=str(attributes.get("friendly_name") or ""),
         unit=str(attributes.get("unit_of_measurement") or ""),
-        changed=str(raw.get("last_changed") or "")[:19].replace("T", " "),
+        changed=_ortszeit(raw.get("last_changed")),
     )
+
+
+def _ortszeit(roh: Any) -> str:
+    """20.2.4: Home Assistant nennt UTC. Ohne Umrechnung ging das Licht "um 9:15" statt 10:15 an."""
+    text = str(roh or "")
+    try:
+        zeitpunkt = datetime.fromisoformat(text)
+        if zeitpunkt.tzinfo is None:
+            zeitpunkt = zeitpunkt.replace(tzinfo=UTC)
+        return zeitpunkt.astimezone(zeit.BERLIN).strftime("%Y-%m-%d %H:%M:%S")
+    except (ValueError, OverflowError):
+        return text[:19].replace("T", " ")
 
 
 def from_settings(settings: Any) -> HomeAssistant:

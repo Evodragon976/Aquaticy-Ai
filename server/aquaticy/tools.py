@@ -1696,7 +1696,7 @@ class Toolbox:
             )
             if teil
         )
-        nein = self._confirm(f"Soll ich den Termin wirklich aendern ({was})?", "calendar_edit",
+        nein = self._confirm(f"Soll ich den Termin wirklich ändern ({was})?", "calendar_edit",
                              art="calendar_edit")
         if nein:
             return {"updated": False, "note": nein}

@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { htmlLesen, robotsErlaubt, robotsRegeln, seiteAbrufen, textLesen } from "../src/abruf.js";
 import { festeAntwort } from "../src/antworten.js";
+import { systemText } from "../src/ki.js";
 import { einheitenAntwort, zufallAntwort } from "../src/mehr.js";
 import { bearbeite, frageBeantworten, reinigen, UI_COOKIE } from "../src/server.js";
 
@@ -110,4 +112,62 @@ test("Ein Absturz beim Antworten: die Meldung ist englisch, wenn die Frage es is
     assert.match(await antwort.text(), muster);
   }
   assert.equal(typeof frageBeantworten, "function");
+});
+
+// -- Seiten lesen (abruf.js) -------------------------------------------------------
+test("robots.txt: Regeln für andere Bots gelten nicht für uns", () => {
+  for (const fremd of ["008", "360Spider", "Яндекс", "*bot"]) {
+    const regeln = robotsRegeln(`User-agent: ${fremd}\nDisallow: /\n\nUser-agent: *\nAllow: /\n`);
+    assert.equal(robotsErlaubt(regeln, "/seite"), true, fremd);
+  }
+  const eigen = robotsRegeln("User-agent: Aquaticy-Worker\nDisallow: /\n\nUser-agent: *\nAllow: /");
+  assert.equal(robotsErlaubt(eigen, "/seite"), false);
+});
+
+test("HTML: Apostrophe, Namen für Zeichen und Absätze ohne Ende", () => {
+  const seite = htmlLesen(`<title>Caf&eacute; &bdquo;S&uuml;d&ldquo; &#132;alt&#147; &amp;c</title>
+    <meta content="Das ist Omas' beste Seite &uuml;ber > 100 Kuchen" name=x property="description">
+    <h1>Kuchen</h1><p>Es sind 5&nbsp;&deg;C im Ofen &ndash; das ist 3 &times; zu wenig f&uuml;r Teig.
+    <p>Der zweite Absatz hat auch kein Ende, er steht trotzdem f&uuml;r sich.<ul><li>Mehl</ul>`);
+  assert.equal(seite.titel, "Café „Süd“ „alt“ &c");
+  assert.equal(seite.beschreibung, "Das ist Omas' beste Seite über > 100 Kuchen");
+  assert.deepEqual(seite.text.split("\n"), ["Kuchen",
+    "Es sind 5 °C im Ofen – das ist 3 × zu wenig für Teig.",
+    "Der zweite Absatz hat auch kein Ende, er steht trotzdem für sich."]);
+});
+
+test("Zeichensatz: Kopfzeile, Angabe in der Seite, sonst nach Inhalt", () => {
+  const latin1 = (text) => Uint8Array.from(text, (z) => z.charCodeAt(0));
+  const utf8 = (text) => new TextEncoder().encode(text);
+  assert.match(textLesen(latin1("Müller"), "text/html; charset=ISO-8859-1"), /^Müller$/);
+  assert.match(textLesen(latin1('<meta charset="iso-8859-1"><p>Müller'), "text/html"), /Müller/);
+  assert.match(textLesen(latin1("Müller in München"), "text/html"), /Müller in München/);
+  assert.match(textLesen(utf8("Müller"), "text/html; charset=gibt-es-nicht"), /^Müller$/);
+  // Ein Text ueber HTML ist kein HTML.
+  assert.match(textLesen(utf8('Müller schreibt <meta charset="iso-8859-1">'), "text/plain"),
+    /^Müller/);
+});
+
+test("Eine kaputte Weiterleitung und riesige Seiten halten nichts an", async () => {
+  const holen = async (url) => {
+    const u = new URL(String(url));
+    if (u.hostname === "cloudflare-dns.com") {
+      return Response.json({ Answer: u.searchParams.get("type") === "A"
+        ? [{ type: 1, data: "93.184.216.34" }] : [] });
+    }
+    return u.pathname === "/robots.txt" ? new Response("", { status: 404 })
+      : new Response("", { status: 302, headers: { Location: "http://[::1" } });
+  };
+  assert.match((await seiteAbrufen("https://example.org/x", holen)).fehler, /ungültigen Adresse/);
+  const beginn = performance.now();
+  for (const stueck of ["<!--", "<svg>", "<p>", "<", "<article>", "<meta \"", "<title>"]) {
+    htmlLesen(stueck.repeat(Math.ceil(1_000_000 / stueck.length)));
+  }
+  assert.ok(performance.now() - beginn < 3000);
+});
+
+test("Das Modell bekommt das Datum am Ort der Person", () => {
+  const nachts = new Date("2026-12-31T23:30:00Z");
+  assert.match(systemText("de", nachts), /Heute ist 2027-01-01/);
+  assert.match(systemText("de", nachts, "America/New_York"), /Heute ist 2026-12-31/);
 });

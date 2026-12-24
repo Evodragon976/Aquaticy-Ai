@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
-from aquaticy import zeit
+from aquaticy import zeichensatz, zeit
 from aquaticy.jsonutil import loads
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -251,12 +251,18 @@ def code_from(text: str) -> str:
     zeigt dann zwar eine Fehlerseite, aber der Code steht in der Zeile.
     """
     text = (text or "").strip()
-    if not text:
-        return ""
-    if text.startswith("http://") or text.startswith("https://"):
-        found = parse_qs(urlparse(text).query).get("code", [""])[0]
-        return found.strip()
+    if text.startswith(("http://", "https://")):
+        return angabe_aus(text, "code")
     return text
+
+
+def angabe_aus(adresse: str, name: str) -> str:
+    """Eine Angabe hinter dem "?" einer eingefuegten Adresse. Leer, wenn sie fehlt oder das gar
+    keine Adresse ist: "http://[" warf vorher einen rohen Fehler (20.2.4)."""
+    try:
+        return (parse_qs(urlparse(adresse.strip()).query).get(name) or [""])[0].strip()
+    except ValueError:
+        return ""
 
 
 def exchange_code(client_id: str, client_secret: str, code: str, redirect_uri: str) -> Tokens:
@@ -805,20 +811,39 @@ def _event(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _header_text(value: str) -> str:
+    from email.errors import HeaderParseError
+
+    try:
+        return _kopf_lesen(value)
+    except (ValueError, HeaderParseError):
+        # 20.2.4: Werbung kuerzt solche Zeilen oft mittendrin. Eine einzige Mail mit kaputtem
+        # Betreff liess vorher die ganze Mailsuche scheitern.
+        return _KODIERT.sub(_stueck_lesen, value)
+
+
+def _kopf_lesen(value: str) -> str:
     from email.header import decode_header
 
     result = []
-    try:
-        for part, charset in decode_header(value):
-            if isinstance(part, bytes):
-                try:
-                    part = part.decode(charset or "ascii", "replace")
-                except LookupError:
-                    part = part.decode("utf-8", "replace")
-            result.append(part)
-    except ValueError:
-        return value
+    for part, charset in decode_header(value):
+        if isinstance(part, bytes):
+            part = _alphabet_lesen(part, charset or "ascii")
+        result.append(part)
     return "".join(result)
+
+
+_KODIERT = re.compile(r"=\?([^?\s]{1,40})\?[bB]\?([A-Za-z0-9+/]*)=*\?=")
+
+
+def _stueck_lesen(treffer: re.Match[str]) -> str:
+    """Ein kodiertes Stueck, so weit es sich lesen laesst."""
+    roh = treffer[2][:len(treffer[2]) // 4 * 4]
+    return _alphabet_lesen(base64.b64decode(roh), treffer[1])
+
+
+def _alphabet_lesen(roh: bytes, alphabet: str) -> str:
+    """Ein Alphabet, das es nicht gibt oder das hier nicht passt, versteckt keinen Text."""
+    return roh.decode(zeichensatz.alphabet(alphabet) or "utf-8", "replace")
 
 
 def _body_text(payload: dict[str, Any]) -> str:
@@ -869,11 +894,7 @@ def _decode(data: str, charset: str = "utf-8", limit: int = MAX_BODY_CHARS + 1) 
         max_encoded = (limit * 4 + 2) // 3 * 4
         limited = data[:max_encoded]
         padded = limited + "=" * (-len(limited) % 4)
-        raw = base64.urlsafe_b64decode(padded)
-        try:
-            return raw.decode(charset, "replace")[:limit]
-        except LookupError:
-            return raw.decode("utf-8", "replace")[:limit]
+        return _alphabet_lesen(base64.urlsafe_b64decode(padded), charset)[:limit]
     return ""
 
 

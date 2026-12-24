@@ -204,4 +204,4 @@ def test_a_lock_question_without_web_content_has_no_warning(settings, monkeypatc
     fragen: list[str] = []
     box.ask_handler = lambda frage, optionen: fragen.append(frage) or "nein"
     box.ha_call("lock", "unlock", "lock.haustuer")
-    assert fragen == ["Soll ich wirklich unlock fuer lock.haustuer ausfuehren?"]
+    assert fragen == ["Soll ich wirklich unlock für lock.haustuer ausführen?"]

@@ -64,6 +64,8 @@ _zuletzt = 0.0
 
 
 MAX_PLACES = 30
+#: So viele Eintraege holt eine Suche, um daraus die naechsten zu waehlen.
+MAX_ELEMENTE = 300
 MAX_RADIUS_M = 15000
 DEFAULT_RADIUS_M = 4000
 
@@ -207,7 +209,7 @@ def geocode(place: str, user_agent: str, timeout: float = 15.0) -> tuple[float, 
             raise ValueError("Ungültige Koordinaten")
         return lat, lon, str(erster.get("display_name", place))
     except (KeyError, TypeError, ValueError) as exc:
-        raise PlacesError("Die Ortssuche gab etwas Unerwartetes zurueck.") from exc
+        raise PlacesError("Die Ortssuche gab etwas Unerwartetes zurück.") from exc
 
 
 _ENDUNGEN = ("", "s", "e", "es", "n", "en", "er", "ern", "ei", "erei", "laden", "läden",
@@ -251,11 +253,29 @@ def _filter_for(what: str) -> str:
     if gefunden:
         return gefunden
 
-    sicher = "".join(zeichen for zeichen in text if zeichen.isalnum() or zeichen in " -äöüß")
-    sicher = sicher.strip()[:40]
-    if not sicher:
-        return "nwr[shop]"
-    return f'nwr[name~"{sicher}",i]'
+    muster = _name_muster(text)
+    return f'nwr[name~"{muster}",i]' if muster else "nwr[shop]"
+
+
+def _name_muster(text: str) -> str:
+    """Ein Name als Suchmuster fuer Overpass. Nichts darin kann die Abfrage beenden.
+
+    20.2.4: Sonderzeichen gehoeren zum Namen. Vorher wurde aus "H&M" ein "hm" und fand
+    "Böhm Optik", und "McDonald's" fand als "mcdonalds" gar nichts.
+    """
+    teile = []
+    for zeichen in text.strip()[:40]:
+        if zeichen.isalnum() or zeichen in " -&":
+            teile.append(zeichen)
+        elif zeichen in "'’`´":
+            teile.append(".{0,3}")  # gerades, rundes oder gar kein Apostroph
+        elif zeichen in ".+!":
+            teile.append(f"[{zeichen}]")
+    muster = "".join(teile)
+    if not any(zeichen.isalnum() for zeichen in text):
+        return ""
+    # Ein kurzer Name ("dm") steckt sonst in halben Woertern ("Goldmann").
+    return f"(^|[ -]){muster}([ -]|$)" if len(text.strip()) <= 3 else muster
 
 
 def find_places(
@@ -277,14 +297,16 @@ def find_places(
     """
     radius = max(200, min(int(radius_m or DEFAULT_RADIUS_M), MAX_RADIUS_M))
     limit = max(1, min(int(limit or MAX_PLACES), MAX_PLACES))
-    lat, lon, gefunden = geocode(where, user_agent, timeout=min(timeout, 15.0))
+    mitte_lat, mitte_lon, gefunden = geocode(where, user_agent, timeout=min(timeout, 15.0))
 
     frist = min(timeout, OVERPASS_TRY_SECONDS)
 
+    # 20.2.4: Der Server gibt die aeltesten Eintraege zuerst aus, nicht die naechsten, und auch
+    # die ohne Namen. Bei 30 Eintraegen fehlte so oft genau der Laden um die Ecke.
     abfrage = (
         f"[out:json][timeout:{max(5, int(frist))}];"
-        f"{_filter_for(what)}(around:{radius},{lat},{lon});"
-        f"out center tags {limit};"
+        f"{_filter_for(what)}[name](around:{radius},{mitte_lat},{mitte_lon});"
+        f"out center tags {MAX_ELEMENTE};"
     )
     daten: Any = None
     letzter: Exception | None = None
@@ -358,9 +380,9 @@ def find_places(
                 tags=tags,
             )
         )
-        if len(orte) >= limit:
-            break
-    return orte, gefunden
+    breite = math.cos(math.radians(mitte_lat))
+    orte.sort(key=lambda ort: math.hypot(ort.lat - mitte_lat, (ort.lon - mitte_lon) * breite))
+    return orte[:limit], gefunden
 
 
 def _overpass_fehler(daten: Any) -> str:

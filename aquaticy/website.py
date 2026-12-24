@@ -70,6 +70,8 @@ CHECK_SECONDS = 12 * 3600
 RETRY_SECONDS = 6 * 3600
 
 TUNNEL_BACKOFF = (5.0, 15.0, 60.0, 300.0)
+#: So meldet cloudflared eine stehende Verbindung ("Registered tunnel connection connIndex=0").
+TUNNEL_STEHT = re.compile(rb"\bregistered\b", re.IGNORECASE)
 
 DNS_WAIT_SECONDS = 90.0
 
@@ -648,8 +650,10 @@ class Acme:
             raise WebsiteError("Let's Encrypt hat den Auftrag schon abgeschlossen. "
                                "Versuch es noch einmal.")
         schluessel = ec.generate_private_key(ec.SECP256R1())
+        # 20.2.4: Der alte Name im Zertifikat (CN) fasst nur 64 Zeichen. Es gilt ohnehin der SAN.
         csr = (x509.CertificateSigningRequestBuilder()
-               .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)]))
+               .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)]
+                                       if len(domain) <= 64 else []))
                .add_extension(x509.SubjectAlternativeName([x509.DNSName(domain)]),
                               critical=False)
                .sign(schluessel, hashes.SHA256()))
@@ -929,7 +933,8 @@ def _self_signed_unlocked(data_dir: Path, domain: str) -> tuple[Path, Path]:
                 and bisher.not_valid_after_utc - datetime.now(UTC) > timedelta(days=30)):
             return zert, key
     schluessel = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,
+                                         domain if len(domain) <= 64 else "Aquaticy")])
     jetzt = datetime.now(UTC)
     zertifikat = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
                   .public_key(schluessel.public_key()).serial_number(x509.random_serial_number())
@@ -1185,13 +1190,16 @@ class Tunnel:
                             [str(programm), "tunnel", "--no-autoupdate", "run"],
                             env=umgebung, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
-                    self._set("laeuft", "Mit Cloudflare verbunden.")
                     gestartet = time.monotonic()
                     stream = self._proc.stdout
                     if stream is not None:
                         try:
                             read = getattr(stream, "read1", stream.read)
                             while chunk := read(16_384):
+                                # 20.2.4: erst "verbunden", wenn cloudflared es sagt. Vorher stand
+                                # es schon beim Start da, auch ganz ohne Internet.
+                                if self.phase == "startet" and TUNNEL_STEHT.search(chunk):
+                                    self._set("laeuft", "Mit Cloudflare verbunden.")
                                 if ausgabe.tell() + len(chunk) > MAX_LOG_BYTES:
                                     # 15.7.8: auf 4 MB kuerzen, nicht auf 5 -- sonst schrieb
                                     # jede neue Zeile die ganzen 5 MB neu (Dauerlast).

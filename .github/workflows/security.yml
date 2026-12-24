@@ -30,7 +30,12 @@ jobs:
       - name: Werkzeuge installieren
         run: python -m pip install "pip-audit==2.10.1" "bandit==1.9.4"
       - name: Abhaengigkeiten auf bekannte Luecken pruefen
-        run: pip-audit -r constraints.txt --no-deps --disable-pip --progress-spinner off
+        # 20.2.4: CVE-2026-137940 betrifft nur ImageMath in Pillow (Division durch -1). Das nutzt
+        # Aquaticy nicht (tests/test_v2024_nur_ai.py prueft es), und eine behobene Fassung gibt es
+        # noch nicht. Sobald es sie gibt: Pillow anheben und die Ausnahme loeschen.
+        run: >-
+          pip-audit -r constraints.txt --no-deps --disable-pip --progress-spinner off
+          --ignore-vuln CVE-2026-137940
       - name: Code mit bandit pruefen (nur neue Hinweise)
         # 20.2.2: auch wenn pip-audit eine Luecke meldet -- vorher lief bandit dann nicht.
         if: ${{ !cancelled() }}

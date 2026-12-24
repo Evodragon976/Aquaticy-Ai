@@ -264,8 +264,8 @@ export async function frageBeantworten(daten, env, kontext, senden) {
     let geschrieben = "";
     try {
       geschrieben = await antworte(a, verlauf, frage, (text) => senden({ type: "chunk", text }),
-        { sprache, holen, jetzt: kontext.jetzt, material: wissen.material || "",
-          quelle: wissen.quelle || "" });
+        { sprache, holen, jetzt: kontext.jetzt, zeitzone: kontext.zeitzone,
+          material: wissen.material || "", quelle: wissen.quelle || "" });
     } catch {
       geschrieben = "";
     }

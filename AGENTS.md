@@ -46,7 +46,8 @@ Kein Schritt braucht Netz, Modell oder API-Schlüssel. Die Tests arbeiten mit
 gestellten Modellen (`tests/test_agent.py: ScriptedLLM`) und der Fixture
 `settings` aus `tests/conftest.py`, die nichts außerhalb von `tmp_path`
 anfasst. Der Rundgang (`tests/test_rundgang.py`) braucht Playwright und
-Chromium und wird sonst übersprungen.
+Chromium und wird sonst übersprungen. Fehlt Playwright, endet die ganze Kette deshalb mit einem
+Fehler: Sonst wäre sie grün, ohne die Oberfläche zu prüfen.
 
 Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
 

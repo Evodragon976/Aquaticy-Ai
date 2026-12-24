@@ -68,7 +68,8 @@ _STARTER_TEXT = """
 """
 QUESTION_STARTERS = frozenset(_STARTER_TEXT.split())
 
-_WORD = re.compile(r"[\w\-äöüÄÖÜß.]+", re.UNICODE)
+#: 20.2.4: mit "+", "#" und "&". Vorher blieb von "C++ oder C#" gar nichts uebrig.
+_WORD = re.compile(r"[\w\-äöüÄÖÜß.+#&]+", re.UNICODE)
 
 
 _PROPER = re.compile(r"\b([A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ0-9][\wäöüß\-]*){1,3})")
@@ -77,7 +78,11 @@ _PROPER = re.compile(r"\b([A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ0-9][\wäö�
 def content_words(query: str) -> list[str]:
     """Die inhaltstragenden Woerter einer Anfrage, in ihrer Reihenfolge."""
     words = _WORD.findall(query)
-    return [word for word in words if word.lower() not in STOPWORDS and len(word) > 1]
+    # 20.2.4: Eine einzelne Ziffer oder ein grosser Buchstabe gehoert zum Namen ("iPhone 5",
+    # "Vitamin C"). Ohne sie suchte die zweite Anfrage nach etwas anderem.
+    return [word for word in words if word.lower() not in STOPWORDS
+            and any(z.isalnum() for z in word)
+            and (len(word) > 1 or word.isdigit() or word.isupper())]
 
 
 def keywords(query: str, keep: int = 6) -> str:
@@ -151,7 +156,7 @@ def variants(query: str, extra: int = 2) -> list[str]:
     if extra <= 0 or '"' in query:
         return out
     candidate = keywords(query).strip()
-    if candidate and candidate.lower() != query.lower():
+    if re.search(r"[^\W\d_]", candidate) and candidate.lower() != query.lower():
         out.append(candidate)
     return out[: 1 + max(0, extra)][:MAX_VARIANTS]
 

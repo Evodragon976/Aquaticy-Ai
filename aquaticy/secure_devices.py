@@ -8,6 +8,7 @@ in einer Zahl zusammen -- als Orientierung, nicht als Zertifikat.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import re
 import socket
@@ -162,8 +163,12 @@ def upnp_gateways(subnet: str, router: str = "", wait: float = 2.0, *,
             for address in targets:
                 if allowed is not None and not allowed():
                     return []
-                sock.sendto(SSDP.replace("239.255.255.250", address).encode("ascii"),
-                            (address, 1900))
+                # 20.2.4: Ein ausgeschaltetes Geraet meldet unter macOS "Host is down", und
+                # Windows meldet beim Empfang, dass irgendwo kein UPnP laeuft. Beides beendete
+                # vorher die ganze Suche: UPnP am Router fiel nie auf.
+                with contextlib.suppress(OSError):
+                    sock.sendto(SSDP.replace("239.255.255.250", address).encode("ascii"),
+                                (address, 1900))
             ende = time.monotonic() + max(0.5, min(wait, 5.0))
             while time.monotonic() < ende and len(gefunden) < 16:
                 if allowed is not None and not allowed():
@@ -171,6 +176,8 @@ def upnp_gateways(subnet: str, router: str = "", wait: float = 2.0, *,
                 try:
                     daten, (absender, _) = sock.recvfrom(2048)
                 except TimeoutError:
+                    continue
+                except ConnectionError:
                     continue
                 text = daten.decode("latin1", "replace").lower()
                 try:

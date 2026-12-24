@@ -38,6 +38,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET  # nosec B405 - liest nur die eigene JUnit-Datei
 from dataclasses import asdict, dataclass, field
+from importlib.util import find_spec
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -214,6 +215,12 @@ def pytest(tests: list[str]) -> Ergebnis:
     ok = code == 0
     if code == 5:  # keine Tests gefunden
         ok, kurz = False, "keine Tests gefunden"
+    elif not tests and find_spec("playwright") is None:
+        # 20.2.4 (wie in Aquaticy-Drive): Ohne Playwright fallen alle Tests im Browser weg.
+        # Vorher meldete die Kette trotzdem "alles in Ordnung".
+        ok = False
+        kurz += (" -- Playwright fehlt, die Oberfläche ist nicht geprüft: "
+                 "pip install playwright, dann python -m playwright install chromium")
     befehl_text = " ".join(befehl).replace(f"--junitxml={junit}", "--junitxml=<temp>")
     return Ergebnis("pytest", "ok" if ok else "fehler", round(dauer, 1), befehl_text, kurz,
                     [] if ok else _auszug(text), liste)

@@ -44,7 +44,7 @@ import httpx
 from defusedxml import DefusedXmlException
 from defusedxml.ElementTree import ParseError, fromstring
 
-from aquaticy import netguard
+from aquaticy import netguard, zeichensatz
 
 # 1.1.0: ohne Schraegstrich am Ende -- mit antwortet tagesschau.de mit 308 (Weiterleitung), und
 # netguard folgt keiner. In 1.0.0 kam deshalb keine tagesschau-Meldung an.
@@ -241,7 +241,10 @@ def _datum(text: Any) -> str:
             return ""
     if zeitpunkt.tzinfo is None:
         zeitpunkt = zeitpunkt.replace(tzinfo=UTC)
-    return zeitpunkt.astimezone(UTC).isoformat(timespec="seconds")
+    try:
+        return zeitpunkt.astimezone(UTC).isoformat(timespec="seconds")
+    except OverflowError:  # 20.2.4: "0001-01-01T00:00:00+01:00" nahm die ganze Quelle mit
+        return ""
 
 
 def _kennung(quelle: str, link: str) -> str:
@@ -417,13 +420,16 @@ _SCHWER_HOCH = re.compile(
     r"bombardier\w*|giftgas|atomwaffen\w*|pandemie|notstand|katastrophe\w*|einsturz|"
     r"flugzeugabsturz|evakuier\w*|massenpanik|völkermord|genozid|kriegsverbrech\w*|"
     r"killed|dead|death toll|earthquake|missile\w*|hostage\w*|massacre|airstrike\w*|"
-    r"war|attack\w*|bombing)\b", _FLAGS)
+    r"attack\w*|bombing)\b", _FLAGS)
+#: 20.2.4: nur in englischen Meldungen. Auf Deutsch ist "war" die Vergangenheit von "sein":
+#: "So war das Finale" stand sonst so weit oben wie ein Krieg.
+_KRIEG_EN = re.compile(r"\bwars?\b", _FLAGS)
 _SCHWER_MITTEL = re.compile(
     r"\b\w*(?:krise\w*|krisen\w*|streik\w*|rücktritt|ruecktritt|bundestagswahl|landtagswahl|"
     r"präsidentschaftswahl|wahlen?|wahlkampf|wahlergebnis|bundestag|bundesrat|haushalt\w*|"
     r"regierung\w*|koalition|kanzler\w*|inflation|rezession|insolvenz\w*|sanktion\w*|gipfel|"
-    r"urteil\w*|ermittlung\w*|festnahme\w*|verhaftet|unfall|unfälle|unfaelle|sturm|orkan|"
-    r"unwetter|hochwasser|überflutung\w*|zölle|zoll|klimawandel|energiepreis\w*|strompreis\w*|"
+    r"urteil\w*|ermittlung\w*|festnahme\w*|verhaftet|unfall|unfälle|unfaelle|(?<!an)sturm|"
+    r"orkan|unwetter|hochwasser|überflutung\w*|zölle|zoll|klimawandel|energiepreis\w*|strompreis\w*|"
     r"ukraine|gaza|nahost|israel|iran|putin|selenskyj|kreml|hamas|hisbollah|taiwan|nato|"
     r"crisis|strike|resign\w*|election|parliament|budget|recession|sanction\w*|summit|"
     r"verdict|arrest\w*|accident|storm|hurricane|flood\w*|tariff\w*)\b", _FLAGS)
@@ -438,22 +444,28 @@ _GUT = re.compile(
 _LEICHT = re.compile(
     r"\b\w*(?:olympi\w*|fußball|fussball|bundesliga|champions league|dfb|pokal|spieltag|"
     r"transfer\w*|formel 1|tennis|handball|basketball|eishockey|skispringen|biathlon|golf|"
-    r"sport\w*|promi\w*|stars?|show|serie|film\w*|kino|musik\w*|konzert\w*|horoskop\w*|"
+    r"(?<!tran)(?<!pas)sport\w*|promi\w*|stars?|serie|film\w*|kino|musik\w*|konzert\w*|"
+    r"horoskop\w*|"
     r"rezept\w*|gewinnspiel|rätsel|kolumne|quiz|podcast|lifestyle|royals?|dschungelcamp|netflix|"
     r"football|soccer|olympic\w*|celebrity|movie|album|recipe|horoscope|leichtathletik)\b",
     _FLAGS)
+#: Auf Deutsch immer Unterhaltung, auf Englisch meist ein Verb ("New figures show ...").
+_SHOW = {"de": re.compile(r"\b\w*shows?\b", _FLAGS),
+         "en": re.compile(r"\b(?:tv|talk|game|reality|quiz|fashion|chat)[ -]shows?\b", _FLAGS)}
+#: 20.2.4: Kurze Woerter nur am Wortanfang. Sonst steckte "Merz" in "Commerzbank" und "Schmerz",
+#: "Sport" in "Transport", "Iran" in "Tirana" und "Trump" in "Strumpf".
 _THEMEN = {
     "ukraine": re.compile(r"ukrain|russland|russisch|putin|kiew|moskau|kreml|selensk", _FLAGS),
-    "nahost": re.compile(r"gaza|israel|hamas|hisbollah|nahost|palästin|libanon|syrien|iran|"
+    "nahost": re.compile(r"gaza|israel|hamas|hisbollah|nahost|palästin|libanon|syrien|\biran|"
                          r"huthi|houthi", _FLAGS),
-    "usa": re.compile(r"trump|\busa\b|washington|weißes haus|white house|vereinigte staaten",
+    "usa": re.compile(r"\btrump(?!f)|\busa\b|washington|weißes haus|white house|vereinigte staaten",
                       _FLAGS),
-    "bund": re.compile(r"bundestag|merz|scholz|koalition|bundesregierung|kanzler|bundesrat|"
+    "bund": re.compile(r"bundestag|\bmerz\b|scholz|koalition|bundesregierung|kanzler|bundesrat|"
                        r"haushalt", _FLAGS),
     "klima": re.compile(r"klima|\bco2\b|erderwärmung", _FLAGS),
-    "wetter": re.compile(r"wetter|sturm|unwetter|schnee|glatteis|hitze|orkan|hochwasser", _FLAGS),
-    "sport": re.compile(r"fußball|fussball|bundesliga|olympi|tennis|formel 1|handball|sport|"
-                        r"\bdfb\b|pokal|champions", _FLAGS),
+    "wetter": re.compile(r"wetter|(?<!an)sturm|schnee|glatteis|\bhitze|orkan|hochwasser", _FLAGS),
+    "sport": re.compile(r"fußball|fussball|bundesliga|olympi|tennis|formel 1|handball|"
+                        r"(?<!tran)(?<!pas)sport|\bdfb\b|pokal(?!yp)|champions", _FLAGS),
     "wirtschaft": re.compile(r"\bdax\b|börse|inflation|konjunktur|wirtschaft|insolvenz|zinsen|"
                              r"\bezb\b|rezession", _FLAGS),
     "gesundheit": re.compile(r"krebs|impfstoff|heilmittel|klinik|krankenhaus|pandemie|"
@@ -470,22 +482,22 @@ _STOPP = frozenset({
 })
 
 
-def _stufe(text: str) -> float:
+def _stufe(text: str, sprache: str) -> float:
     wert = 0.0
-    if _SCHWER_HOCH.search(text):
+    if _SCHWER_HOCH.search(text) or (sprache == "en" and _KRIEG_EN.search(text)):
         wert += 5.0
     elif _SCHWER_MITTEL.search(text):
         wert += 2.5
     if _GUT.search(text):
         wert += 3.2
-    if _LEICHT.search(text):
+    if _LEICHT.search(text) or _SHOW["en" if sprache == "en" else "de"].search(text):
         wert -= 2.0
     return wert
 
 
-def wertung(titel: str, anriss: str = "") -> float:
+def wertung(titel: str, anriss: str = "", sprache: str = "de") -> float:
     """Wie schwer oder erfreulich eine Meldung ist: der Titel zaehlt voll, der Anriss halb."""
-    return max(-3.0, min(9.0, _stufe(titel) + 0.5 * _stufe(anriss)))
+    return max(-3.0, min(9.0, _stufe(titel, sprache) + 0.5 * _stufe(anriss, sprache)))
 
 
 def _alter_stunden(datum: str, jetzt: datetime) -> float:
@@ -531,7 +543,7 @@ def rangfolge(meldungen: list[Meldung], jetzt: datetime | None = None) -> list[M
     for index, m in enumerate(meldungen):
         alter = _alter_stunden(m.datum, jetzt) if m.datum else 12.0
         punkte = (3.0 * math.pow(0.5, alter / 12.0) + GEWICHT_QUELLE.get(m.quelle, 0.3)
-                  + wertung(m.titel, m.anriss))
+                  + wertung(m.titel, m.anriss, m.sprache))
         basis.append((punkte, index, m, _themen(m.titel, m.anriss)))
     basis.sort(key=lambda e: (-e[0], e[1]))
     rest = basis[:200]
@@ -591,7 +603,8 @@ def _eine_quelle(client: httpx.Client, quelle: str, sprache: str, url: str) -> l
             return lies_tagesschau(antwort.json())
         except ValueError:
             raise NachrichtenFehler("tagesschau liefert kein gültiges JSON.") from None
-    return lies_rss(antwort.text, quelle, sprache)
+    text = zeichensatz.lesen(antwort.content, antwort.headers.get("content-type", ""))
+    return lies_rss(text, quelle, sprache)
 
 
 #: So viele Quellen gleichzeitig -- 19 hintereinander wuerden die Seite aufhalten.

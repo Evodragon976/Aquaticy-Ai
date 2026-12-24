@@ -343,7 +343,7 @@ def _html_holen(url: str, *, weiterleiten: bool,
                 hosts: tuple[str, ...] | frozenset[str] | None = None) -> str:
     import httpx
 
-    from aquaticy import __version__, netguard
+    from aquaticy import __version__, netguard, zeichensatz
 
     # Neutral und ehrlich: kein Konto, keine Adresse, nichts ueber den Nutzer.
     with netguard.guarded_client(timeout=ZEIT_SEITE, follow_redirects=False, headers={
@@ -377,4 +377,4 @@ def _html_holen(url: str, *, weiterleiten: bool,
     art = antwort.headers.get("content-type", "").lower()
     if antwort.status_code != 200 or ("html" not in art and "xml" not in art):
         return ""
-    return antwort.text
+    return zeichensatz.lesen(antwort.content, art)

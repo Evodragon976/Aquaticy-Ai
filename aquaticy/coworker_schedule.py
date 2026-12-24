@@ -146,7 +146,10 @@ def price_condition_met(question: str, products: list[Any]) -> bool | None:
 
     kandidaten = [
         m for m in re.finditer(
-            r"\b(?:unter|weniger als|höchstens|maximal|bis)\s*(?:zu\s*)?([0-9][0-9.,]*)"
+            # 20.2.4: "1 500 €" und "1'500 €" sind eine Zahl. Vorher galt "unter 1 500 €" als
+            # "unter 1 €", und der Preisalarm meldete sich nie.
+            r"\b(?:unter|weniger als|höchstens|maximal|bis)\s*(?:zu\s*)?"
+            r"([0-9]{1,3}(?:[ \u00a0\u202f'’][0-9]{3})+(?![0-9])(?:,[0-9]{1,2})?|[0-9][0-9.,]*)"
             r"(?:\s*(€|eur\b|euro\b|zoll\b|ms\b|hz\b|gb\b|tb\b|mb\b|kg\b|g\b|cm\b|mm\b|m\b|km\b|"
             r"l\b|w\b|kw\b|v\b|mah\b|jahre?\b|monate?\b|tage?\b|stunden?\b|minuten?\b|"
             r"personen\b|%|\"|''))?",

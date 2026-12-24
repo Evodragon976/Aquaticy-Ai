@@ -46,6 +46,8 @@ REQUEST_TIMEOUT = 10.0
 
 
 MAX_ROWS = 50
+LAGER_MEHR = ("Hier endet die Liste. Es gibt vielleicht mehr Eintraege. Nenne die Zahl nicht als "
+              "Gesamtzahl, sondern sag 'mindestens', oder such genauer.")
 
 
 class StorageError(RuntimeError):

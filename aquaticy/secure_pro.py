@@ -651,8 +651,10 @@ class Watcher:
                     ["clamscan", "--recursive", "--infected", "--no-summary",
                      "--follow-dir-symlinks=0", "--follow-file-symlinks=0",
                      "--max-filesize=20M", "--max-scansize=100M", "--max-files=10000",
-                     str(target)], capture_output=True, text=True,
-                    timeout=120, check=False)
+                     str(target)], capture_output=True, encoding="utf-8",
+                    # 20.2.4: Dateinamen koennen beliebige Bytes enthalten. Hiess eine infizierte
+                    # Datei "M\\xfcller.exe", brach vorher die ganze Pruefung ab -- ohne Meldung.
+                    errors="replace", timeout=120, check=False)
             except (subprocess.TimeoutExpired, OSError):
                 # 19.0.1: Vorher warf das den ganzen Durchgang weg -- auch alle Netzbefunde,
                 # und neue Geraete oder Ports fielen nie auf, solange der Ordner gross war.

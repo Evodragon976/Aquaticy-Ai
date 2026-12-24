@@ -516,6 +516,10 @@ def effective_settings(base: Any, config: dict[str, Any], decision: Decision) ->
     if dienste.get("mail", "aus") != "aendern" and dienste.get("kalender", "aus") != "aendern":
         s.google_write, s.google_direct = False, False
     if not decision.trusted:
+        # 20.2.4: Auch der Ortsfilter der App ist privat -- er ist meist der Wohnort. Auf "Wie
+        # wird das Wetter?" bekam vorher jede fremde Person ihn genannt. Mit /location waehlt
+        # sie fuer ihren Chat selbst einen Ort.
+        s.location = ""
         s.ha_url, s.ha_token, s.ha_control, s.ha_direct = "", "", False, False
         s.google_enabled, s.google_write, s.google_direct = False, False, False
         s.github_token, s.storage_url, s.storage_access = "", "", "off"

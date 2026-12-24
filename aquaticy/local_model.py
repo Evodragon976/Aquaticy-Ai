@@ -341,7 +341,10 @@ def pull_model(
         [executable, "pull", name],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        text=True,
+        # 20.2.4: Ollama schreibt UTF-8. Mit der Zeichentabelle von Windows brach der Download
+        # schon am ersten Zeichen des Fortschrittsbalkens ab.
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
         env=dict(os.environ, OLLAMA_HOST=base_url),
     )

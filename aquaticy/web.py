@@ -35,13 +35,21 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
 from html import escape
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from aquaticy import INTERNAL, VERSION_LABEL, __version__, botguard, cluster, webview, zeit
+from aquaticy import (
+    INTERNAL,
+    VERSION_LABEL,
+    __version__,
+    botguard,
+    cluster,
+    webview,
+    zeichensatz,
+    zeit,
+)
 from aquaticy import zeit as deutsche_zeit
 from aquaticy.auth import Account, AuthStore, KdfBusy, RateLimiter, pro_code_for
 from aquaticy.cache import CHAT_KINDS, Cache, chat_kind_of
@@ -479,22 +487,37 @@ def _gekuerzt(text: str, limit: int) -> str:
             .replace(",", ".").replace(".", ",", 1))
 
 
+def cookie_wert(kopf: str, name: str) -> str:
+    """Der Wert eines Cookies aus der Kopfzeile ``Cookie`` -- leer, wenn er fehlt.
+
+    20.2.4: SimpleCookie hoert beim ersten Cookie auf, den es nicht versteht (JSON, ein Name ohne
+    Wert, Umlaute). Auf ``localhost`` teilen sich alle Programme die Cookies, egal an welchem Port:
+    Ein fremder davor, und man blieb trotz richtigem Passwort abgemeldet.
+    """
+    gefunden = ""
+    for teil in kopf.split(";"):
+        schluessel, gleich, wert = teil.partition("=")
+        if gleich and schluessel.strip() == name:
+            wert = wert.strip()
+            gefunden = wert[1:-1] if len(wert) > 1 and wert[0] == wert[-1] == '"' else wert
+    return gefunden
+
+
 def datei_text(data: bytes) -> str | None:
     """Der Text einer hochgeladenen Datei -- `None`, wenn es keine Textdatei ist.
 
     20.2.4: auch UTF-16 (Windows-Editor, PowerShell) und Windows-1252. So speichert Excel in
     Deutschland eine CSV; mit einem Umlaut darin hiess es vorher "kein Text".
     """
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return data.decode("utf-16", "replace").strip()
-    try:
-        return data.decode("utf-8-sig").strip()
-    except UnicodeDecodeError:
-        pass
-    steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
-    if steuer or 127 in data:
-        return None  # Bild, Archiv, Programm ...
-    return data.decode("cp1252", "replace").strip()
+    if data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return data.decode("utf-8-sig").strip()
+        except UnicodeDecodeError:
+            pass
+        steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
+        if steuer or 127 in data:
+            return None  # Bild, Archiv, Programm ...
+    return zeichensatz.lesen(data, "text/plain").strip()
 
 
 TOKEN: str = ""
@@ -5552,20 +5575,10 @@ class Handler(BaseHTTPRequestHandler):
         return (parse_qs(urlsplit(self.path).query).get("token") or [""])[0]
 
     def _cookie_token(self) -> str:
-        raw = self.headers.get("Cookie") or ""
-        with contextlib.suppress(Exception):
-            cookie = SimpleCookie(raw)
-            if TOKEN_COOKIE in cookie:
-                return cookie[TOKEN_COOKIE].value
-        return ""
+        return self._cookie(TOKEN_COOKIE)
 
     def _cookie(self, name: str) -> str:
-        raw = self.headers.get("Cookie") or ""
-        with contextlib.suppress(Exception):
-            cookie = SimpleCookie(raw)
-            if name in cookie:
-                return cookie[name].value
-        return ""
+        return cookie_wert(self.headers.get("Cookie") or "", name)
 
     def _client_ip(self) -> str:
         direkt = str(self.client_address[0] if self.client_address else "unknown")
@@ -6852,7 +6865,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         `start` liefert die Adresse zum Zustimmen, `finish` nimmt den Code
         entgegen, den Google zurueckgibt.
         """
-        from aquaticy.google import GoogleError, consent_url, exchange_code
+        from aquaticy.google import GoogleError, angabe_aus, consent_url, exchange_code
 
         action = str(payload.get("action", "state")).strip()
         settings = SESSION.settings()
@@ -6906,8 +6919,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if action == "finish":
             eingefuegt = str(payload.get("code", ""))
 
-            state = (parse_qs(urlsplit(eingefuegt.strip()).query).get("state") or [""])[0] \
-                if "state=" in eingefuegt else str(payload.get("state", ""))
+            state = (angabe_aus(eingefuegt, "state") if "state=" in eingefuegt
+                     else str(payload.get("state", "")))
             redirect = google_state_redirect(state) or redirect
             if not google_state_take(state, getattr(SESSION.account, "id", "") or ""):
                 return {"ok": False, "error": (

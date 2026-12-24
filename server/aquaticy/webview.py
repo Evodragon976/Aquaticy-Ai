@@ -93,7 +93,12 @@ def date_text(roh: Any) -> str:
         return text
     if zeit.tzinfo is None:
         zeit = zeit.replace(tzinfo=UTC)
-    zeit = zeit.astimezone()
+    # 20.2.4: deutsche Zeit, nicht die Uhr des Servers. In der Cloud (UTC) stand sonst bei allem,
+    # was kurz nach Mitternacht gespeichert wurde, der Vortag.
+    try:
+        zeit = zeit.astimezone(deutsche_zeit.BERLIN)
+    except OverflowError:
+        return text
     return f"{zeit.day:02d}. {MONATE_KURZ[zeit.month - 1]} {zeit.year}"
 
 

@@ -104,7 +104,8 @@ def auswahl(ergebnis: dict[str, Any], jetzt: datetime,
     for m in woche:
         zeit_ = _zeit(str(m.get("datum") or ""), jetzt)
         stunden = max(0.0, (jetzt - zeit_).total_seconds() / 3600) if zeit_ else 84.0
-        punkte = (nachrichten.wertung(str(m.get("titel", "")), str(m.get("anriss", "")))
+        punkte = (nachrichten.wertung(str(m.get("titel", "")), str(m.get("anriss", "")),
+                                      str(m.get("sprache") or "de"))
                   + nachrichten.GEWICHT_QUELLE.get(str(m.get("quelle", "")), 0.3)
                   + 0.8 * 0.5 ** (stunden / 72.0))
         bewertet.append((punkte, m, nachrichten._themen(str(m.get("titel", "")),

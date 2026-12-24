@@ -124,7 +124,9 @@ def test_lowercase_name_works_where_it_already_exists(tmp_path) -> None:
     """Wie auf macOS: Der kleingeschriebene Name gibt es schon -- kein Fehler, dasselbe Repo."""
     quelle = tmp_path / "Aquaticy-Ai"
     quelle.mkdir()
-    (tmp_path / "aquaticy-ai").symlink_to(quelle)  # steht fuer das Dateisystem von macOS
+    # Unter Linux steht ein Link fuer das Dateisystem von macOS. Dort gibt es den Namen schon.
+    if not (tmp_path / "aquaticy-ai").exists():
+        (tmp_path / "aquaticy-ai").symlink_to(quelle)
     klein = _klein_geschrieben(quelle)
     assert klein.name == "aquaticy-ai"
     assert klein.resolve() == quelle.resolve()

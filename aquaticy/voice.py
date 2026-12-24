@@ -103,8 +103,9 @@ def transcribe(data: bytes) -> str:
         source.write_bytes(data)
         result = subprocess.run(
             [sys.executable, "-m", "aquaticy.voice", str(source), str(root() / "voice-models")],
-            capture_output=True, text=True, timeout=180, check=True,
-            env=dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_OFFLINE="1"))
+            capture_output=True, encoding="utf-8", errors="replace", timeout=180, check=True,
+            env=dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_OFFLINE="1",
+                     PYTHONIOENCODING="utf-8"))
         text = result.stdout.strip()[:4000]
         if not text:
             raise ValueError("Keine Sprache erkannt.")

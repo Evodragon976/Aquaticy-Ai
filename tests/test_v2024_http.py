@@ -7,7 +7,7 @@ from http.client import HTTPConnection
 import pytest
 
 from aquaticy import web
-from tests.test_web import port, raw_request, session, web_settings  # noqa: F401
+from tests.test_web import json_request, port, raw_request, session, web_settings  # noqa: F401
 
 SEITEN = ["/", "/index.html", *sorted(web.LEGAL_ROUTES)]
 
@@ -43,3 +43,49 @@ def test_head_shows_nothing_that_get_would_refuse(
 def test_head_still_does_not_reach_the_api(port: int, weg: str) -> None:  # noqa: F811
     status, kopf, inhalt = raw_request(port, "HEAD", weg)
     assert status == 405 and inhalt == b"" and kopf["Allow"] == "GET, POST, DELETE"
+
+
+# -- Cookies und Dateien -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("fremd", ['foo={"a":1,"b":[1,2]}', "nur_name", "user=Jörg", 'q=a"b',
+                                   "x=1;", "a b=1", "=leer"])
+def test_a_foreign_cookie_does_not_sign_anyone_out(
+        port: int,  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch, fremd: str) -> None:
+    """Auf localhost teilen sich alle Programme die Cookies. Stand ein fremder davor, den Python
+    nicht versteht, blieb man trotz richtigem Zugangswort draussen."""
+    monkeypatch.setattr(web, "TOKEN", "geheimes-wort")
+    richtig = {"Cookie": f"{fremd}; {web.TOKEN_COOKIE}=geheimes-wort; noch={fremd}"}
+    assert raw_request(port, "GET", "/", richtig)[0] == 200
+    falsch = {"Cookie": f"{fremd}; {web.TOKEN_COOKIE}=falsch"}
+    assert raw_request(port, "GET", "/", falsch)[0] == 401
+
+
+def test_the_cookie_reader_only_takes_whole_names() -> None:
+    kopf = 'x_sitzung=1; sitzung="a=b=="; sitzung2=3'
+    assert web.cookie_wert(kopf, "sitzung") == "a=b=="
+    assert web.cookie_wert(kopf, "sitz") == web.cookie_wert("", "x") == ""
+
+
+def test_one_broken_byte_does_not_garble_an_attached_text() -> None:
+    """Aus Aquaticy Drive uebernommen: vorher stand ueberall "GrÃ¼ÃŸe"."""
+    text = "Grüße aus München, schöne Straße. " * 3
+    assert "Grüße aus München" in (web.datei_text(text.encode() + b"\xff") or "")
+    assert "Grüße aus München" in (web.datei_text(text.encode("cp1252")) or "")
+    assert web.datei_text(b"\xff\xd8\xff\xe0\x00\x10JFIF") is None
+
+
+@pytest.mark.parametrize("eingabe", ["http://[?state=x&code=y", "https://[domain]/google?state=x"])
+def test_a_broken_google_address_gets_a_clear_answer(
+        port: int, eingabe: str) -> None:  # noqa: F811
+    """Wer die falsche Zeile einfuegt, bekam HTTP 500 ohne Erklaerung."""
+    status, _, antwort = json_request(port, "POST", "/api/google",
+                                      {"action": "finish", "code": eingabe})
+    assert status == 200 and "gehört zu keiner Anmeldung" in antwort["error"]
+
+
+def test_the_google_code_is_found_in_an_address_or_alone() -> None:
+    from aquaticy.google import code_from
+
+    assert code_from(" https://localhost/google?state=a&code=4%2Fabc ") == "4/abc"
+    assert code_from("4/abc") == "4/abc" and code_from("") == code_from("http://[") == ""
