@@ -33,8 +33,8 @@ einen Test, der mit dem alten Code fehlschlägt.
   Eine beschädigte Datenbank überschrieb die letzte gute Kopie. Eine zweite Anfrage konnte Dateien
   ersetzen, während die erste damit arbeitete.
 - **Aus Aquaticy Drive übernommen:** Zugriffe auf den Blob-Speicher werden bei kurzen Störungen
-  wiederholt. Und sie haben eine Grenze je 30 Tage, damit Vercel den Speicher nicht sperrt
-  (`AQUATICY_BLOB_SCHREIBEN`, `AQUATICY_BLOB_LESEN`, `AQUATICY_BLOB_MB`).
+  wiederholt. Mit verbundener Datenbank haben sie eine Grenze je 30 Tage, damit Vercel den
+  Speicher nicht sperrt (`AQUATICY_BLOB_SCHREIBEN`, `AQUATICY_BLOB_LESEN`, `AQUATICY_BLOB_MB`).
 
 *Rechnen und Zeit*
 
