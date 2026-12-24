@@ -129,7 +129,8 @@ def test_lowercase_name_works_where_it_already_exists(tmp_path) -> None:
         (tmp_path / "aquaticy-ai").symlink_to(quelle)
     klein = _klein_geschrieben(quelle)
     assert klein.name == "aquaticy-ai"
-    assert klein.resolve() == quelle.resolve()
+    # Derselbe Ordner. Der Pfad behaelt auf dem Mac seine Schreibweise, auch nach resolve().
+    assert klein.samefile(quelle)
 
 
 @pytest.mark.parametrize("skript", ["install.sh", "install-server.sh"])
