@@ -1156,7 +1156,7 @@ def test_an_oversized_file_is_named_not_swallowed(
 ) -> None:
     monkeypatch.setattr(web, "MAX_UPLOAD_BYTES", 100)
     text = attach(session, "gross.txt", b"x" * 500)
-    assert "zu gross" in text
+    assert "zu groß" in text
 
 
 def test_a_blind_model_does_not_break_the_upload(session: web.ChatSession) -> None:
@@ -1231,7 +1231,7 @@ def test_a_huge_body_is_refused_before_it_is_read(
     body = response.read()
     conn.close()
     assert response.status == 413
-    assert "zu gross" in json.loads(body)["error"]
+    assert "zu groß" in json.loads(body)["error"]
 
 
 def test_bad_attachment_shapes_are_ignored(client, session: web.ChatSession) -> None:
@@ -3099,7 +3099,7 @@ def test_a_number_outside_its_range_is_refused(client) -> None:
     # 16.0.2 (Aquaticy-Test): AQUATICY_MAX_SUBAGENTS ist nicht mehr einstellbar.
     status, data = client("POST", "/api/config", {"AQUATICY_SEARCH_VARIANTS": "5000"})
     assert status == 400
-    assert "ausserhalb" in json.loads(data)["error"]
+    assert "außerhalb" in json.loads(data)["error"]
 
 
 def test_helper_limits_are_no_longer_settable(client, web_settings: Settings) -> None:

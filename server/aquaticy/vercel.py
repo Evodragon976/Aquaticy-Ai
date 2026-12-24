@@ -74,7 +74,7 @@ STOPP_SEKUNDEN = 600
 def new_state() -> dict[str, Any]:
     """Der Zustand einer frischen Instanz (auch fuer Tests)."""
     return {"error": "", "error_bis": 0.0, "web": None, "handler": None, "stand": None,
-            "verbund": None, "aktiv": 0}
+            "verbund": None, "aktiv": 0, "frischt": False}
 
 
 #: 16.1.5: Scheitert das Laden beim Start, versucht es die Instanz nach so vielen Sekunden
@@ -85,7 +85,10 @@ START_PAUSE = 30.0
 _STATE: dict[str, Any] = new_state()
 _START_LOCK = threading.Lock()
 _SAVE_LOCK = threading.Lock()
-_AKTIV_LOCK = threading.Lock()
+#: 20.2.4: Das Tor fuer Anfragen: "aktiv" zaehlt die laufenden, "frischt" heisst, dass gerade
+#: Dateien ausgetauscht werden. So lange wartet eine neue Anfrage hoechstens davor.
+_TOR = threading.Condition()
+TOR_SEKUNDEN = 25.0
 
 
 def _prepare_env() -> None:
@@ -490,9 +493,33 @@ def app(environ: dict[str, Any],
     methode = str(environ.get("REQUEST_METHOD") or "GET").upper()
     speichern = methode in ("POST", "DELETE") or (
         methode == "GET" and str(environ.get("PATH_INFO") or "") in SAVE_AFTER_GET)
-    verbund = _STATE.get("verbund")
-    if verbund is not None and _STATE["aktiv"] == 0:
-        # Nur wenn gerade keine andere Anfrage laeuft: holen, was andere Instanzen aenderten.
+    roh = _raw_request(environ, body)
+    _eintreten(_STATE.get("verbund"), speichern)
+    # 17.3.1: Startet diese Anfrage einen Lauf, wartet sie auf ihn (siehe _eigene_abwarten).
+    lauf = _relay(roh, ip, speichern, start_response,
+                  chat=methode == "POST" and str(environ.get("PATH_INFO") or "") == "/api/chat",
+                  frist=beginn + MAX_SEKUNDEN - RESERVE_SEKUNDEN)
+    # Bis zum ersten Halt laufen lassen: Ab dort raeumt sein "finally" in jedem Fall auf, auch
+    # wenn der Server die Antwort nie abholt. Sonst zaehlte die Anfrage fuer immer als laufend.
+    next(lauf)
+    return lauf
+
+
+def _eintreten(verbund: Any, speichern: bool) -> None:
+    """Laesst eine Anfrage hinein und holt vorher, was andere Instanzen geaendert haben.
+
+    Dateien tauscht Aquaticy nur aus, wenn gerade keine andere Anfrage laeuft. 20.2.4: Nachsehen,
+    Tauschen und Mitzaehlen haengen jetzt zusammen. Vorher zaehlte eine Anfrage erst mit, wenn
+    ihre Antwort begann -- eine zweite sah davor "keine laeuft" und tauschte ihr die Datenbanken
+    unter den Haenden aus. Was die erste danach schrieb, war weg.
+    """
+    with _TOR:
+        _TOR.wait_for(lambda: not _STATE["frischt"], timeout=TOR_SEKUNDEN)
+        if verbund is None or _STATE["aktiv"] or _STATE["frischt"]:
+            _STATE["aktiv"] += 1
+            return
+        _STATE["frischt"] = True
+    try:
         # 17.1.1: Vor einer Anfrage, die speichert, immer (nicht nur alle paar Sekunden).
         with contextlib.suppress(Exception), _SAVE_LOCK:
             if verbund.auffrischen(sofort=speichern):
@@ -502,11 +529,11 @@ def app(environ: dict[str, Any],
 
                 if web.AUTH is not None:
                     web.AUTH.ensure_schema()
-    # 17.3.1: Startet diese Anfrage einen Lauf, wartet sie auf ihn (siehe _eigene_abwarten).
-    vorher = (set(offene_laeufe()) if methode == "POST"
-              and str(environ.get("PATH_INFO") or "") == "/api/chat" else None)
-    return _relay(_raw_request(environ, body), ip, speichern, start_response,
-                  vorher=vorher, frist=beginn + MAX_SEKUNDEN - RESERVE_SEKUNDEN)
+    finally:
+        with _TOR:
+            _STATE["frischt"] = False
+            _STATE["aktiv"] += 1
+            _TOR.notify_all()
 
 
 def offene_laeufe() -> dict[str, Any]:
@@ -542,23 +569,26 @@ def _eigene_abwarten(vorher: set[str] | None, frist: float) -> None:
 
 
 def _relay(roh: bytes, ip: str, speichern: bool,
-           start_response: Callable[..., Any], *, vorher: set[str] | None = None,
+           start_response: Callable[..., Any], *, chat: bool = False,
            frist: float = 0.0) -> Iterator[bytes]:
-    """Laesst web.Handler die Anfrage ueber ein Socket-Paar beantworten."""
-    handler = _STATE["handler"]
-    with _AKTIV_LOCK:
-        _STATE["aktiv"] += 1
+    """Laesst web.Handler die Anfrage ueber ein Socket-Paar beantworten.
+
+    Die Anfrage zaehlt schon mit (:func:`_eintreten`). Der erste Halt gehoert zu :func:`app`.
+    """
     fertig = threading.Event()
-    verbund = _STATE.get("verbund")
-    if vorher is not None and verbund is not None:
-        threading.Thread(target=_stopp_wache, args=(verbund, vorher, fertig),
-                         name="aquaticy-stoppwache", daemon=True).start()
     try:
+        yield b""
+        handler = _STATE["handler"]
+        verbund = _STATE.get("verbund")
+        vorher = set(offene_laeufe()) if chat else None
+        if vorher is not None and verbund is not None:
+            threading.Thread(target=_stopp_wache, args=(verbund, vorher, fertig),
+                             name="aquaticy-stoppwache", daemon=True).start()
         yield from _weiterreichen(handler, roh, ip, speichern, start_response,
                                   vorher=vorher, frist=frist)
     finally:
         fertig.set()
-        with _AKTIV_LOCK:
+        with _TOR:
             _STATE["aktiv"] -= 1
 
 

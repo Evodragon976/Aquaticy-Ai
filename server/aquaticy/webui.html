@@ -78,6 +78,9 @@ button{font:inherit;color:inherit}
   color:var(--text);padding:8px 12px;border:2px solid var(--accent);border-radius:8px;
   transform:translateY(-160%)}
 .skip-link:focus{transform:none}
+.nur-vorlesen{position:absolute;top:0;left:0;width:1px;height:1px;margin:0;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+body.start .nur-vorlesen{display:none}
 
 aside{width:260px;flex:0 0 auto;background:var(--sidebar);border-right:1px solid var(--line);
   display:flex;flex-direction:column;transition:margin-left .18s ease}
@@ -625,7 +628,7 @@ body:not(.pro-mode) .only-pro{display:none}
 @media (hover:hover){.tool.stop:hover{background:var(--warn);color:var(--bg)}}
 .hint{max-width:46rem;margin:8px auto 0;color:var(--text-3);font-size:calc(11.5px * var(--fs));text-align:center}
 
-.ki-hinweis{margin-top:4px;font-size:calc(11px * var(--fs));opacity:.85}
+.ki-hinweis{margin-top:4px;font-size:calc(11px * var(--fs))}
 
 .intern-hinweis{display:block;width:max-content;max-width:100%;margin:6px auto 0;
   padding:3px 12px;border-radius:999px;text-align:center;
@@ -1051,8 +1054,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .auth-card p{color:var(--text-2);margin:8px 0 18px}
 .auth-card ul{color:var(--text-2);padding-left:20px}
 .auth-card label{display:block;margin:12px 0}
-.auth-legal,.legal-links{display:flex;gap:7px 14px;flex-wrap:wrap;font-size:calc(12.5px * var(--fs))}
+.auth-legal,.legal-links{display:flex;gap:3px 14px;flex-wrap:wrap;font-size:calc(12.5px * var(--fs))}
 .auth-legal a,.legal-links a,.terms-check a{color:var(--accent-text)}
+.auth-legal a,.legal-links a{display:inline-flex;align-items:center;min-height:24px}
 .terms-check{display:flex!important;align-items:flex-start;gap:9px;color:var(--text-2)}
 .terms-check[hidden]{display:none!important}
 /* 17.0.0: Ohne Anmeldung fortfahren */
@@ -1333,7 +1337,7 @@ html.vv,html.vv body{height:var(--app-h)}
 <body class="start">
 <a class="skip-link" href="#main">Zum Chat springen</a>
 
-<div class="auth-gate" id="auth-gate">
+<div class="auth-gate" id="auth-gate" role="region" aria-label="Anmeldung">
   <section class="auth-card" id="consent-card" hidden>
     <h1>Bevor es losgeht</h1>
     <p>Schön, dass du da bist! Damit dein Konto sicher bleibt, speichert Aquaticy ein paar
@@ -1576,6 +1580,7 @@ html.vv,html.vv body{height:var(--app-h)}
   </div>
 
   <main id="main">
+    <h1 class="nur-vorlesen" id="chat-titel">Chat mit Aquaticy</h1>
     <div class="hello" id="hello">
       <img class="star" src="/logo.png" width="44" height="44" alt="">
       <h1 id="greeting">Guten Tag</h1>
@@ -1610,7 +1615,7 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="composer">
       <div class="slash-liste" id="slash-liste" role="listbox" aria-label="Befehle" hidden></div>
       <div class="input-wrap"><textarea id="input" rows="1" placeholder="Frag etwas …"
-        aria-autocomplete="list" aria-controls="slash-liste" aria-expanded="false"></textarea>
+        aria-autocomplete="list" aria-controls="slash-liste" aria-haspopup="listbox"></textarea>
         <div class="input-mirror" id="input-mirror" aria-hidden="true"></div></div>
       <input type="file" id="picker" multiple hidden aria-label="Dateien anhängen"
              accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.yaml,.yml">
@@ -4652,7 +4657,6 @@ let slashTreffer = [], slashAuswahl = 0;
 function slashSchliessen(){
   slashListe.hidden = true;
   slashTreffer = [];
-  input.setAttribute("aria-expanded", "false");
   input.removeAttribute("aria-activedescendant");
 }
 function slashZeigen(){
@@ -4690,7 +4694,6 @@ function slashZeigen(){
     slashListe.appendChild(b);
   });
   slashListe.hidden = false;
-  input.setAttribute("aria-expanded", "true");
   input.setAttribute("aria-activedescendant", "slash-" + slashAuswahl);
   $("#slash-" + slashAuswahl)?.scrollIntoView({ block: "nearest" });
 }
@@ -5264,7 +5267,7 @@ const EN = {
 "Diesen Chat gibt es nicht mehr.": "This chat no longer exists.",
 "Diesen Chat gibt es nicht.": "This chat doesn't exist.",
 "Dieses Bild ist nicht mehr vorhanden.": "This image is no longer available.",
-"Im Browser reicht es, das Fenster zu schliessen.": "In the browser, closing the window is enough.",
+"Im Browser reicht es, das Fenster zu schließen.": "In the browser, closing the window is enough.",
 "Keine gültige Bildadresse.": "Not a valid image address.",
 "Keine gültige Kennung.": "Not a valid ID.",
 "Noch keine Recherchen im Verlauf.": "No research in the history yet.",
@@ -5418,6 +5421,8 @@ const EN = {
 "Erstelle dein Konto. Das erste Konto hier bekommt Ultra, jedes weitere Pro. Einen Code brauchst du nicht.": "Create your account. The first account here gets Ultra, every other one gets Pro. You need no code.",
 "Registrieren": "Sign up",
 "Anmelden": "Sign in",
+"Anmeldung": "Sign-in",
+"Chat mit Aquaticy": "Chat with Aquaticy",
 "Nutzername": "Username",
 "E-Mail-Adresse": "Email address",
 "E-Mail oder Nutzername": "Email or username",
@@ -6036,7 +6041,61 @@ const EN = {
 "Infos": "Details",
 "Diesen Modus gibt es nicht mehr.": "This mode no longer exists.",
 "Google Kalender": "Google Calendar",
-"Bild ansehen": "Viewing image"
+"Bild ansehen": "Viewing image",
+"Im Chat:": "In the chat:",
+"Feeds speichern": "Save feeds",
+"Wird installiert …": "Installing …",
+"Übernehmen": "Take over",
+"Gib die Feeds als Liste von Adressen an.": "Give the feeds as a list of addresses.",
+"Keine gültige Feed-Adresse. Nutze HTTP oder HTTPS ohne Zugangsdaten.": "Not a valid feed address. Use HTTP or HTTPS without credentials.",
+"Zu viele Abrufe. Grenze die Prüfung ein.": "Too many requests. Narrow the check down.",
+"GitHub hat unerwartet geantwortet.": "GitHub sent an unexpected answer.",
+"Gib die Rechte als {Name: Wert} an.": "Give the permissions as {name: value}.",
+"Das sieht nicht nach einem GitHub-Token aus (ghp_…, github_pat_…).": "That doesn't look like a GitHub token (ghp_…, github_pat_…).",
+"GitHub kennt dieses Token nicht (abgelaufen oder vertippt).": "GitHub doesn't know this token (expired or mistyped).",
+"GitHub hat keine gültigen Kontodaten geliefert.": "GitHub didn't send valid account data.",
+"Gerade geht kein Gastzugang. Versuch es gleich noch einmal.": "Guest access isn't available right now. Try again in a moment.",
+"Mit dem Einzelkonto meldet sich nur das eine Konto an.": "With the single account, only that one account can sign in.",
+"Diesen Nutzernamen hat schon ein anderes Konto.": "Another account already has this username.",
+"Mehrere Konten haben diesen Nutzernamen. Verwende die E-Mail-Adresse.": "Several accounts have this username. Use the email address.",
+"Das bisherige Passwort stimmt nicht mehr.": "The current password is no longer correct.",
+"Ungültige Kontokennung; nichts gelöscht.": "Invalid account ID; nothing was deleted.",
+"Das Kontoprofil ist ein symbolischer Link; nichts gelöscht.": "The account profile is a symbolic link; nothing was deleted.",
+"Ungültige Kontokennung; das Profil wurde nicht gelöscht.": "Invalid account ID; the profile was not deleted.",
+"Das Kontoprofil ist ein symbolischer Link; Löschung abgebrochen.": "The account profile is a symbolic link; deletion cancelled.",
+"Das Konto existiert nicht mehr.": "This account no longer exists.",
+"Gerade melden sich sehr viele an. Versuch es gleich noch einmal.": "Many people are signing in right now. Try again in a moment.",
+"Das Passwort enthält ungültige Zeichen.": "The password contains invalid characters.",
+"Der Nutzername enthält ungültige Zeichen.": "The username contains invalid characters.",
+"Es gibt noch nichts zu exportieren.": "There is nothing to export yet.",
+"Ein Schlüsselbund braucht ein Konto.": "A keychain needs an account.",
+"Dieses Geheimnis gibt es hier nicht.": "This secret doesn't exist here.",
+"Das sieht nicht nach einem Zugangsschlüssel aus.": "That doesn't look like an access key.",
+"Diesen Schlüssel gibt es hier nicht.": "This key doesn't exist here.",
+"Der Anbieter hat keine lesbare Modellliste geschickt.": "The provider didn't send a readable list of models.",
+"Der Anbieter hat keine gültige Modellliste geschickt.": "The provider didn't send a valid list of models.",
+"Für den AI Council braucht es mindestens zwei verknüpfte Konten.": "The AI Council needs at least two linked accounts.",
+"Für das Erscheinungsbild geht 'hell' oder 'dunkel'.": "The appearance can be 'hell' (light) or 'dunkel' (dark).",
+"Der Rest deines Kontingents reicht für diese Anfrage nicht mehr. Eine kürzere Frage oder ein neuer Chat braucht weniger.": "What's left of your quota isn't enough for this request. A shorter question or a new chat needs less.",
+"Es läuft noch eine früher gestellte Anfrage — ich bin gleich da.": "An earlier request is still running — I'll be right with you.",
+"Nutzung: /image pfad/zum/bild.jpg (oder ein Ordner)": "Usage: /image path/to/picture.jpg (or a folder)",
+"Im Browser geht /image nur mit deinen eigenen hochgeladenen Bildern – häng das Bild einfach an die Nachricht an.": "In the browser, /image only works with pictures you uploaded yourself – just attach the picture to your message.",
+"Eine Chat-Antwort läuft noch. Versuche es erneut.": "A chat answer is still running. Try again.",
+"Eigene Adressen für Modell oder Suche gibt es nur mit einem Ultra-Konto — sonst legt sie der Betreiber fest.": "Your own addresses for model or search are only available with an Ultra account — otherwise the operator sets them.",
+"Die Rechts-Leitplanken (Grundgesetz und BGB) lassen sich nur mit einem Ultra-Konto abschalten.": "The legal guardrails (German constitution and civil code) can only be turned off with an Ultra account.",
+"Gib eine ganze Zahl ein.": "Enter a whole number.",
+"Mehrdeutige Länge der Anfrage.": "The length of the request is ambiguous.",
+"Ungültige Länge der Anfrage.": "The length of the request is invalid.",
+"Anfrage zu groß.": "The request is too large.",
+"Die Anfrage wurde nicht vollständig übertragen.": "The request wasn't transferred completely.",
+"Die Anfrage ist zu stark verschachtelt.": "The request is nested too deeply.",
+"Benutzername oder Passwort des Mail-Dienstes enthält Umlaute oder Sonderzeichen. Das geht hier nicht. Nimm ein App-Passwort.": "The mail service's username or password contains umlauts or special characters. That doesn't work here. Use an app password.",
+"Die E-Mail-Adresse ist ungültig.": "The email address is invalid.",
+"Der Betreff ist ungültig.": "The subject is invalid.",
+"Der Mail-Dienst lehnt die Anmeldung ab.": "The mail service refuses the sign-in.",
+"Der Mail-Dienst nimmt diese Adresse nicht an.": "The mail service doesn't accept this address.",
+"Der Mail-Dienst bietet keine Verschlüsselung an.": "The mail service doesn't offer encryption.",
+"Weboberfläche": "Web interface"
 };
 const SPRACHEN = ["de", "en"];
 const ATTRIBUTE = ["placeholder", "title", "aria-label"];
@@ -6058,6 +6117,12 @@ const schluessel = text => text.replace(/\s+/g, " ").trim();
 
 
 const EN_MUSTER = [
+  // 20.2.4: Zusammengesetzte Zeilen. Vorher übersetzte eine Regel weiter unten nur den Anfang.
+  [/^Zuletzt genutzte Adresse: (.+) · angemeldet auf (\d+) Gerät\(en\)$/,
+   "Last used address: $1 · signed in on $2 device(s)"],
+  [/^Bearbeiter: (.+) · Prüfer: (.+) · Richter: (.+)$/, "Workers: $1 · Reviewer: $2 · Judge: $3"],
+  [/^(\d+) Eintr(?:ag|äge)(?: · (.+) von (.+) MB belegt)?$/, (m, n, b, v) =>
+    `${n} ${n === "1" ? "entry" : "entries"}` + (b ? ` · ${b} of ${v} MB used` : "")],
   // 17.1.1: Sperre von Ai-guard -- Dauer, Grund und Rest (vorher deutsch in der englischen Seite).
   [/^noch (\d+) Tag\(e\)(?:, (\d+) Std\.)?(?: \(bis (.+?), (\d\d:\d\d) Uhr\))?$/,
    (m, t, h, d, u) => `${t} day(s)` + (h ? `, ${h} h` : "") + (d ? ` left (until ${d}, ${u})` : " left")],

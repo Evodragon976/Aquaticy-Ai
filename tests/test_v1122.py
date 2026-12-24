@@ -1139,7 +1139,7 @@ def test_podman_as_root_does_not_claim_to_be_rootless(monkeypatch) -> None:
                         lambda b: "/usr/bin/podman" if b == "podman" else None)
     monkeypatch.setattr(sandbox_mod, "_works", lambda b: True)
     for antwort, art, etikett in (("true", "podman", "Podman (ohne Wurzelrechte)"),
-                                  ("false", "podman-root", "Podman (gehaertet)")):
+                                  ("false", "podman-root", "Podman (gehärtet)")):
         monkeypatch.setattr(sandbox_mod, "_runs", lambda *a, _x=antwort, **k:
                             SimpleNamespace(returncode=0, stdout=_x + "\n"))
         laufzeit = sandbox_mod.find_runtime()

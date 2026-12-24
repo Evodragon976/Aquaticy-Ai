@@ -91,14 +91,14 @@ def _render(text: str, ec_level: str) -> str:
 def qr_image(data: bytes, messenger: str) -> str | None:
     """QR als PNG-Datenadresse, ohne restlichen Bildschirm. Keine Speicherung/Modellaufrufe."""
     if len(data) > MAX_BYTES:
-        raise ValueError("Bild zu gross")
+        raise ValueError("Bild zu groß")
 
     import zxingcpp
     from PIL import Image
 
     with Image.open(io.BytesIO(data)) as image:
         if image.width * image.height > MAX_PIXELS:
-            raise ValueError("Bild zu gross")
+            raise ValueError("Bild zu groß")
         image.load()
         formats = zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode)
         for faktor, version in _variants(image):

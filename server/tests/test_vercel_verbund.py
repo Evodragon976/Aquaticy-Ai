@@ -30,6 +30,7 @@ class NachbauDatenbank:
         self.name = name
         self.teile: dict[str, tuple[int, bytes]] = {}
         self.cache: dict[str, tuple[bytes, float]] = {}
+        self.verbrauch: dict[tuple[int, str], int] = {}  # seit 20.2.4
         self.kaputt = False
         self.geschrieben: list[str] = []
 
@@ -65,6 +66,19 @@ class NachbauDatenbank:
         if sql.startswith(f"DELETE FROM {vv.SCHEMA}.cache"):
             self.cache = {k: v for k, v in self.cache.items() if v[1] > time.time()}
             return []
+        if sql.startswith(f"INSERT INTO {vv.SCHEMA}.blob_verbrauch"):
+            if "VALUES (0" in sql:
+                neu = (0, werte[0]) not in self.verbrauch
+                self.verbrauch[(0, werte[0])] = 1
+                return [(1,)] if neu else []
+            tag, art, menge, *grenze = werte
+            if grenze and sum(zahl for (t, a), zahl in self.verbrauch.items()
+                              if a == grenze[0] and t > grenze[1]) >= grenze[2]:
+                return []
+            self.verbrauch[(tag, art)] = self.verbrauch.get((tag, art), 0) + menge
+            return [(self.verbrauch[(tag, art)],)]
+        if sql.startswith(f"DELETE FROM {vv.SCHEMA}.blob_verbrauch"):
+            return [(1,)] if self.verbrauch.pop((0, werte[0]), None) else []
         raise AssertionError(f"unbekannte Anweisung: {sql}")
 
     def schliessen(self) -> None:
@@ -311,6 +325,9 @@ def test_a_deleted_account_disappears_everywhere(schluessel: bytes, tmp_path: Pa
     zwei = vv.Verbund(dbs, schluessel, tmp_path / "zwei")  # type: ignore[arg-type]
     zwei.start_laden()
     zwei.konto_laden(B)
+    # 20.2.4: Geloescht ist nur, was jemand bewusst loescht (auth.py traegt es ein) -- ein
+    # fehlender Ordner allein heisst nichts (siehe tests/test_v2024_speicher.py).
+    vv.PROFIL_GELOESCHT.add(B)
     shutil.rmtree(tmp_path / "eins" / ".aquaticy" / "users" / B)
     assert eins.sichern() == 1
     # 16.1.4: Geloescht heisst: eine neue, leere Fassung -- auch im Spiegel. So zaehlen die
@@ -614,6 +631,9 @@ def test_a_deleted_account_stays_deleted_in_the_blob_store(
     stand_aus_dem_blob(tmp_path / "eins")
     eins.alles_bekannt()
     eins.sichern()
+    # 20.2.4: Geloescht ist nur, was jemand bewusst loescht (auth.py traegt es ein) -- ein
+    # fehlender Ordner allein heisst nichts (siehe tests/test_v2024_speicher.py).
+    vv.PROFIL_GELOESCHT.add(B)
     shutil.rmtree(tmp_path / "eins" / ".aquaticy" / "users" / B)
     assert eins.sichern() == 1
     assert blob.teile[f"konto/{B}"] == (2, b"")

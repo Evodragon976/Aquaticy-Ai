@@ -136,6 +136,60 @@ const STICH = { __proto__: null,
 const WETTER_GENAU = new Set(["windig", "wind", "sturm", "stuermisch", "frost", "glatteis",
   "nebel", "neblig", "nebelig", "hagel", "hagelt", "regenschirm", "schirm", "sonnencreme",
   "regenwahrscheinlichkeit", "niederschlag", "gewittert", "nieselt", "nieselregen"]);
+// 20.2.4 (wie standard.py): Fragen, die nur so aehnlich klingen. "Um wie viel Uhr beginnt das
+// Spiel?" bekam die Uhrzeit von jetzt, "Wer hat den Regenschirm erfunden?" das Wetter,
+// "Wie lösche ich Nachrichten?" die Schlagzeilen und "Warum feiern wir Ostern?" ein Datum.
+const NUN = "(?:\\s+(?:es|gerade|jetzt|nun|denn|eigentlich|hier|bitte|genau|aktuell|momentan|heute|mal"
+  + "|ungefaehr|etwa|dort|da|drueben|sagen|nennen|verraten|zeigen|bei\\s+(?:uns|mir|dir)"
+  + "|in\\s+(?:deutschland|berlin)))*$";
+const UHRZEIT_JETZT = new RegExp("(?<!um )\\b(?:wie\\s*spaet|wie\\s*viel\\s+uhr|wieviel\\s+uhr)"
+  + "(?:\\s+(?:ist(?:\\s+es)?|ists|haben\\s+wir|hast\\s+du|isses|es\\s+ist|wir\\s+haben))?" + NUN
+  + "|(?<!zu welcher )\\buhrzeit(?:\\s+(?:ist(?:\\s+es)?|haben\\s+wir|hast\\s+du))?" + NUN
+  + "|\\bwhat\\s+time\\s+(?:is\\s+it|it\\s+is|do\\s+(?:you|we)\\s+have|have\\s+you\\s+got)\\b"
+  + "|\\bcurrent\\s+time\\b|\\bwhat(?:'?s|\\s+is)\\s+the\\s+(?:exact\\s+)?time(?:\\s+(?:now|here|please"
+  + "|right\\s+now))?$");
+const ANDERER_TAG = new RegExp("\\bwelche[rs]?\\s+(?:tag|datum|jahr)\\s+(?:(?:ist|war|waere|wird|gilt)"
+  + "\\s+(?:der|die|das|am|zum|fuer|mein|dein|euer|ihr|besser|gut|guenstig|ideal|frei)\\b"
+  + "|(?!ist\\b|war\\b|haben\\b|hatten\\b|wird\\b|heute\\b|es\\b|gerade\\b|jetzt\\b|morgen\\b"
+  + "|uebermorgen\\b|gestern\\b|vorgestern\\b|in\\b|vor\\b|naechste|letzte|kommende)\\w+)"
+  + "|\\b(?:what|which)\\s+(?:day|date|year)\\s+(?:(?:is|was)\\s+(?:the\\s+(?!day\\b|date\\b)|a\\b|an\\b"
+  + "|best\\b|good\\b|my\\b|your\\b|his\\b|her\\b)|(?!is\\b|was\\b|it\\b|are\\b|do\\b|will\\b|today\\b"
+  + "|tomorrow\\b|yesterday\\b|the\\b|of\\b)\\w+)"
+  + "|\\bthe\\s+date\\s+of\\s+(?!today|tomorrow|yesterday)");
+const WISSENSFRAGE = new RegExp("^(?:(?:warum|wieso|weshalb|wozu|woher|wovon|wer|seit\\s+wann"
+  + "|wie\\s+(?:entsteh|feier)\\w*|why|who|how\\s+(?:do|did)|since\\s+when)\\b"
+  + "|was\\s+(?:ist|sind|bedeutet|bedeuten|heisst|feiert|feiern|passiert\\w*|isst|macht)\\b"
+  + "|what\\s+(?:is|are|does|do)\\b)");
+const NACH_DEM_TAG = /\b(?:wann|datum|tage?|when|date|days?|naechste\w*|next)\b/;
+const KEINE_NEWS = new RegExp("\\b(?:(?:loesch|schick|verschick|empfang|empfaeng|moderier|stummschalt"
+  + "|blockier|archivier|wiederherstell|weiterleit|markier)\\w*|versenden|senden|sendezeit"
+  + "|sprecher\\w*|delete|send|forward)\\b|\\bnachrichten?\\s+(?:\\w+\\s+)?(?:auf|bei|ueber|per|in|mit)"
+  + "\\s+(?:whatsapp|signal|telegram|instagram|snapchat|sms|messenger)\\b"
+  + "|^wann\\s+(?:laeuft|laufen|kommt|kommen|beginnt|beginnen|faengt)\\b"
+  + "|^wer\\s+(?:liest|spricht|moderiert|macht)\\b|^wie\\s+lange\\s+(?:dauert|geht|laeuft)\\b"
+  + "|^(?:was|wer)\\s+(?:ist|sind|bedeutet)\\s+(?:die|eine|der)?\\s*(?:tagesschau|nachricht"
+  + "|schlagzeilen?)$");
+const WETTER_JETZT = new RegExp("\\b(?:heute|morgen|uebermorgen|wochenende|jetzt|gerade|draussen"
+  + "|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|today|tomorrow|tonight|now"
+  + "|outside|weekend)\\b");
+const GRAD_FRAGE = new RegExp("\\b(?:wie\\s+(?:warm|heiss|kalt|kuehl)|(?:wie\\s*viel|bei\\s+wie\\s*viel)"
+  + "\\s+grad|temperatur|how\\s+(?:warm|hot|cold)|temperature|sturm)\\b");
+const KEIN_WETTER = new RegExp("\\b(?:kreis|dreieck|viereck|quadrat|winkel|sonne|mond|mars|merkur"
+  + "|venus|jupiter|saturn|uranus|neptun|pluto|weltall|weltraum|erdkern|lava|magma|koerper\\w*"
+  + "|fieber|bad|badewasser|ofen|backofen|kuehlschrank|gefrierschrank|stickstoff|sauna|kaffee|tee"
+  + "|bier|wein|motor|kerze|feuer|eisen|gold|kupfer|blei|stahl|glas|schmilzt|schmelzpunkt|siedet"
+  + "|siedepunkt|gefriert|gefrierpunkt|sun|moon|oven|fridge|freezer|circle|triangle|angle|fever"
+  + "|bastille)\\b");
+const SACHE_STATT_WETTER = new RegExp("\\b(?:erfunden|erfand|erfinder|entdeckt|invented|kaufen?"
+  + "|kostet|kosten|preis|reparier\\w*|bastel\\w*|malen?|zeichn\\w*|marke|buy|cost|price)\\b"
+  + "|^(?:wer\\s+hat|wann\\s+(?:wurde|wurden)|wie\\s+lange\\s+dauert|who\\s+invented)\\b");
+
+/** Klingt nach Wetter, fragt aber nach einer Sache -- ohne Ort und ohne Tag. */
+function keinWetter(text, kern) {
+  if (WETTER_JETZT.test(kern)) return false;
+  if (GRAD_FRAGE.test(kern) && KEIN_WETTER.test(kern)) return true;
+  return SACHE_STATT_WETTER.test(kern) && !/(?:^|\s)(?:in|bei)\s+\p{Lu}/u.test(text);
+}
 const WETTER_SATZ = /\bfriert\s+es\b|\bes\s+friert\b|\b(?:need|bring|take)\s+an?\s+umbrella\b|\bis\s+it\s+(?:going\s+to\s+be\s+)?(?:windy|foggy|snowing|freezing|stormy)\b/;
 
 // Echte Woerter, die einem Stichwort aehneln, aber etwas anderes meinen.
@@ -485,7 +539,7 @@ function rechenAntwort(text, sprache) {
 
 // -- Datum und Uhrzeit --------------------------------------------------------
 function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
-  const fragtZeit = /wie\s*spaet|wie\s*viel\s+uhr|wieviel\s+uhr|uhrzeit|what\s+time|current\s+time/
+  const fragtZeit = /wie\s*spaet|wie\s*viel\s+uhr|wieviel\s+uhr|uhrzeit|what\s+time|current\s+time|what(?:'?s|\s+is)\s+the\s+time/
     .test(kern) || (enthaelt(w, ["uhrzeit"]) && w.length <= 6);
   const fragtDatum = /(?:what|which)\s+week\b|\bweek\s+number|\bcalendar\s+week|welche[rns]?\s+(?:tag|datum|wochentag)|welches\s+datum|den\s+wievielten|der\s+wievielte|datum\s+(?:ist\s+)?heute|heutige[sn]?\s+datum|what\s+(?:day|date)|what(?:\s+is|'s)\s+the\s+date|was\s+fuer\s+ein\s+tag|today'?s\s+date|welches\s+jahr|what\s+year|kalenderwoche|which\s+(?:day|date)\s+(?:is|was)\s+(?:it\s+)?(?:today|tomorrow|yesterday|the\s+day)|(?:tomorrow|yesterday)(?:'?s)?\s+date/.test(kern)
     || (enthaelt(w, ["datum", "wochentag"]) && w.length <= 6);
@@ -495,6 +549,8 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
     .test(kern)) return null;
   // 16.5.7: "What day will it rain in Berlin?" ist eine Wetterfrage -- vorher kam das Datum.
   if (enthaelt(w, STICH.wetter) || w.some((x) => WETTER_GENAU.has(x))) return null;
+  // 20.2.4: "Welches Jahr war der Mauerfall?", "What day is best for shopping?"
+  if (fragtDatum && ANDERER_TAG.test(kern)) return null;
   const zone = zeitzone || "Europe/Berlin";
   const loc = sprache === "en" ? "en-GB" : "de-DE";
   let uhr, tag, heute;
@@ -527,6 +583,20 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
       "-2": "The day before yesterday was" };
     return { text: sp(sprache, `${de[versatz]} **${anderer}**.`, `${en[versatz]} **${anderer}**.`) };
   }
+  // 20.2.4: "Welches Datum war letzten Montag?" nannte das Datum von heute.
+  const relativ = new RegExp("\\b(letzte[nr]?|vergangene[nr]?|last|naechste[nr]?|kommende[nr]?|next)\\s+("
+    + `${[...WOCHENTAGE, ...WOCHENTAGE_EN].join("|")})\\b`).exec(kern);
+  if (fragtDatum && relativ && !/kalenderwoche|\bweek\b/.test(kern)) {
+    const zurueck = /^(?:letzt|vergangen|last)/.test(relativ[1]);
+    const nr = [...WOCHENTAGE, ...WOCHENTAGE_EN].indexOf(relativ[2]) % 7;
+    const abstand_ = zurueck ? -((heute.getUTCDay() - nr + 7) % 7 || 7)
+      : ((nr - heute.getUTCDay() + 7) % 7 || 7);
+    const ziel = new Date(heute.getTime() + abstand_ * 86400000);
+    const zeig = ziel.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long",
+      year: "numeric", timeZone: "UTC" });
+    return { text: sp(sprache, `${zurueck ? "Das war" : "Das ist"} **${zeig}**.`,
+      `${zurueck ? "That was" : "That is"} **${zeig}**.`) };
+  }
   // 17.1.1: "Wie spät ist es in 3 Stunden?", "vor 90 Minuten", "in 3 hours" -- vorher die
   // Uhrzeit von jetzt (oder ein Ort "3 Stunden").
   const dauer = /\bin\s+(\d{1,4}|einer|einem|an?|one)\s+(stunden?|minuten?|hours?|minutes?)\b|\bvor\s+(\d{1,4}|einer|einem)\s+(stunden?|minuten?)\b|\b(\d{1,4}|an?|one)\s+(hours?|minutes?)\s+ago\b/
@@ -555,6 +625,7 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
         : `In ${en} it will be **${zielUhr}**${andererTag}.`) };
   }
   if (fragtZeit && !fragtDatum) {
+    if (!UHRZEIT_JETZT.test(kern)) return null;
     return { text: sp(sprache, `Gerade ist es **${uhr} Uhr** (Zeitzone ${ort}).`,
       `It's **${uhr}** right now (time zone ${ort}).`) };
   }
@@ -709,6 +780,7 @@ const WETTER_THEMEN = new Set(["wetter", "vorhersage", "wettervorhersage", "temp
   "temperaturen", "weather", "forecast", "temperature"]);
 
 async function wetterAntwort(text, w, kern, sprache, kontext) {
+  if (keinWetter(text, kern)) return null;
   const definition = DEFINITION.exec(kern);
   if (definition && !WETTER_THEMEN.has(definition[1])) return null;
   // 16.4.5: "Ist Regen gut für Pflanzen?" zeigte das Wetter im Ort "Pflanzen".
@@ -983,6 +1055,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
   const stich = FEIERTAGE_EN.find(([muster]) => muster.test(kern))?.[1]
     || enthaelt(w, STICH.feiertage);
   if (!stich) return null;
+  if (WISSENSFRAGE.test(kern) && !NACH_DEM_TAG.test(kern)) return null;
   if (stich === "einheit" && !/tag\s+der\s+(?:deutschen\s+)?einheit/.test(kern)) return null;
   if ((stich === "buss" || stich === "bettag") && !/buss-?\s*und\s+bettag/.test(kern)) return null;
   // 17.1.1: "Wann ist chinesisches Neujahr?" bekam vorher den 1. Januar -- das kennt die Liste nicht.
@@ -1207,7 +1280,7 @@ async function nachrichtenAntwort(text, w, kern, sprache, kontext) {
   const stich = enthaelt(w, STICH.nachrichten);
   const frage = /was\s+gibt(?:\s+es|'?s)\s+neues|was\s+ist\s+(?:heute\s+)?passiert|was\s+ist\s+los\s+in\s+der\s+welt|what'?s\s+(?:new|happening)/
     .test(kern);
-  if (!stich && !frage) return null;
+  if ((!stich && !frage) || KEINE_NEWS.test(kern)) return null;
   const thema = dienste.RESSORTS.find((r) => w.includes(r)) || "";
   const m = /^(.*?(?:nachrichten|news|neuigkeiten|meldungen|schlagzeilen)\s+(?:ueber|zu|zum|zur|von|aus|about|on|from)\s+)(.{2,80})$/
     .exec(kern);

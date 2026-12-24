@@ -200,14 +200,14 @@ class Runtime:
                 "unprivilegierten Nutzernamensraum, nicht bei root."
             ),
             "podman-root": (
-                "Podman mit Wurzelrechten und gehaertetem Profil: kein Netz, keine "
-                "Faehigkeiten, unveraenderliches Wurzeldateisystem. Der Kernel ist "
-                "geteilt -- ohne Wurzelrechte oder mit gVisor waere der Abstand groesser."
+                "Podman mit Wurzelrechten und gehärtetem Profil: kein Netz, keine "
+                "Fähigkeiten, unveränderliches Wurzeldateisystem. Der Kernel ist "
+                "geteilt -- ohne Wurzelrechte oder mit gVisor wäre der Abstand größer."
             ),
             "docker": (
-                "Docker mit gehaertetem Profil: kein Netz, keine Faehigkeiten, "
-                "unveraenderliches Wurzeldateisystem. Der Kernel ist geteilt -- "
-                "fuer noch mehr Abstand waere gVisor oder eine MicroVM noetig."
+                "Docker mit gehärtetem Profil: kein Netz, keine Fähigkeiten, "
+                "unveränderliches Wurzeldateisystem. Der Kernel ist geteilt -- "
+                "für noch mehr Abstand wäre gVisor oder eine MicroVM nötig."
             ),
         }[self.kind]
 
@@ -349,9 +349,9 @@ def find_runtime() -> Runtime | None:
     if "podman" in da:
         if _podman_rootless():
             return Runtime("podman", "podman", "Podman (ohne Wurzelrechte)")
-        return Runtime("podman", "podman-root", "Podman (gehaertet)")
+        return Runtime("podman", "podman-root", "Podman (gehärtet)")
     if "docker" in da:
-        return Runtime("docker", "docker", "Docker (gehaertet)")
+        return Runtime("docker", "docker", "Docker (gehärtet)")
     return None
 
 
@@ -422,8 +422,8 @@ class RunResult:
         }
         if self.timed_out:
             payload["note"] = (
-                "Abgebrochen: der Befehl lief laenger als erlaubt. Lass ihn "
-                "kuerzer laufen oder teile ihn auf."
+                "Abgebrochen: der Befehl lief länger als erlaubt. Lass ihn "
+                "kürzer laufen oder teile ihn auf."
             )
         if self.truncated:
             payload["truncated"] = True
@@ -435,7 +435,7 @@ def _cut(text: str, limit: int = MAX_OUTPUT) -> tuple[str, bool]:
     if len(text) <= limit:
         return text, False
     half = limit // 2
-    return text[:half] + "\n… [gekuerzt] …\n" + text[-half:], True
+    return text[:half] + "\n… [gekürzt] …\n" + text[-half:], True
 
 
 PATH_CHARS = re.compile(r"^[A-Za-z0-9._/\- ]+$")
@@ -459,12 +459,12 @@ def safe_path(path: str) -> str:
     if not PATH_CHARS.fullmatch(raw):
         raise ValueError(
             "Im Pfad sind nur Buchstaben, Ziffern, Punkt, Strich, Unterstrich und "
-            f"Schraegstrich erlaubt -- '{raw}' hat anderes darin."
+            f"Schrägstrich erlaubt -- '{raw}' hat anderes darin."
         )
     full = raw if raw.startswith("/") else posixpath.join(WORKDIR, raw)
     full = posixpath.normpath(full)
     if full != WORKDIR and not full.startswith(WORKDIR + "/"):
-        raise ValueError(f"Nur Pfade unterhalb von {WORKDIR} -- '{raw}' liegt ausserhalb.")
+        raise ValueError(f"Nur Pfade unterhalb von {WORKDIR} -- '{raw}' liegt außerhalb.")
     return full
 
 
@@ -931,7 +931,7 @@ class Sandbox:
         if started.returncode != 0:
             if self.netz_offen:
                 hilfe = (
-                    " (Fuer User mode und Internet braucht es das Desktop-Abbild. Bauen mit: "
+                    " (Für User mode und Internet braucht es das Desktop-Abbild. Bauen mit: "
                     f"'{runtime.binary} build -f docker/workshop-desktop.Dockerfile "
                     f"-t {DESKTOP_IMAGE} .')"
                 )
@@ -1236,7 +1236,7 @@ class Sandbox:
         self._refuse_if_full()
         data = (text or "").encode("utf-8")
         if len(data) > 4 * 1024 * 1024:
-            raise ValueError("Die Datei ist zu gross fuer den Weg durch das Werkzeug (4 MB).")
+            raise ValueError("Die Datei ist zu groß für den Weg durch das Werkzeug (4 MB).")
         parent = full.rsplit("/", 1)[0] or WORKDIR
         done = subprocess.run(
             [
@@ -1287,8 +1287,8 @@ class Sandbox:
         full = safe_path(path)
         if len(data) > MAX_FILE_BYTES:
             raise ValueError(
-                f"Die Datei ist zu gross fuer die virtual machine "
-                f"({MAX_FILE_BYTES // (1024 * 1024)} MB sind das Hoechste)."
+                f"Die Datei ist zu groß für die virtual machine "
+                f"({MAX_FILE_BYTES // (1024 * 1024)} MB sind das Höchste)."
             )
         name = self.ensure()
         self._refuse_if_full()
@@ -1339,7 +1339,7 @@ class Sandbox:
             raise FileNotFoundError(f"In der virtual machine liegt keine Datei '{full}'.")
         if len(done.stdout) > limit:
             raise ValueError(
-                f"Die Datei ist groesser als {limit // (1024 * 1024)} MB -- "
+                f"Die Datei ist größer als {limit // (1024 * 1024)} MB -- "
                 "so viel geht nicht durch."
             )
         return done.stdout

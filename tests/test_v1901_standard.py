@@ -31,7 +31,7 @@ def test_function_errors_are_not_called_division_by_zero(frage: str, antwort: st
 
 def test_tiny_function_results_are_computed() -> None:
     """repr(1.7e-06) hat ein "e" -- die Zeichenpruefung liess die Rechnung dann fallen."""
-    assert standard.antwort("sin(0.0001)") == "**0,000002**"
+    assert standard.antwort("sin(0.0001)") == "**0,00000174533**"
     assert standard.antwort("sin(30)") == "**0,5**"
 
 

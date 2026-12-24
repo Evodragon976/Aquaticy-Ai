@@ -53,6 +53,9 @@ MAX_VISUAL_BYTES = 10_000_000
 ROBOTS_MAX_BYTES = 512_000
 
 MAX_PDF_PAGES = 40
+#: 20.2.4: so lange (Sekunden) und so viele Zeichen liest Aquaticy hoechstens aus einer PDF.
+PDF_ZEIT = 20.0
+MAX_PDF_CHARS = 1_000_000
 
 
 @dataclass(slots=True)
@@ -102,6 +105,52 @@ _TRAEGER = frozenset({"html", "body", "main", "article"})
 
 
 _GROSSER_ANTEIL = 0.5
+
+
+#: 20.2.4: So viele Tags und so viele offene Ebenen einer fremden Seite liest Aquaticy hoechstens.
+#: Die Leser (selectolax, trafilatura) werden sonst mit der Menge quadratisch langsam: 4 MB aus
+#: "<div>" hielten den ganzen Server rund 30 Minuten an. Fuer eine Antwort zaehlen ohnehin nur
+#: die ersten 20.000 Zeichen Text.
+MAX_TAGS = 30_000
+MAX_EBENEN = 1_000
+_TAG_ANFANG = re.compile(r"<(?:(/?)([A-Za-z][A-Za-z0-9:-]*)([^<>]*)|!--)")
+#: Diese Tags oeffnen keine Ebene: ohne Inhalt, oder der Leser schliesst sie von selbst.
+_OHNE_EBENE = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
+    "source", "track", "wbr", "p", "li", "dt", "dd", "tr", "td", "th", "tbody", "thead",
+    "tfoot", "colgroup", "caption", "option", "optgroup", "rt", "rp", "html", "head", "body"})
+_ROHTEXT = frozenset({"script", "style", "textarea", "title", "xmp"})
+
+
+def handlich(html: str) -> str:
+    """*html* bis zur Grenze oben -- der Rest einer uebergrossen Seite faellt weg."""
+    stelle = zahl = ebenen = grafik = 0
+    while tag := _TAG_ANFANG.search(html, stelle):
+        stelle = tag.end()
+        if tag.group(2) is None:  # Kommentar
+            ende = html.find("-->", stelle)
+            if ende < 0:
+                return html
+            stelle = ende + 3
+            continue
+        name = tag.group(2).lower()
+        if name == "svg":
+            grafik = max(0, grafik + (-1 if tag.group(1) else 1))
+        if tag.group(1):
+            if name not in _OHNE_EBENE:
+                ebenen = max(0, ebenen - 1)
+            continue
+        zahl += 1
+        if name in _ROHTEXT and not grafik:
+            zu = re.compile(f"</{name}", re.IGNORECASE).search(html, stelle)
+            if zu is None:
+                return html
+            stelle = zu.end()
+        elif name not in _OHNE_EBENE and not (grafik and tag.group(3).endswith("/")):
+            ebenen += 1
+        if zahl > MAX_TAGS or ebenen > MAX_EBENEN:
+            return html[:tag.start()]
+    return html
 
 
 def strip_noise(html: str, rules: SiteRules | None = None) -> str:
@@ -203,35 +252,65 @@ def extract_text(html: str, url: str = "", rules: SiteRules | None = None) -> st
     return drop_consent_paragraphs(text, rules)
 
 
-def extract_pdf_text(data: bytes) -> tuple[str, str]:
-    """Zieht (Text, Titel) aus PDF-Bytes.
+@dataclass(frozen=True, slots=True)
+class PdfText:
+    """Was sich aus einer PDF lesen liess."""
 
-    Datenblaetter, Speisekarten und Preislisten stecken oft in PDFs --
-    vorher war jedes davon ein blinder Fleck. Gescannte PDFs ohne Textebene
-    liefern leeren Text; OCR machen wir bewusst nicht.
+    text: str = ""
+    titel: str = ""
+    seiten: int = 0
+    gelesen: int = 0
+    passwort: bool = False
 
-    Returns:
-        ("", "") wenn nichts lesbar ist.
+
+def pdf_lesen(data: bytes) -> PdfText:
+    """Zieht den Text aus PDF-Bytes -- Seite fuer Seite.
+
+    Datenblaetter, Speisekarten und Preislisten stecken oft in PDFs -- vorher war jedes davon
+    ein blinder Fleck. Gescannte PDFs ohne Textebene liefern leeren Text; OCR machen wir
+    bewusst nicht.
+
+    20.2.4 (wie in Aquaticy-Drive): Eine kaputte Seite nimmt die anderen nicht mehr mit, ein
+    Passwort heisst Passwort und nicht "Scan", und nach :data:`PDF_ZEIT` Sekunden ist Schluss.
     """
     import io
 
     try:
         from pypdf import PdfReader
     except ImportError:
-        return "", ""
+        return PdfText()
+    beginn = time.monotonic()
     try:
         reader = PdfReader(io.BytesIO(data))
-        pages = []
-        for page in reader.pages[:MAX_PDF_PAGES]:
-            pages.append(page.extract_text() or "")
-        text = "\n\n".join(part.strip() for part in pages if part.strip())
-        title = ""
-        metadata = reader.metadata
-        if metadata and metadata.title:
-            title = str(metadata.title)
-        return text.strip(), title.strip()
+        if reader.is_encrypted and not reader.decrypt(""):
+            return PdfText(passwort=True)
+        seiten = len(reader.pages)
     except Exception:
-        return "", ""
+        return PdfText()
+    teile: list[str] = []
+    gelesen = zeichen = 0
+    for nummer in range(min(seiten, MAX_PDF_PAGES)):
+        if time.monotonic() - beginn > PDF_ZEIT or zeichen > MAX_PDF_CHARS:
+            break
+        try:
+            teil = (reader.pages[nummer].extract_text() or "").strip()
+        except Exception:
+            teil = ""
+        gelesen = nummer + 1
+        zeichen += len(teil)
+        if teil:
+            teile.append(teil)
+    try:
+        titel = str(getattr(reader.metadata, "title", "") or "").strip()
+    except Exception:
+        titel = ""
+    return PdfText("\n\n".join(teile), titel, seiten, gelesen)
+
+
+def extract_pdf_text(data: bytes) -> tuple[str, str]:
+    """(Text, Titel) einer PDF; ("", "") wenn nichts lesbar ist. Siehe :func:`pdf_lesen`."""
+    pdf = pdf_lesen(data)
+    return pdf.text, pdf.titel
 
 
 def page_title(html: str) -> str:
@@ -774,7 +853,7 @@ class Fetcher:
             result.skipped_reason = "unsupported_content_type"
             return result
 
-        html = response.text[:MAX_HTML_BYTES]
+        html = handlich(response.text[:MAX_HTML_BYTES])
         return self._finish(result, html, want_products=want_products)
 
     def _blocked_domain(self, domain: str) -> bool:
@@ -958,7 +1037,7 @@ class Fetcher:
                 captured = self._capture(final)
                 if captured is not None:
                     return captured, ""
-            tree = HTMLParser(response.text[:MAX_HTML_BYTES])
+            tree = HTMLParser(handlich(response.text[:MAX_HTML_BYTES]))
             kandidaten = self._bild_kandidaten(tree, final)
             if kandidaten and _tiefe < 2:
                 erster_fehler = ""
@@ -1093,6 +1172,7 @@ class Fetcher:
         except ImportError:
             return None
         try:
-            return render_page(url, user_agent=self.user_agent, timeout=self.timeout)
+            seite = render_page(url, user_agent=self.user_agent, timeout=self.timeout)
+            return handlich(seite[:MAX_HTML_BYTES]) if seite else seite
         except Exception:
             return None

@@ -645,8 +645,8 @@ class Acme:
                     aufraeumen()
         auftrag = self._poll(auftrag_url, {"ready", "valid"}, {"invalid"})
         if auftrag.get("status") != "ready":
-            raise WebsiteError("Let's Encrypt hat den Auftrag schon abgeschlossen -- "
-                               "bitte noch einmal versuchen.")
+            raise WebsiteError("Let's Encrypt hat den Auftrag schon abgeschlossen. "
+                               "Versuch es noch einmal.")
         schluessel = ec.generate_private_key(ec.SECP256R1())
         csr = (x509.CertificateSigningRequestBuilder()
                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, domain)]))

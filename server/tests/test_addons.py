@@ -398,7 +398,7 @@ def test_the_prompt_names_only_active_addons(konto: Settings) -> None:
     addons.install(konto, "wetter", pro=False)
     text = addons.prompt_for(konto)
     # 16.0.1 (Aquaticy-Test): keine Messenger mehr -- GitHub liest nur.
-    assert "Wetter" in text and "Aendern geht nicht" in text
+    assert "Wetter" in text and "Ändern geht nicht" in text
     assert "WhatsApp" not in text
 
 

@@ -686,8 +686,22 @@ ARTEN: tuple[Art, ...] = (
     ),
 )
 
-_ANREDE = re.compile(r"^(?:liebe[rs]?\s+|hey\s+)?aquaticy[\s,:!.-]+|[\s,]+(?:liebe[rs]?\s+)?"
-                     r"aquaticy$", re.IGNORECASE)
+_ANREDE = re.compile(r"^(?:liebe[rs]?\s+|hey\s+)?aquaticy[\s,:!.-]+|"
+                     r"(?<![\s,])[\s,]+(?:liebe[rs]?\s+)?aquaticy$", re.IGNORECASE)
+
+
+def _ohne_rand(text: str) -> str:
+    """Satzzeichen und Emojis an beiden Enden weg.
+
+    20.2.4: Vorher eine Regex. Die prueft in einer langen Kette aus Punkten jede Stelle bis zum
+    Ende -- 100.000 Punkte hielten den ganzen Server ueber eine Minute an.
+    """
+    anfang, ende = 0, len(text)
+    while anfang < ende and not text[anfang].isalnum():
+        anfang += 1
+    while ende > anfang and not text[ende - 1].isalnum():
+        ende -= 1
+    return text[anfang:ende]
 
 
 def normalisieren(text: str) -> str:
@@ -695,9 +709,9 @@ def normalisieren(text: str) -> str:
     und ohne die Anrede "Aquaticy"."""
     text = " ".join((text or "").strip().lower().split())
     text = text.replace("’", "'").replace("`", "'")
-    text = re.sub(r"^[\W_]+|[\W_]+$", "", text)
+    text = _ohne_rand(text)
     text = _ANREDE.sub("", text).strip()
-    return re.sub(r"^[\W_]+|[\W_]+$", "", text)
+    return _ohne_rand(text)
 
 
 #: Ein Gruss vorne, dann ein Satzzeichen und der Rest ("Hallo, wie geht es dir?", 16.2.0).

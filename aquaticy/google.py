@@ -523,7 +523,7 @@ class Google:
         """Holt den Text einer Mail."""
         message_id = message_id or ""
         if not message_id.strip():
-            raise GoogleError("Ohne Kennung laesst sich keine Mail lesen.")
+            raise GoogleError("Ohne Kennung lässt sich keine Mail lesen.")
         message_id = _resource_id(message_id)
         data = self._get(f"{GMAIL_API}/messages/{message_id}", {"format": "full"})
         headers = {
@@ -643,7 +643,7 @@ class Google:
         elif end:
             payload["end"] = _end_time(end, whole_day)
         if not payload:
-            raise GoogleError("Es wurde nichts genannt, was sich aendern soll.")
+            raise GoogleError("Es wurde nichts genannt, was sich ändern soll.")
         data = self._write(
             "PATCH", f"{CALENDAR_API}/calendars/primary/events/{event_id}", payload
         )
@@ -666,7 +666,7 @@ class Google:
 
         subject = " ".join(str(subject).split())[:300]
         if not subject and not body:
-            raise GoogleError("Ein Entwurf ohne Betreff und ohne Text waere leer.")
+            raise GoogleError("Ein Entwurf ohne Betreff und ohne Text wäre leer.")
 
         nachricht = EmailMessage()
         if to:
@@ -877,13 +877,33 @@ def _decode(data: str, charset: str = "utf-8", limit: int = MAX_BODY_CHARS + 1) 
     return ""
 
 
-_TAG = re.compile(r"<[^>]+>")
-_SPACE = re.compile(r"[ \t]*\n\s*\n\s*")
+#: 20.2.4: "[^<>]" statt "[^>]" und der Leerraum nur ab seinem Anfang. Vorher pruefte jedes "<"
+#: den Rest der Mail: Eine einzige fremde Mail mit 1 MB "<" hielt den Server viele Minuten an.
+_TAG = re.compile(r"<[^<>]+>")
+_SPACE = re.compile(r"(?<![ \t])[ \t]*\n\s*\n\s*")
+_SKRIPT_ANFANG = re.compile(r"<(script|style)(?![\w-])", re.IGNORECASE)
+
+
+def _ohne_skripte(html: str) -> str:
+    """Script- und Style-Teile weg -- in einem Durchgang, auch wenn das Ende fehlt."""
+    klein = html.lower()
+    if len(klein) != len(html):  # seltene Zeichen, die klein laenger sind ("İ")
+        klein = "".join(z.lower() if len(z.lower()) == 1 else z for z in html)
+    teile: list[str] = []
+    stelle = 0
+    while anfang := _SKRIPT_ANFANG.search(html, stelle):
+        teile += [html[stelle:anfang.start()], " "]
+        ende = klein.find(f"</{anfang.group(1).lower()}", anfang.end())
+        if ende < 0:
+            return "".join(teile)  # nie geschlossen: Der Rest ist Skript, kein Text.
+        zu = html.find(">", ende)
+        stelle = zu + 1 if zu >= 0 else len(html)
+    return "".join([*teile, html[stelle:]])
 
 
 def _strip_tags(html: str) -> str:
-    text = re.sub(r"(?is)<(script|style).*?</\1>", " ", html)
-    text = re.sub(r"(?i)<br\b[^>]*>", "\n", text)
+    text = _ohne_skripte(html)
+    text = re.sub(r"(?i)<br\b[^<>]*>", "\n", text)
     text = re.sub(r"(?i)</(?:p|div|h[1-6]|li|tr)\s*>", "\n\n", text)
     text = re.sub(r"(?i)</(?:td|th)\s*>", "\t", text)
     text = _TAG.sub("", text)

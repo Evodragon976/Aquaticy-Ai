@@ -160,6 +160,11 @@ def senden(einrichtung: Einrichtung, an: str, betreff: str, text: str, html: str
         raise
     except smtplib.SMTPAuthenticationError:
         raise MailFehler("Der Mail-Dienst lehnt die Anmeldung ab.") from None
+    except UnicodeError:
+        # 20.2.4: SMTP kennt beim Anmelden nur ASCII. Ein Umlaut im Passwort warf vorher einen
+        # rohen Fehler (HTTP 500), und niemand wusste, warum keine Codes ankommen.
+        raise MailFehler("Benutzername oder Passwort des Mail-Dienstes enthält Umlaute oder "
+                         "Sonderzeichen. Das geht hier nicht. Nimm ein App-Passwort.") from None
     except smtplib.SMTPRecipientsRefused:
         raise MailFehler("Der Mail-Dienst nimmt diese Adresse nicht an.") from None
     except (smtplib.SMTPException, OSError) as fehler:

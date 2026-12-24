@@ -186,7 +186,7 @@ class ChatRenderer:
 
     def _on_skip(self, payload: dict[str, Any]) -> None:
         reason = skip_label(str(payload.get("reason", "")))
-        self._skips.append(f"{_domain(payload.get('url', ''))} uebersprungen: {reason}")
+        self._skips.append(f"{_domain(payload.get('url', ''))} übersprungen: {reason}")
         self._update_reading()
 
     def _on_setting(self, payload: dict[str, Any]) -> None:

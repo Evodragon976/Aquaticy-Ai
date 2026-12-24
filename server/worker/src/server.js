@@ -286,8 +286,9 @@ function strom(daten, env, kontext) {
     try {
       await frageBeantworten(daten, env, kontext, senden);
     } catch {
-      await senden({ type: "error", message: "Da ist etwas schiefgelaufen. Versuch es gleich "
-        + "noch einmal." });
+      await senden({ type: "error", message: daten?.lang === "en"
+        ? "Something went wrong. Try again in a moment."
+        : "Da ist etwas schiefgelaufen. Versuch es gleich noch einmal." });
     }
     await senden({ type: "done", products: [], visuals: [] });
     await schreiber.close().catch(() => {});
@@ -362,29 +363,34 @@ export async function bearbeite(request, env = {}, ctx = {}) {
   const methode = request.method;
   const sicher = url.protocol === "https:";
   const stand = zustandAus(request.headers.get("Cookie"));
+  const en = stand.lang === "en";
+  // 20.2.4: HEAD wie GET, nur ohne Inhalt. Vorher meldeten Linkpruefer die Startseite als kaputt.
+  const nurKopf = methode === "HEAD";
+  const holt = methode === "GET" || nurKopf;
 
-  if (methode === "GET" && (pfad === "/" || pfad === "/index.html")) {
+  if (holt && (pfad === "/" || pfad === "/index.html")) {
     const nonce = nonceNeu();
-    return new Response(seite(stand, nonce), { headers: kopfzeilen("text/html; charset=utf-8",
+    return new Response(nurKopf ? null : seite(stand, nonce), { headers: kopfzeilen("text/html; charset=utf-8",
       nonce) });
   }
   const bild = Object.hasOwn(BILDER, pfad) ? BILDER[pfad] : null;
-  if (methode === "GET" && bild) {
-    return new Response(bild, { headers: { ...kopfzeilen("image/png"),
+  if (holt && bild) {
+    return new Response(nurKopf ? null : bild, { headers: { ...kopfzeilen("image/png"),
       "Cache-Control": "public, max-age=86400" } });
   }
   const recht = Object.hasOwn(RECHTLICHES, pfad) ? RECHTLICHES[pfad] : null;
-  if (methode === "GET" && recht) {
-    return new Response(recht(stand.lang === "en" ? "en" : "de", DATEN.version_label),
+  if (holt && recht) {
+    return new Response(nurKopf ? null : recht(en ? "en" : "de", DATEN.version_label),
       { headers: kopfzeilen("text/html; charset=utf-8") });
   }
-  if (!pfad.startsWith("/api/")) return new Response("Nicht gefunden", { status: 404,
+  if (!pfad.startsWith("/api/")) return new Response(en ? "Not found" : "Nicht gefunden", { status: 404,
     headers: kopfzeilen("text/plain; charset=utf-8") });
 
   // Fremde Seiten duerfen nichts ausloesen (wie in der App: gleicher Ursprung).
   if (methode !== "GET") {
     const herkunft = request.headers.get("Origin");
-    if (herkunft && herkunft !== url.origin) return json({ error: "Fremder Ursprung." }, 403);
+    if (herkunft && herkunft !== url.origin) return json({ error: en
+      ? "This request comes from another page." : "Fremder Ursprung." }, 403);
   }
 
   if (methode === "GET") {
@@ -404,18 +410,21 @@ export async function bearbeite(request, env = {}, ctx = {}) {
       default: return fehlt();
     }
   }
-  if (methode !== "POST") return json({ error: "Methode nicht erlaubt." }, 405);
+  if (methode !== "POST") return json({ error: en ? "Method not allowed."
+    : "Methode nicht erlaubt." }, 405);
 
   const { daten, zuGross } = await koerperLesen(request);
-  if (zuGross) return json({ error: "Die Nachricht ist zu lang." }, 413);
+  if (zuGross) return json({ error: en ? "Your message is too long."
+    : "Die Nachricht ist zu lang." }, 413);
   switch (pfad) {
     case "/api/chat": {
       if (env.BEGRENZER) {
         const ip = request.headers.get("CF-Connecting-IP") || "unbekannt";
         const { success } = await env.BEGRENZER.limit({ key: ip });
         if (!success) {
-          return json({ error: "Zu viele Fragen in kurzer Zeit. Warte eine Minute und versuch es "
-            + "dann noch einmal." }, 429, { "Retry-After": "60" });
+          return json({ error: en ? "Too many questions in a short time. Wait a minute, then try "
+            + "again." : "Zu viele Fragen in kurzer Zeit. Warte eine Minute und versuch es dann "
+            + "noch einmal." }, 429, { "Retry-After": "60" });
         }
       }
       const cf = request.cf || {};
@@ -432,7 +441,6 @@ export async function bearbeite(request, env = {}, ctx = {}) {
     }
     case "/api/command": {
       const befehl = String(daten.line || "").trim().split(/\s+/)[0].toLowerCase();
-      const en = stand.lang === "en";
       if (befehl === "/help" || befehl === "/hilfe") return json({ ok: true, text: hilfe(en) });
       if (befehl === "/clear" || befehl === "/neu") return json({ ok: true, clear: true, text: "" });
       return json({ ok: false, error: en

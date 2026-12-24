@@ -58,7 +58,7 @@ APPS: dict[str, str] = {
     "browser": "Webbrowser (Falkon)",
     "writer": "Textverarbeitung (LibreOffice Writer)",
     "calc": "Tabellenkalkulation (LibreOffice Calc)",
-    "impress": "Praesentationen (LibreOffice Impress)",
+    "impress": "Präsentationen (LibreOffice Impress)",
     "editor": "Texteditor (Mousepad)",
     "dateien": "Dateimanager",
     "terminal": "Terminal",
@@ -100,7 +100,7 @@ KINDS = ("harmlos", "senden", "kaufen", "loeschen", "anmelden", "captcha", "alle
 CONFIRM: dict[str, str] = {
     "senden": "Damit geht etwas an andere (Formular, Nachricht, Beitrag oder Anmeldung).",
     "kaufen": "Damit wird etwas gekauft, gebucht oder bezahlt.",
-    "loeschen": "Damit wird etwas ausserhalb der virtual machine geloescht.",
+    "loeschen": "Damit wird etwas außerhalb der virtual machine gelöscht.",
     "unklar": "Was dadurch passiert, war auf dem Bildschirm nicht eindeutig zu erkennen.",
 }
 
@@ -108,21 +108,21 @@ CONFIRM: dict[str, str] = {
 REFUSE: dict[str, tuple[str, str]] = {
     "anmelden": (
         "login",
-        "Anmelden, Registrieren und Passwoerter uebernimmt Aquaticy nicht. Sag dem "
-        "Nutzer, dass hier eine Anmeldung noetig ist -- die macht er selbst: "
+        "Anmelden, Registrieren und Passwörter übernimmt Aquaticy nicht. Sag dem "
+        "Nutzer, dass hier eine Anmeldung nötig ist -- die macht er selbst: "
         "Einstellungen -> virtual machine -> 'Selbst anmelden' (Login-Apps) oder im "
         "Add-on-Fenster.",
     ),
     "captcha": (
         "captcha",
-        "Hier prueft die Seite, ob ein Mensch da ist (Captcha, Roboter-Frage oder "
-        "Altersnachweis). Das loest Aquaticy nicht und taeuscht es nicht vor -- das "
+        "Hier prüft die Seite, ob ein Mensch da ist (Captcha, Roboter-Frage oder "
+        "Altersnachweis). Das löst Aquaticy nicht und täuscht es nicht vor -- das "
         "bleibt beim Menschen. Sag dem Nutzer, wo du stehst.",
     ),
     "alle_akzeptieren": (
         "consent",
         "'Alle akzeptieren' klickt Aquaticy nie. Nimm 'Ablehnen', 'Nur notwendige' "
-        "oder schliess das Banner.",
+        "oder schließ das Banner.",
     ),
     "messenger_lesen": (
         "messenger_read_only",
@@ -133,7 +133,7 @@ REFUSE: dict[str, tuple[str, str]] = {
     "messenger_gruppe": (
         "messenger_no_groups",
         "Schreiben ist hier nur in Einzelchats erlaubt -- das hier ist eine Gruppe (oder "
-        "es war nicht sicher zu erkennen, dass es keine ist). Geaendert wird das im "
+        "es war nicht sicher zu erkennen, dass es keine ist). Geändert wird das im "
         "Add-on-Fenster -> Rechte.",
     ),
     "messenger_browser": (
@@ -144,7 +144,7 @@ REFUSE: dict[str, tuple[str, str]] = {
     "zahlung": (
         "payment",
         "Zahlungsdaten (Kartennummer, IBAN) gibt Aquaticy nie ein -- auch nicht, wenn "
-        "sie im Gespraech stehen. Bezahlen macht der Nutzer selbst.",
+        "sie im Gespräch stehen. Bezahlen macht der Nutzer selbst.",
     ),
 }
 
@@ -164,9 +164,9 @@ MAX_TYPE_CHARS = 5_000
 YES = frozenset({"ja", "j", "yes", "ok", "mach", "los", "klar", "ja, mach"})
 
 NO_VISION = (
-    "Fuer den User mode braucht es ein Vision-Modell -- ohne sieht Aquaticy den "
+    "Für den User mode braucht es ein Vision-Modell -- ohne sieht Aquaticy den "
     "Bildschirm nicht. Chat -> Modelle und Verbindungen -> Vision-Modell (oder ein "
-    "bildfaehiges Hauptmodell)."
+    "bildfähiges Hauptmodell)."
 )
 
 
@@ -491,8 +491,8 @@ class Desktop:
             self._emit("desktop", action="abgelehnt", detail=what, kind=kind)
             return {
                 "error": (
-                    f"Das braucht eine Bestaetigung ({grund}) -- aber hier kann gerade "
-                    "niemand bestaetigen. Sag dem Nutzer, was du tun wolltest."
+                    f"Das braucht eine Bestätigung ({grund}) -- aber hier kann gerade "
+                    "niemand bestätigen. Sag dem Nutzer, was du tun wolltest."
                 ),
                 "skipped_reason": "needs_confirmation",
                 "was": what,
@@ -506,7 +506,7 @@ class Desktop:
         self._emit("desktop", action="nicht bestaetigt", detail=what, kind=kind)
         return {
             "done": False,
-            "note": f"Vom Nutzer nicht bestaetigt (Antwort: {antwort!r}). Lass es.",
+            "note": f"Vom Nutzer nicht bestätigt (Antwort: {antwort!r}). Lass es.",
             "was": what,
         }
 
@@ -596,7 +596,7 @@ class Desktop:
             px = self._coordinate(antwort.get("x"), WIDTH)
             py = self._coordinate(antwort.get("y"), HEIGHT)
             if px is None or py is None:
-                return {"error": f"Keine brauchbare Stelle fuer '{target}' bekommen."}
+                return {"error": f"Keine brauchbare Stelle für '{target}' bekommen."}
             art = kind_of(antwort.get("art"))
             was = str(antwort.get("was") or target)[:200]
         else:
@@ -639,8 +639,8 @@ class Desktop:
         if len(text) > MAX_TYPE_CHARS:
             return {
                 "error": (
-                    f"Hoechstens {MAX_TYPE_CHARS} Zeichen auf einmal. Laengeres schreib mit "
-                    "vm_write in eine Datei und oeffne sie."
+                    f"Höchstens {MAX_TYPE_CHARS} Zeichen auf einmal. Längeres schreib mit "
+                    "vm_write in eine Datei und öffne sie."
                 )
             }
         if payment_data(text):
@@ -652,7 +652,7 @@ class Desktop:
                     "Diese Zeichen kann die virtual machine nicht eintippen: "
                     + " ".join(ausserhalb[:10])
                     + ". Lass sie weg -- oder leg den Text mit vm_write als Datei an "
-                    "und oeffne ihn im Programm."
+                    "und öffne ihn im Programm."
                 )
             }
         if MESSENGER_TEXT_RE.search(text):
@@ -677,9 +677,9 @@ class Desktop:
         if "\n" in text and feld not in ("dokument", "terminal"):
             return {
                 "error": (
-                    "Zeilenumbrueche tippe ich nur in Dokumente oder das Terminal -- in einem "
-                    "Formular wuerde ein Umbruch es absenden. Fuer Enter nimm "
-                    "desktop_key('Return'), dann wird vorher geprueft."
+                    "Zeilenumbrüche tippe ich nur in Dokumente oder das Terminal -- in einem "
+                    "Formular würde ein Umbruch es absenden. Für Enter nimm "
+                    "desktop_key('Return'), dann wird vorher geprüft."
                 )
             }
         if antwort is None:
@@ -723,7 +723,7 @@ class Desktop:
                     return verweigert
                 if chat:
                     was = f"{was} (Einzelchat: {chat})"
-            verweigert = self._gate(art, was, f"{ausloeser[0]} druecken ({was})")
+            verweigert = self._gate(art, was, f"{ausloeser[0]} drücken ({was})")
             if verweigert is not None:
                 return verweigert
         ergebnis = self._helper("key", *liste)
@@ -766,11 +766,11 @@ class Desktop:
                     "Nutzer selbst: Einstellungen -> virtual machine -> Add-ons."
                 )}
             if ziel and app != "blender":
-                return {"error": f"{APPS[app]} oeffnet sich ohne target."}
+                return {"error": f"{APPS[app]} öffnet sich ohne target."}
         if ziel:
             if app == "browser":
                 if not URL_RE.match(ziel):
-                    return {"error": "Der Browser oeffnet nur Adressen mit http:// oder https://."}
+                    return {"error": "Der Browser öffnet nur Adressen mit http:// oder https://."}
                 from urllib.parse import urlsplit
 
                 host = (urlsplit(ziel).hostname or "").lower()

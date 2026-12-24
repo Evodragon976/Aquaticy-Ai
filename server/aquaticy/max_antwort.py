@@ -258,7 +258,9 @@ def _suchfrage(frage: str) -> str:
     """
     if _PRIVAT.search(frage) or wissensantwort.EIGENES.search(standard.falten(frage)):
         return ""
-    teile = [t.strip() for t in re.split(r"(?<=[.!;:,])\s+|\s+[-–—]\s+", frage) if t.strip()]
+    # "(?<!\s)": Leerraum nur an seinem Anfang pruefen, sonst dauern 100.000 Leerzeichen Minuten.
+    teile = [t.strip() for t in re.split(r"(?<=[.!;:,])\s+|(?<!\s)\s+[-–—]\s+", frage)
+             if t.strip()]
     for index, teil in enumerate(teile):
         gefaltet = standard.falten(teil)
         if _FRAGEND.match(gefaltet) and not _PERSOENLICH.search(gefaltet):
@@ -552,14 +554,40 @@ def _gegenpruefung(kern: str, verlauf: list[dict[str, Any]] | None, englisch: bo
 
 # -- Vergleich -----------------------------------------------------------------------
 
+_ICH_UND_ANDERE = {
+    False: "**Ich** arbeite ohne Sprachmodell: Ich erkenne deine Frage mit festen Regeln und wähle "
+           "Sätze aus offenen Quellen wie Wikipedia. Dienste wie ChatGPT schreiben mit einem "
+           "Sprachmodell selbst neue Texte. Das kann ich nicht – dafür erfinde ich nichts und "
+           "zeige meine Quellen.",
+    True: "**I** work without a language model: I recognise your question with fixed rules and "
+          "pick sentences from open sources like Wikipedia. Services like ChatGPT write new text "
+          "with a language model. I can't do that – but I don't make things up and I show my "
+          "sources."}
+
+
+def _nur_artikel(text: str) -> str:
+    """Eine Wissensantwort ohne Quellenzeile und Angebot -- nur, was im Artikel steht (20.2.4)."""
+    absaetze = [z for z in text.split("\n\n")
+                if z.strip() and not z.lstrip().startswith(("Quelle:", "Source:", "📖", "*Mö",
+                                                             "*Want"))]
+    return re.sub(r"\[([^\]]*)\]\([^)\s]*\)", r"\1", "\n\n".join(absaetze))
+
+
+def _ohne_angebot(text: str) -> str:
+    return re.sub(r"\n\n\*(?:Möchtest du mehr dazu|Want more on this)[^\n]*$", "", text.rstrip())
+
+
 def _vergleich(a: str, b: str, englisch: bool, holen: Any) -> str:
     sprache = "en" if englisch else "de"
     ein = standard.wissen(a, holen, sprache)
     zwei = standard.wissen(b, holen, sprache)
     if not ein or not zwei or "gibt es mehrere" in ein + zwei or "several meanings" in ein + zwei:
         return ""
-    wa = set(schreiber.schluesselwoerter(ein, 12))
-    wb = set(schreiber.schluesselwoerter(zwei, 12))
+    # 20.2.4: Vorher zaehlten Quellenzeile und Angebot mit ("Bei beiden: Möchtest, Quelle, https").
+    namen = {w.lower() for w in re.findall(r"\w+", f"{a} {b}")}
+    wa = {w for w in schreiber.schluesselwoerter(_nur_artikel(ein), 12) if w.lower() not in namen}
+    wb = {w for w in schreiber.schluesselwoerter(_nur_artikel(zwei), 12) if w.lower() not in namen}
+    ein, zwei = _ohne_angebot(ein), _ohne_angebot(zwei)
     gemeinsam = sorted(wa & wb)
     nur_a = sorted(wa - wb)[:6]
     nur_b = sorted(wb - wa)[:6]
@@ -588,10 +616,16 @@ _DE: dict[str, tuple[str, str]] = {
     "kuendigung": ("Kündigung", (
         "{absender}\n[Straße, PLZ Ort]\n\n{empfaenger}\n[Straße, PLZ Ort]\n\n{ort}, {datum}\n\n"
         "Betreff: Kündigung{kw}\n\n{anrede},\n\n"
-        "hiermit kündige ich meinen Vertrag{kw} fristgerecht zum [Datum], hilfsweise zum "
+        "hiermit kündige ich {gegenstand} fristgerecht zum [Datum], hilfsweise zum "
         "nächstmöglichen "
         "Zeitpunkt.\n\nBitte bestätigen Sie mir die Kündigung und das Ende der Laufzeit "
         "schriftlich.\n\nMit freundlichen Grüßen\n\n{absender_kurz}")),
+    # 20.2.4: "Entschuldigung für die Schule" ist eine Krankmeldung, keine Bitte um Verzeihung.
+    "schule": ("Entschuldigung für die Schule", (
+        "{absender}\n\n{empfaenger}\n\n{ort}, {datum}\n\nBetreff: Entschuldigung\n\n{anrede},\n\n"
+        "[Name des Kindes], Klasse [Klasse], konnte vom [Datum] bis zum [Datum] nicht am "
+        "Unterricht teilnehmen. Grund: [zum Beispiel Krankheit].\n\nBitte entschuldigen Sie das "
+        "Fehlen.\n\nMit freundlichen Grüßen\n\n{absender_kurz}")),
     "bewerbung": ("Bewerbung {was}", (
         "{absender}\n[Straße, PLZ Ort]\n[Telefon, E-Mail]\n\n{empfaenger}\n[Firma, Straße, PLZ Ort]"
         "\n\n{ort}, {datum}\n\nBewerbung {was}\n\n{anrede},\n\n"
@@ -669,6 +703,23 @@ _EN: dict[str, tuple[str, str]] = {
         "{absender}\n[Street, ZIP City]\n\n{empfaenger}\n\n{datum}\n\nSubject: Resignation\n\n"
         "{anrede},\n\nI am writing to resign{kw}, effective [date], or the earliest "
         "possible date.\n\nPlease confirm receipt in writing.\n\nSincerely,\n{absender_kurz}")),
+    # 20.2.4: "cancellation letter for my gym" bekam "I am writing to resign for my gym".
+    "vertrag": ("Cancellation", (
+        "{absender}\n[Street, ZIP City]\n\n{empfaenger}\n\n{datum}\n\nSubject: Cancellation{kw}\n\n"
+        "{anrede},\n\nI am cancelling my contract{kw} with effect from [date], or the earliest "
+        "possible date.\n\nPlease confirm the cancellation and the end date in writing.\n\n"
+        "Sincerely,\n{absender_kurz}")),
+    "krank": ("Sick note", (
+        "Subject: Sick leave\n\n{anrede},\n\nI have been ill since [date] and can't come to "
+        "work. I will send the doctor's note [now / by date]. I expect to be back on [date].\n\n"
+        "Best regards,\n{absender_kurz}")),
+    "schule": ("Absence note for school", (
+        "{datum}\n\n{anrede},\n\n[child's name], class [class], could not attend school from "
+        "[date] to [date]. Reason: [for example illness].\n\nPlease excuse the absence.\n\n"
+        "Sincerely,\n{absender_kurz}")),
+    "glueckwunsch": ("Congratulations", (
+        "{anrede},\n\ncongratulations {was}! [One personal sentence.]\n\n"
+        "I wish you all the best for the future.\n\nBest,\n{absender_kurz}")),
     "bewerbung": ("Cover letter", (
         "{absender}\n[Phone, e-mail]\n\n{empfaenger}\n[Company, address]\n\n{datum}\n\n"
         "Subject: Application {was}\n\n{anrede},\n\nI am writing to apply {was}.\n\n"
@@ -736,16 +787,39 @@ _WAS_DE = {"urlaub": "", "absage": "[zu Anlass]", "zusage": "[zu Anlass]", "term
            "bewerbung": "als [Stelle]", "beschwerde": "über [Grund]",
            "entschuldigung": "[wegen Grund]", "einladung": "zu [Anlass]",
            "dank": "für [Grund]", "glueckwunsch": "zu [Anlass]", "kuendigung": "",
-           "krank": ""}
+           "krank": "", "schule": ""}
 _WAS_EN = {"urlaub": "", "absage": "[event]", "zusage": "[event]", "termin": "",
            "protokoll": "", "wochenplan": "", "tagesplan": "", "procontra": "",
            "bewerbung": "for [position]", "beschwerde": "about [reason]",
            "entschuldigung": "for [reason]", "einladung": "to [event]",
-           "dank": "for [reason]", "kuendigung": ""}
+           "dank": "for [reason]", "kuendigung": "", "vertrag": "", "krank": "", "schule": "",
+           "glueckwunsch": "on [event]"}
+#: "Write an invitation to my birthday" -- "to" steht sonst vor dem Empfaenger (20.2.4).
+_WAS_ANLASS_EN = re.compile(r"\b((?:to|on)\s+(?:my|our|the|your|a|an|his|her|their)\s+.{3,60}?)"
+                            r"(?=[,.;!?]|$)", re.IGNORECASE)
+#: Was man direkt kuendigt: "meinen Mietvertrag", nicht "meinen Vertrag für meinen Mietvertrag".
+_GEGENSTAND = re.compile(r"(?i)(?:für|fuer)\s+((?:mein|dein|unser|d)\w*\s+[\wäöüß-]*"
+                         r"(?:vertr[aä]g\w*|"
+                         r"abo|abos|abonnement\w*|mitgliedschaft\w*|versicherung\w*|konto|"
+                         r"tarif|wohnung|arbeitsstelle|stelle))\b")
+_SCHULE = re.compile(r"\b(?:schule|unterricht|sportunterricht|schwimmunterricht|kita|kindergarten|"
+                     r"lehrer\w*|fehlen|gefehlt|school|teacher|kindergarten)\b")
 _AN = re.compile(r"\b(?i:an|to)\s+((?i:herrn?|frau|dr\.?|prof\.?|mr\.?|ms\.?|mrs\.?)\s+[A-ZÄÖÜ]"
                  r"[\wäöüß.\-]+(?:\s+[A-ZÄÖÜ][\wäöüß.\-]+)?)")
-_ICH = re.compile(r"\b(?i:ich\s+hei(?:ß|ss)e|mein\s+name\s+ist|my\s+name\s+is|i\s+am|ich\s+bin)"
-                  r"\s+([A-ZÄÖÜ][\wäöüß.\-]+(?:\s+[A-ZÄÖÜ][\wäöüß.\-]+)?)")
+#: 20.2.4: "Ich bin Student" ist kein Name -- hinter "ich bin" nur Vor- und Nachname.
+_NAME = r"[A-ZÄÖÜ][\wäöüß\-]+"
+_ICH = re.compile(rf"\b(?i:ich\s+hei(?:ß|ss)e|mein\s+name\s+ist|my\s+name\s+is)\s+({_NAME}"
+                  rf"(?:\s+{_NAME})?)|\b(?i:i\s+am|ich\s+bin)\s+"
+                  rf"({_NAME}\s+{_NAME})(?=\s*(?:[,.;!?]|$))")
+
+
+#: Mit "Herr/Frau ..." bleibt der ganze Brief beim Sie.
+_SIE = (("Ich hoffe, du kannst mir", "Ich hoffe, Sie können mir"),
+        ("ich lade dich herzlich", "ich lade Sie herzlich"),
+        ("Bitte gib mir", "Bitte geben Sie mir"), ("ob du kommst", "ob Sie kommen"),
+        ("Ich freue mich auf dich", "Ich freue mich auf Sie"),
+        ("Ich wünsche euch", "Ich wünsche Ihnen"), ("wünsche ich dir", "wünsche ich Ihnen"),
+        ("Bitte sag mir", "Bitte sagen Sie mir"))
 
 
 def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> str:
@@ -757,15 +831,23 @@ def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> s
     # Eine Vorlage ist kurz: Eine lange Frage ist meist ein Text zum Bearbeiten.
     if len(frage) > 400:
         return ""
+    if art in ("entschuldigung", "krank") and _SCHULE.search(kern):
+        art = "schule"
+    if englisch and art == "kuendigung" and not re.search(
+            r"\b(?:resign\w*|job|position|employ\w*|notice)\b", kern):
+        art = "vertrag"
     if englisch and art not in _EN:
         englisch = False
     tabelle = _EN if englisch else _DE
     titel, vorlage = tabelle[art]
     was = _WAS_VORLAGE.search(frage)
+    if englisch and art in ("einladung", "absage", "zusage", "glueckwunsch"):
+        was = _WAS_ANLASS_EN.search(frage) or was
     an = _AN.search(frage)
     ich = _ICH.search(frage)
     jetzt = jetzt or datetime.now().astimezone()
-    absender = ich.group(1) if ich else ("[Your name]" if englisch else "[Dein Name]")
+    absender = (ich.group(1) or ich.group(2)) if ich else (
+        "[Your name]" if englisch else "[Dein Name]")
     empfaenger = an.group(1) if an else ("[Recipient]" if englisch else "[Empfänger]")
     if an and re.match(r"(?i)(?:herr|mr)", an.group(1)):
         anrede = f"Dear {an.group(1)}" if englisch else "Sehr geehrter " + an.group(1)
@@ -779,12 +861,15 @@ def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> s
     anlass = _md(was.group(1)) if was else standard_was
     if art in ("urlaub", "termin", "protokoll", "wochenplan", "tagesplan", "procontra"):
         anlass = ""
-    if art == "kuendigung":
-        kw = f" {anlass}" if anlass else (" from [my position]" if englisch
-                                           else " [Vertrag angeben]")
+    if art in ("kuendigung", "vertrag"):
+        kw = f" {anlass}" if anlass else (
+            (" for [contract]" if art == "vertrag" else " from [my position]") if englisch
+            else " [Vertrag angeben]")
     else:
         kw = ""
+    direkt = _GEGENSTAND.match(anlass)
     werte = {
+        "gegenstand": direkt.group(1) if direkt else f"meinen Vertrag{kw}",
         "absender": absender,
         "absender_kurz": absender,
         "empfaenger": empfaenger,
@@ -795,6 +880,10 @@ def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> s
         "kw": kw,
     }
     text = vorlage.format(**werte)
+    if an and not englisch:
+        # 20.2.4: "Sehr geehrte Frau Meier, ... ich hoffe, du kannst mir verzeihen."
+        for du, sie in _SIE:
+            text = text.replace(du, sie)
     titel = titel.format(was=werte["was"]).strip()
     kopf = (f"**Template: {titel}** – fill in the parts in [brackets]:\n\n" if englisch
             else f"**Vorlage: {titel}** – füll die Teile in [Klammern] selbst aus:\n\n")
@@ -984,6 +1073,11 @@ def _max(frage: str, *, holen: Any, jetzt: datetime | None, suche: Suche | None,
         treffer = muster.match(frage.strip())
         if treffer:
             a, b = (" ".join(g.split()).strip(" ?!.") for g in treffer.groups())
+            ich = {"dir", "dich", "du", "you", "yourself"} & {standard.falten(a),
+                                                              standard.falten(b)}
+            if ich:
+                # 20.2.4: "Unterschied zwischen dir und ChatGPT" -- vorher zwei Wikipedia-Artikel.
+                return _ICH_UND_ANDERE[englisch]
             if a and b and standard.falten(a) != standard.falten(b):
                 text = _vergleich(a, b, englisch, holen or standard.holen_json)
                 if text:

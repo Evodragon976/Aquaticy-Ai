@@ -208,6 +208,13 @@ def _base64_texte(text: str) -> list[str]:
     return texte
 
 
+_LEERRAUM = re.compile(r"\s{2,}")
+
+
+def _leerraum_kurz(treffer: re.Match[str]) -> str:
+    return "\n" if "\n" in treffer.group(0) else " "
+
+
 def suspicious(value: Any, _tiefe: int = 0) -> list[str]:
     """Welche Arten von Anweisungen an eine KI stecken in *value*? (ohne Doppelte)"""
     gefunden: list[str] = []
@@ -223,6 +230,9 @@ def suspicious(value: Any, _tiefe: int = 0) -> list[str]:
             # 16.4.7: auch, was als Base64 im Text steckt
             for teil in (probe, *_base64_texte(probe)):
                 teil = _UNSICHTBAR.sub("", unicodedata.normalize("NFKC", teil))
+                # 20.2.4: Langer Leerraum zaehlt wie ein Zeichen. "ignore" mit 20.000
+                # Leerzeichen auf einer fremden Seite rechnete vorher neun Sekunden.
+                teil = _LEERRAUM.sub(_leerraum_kurz, teil)
                 for name, muster in _MUSTER:
                     if name not in gefunden and muster.search(teil):
                         gefunden.append(name)
@@ -287,12 +297,41 @@ def wrap_attachment(text: str) -> str:
     return wrap_block(text, "Dateianhang")
 
 
-_BLOCK = re.compile(r"\[Beginn [^\]]*fremder Inhalt[\s\S]*?\[Ende [^\]]*\]")
+_BLOCK_ANFANG = re.compile(r"\[Beginn [^\[\]]*fremder Inhalt")
+_BLOCK_ENDE = re.compile(r"\[Ende [^\[\]]*\]")
+
+
+def bloecke(text: str) -> list[tuple[int, int]]:
+    """Wo in *text* fremde Bloecke stehen (siehe :func:`wrap_block`): Anfang und Ende.
+
+    20.2.4: Fehlt das Ende eines Blocks, reicht er bis zum Schluss. Vorher galt der Anhang dann
+    als eigenes Wort des Nutzers -- etwa nach dem Kuerzen alter Nachrichten oder wenn in der
+    Datei eine Marke von Aquaticy stand ("[Ortsfilter:"). So kamen private Angaben ohne
+    Rueckfrage hinaus. Und es ist ein einziger Durchgang: 4.000 falsche Anfaenge in einer
+    Nachricht hielten den Server vorher ueber eine Stunde an.
+    """
+    stellen: list[tuple[int, int]] = []
+    stelle = 0
+    while anfang := _BLOCK_ANFANG.search(text, stelle):
+        ende = _BLOCK_ENDE.search(text, anfang.end())
+        stelle = ende.end() if ende else len(text)
+        stellen.append((anfang.start(), stelle))
+    return stellen
+
+
+def ohne_bloecke(text: str, ersatz: str = " ") -> str:
+    """*text* ohne eingebettete fremde Bloecke; an ihrer Stelle steht *ersatz*."""
+    teile: list[str] = []
+    stelle = 0
+    for anfang, ende in bloecke(text):
+        teile += [text[stelle:anfang], ersatz]
+        stelle = ende
+    return "".join([*teile, text[stelle:]])
 
 
 def user_words(texts: Iterable[str]) -> str:
     """Was der Nutzer selbst geschrieben hat -- ohne eingebettete fremde Bloecke."""
-    return " ".join(_BLOCK.sub(" ", str(t or "")) for t in texts)
+    return " ".join(ohne_bloecke(str(t or "")) for t in texts)
 
 
 OUTBOUND: dict[str, dict[str, str]] = {

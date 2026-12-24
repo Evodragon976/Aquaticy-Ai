@@ -80,6 +80,9 @@ button{font:inherit;color:inherit}
   color:var(--text);padding:8px 12px;border:2px solid var(--accent);border-radius:8px;
   transform:translateY(-160%)}
 .skip-link:focus{transform:none}
+.nur-vorlesen{position:absolute;top:0;left:0;width:1px;height:1px;margin:0;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+body.start .nur-vorlesen{display:none}
 
 
 aside{width:260px;flex:0 0 auto;background:var(--sidebar);border-right:1px solid var(--line);
@@ -644,7 +647,7 @@ body:not(.pro-mode) .only-pro{display:none}
 @media (hover:hover){.tool.stop:hover{background:var(--warn);color:var(--bg)}}
 .hint{max-width:46rem;margin:8px auto 0;color:var(--text-3);font-size:calc(11.5px * var(--fs));text-align:center}
 
-.ki-hinweis{margin-top:4px;font-size:calc(11px * var(--fs));opacity:.85}
+.ki-hinweis{margin-top:4px;font-size:calc(11px * var(--fs))}
 
 .intern-hinweis{display:block;width:max-content;max-width:100%;margin:6px auto 0;
   padding:3px 12px;border-radius:999px;text-align:center;
@@ -1104,8 +1107,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .auth-card p{color:var(--text-2);margin:8px 0 18px}
 .auth-card ul{color:var(--text-2);padding-left:20px}
 .auth-card label{display:block;margin:12px 0}
-.auth-legal,.legal-links{display:flex;gap:7px 14px;flex-wrap:wrap;font-size:calc(12.5px * var(--fs))}
+.auth-legal,.legal-links{display:flex;gap:3px 14px;flex-wrap:wrap;font-size:calc(12.5px * var(--fs))}
 .auth-legal a,.legal-links a{color:var(--accent-text)}
+.auth-legal a,.legal-links a{display:inline-flex;align-items:center;min-height:24px}
 .auth-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
 .auth-error{color:var(--err);min-height:1.5em}
 .human-check{border:1px solid var(--line-2);background:var(--surface-2);border-radius:10px;
@@ -1518,7 +1522,7 @@ html.vv,html.vv body{height:var(--app-h)}
 <body class="start">
 <a class="skip-link" href="#main">Zum Chat springen</a>
 
-<div class="auth-gate" id="auth-gate">
+<div class="auth-gate" id="auth-gate" role="region" aria-label="Anmeldung">
   <section class="auth-card" id="consent-card" hidden>
     <h1>Bevor es losgeht</h1>
     <p>Kurz vorab: Damit dein Konto sicher ist, speichert Aquaticy ein paar Dinge.</p>
@@ -1757,6 +1761,7 @@ html.vv,html.vv body{height:var(--app-h)}
   </div>
 
   <main id="main">
+    <h1 class="nur-vorlesen" id="chat-titel">Chat mit Aquaticy</h1>
     <div class="hello" id="hello">
       <img class="star" src="/logo.png" width="44" height="44" alt="">
       <h1 id="greeting">Guten Tag</h1>
@@ -1786,7 +1791,7 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="composer">
       <div class="slash-liste" id="slash-liste" role="listbox" aria-label="Befehle" hidden></div>
       <div class="input-wrap"><textarea id="input" rows="1" placeholder="Frag etwas …"
-        aria-autocomplete="list" aria-controls="slash-liste" aria-expanded="false"></textarea>
+        aria-autocomplete="list" aria-controls="slash-liste" aria-haspopup="listbox"></textarea>
         <div class="input-mirror" id="input-mirror" aria-hidden="true"></div></div>
       <input type="file" id="picker" multiple hidden aria-label="Dateien anhängen"
              accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.yaml,.yml">
@@ -5372,7 +5377,6 @@ let slashTreffer = [], slashAuswahl = 0;
 function slashSchliessen(){
   slashListe.hidden = true;
   slashTreffer = [];
-  input.setAttribute("aria-expanded", "false");
   input.removeAttribute("aria-activedescendant");
 }
 function slashZeigen(){
@@ -5410,7 +5414,6 @@ function slashZeigen(){
     slashListe.appendChild(b);
   });
   slashListe.hidden = false;
-  input.setAttribute("aria-expanded", "true");
   input.setAttribute("aria-activedescendant", "slash-" + slashAuswahl);
   $("#slash-" + slashAuswahl)?.scrollIntoView({ block: "nearest" });
 }
@@ -6037,7 +6040,7 @@ const EN = {
 "Es läuft gerade keine virtual machine im User mode.": "No virtual machine is running in user mode right now.",
 "Gib zuerst dein Netz in den Secure-Pro-Einstellungen frei.": "First allow your network in the Secure Pro settings.",
 "Home Assistant gibt es nur mit Ultra.": "Home Assistant is only available with Ultra.",
-"Im Browser reicht es, das Fenster zu schliessen.": "In the browser, closing the window is enough.",
+"Im Browser reicht es, das Fenster zu schließen.": "In the browser, closing the window is enough.",
 "Keine gültige Anfrage.": "Not a valid request.",
 "Keine gültige Bildadresse.": "Not a valid image address.",
 "Keine gültige Kennung.": "Not a valid ID.",
@@ -6370,6 +6373,8 @@ const EN = {
 "Willkommen bei Aquaticy": "Welcome to Aquaticy",
 "Registrieren": "Sign up",
 "Anmelden": "Sign in",
+"Anmeldung": "Sign-in",
+"Chat mit Aquaticy": "Chat with Aquaticy",
 "Nutzername": "Username",
 "E-Mail-Adresse": "Email address",
 "Passwort": "Password",
@@ -7259,7 +7264,113 @@ const EN = {
 "Die gespeicherte Nummer ist ungültig. Verbinde noch einmal.": "The saved number is invalid. Connect again.",
 "Getrennt. Entferne Aquaticy am Handy auch unter „Verknüpfte Geräte“.": "Disconnected. Also remove Aquaticy on your phone under “Linked devices”.",
 "Gespeichert. Die Brücke ist an. Schreib jetzt: Aquaticy antwortet sofort.": "Saved. The bridge is on. Write now: Aquaticy replies right away.",
-"Bild ansehen": "Viewing image"
+"Bild ansehen": "Viewing image",
+"Im Chat:": "In the chat:",
+"Feeds speichern": "Save feeds",
+"Wird installiert …": "Installing …",
+"Übernehmen": "Take over",
+"Bildschirm der virtual machine im User mode": "Screen of the virtual machine in user mode",
+"Gewähltes Bild": "Selected picture",
+"Bildschirm der virtual machine — klicken, um dort zu klicken": "Screen of the virtual machine — click to click there",
+"Ohne Docker oder Podman kommt Aquaticy nicht an die Anmeldung heran.": "Without Docker or Podman, Aquaticy can't reach the sign-in.",
+"Gib die Feeds als Liste von Adressen an.": "Give the feeds as a list of addresses.",
+"Keine gültige Feed-Adresse. Nutze HTTP oder HTTPS ohne Zugangsdaten.": "Not a valid feed address. Use HTTP or HTTPS without credentials.",
+"Zu viele Abrufe. Grenze die Prüfung ein.": "Too many requests. Narrow the check down.",
+"GitHub hat unerwartet geantwortet.": "GitHub sent an unexpected answer.",
+"Gib die Rechte als {Name: Wert} an.": "Give the permissions as {name: value}.",
+"Auf diesem Rechner gibt es keine virtual machine (Docker oder Podman) — ohne sie installiert Aquaticy nichts.": "This computer has no virtual machine (Docker or Podman) — without it, Aquaticy doesn't install anything.",
+"Ohne Docker oder Podman kommt Aquaticy nicht an den Datenträger heran — deinstallieren geht erst, wenn die virtual machine wieder erreichbar ist.": "Without Docker or Podman, Aquaticy can't reach the volume — you can only uninstall once the virtual machine is reachable again.",
+"Das sieht nicht nach einem GitHub-Token aus (ghp_…, github_pat_…).": "That doesn't look like a GitHub token (ghp_…, github_pat_…).",
+"GitHub kennt dieses Token nicht (abgelaufen oder vertippt).": "GitHub doesn't know this token (expired or mistyped).",
+"GitHub hat keine gültigen Kontodaten geliefert.": "GitHub didn't send valid account data.",
+"Gerade geht kein Gastzugang. Versuch es gleich noch einmal.": "Guest access isn't available right now. Try again in a moment.",
+"Mit dem Einzelkonto meldet sich nur das eine Konto an.": "With the single account, only that one account can sign in.",
+"Diesen Nutzernamen hat schon ein anderes Konto.": "Another account already has this username.",
+"Mehrere Konten haben diesen Nutzernamen. Verwende die E-Mail-Adresse.": "Several accounts have this username. Use the email address.",
+"Das bisherige Passwort stimmt nicht mehr.": "The current password is no longer correct.",
+"Ungültige Kontokennung; nichts gelöscht.": "Invalid account ID; nothing was deleted.",
+"Das Kontoprofil ist ein symbolischer Link; nichts gelöscht.": "The account profile is a symbolic link; nothing was deleted.",
+"Ungültige Kontokennung; das Profil wurde nicht gelöscht.": "Invalid account ID; the profile was not deleted.",
+"Das Kontoprofil ist ein symbolischer Link; Löschung abgebrochen.": "The account profile is a symbolic link; deletion cancelled.",
+"Das Konto existiert nicht mehr.": "This account no longer exists.",
+"Gerade melden sich sehr viele an. Versuch es gleich noch einmal.": "Many people are signing in right now. Try again in a moment.",
+"Das Passwort enthält ungültige Zeichen.": "The password contains invalid characters.",
+"Der Nutzername enthält ungültige Zeichen.": "The username contains invalid characters.",
+"Dieser Coworker ist angehalten.": "This coworker is paused.",
+"Eine Hintergrundaufgabe läuft noch. Versuche es erneut.": "A background task is still running. Try again.",
+"Coworker gibt es mit Pro und Ultra.": "Coworkers come with Pro and Ultra.",
+"Beschreib die Aufgabe in ein, zwei Sätzen — was soll dein Coworker für dich tun?": "Describe the task in one or two sentences — what should your coworker do for you?",
+"Gib die Regeln als {Kategorie: Wert} an.": "Give the rules as {category: value}.",
+"Mehrere Coworker heißen so. Vergib eindeutige Namen, bevor du einen Messenger-Auftrag sendest.": "Several coworkers have this name. Give them unique names before you send a task by messenger.",
+"Der Platz für Notizen darf 6000, 12000 oder 24000 Zeichen haben.": "The space for notes can be 6000, 12000 or 24000 characters.",
+"Dieser Coworker hat keinen festen Zeitplan.": "This coworker has no fixed schedule.",
+"Der Zeitplan muss ein Objekt sein.": "The schedule must be an object.",
+"Zu viele offene Nachrichten. Warte, bis der Coworker sie bearbeitet hat.": "Too many open messages. Wait until the coworker has handled them.",
+"Es warten schon zu viele Anfragen auf eine Entscheidung.": "Too many requests are already waiting for a decision.",
+"Es gibt noch nichts zu exportieren.": "There is nothing to export yet.",
+"Ein Schlüsselbund braucht ein Konto.": "A keychain needs an account.",
+"Dieses Geheimnis gibt es hier nicht.": "This secret doesn't exist here.",
+"Das sieht nicht nach einem Zugangsschlüssel aus.": "That doesn't look like an access key.",
+"Diesen Schlüssel gibt es hier nicht.": "This key doesn't exist here.",
+"Der Anbieter hat keine lesbare Modellliste geschickt.": "The provider didn't send a readable list of models.",
+"Der Anbieter hat keine gültige Modellliste geschickt.": "The provider didn't send a valid list of models.",
+"Für den AI Council braucht es mindestens zwei verknüpfte Konten.": "The AI Council needs at least two linked accounts.",
+"Für das Erscheinungsbild geht 'hell' oder 'dunkel'.": "The appearance can be 'hell' (light) or 'dunkel' (dark).",
+"Der Rest deines Kontingents reicht für diese Anfrage nicht mehr. Eine kürzere Frage oder ein neuer Chat braucht weniger.": "What's left of your quota isn't enough for this request. A shorter question or a new chat needs less.",
+"Es läuft noch eine früher gestellte Anfrage — ich bin gleich da.": "An earlier request is still running — I'll be right with you.",
+"Nutzung: /image pfad/zum/bild.jpg (oder ein Ordner)": "Usage: /image path/to/picture.jpg (or a folder)",
+"Im Browser geht /image nur mit deinen eigenen hochgeladenen Bildern – häng das Bild einfach an die Nachricht an.": "In the browser, /image only works with pictures you uploaded yourself – just attach the picture to your message.",
+"Dieser Befehl geht hier nicht.": "This command doesn't work here.",
+"Eine Chat-Antwort läuft noch. Versuche es erneut.": "A chat answer is still running. Try again.",
+"Heimnetz-Suche, Home Assistant, Lagerverwaltung und die große virtual machine gibt es nur mit einem Ultra-Konto.": "Home network search, Home Assistant, inventory and the large virtual machine are only available with an Ultra account.",
+"Eigene Adressen für Modell oder Suche gibt es nur mit einem Ultra-Konto — sonst legt sie der Betreiber fest.": "Your own addresses for model or search are only available with an Ultra account — otherwise the operator sets them.",
+"Die Rechts-Leitplanken (Grundgesetz und BGB) lassen sich nur mit einem Ultra-Konto abschalten.": "The legal guardrails (German constitution and civil code) can only be turned off with an Ultra account.",
+"Der User mode (virtual machine mit Desktop und Internet) braucht ein Ultra-Konto.": "User mode (virtual machine with desktop and internet) needs an Ultra account.",
+"Internet für die virtual machine gibt es nur mit einem Ultra-Konto.": "Internet for the virtual machine is only available with an Ultra account.",
+"Das lokale Netz für die virtual machine gibt es nur mit einem Ultra-Konto.": "The local network for the virtual machine is only available with an Ultra account.",
+"Dafür gibt es keine Brücke.": "There is no bridge for that.",
+"Es fehlen die Einstellungen.": "The settings are missing.",
+"Gib eine ganze Zahl ein.": "Enter a whole number.",
+"Die Bildbeobachtung braucht ein Vision-Modell unter Modelle und Verbindungen im Chat.": "Watching pictures needs a vision model. Set it under Models and connections in the chat.",
+"Quantisieren geht nur mit einem lokalen Modell (Ollama). Wähl zuerst ein lokales Hauptmodell.": "Quantising only works with a local model (Ollama). Pick a local main model first.",
+"Dieses Konto hat einen anderen Heimserver.": "This account has a different home server.",
+"Mehrdeutige Länge der Anfrage.": "The length of the request is ambiguous.",
+"Ungültige Länge der Anfrage.": "The length of the request is invalid.",
+"Anfrage zu groß.": "The request is too large.",
+"Die Anfrage wurde nicht vollständig übertragen.": "The request wasn't transferred completely.",
+"Die Anfrage ist zu stark verschachtelt.": "The request is nested too deeply.",
+"cloudflared startet auf diesem System nicht.": "cloudflared doesn't start on this system.",
+"Die Website ist noch nicht eingerichtet.": "The website isn't set up yet.",
+"Das ist keine Domain. Beispiel: chat.example.de": "That's not a domain. Example: chat.example.com",
+"Die E-Mail-Adresse sieht nicht richtig aus.": "The email address doesn't look right.",
+"Das Cloudflare-Token sieht nicht richtig aus.": "The Cloudflare token doesn't look right.",
+"Cloudflare hat den Tunnel nicht angelegt.": "Cloudflare didn't create the tunnel.",
+"Cloudflare hat kein Tunnel-Token geliefert.": "Cloudflare didn't send a tunnel token.",
+"Cloudflare hat den Prüfeintrag nicht angelegt.": "Cloudflare didn't create the verification record.",
+"Let's Encrypt hat unerwartet geantwortet.": "Let's Encrypt sent an unexpected answer.",
+"Let's Encrypt hat keine Nonce geliefert.": "Let's Encrypt didn't send a nonce.",
+"Let's Encrypt bremst gerade (zu viele Versuche). Aquaticy versucht es später noch einmal.": "Let's Encrypt is limiting requests right now (too many attempts). Aquaticy will try again later.",
+"Let's Encrypt lehnt die Anfragen ab (Nonce).": "Let's Encrypt rejects the requests (nonce).",
+"Let's Encrypt hat kein Konto angelegt.": "Let's Encrypt didn't create an account.",
+"Let's Encrypt braucht zu lange.": "Let's Encrypt is taking too long.",
+"Let's Encrypt hat keinen Auftrag angelegt.": "Let's Encrypt didn't create an order.",
+"Let's Encrypt bietet keine DNS-Prüfung an.": "Let's Encrypt doesn't offer a DNS check.",
+"Das Zertifikat von Let's Encrypt ist unlesbar.": "The certificate from Let's Encrypt can't be read.",
+"Die Zertifikatskette ist leer.": "The certificate chain is empty.",
+"Das Zertifikat passt nicht zum Schlüssel.": "The certificate doesn't match the key.",
+"Das Zertifikat gilt nicht für diese Domain.": "The certificate isn't valid for this domain.",
+"Die Zertifikatskette ist noch nicht gültig oder abgelaufen.": "The certificate chain isn't valid yet or has expired.",
+"Die Zertifikatskette passt nicht zusammen.": "The certificate chain doesn't fit together.",
+"Das Zertifikat ist eine Zertifizierungsstelle, kein Server.": "The certificate belongs to a certificate authority, not a server.",
+"Das Zertifikat ist nicht für Webserver gedacht.": "The certificate isn't meant for web servers.",
+"Der DNS-Eintrag ist noch nicht sichtbar. Die Zertifikatsprüfung wurde nicht gestartet.": "The DNS record isn't visible yet. The certificate check wasn't started.",
+"Das neue Zertifikat ließ sich nicht lesen.": "The new certificate couldn't be read.",
+"Let's Encrypt hat den Auftrag schon abgeschlossen. Versuch es noch einmal.": "Let's Encrypt has already finished the order. Try again.",
+"Weboberfläche": "Web interface",
+"Weboberfläche (Synology/UPnP)": "Web interface (Synology/UPnP)",
+"Weboberfläche (verschlüsselt)": "Web interface (encrypted)",
+"Weboberfläche (Portainer)": "Web interface (Portainer)",
+"Webseite (verschlüsselt)": "Website (encrypted)"
 };
 const SPRACHEN = ["de", "en"];
 const ATTRIBUTE = ["placeholder", "title", "aria-label"];
@@ -7281,6 +7392,19 @@ const schluessel = text => text.replace(/\s+/g, " ").trim();
 
 
 const EN_MUSTER = [
+  // 20.2.4: Zusammengesetzte Zeilen. Vorher übersetzte eine Regel weiter unten nur den Anfang.
+  [/^Zuletzt genutzte Adresse: (.+) · angemeldet auf (\d+) Gerät\(en\)$/,
+   "Last used address: $1 · signed in on $2 device(s)"],
+  [/^Bearbeiter: (.+) · Prüfer: (.+) · Richter: (.+)$/, "Workers: $1 · Reviewer: $2 · Judge: $3"],
+  [/^(\d+) Eintr(?:ag|äge)(?: · (.+) von (.+) MB belegt)?$/, (m, n, b, v) =>
+    `${n} ${n === "1" ? "entry" : "entries"}` + (b ? ` · ${b} of ${v} MB used` : "")],
+  [/^(Dieser Server ist (?:der Master|Mitglied im Verbund)\.) (\d+) von (\d+) Servern\.(?: (.+))?$/,
+   (m, a, n, v, r) => `${enOder(a)} ${n} of ${v} servers.` + (r ? " " + enOder(r) : "")],
+  [/^Regeln — was (.+) ohne dich darf$/, "Rules — what $1 may do without you"],
+  [/^Gib auf (.+) im Terminal diesen Code ein: (\S+)\. Danach zeigt er dir einen Code für hier\.$/,
+   "Enter this code in the terminal on $1: $2. It will then show you a code for here."],
+  [/^(\d+) Konten$/, "$1 accounts"],
+  [/^(\d+) laufende Antworten$/, "$1 running answers"],
   // 17.1.1: Sperre von Ai-guard -- Dauer, Grund und Rest (vorher deutsch in der englischen Seite).
   [/^noch (\d+) Tag\(e\)(?:, (\d+) Std\.)?(?: \(bis (.+?), (\d\d:\d\d) Uhr\))?$/,
    (m, t, h, d, u) => `${t} day(s)` + (h ? `, ${h} h` : "") + (d ? ` left (until ${d}, ${u})` : " left")],

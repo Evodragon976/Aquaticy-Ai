@@ -487,7 +487,7 @@ def test_a_huge_login_is_refused_before_it_is_read(server: int) -> None:
     status, _, daten = _anfrage(server, "POST", "/api/auth/login",
                                 {"email": "a@example.org", "password": "x" * 40_000},
                                 zustimmung)
-    assert status == 413 and "zu gross" in daten["error"]
+    assert status == 413 and "zu groß" in daten["error"]
 
 
 def test_an_overlong_password_is_never_hashed(

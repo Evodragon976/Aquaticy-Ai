@@ -141,19 +141,19 @@ def posture() -> Posture:
         offen.append("Datenordner und Ausgabeordner")
     innen = nested_runtime()
     if innen:
-        offen.append(f"innere Kiste fuer die virtual machine ({innen})")
+        offen.append(f"innere Kiste für die virtual machine ({innen})")
 
     for pfad in reachable_host_sockets() if boxed else ():
         loecher.append(
-            f"{pfad} ist erreichbar -- darueber laesst sich der Wirt steuern. "
+            f"{pfad} ist erreichbar -- darueber lässt sich der Wirt steuern. "
             "Diesen Sockel nicht in die Kiste reichen."
         )
     if boxed and os.geteuid() == 0:
-        loecher.append("Aquaticy laeuft in der Kiste als root -- ein eigener Benutzer ist besser.")
+        loecher.append("Aquaticy läuft in der Kiste als root -- ein eigener Benutzer ist besser.")
     if boxed and _root_is_writable():
         loecher.append(
             "Das Wurzeldateisystem der Kiste ist beschreibbar -- "
-            "mit `read_only: true` bleibt nur das Noetige schreibbar."
+            "mit `read_only: true` bleibt nur das Nötige schreibbar."
         )
     return Posture(
         boxed=boxed,
@@ -169,18 +169,18 @@ def describe(stand: Posture | None = None) -> list[str]:
     stand = stand if stand is not None else posture()
     zeilen: list[str] = []
     if stand.boxed:
-        zeilen.append(f"Aquaticy laeuft in einer Kiste ({stand.kind}).")
+        zeilen.append(f"Aquaticy läuft in einer Kiste ({stand.kind}).")
     else:
         zeilen.append(
-            "Aquaticy laeuft direkt auf dem Rechner, nicht in einer Kiste. "
+            "Aquaticy läuft direkt auf dem Rechner, nicht in einer Kiste. "
             "Mit ./aquaticy-sandbox startet es eingeschlossen."
         )
     if stand.nested:
-        zeilen.append(f"virtual machine: innere Kiste ueber {stand.nested} moeglich.")
+        zeilen.append(f"virtual machine: innere Kiste ueber {stand.nested} möglich.")
     else:
         zeilen.append(
-            "virtual machine: keine Laufzeit fuer die innere Kiste gefunden -- "
-            "der Code-Modus fuehrt dann nichts aus."
+            "virtual machine: keine Laufzeit für die innere Kiste gefunden -- "
+            "der Code-Modus führt dann nichts aus."
         )
     zeilen.extend(f"offen: {eintrag}" for eintrag in stand.openings)
     zeilen.extend(f"LOCH: {eintrag}" for eintrag in stand.holes)

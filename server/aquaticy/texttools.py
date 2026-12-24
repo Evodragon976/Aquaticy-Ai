@@ -38,13 +38,30 @@ def _stuecke(text: str) -> list[str]:
     """Die Eintraege einer Liste: Zeilen -- oder, bei einer Zeile, durch Komma/Semikolon."""
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     if len(zeilen) > 1:
-        return [z.lstrip("-*•0123456789.) ").strip() or z for z in zeilen]
-    return [t.strip() for t in re.split(r"\s*[,;]\s*|\s+und\s+", text) if t.strip()]
+        # 20.2.4: nur echte Aufzaehlungszeichen weg ("- ", "1. ", "2) "). Vorher verlor
+        # "10 Eier" seine Zahl, und "Entferne Duplikate" loeschte "2 Aepfel" neben "1 Aepfel".
+        return [_AUFZAEHLUNG.sub("", z).strip() or z for z in zeilen]
+    # Mit Semikolon ist das Komma ein Dezimalkomma ("3,5; 1,2") -- vorher wurden vier Zahlen.
+    trenner = r"\s*;\s*" if ";" in text else r"\s*,\s*|\s+und\s+"
+    return [t.strip() for t in re.split(trenner, text) if t.strip()]
+
+
+_AUFZAEHLUNG = re.compile(r"^(?:[-*•–]\s+|\d{1,3}[.)]\s+)")
+
+
+def _als_zahl(text: str) -> float:
+    """"1.000" ist tausend und "3,5" dreieinhalb (20.2.4) -- ``ValueError``, wenn keine Zahl."""
+    from aquaticy import standard
+
+    if not re.fullmatch(r"-?\d[\d.,]*", text):
+        raise ValueError(text)
+    return standard.zahl(text)
 
 
 def _block(zeilen: list[str], komma: bool) -> str:
     if komma:
-        return "**" + ", ".join(zeilen) + "**"
+        # "1,2; 2,8": mit Komma getrennt liesse sich nicht mehr sagen, wo eine Zahl aufhoert.
+        return "**" + ("; " if any("," in z for z in zeilen) else ", ").join(zeilen) + "**"
     return f"{_FENCE}text\n" + "\n".join(zeilen) + f"\n{_FENCE}"
 
 
@@ -68,6 +85,12 @@ def _zaehlen(text: str, englisch: bool) -> str:
             f"- Lesezeit: etwa **{minuten} Min.**")
 
 
+def _reihenfolge(text: str) -> list[tuple[int, int, str]]:
+    """Wie ein Mensch sortiert: Zahlen nach Wert -- "2 Brote" steht vor "10 Eier" (20.2.4)."""
+    return [(0, int(s), "") if s.isdecimal() else (1, 0, s)
+            for s in re.split(r"(\d{1,18})", _falten(text)) if s]
+
+
 def _sortieren(anweisung: str, text: str, englisch: bool) -> str:
     stuecke = _stuecke(text)
     if len(stuecke) < 2:
@@ -77,13 +100,13 @@ def _sortieren(anweisung: str, text: str, englisch: bool) -> str:
         r"\b(?:absteigend|rueckwaerts|umgekehrt|descending|reverse|z\s*-?\s*a)\b", anweisung))
     nach_laenge = bool(re.search(r"\b(?:laenge|length)\b", anweisung))
     try:
-        zahlen = [float(s.replace(",", ".")) for s in stuecke]
+        zahlen = [_als_zahl(s) for s in stuecke]
         geordnet = [s for _, s in sorted(zip(zahlen, stuecke, strict=True))]
     except ValueError:
         if nach_laenge:
             geordnet = sorted(stuecke, key=lambda s: (len(s), _falten(s)))
         else:
-            geordnet = sorted(stuecke, key=lambda s: _falten(s))
+            geordnet = sorted(stuecke, key=_reihenfolge)
     if rueck:
         geordnet.reverse()
     kopf = "**Sorted:**" if englisch else "**Sortiert:**"
@@ -113,7 +136,9 @@ def _schreibung(art: str, text: str) -> str:
     if art.startswith("klein") or art in ("lower", "lowercase"):
         return text.lower()
     if art in ("titel", "title"):
-        return text.title()
+        # 20.2.4: str.title() macht aus "it's" ein "It'S".
+        return re.sub(r"[^\W\d_]+(?:['’][^\W\d_]+)*",
+                      lambda w: w.group(0)[:1].upper() + w.group(0)[1:].lower(), text)
     return ""
 
 
@@ -140,7 +165,10 @@ def _haeufig(text: str, englisch: bool) -> str:
 
 
 _FINDEN = {
-    "zahlen": (r"-?\d+(?:[.,]\d+)?", "Zahlen", "Numbers"),
+    # 20.2.4: "1.234,56" ist eine Zahl, "10-20" sind zwei positive, ein Datum bleibt ganz.
+    "zahlen": (r"\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|(?<![\w.,])[-−]?\d{1,3}(?:[.,]\d{3})+"
+               r"(?:[.,]\d+)?(?![\d])|(?<![\w.,])[-−]?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?",
+               "Zahlen", "Numbers"),
     # 20.2.3: nur ab Wortanfang -- sonst quadratisch bei langen Woertern ohne "@".
     "mails": (r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "E-Mail-Adressen", "E-mail addresses"),
     "links": (r"https?://[^\s<>\"')\]]+", "Links", "Links"),
@@ -150,7 +178,10 @@ _FINDEN = {
 
 def _finden(art: str, text: str, englisch: bool) -> str:
     muster, de, en = _FINDEN[art]
-    treffer = list(dict.fromkeys(re.findall(muster, text)))
+    funde = re.findall(muster, text)
+    if art == "links":  # 20.2.4: Komma und Punkt am Satzende gehoeren nicht zur Adresse
+        funde = [f.rstrip(".,;:!?") for f in funde]
+    treffer = list(dict.fromkeys(funde))
     if not treffer:
         return (f"I found no {en.lower()} in the text." if englisch
                 else f"Ich finde keine {de} im Text.")
@@ -184,7 +215,8 @@ def bearbeiten(frage: str, kern: str, englisch: bool) -> str:
     if text and re.match(r"^(?:sortier\w*|sort\b|order\s+alphabetically)", a):
         return _sortieren(a, text, englisch)
     if text and re.match(
-            r"^(?:entferne|loesche|streiche|remove|delete)\s+(?:alle\s+)?(?:doppelte\w*|duplikate?|"
+            r"^(?:entferne|loesche|streiche|remove|delete)\s+(?:alle\s+)?"
+            r"(?:doppelte\w*(?!\w|\s+leerzeichen)|duplikate?|"
             r"dubletten|duplicates?)|^dedupli\w*|^unique\b", a):
         return _duplikate(text, englisch)
     treffer = re.match(r"^(?:schreib\w*|mach\w*|konvertier\w*|wandle?\w*|convert|make|write|"
@@ -234,8 +266,14 @@ def bearbeiten(frage: str, kern: str, englisch: bool) -> str:
         kopf = (f"**Replaced** “{alt}” with “{neu}” ({anzahl}×):" if englisch
                 else f"**Ersetzt:** „{alt}“ durch „{neu}“ ({anzahl}×):")
         return f"{kopf}\n\n{_FENCE}text\n{text.replace(alt, neu)}\n{_FENCE}"
+    if text and re.match(r"^(?:entferne|loesche|remove|delete)\s+(?:alle\s+|all\s+)?"
+                         r"(?:leerzeichen|spaces)\b", a):
+        # 20.2.4: vorher blieben alle Leerzeichen stehen, und oben stand "Bereinigt".
+        ohne = re.sub(r"[ \t\u00a0]+", "", text)
+        return (("**Spaces removed:**" if englisch else "**Leerzeichen entfernt:**")
+                + f"\n\n{_FENCE}text\n{ohne}\n{_FENCE}")
     if text and re.match(r"^(?:bereinige|saeubere|clean\s+up|tidy)\b|^entferne\s+(?:alle\s+)?"
-                         r"(?:leerzeilen|doppelte\s+leerzeichen|leerzeichen)", a):
+                         r"(?:leerzeilen|doppelte\s+leerzeichen)", a):
         sauber = "\n".join(" ".join(z.split()) for z in text.splitlines() if z.strip())
         return (("**Cleaned up:**" if englisch else "**Bereinigt:**")
                 + f"\n\n{_FENCE}text\n{sauber}\n{_FENCE}")

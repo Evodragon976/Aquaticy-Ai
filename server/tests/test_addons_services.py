@@ -121,7 +121,7 @@ def test_currency_converts() -> None:
 def test_currency_rejects_nonsense() -> None:
     assert "dreistellig" in addons.currency(1, "EURO")["error"]
     assert "keine Zahl" in addons.currency("viel", "EUR")["error"]
-    assert "groesser" in addons.currency(-5, "EUR")["error"]
+    assert "größer" in addons.currency(-5, "EUR")["error"]
 
 
 def test_holidays_filter_by_state() -> None:

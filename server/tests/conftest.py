@@ -40,6 +40,36 @@ def settings(tmp_path: Path):
 
 
 @pytest.fixture(autouse=True)
+def _kein_echtes_netz(monkeypatch):
+    """AGENTS.md: "Kein Schritt braucht Netz." Seit 20.2.4 gilt das auch, wenn es eines gibt.
+
+    Vorher fragten einige Tests wirklich bei Wikipedia und beim Wetterdienst nach, weil sie den
+    Abruf nicht gestellt hatten. Erlaubt ist nur der eigene Rechner.
+    """
+    import errno
+    import ipaddress
+    import socket
+
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+    echt = socket.socket.connect
+
+    def nur_lokal(self, adresse):
+        if self.family in (socket.AF_INET, socket.AF_INET6):
+            ziel = str(adresse[0]).split("%", 1)[0]
+            try:
+                lokal = ziel in ("", "localhost") or ipaddress.ip_address(ziel).is_loopback
+            except ValueError:
+                lokal = False
+            if not lokal:
+                raise OSError(errno.ENETUNREACH, "Tests gehen nicht ins Netz")
+        return echt(self, adresse)
+
+    monkeypatch.setattr(socket.socket, "connect", nur_lokal, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _rechtspruefer_ohne_netz(monkeypatch):
     """Der Rechtspruefer fragt sonst bei jeder Frage ein echtes Modell.
 

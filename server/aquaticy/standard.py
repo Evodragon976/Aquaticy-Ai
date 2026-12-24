@@ -44,7 +44,7 @@ import re
 import statistics
 import unicodedata
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -138,10 +138,15 @@ def schoen(wert: float, stellen: int = 2) -> str:
         return str(wert)
     # 17.1.1: Gleitkomma kennt nur etwa 15 gueltige Stellen. "1,5 * 10^30" zeigte vorher
     # "1.500.000.000.000.000.170.564.425.613.312", "1/7000000" ergab "0".
-    if wert and (abs(wert) >= 1e15 or abs(wert) < 0.5 * 10 ** -stellen):
+    klein = 10.0 ** -stellen if stellen >= 4 else 0.5 * 10 ** -stellen
+    if wert and (abs(wert) >= 1e15 or abs(wert) < klein):
         mantisse, hoch = f"{wert:.{max(stellen, 6)}e}".split("e")
         mantisse = mantisse.rstrip("0").rstrip(".").replace(".", ",")
         return f"{mantisse} · 10{str(int(hoch)).translate(HOCHZAHL)}"
+    if stellen >= 4 and 0 < abs(wert) < 1:
+        # 20.2.4: gueltige Stellen -- "3 Zoll in km" hiess 0,0001 km (31 % daneben), 1/7000
+        # hiess 0,000143.
+        stellen = max(stellen, stellen - 1 - math.floor(math.log10(abs(wert))))
     gerundet = round(wert, stellen)
     if gerundet == int(gerundet) and abs(gerundet) < 1e15:
         text = f"{int(gerundet):,}"
@@ -178,12 +183,31 @@ WOERTER = (("multiplied by", "*"), ("divided by", "/"), ("to the power of", "**"
            ("×", "*"), ("÷", "/"), ("^", "**"))
 
 
+#: 20.2.4: "Kannst du 5 + 3 ausrechnen?", "Bitte rechne 5 mal 3 aus", "rechne bitte 12 plus 13".
+_RECHEN_BITTE = re.compile(
+    r"^\s*(?:bitte\s+)?(?:(?:kannst|koenntest|könntest|kannste)\s+du\s+(?:(?:mir|bitte|mal|schnell|"
+    r"kurz)\s+)*|(?:rechne|berechne)\s+(?:(?:mir|bitte|mal|schnell|kurz)\s+)*|how\s+much\s+is\s+|"
+    r"can\s+you\s+(?:please\s+)?(?:calculate|compute|work\s+out)\s+|bitte\s+(?=[\d(]))", re.I)
+_RECHEN_ENDE = re.compile(r"\s+(?:bitte\s+)?(?:ausrechnen|berechnen|rechnen|zusammenrechnen|"
+                          r"aus|bitte|please)\s*[?.!]*\s*$", re.I)
+
+
+def _rechen_worte(text: str) -> str:
+    """Hoefliche Umschreibung weg, "5 · 3" und "5 − 3" mit den Zeichen des Rechners."""
+    text = re.sub(r"(?<=[\d)\s])[·∙⋅](?=[\s\d(])", "*", text).replace("−", "-")
+    text = re.sub(r"(?<=[\d)])\s+–\s+(?=[\d(])", " - ", text)
+    kurz = _RECHEN_BITTE.sub("", text, count=1)
+    kurz = _RECHEN_ENDE.sub("", kurz, count=1) if kurz != text else text
+    return kurz if re.search(r"\d", kurz) else text
+
+
 def rechnen(text: str) -> str:
-    from aquaticy.calc import calculate
+    from aquaticy.calc import ZuGross, calculate
 
     # 16.4.5: "3 zum Quadrat", "3 squared", "4²", "√16", "100 : 4", "Kubikwurzel von 27",
     # "minus 5 plus 3" und "15 modulo 4" kannte Standard vorher nicht.
-    roh = str(text).replace("²", " ** 2").replace("³", " ** 3")
+    text = _rechen_worte(str(text))
+    roh = text.replace("²", " ** 2").replace("³", " ** 3")
     roh = re.sub(r"√\s*(\d[\d.,]*)", r"(\1 ** 0.5)", roh)
     kern = RECHEN_VORN.sub("", falten(roh)).rstrip("= ")
     # 16.4.5: "5!", "10 Fakultät", "Fakultät von 6" -- der Worker konnte das schon.
@@ -219,7 +243,8 @@ def rechnen(text: str) -> str:
     # 16.4.5: "27 hoch 1/3" ergab 9 -- mit "hoch" ist der ganze Bruch der Exponent.
     kern = re.sub(r"\bhoch\s+(-?\d+)\s*/\s*(\d+)", r"hoch (\1/\2)", kern)
     for wort, zeichen in WOERTER:
-        kern = re.sub(rf"(?:(?<=[\d\s)])|^){re.escape(wort)}(?=[\s\d(])", f" {zeichen} ", kern)
+        # 20.2.4: auch vor einem Minus ("10^-3", "2 hoch -3").
+        kern = re.sub(rf"(?:(?<=[\d\s)])|^){re.escape(wort)}(?=[\s\d(]|-\d)", f" {zeichen} ", kern)
     # 16.4.5: erst die dritte Wurzel -- vorher griff "wurzel aus 27" in "dritte Wurzel aus 27"
     # zuerst, und es kam keine Antwort.
     kern = re.sub(r"(?:die\s+|the\s+)?(?:kubikwurzel|dritte\s+wurzel)\s+(?:aus|von)\s+"
@@ -247,7 +272,7 @@ def rechnen(text: str) -> str:
         grund = str(fehler).lower()
         if "null" in grund:
             return "Durch null kann man nicht teilen – das Ergebnis ist nicht definiert."
-        if "gross" in grund:
+        if isinstance(fehler, ZuGross):
             return "Das wird mir zu groß – so hohe Potenzen rechne ich nicht aus."
         if "reell" in grund:
             # 17.1.1: "(-8)^0,5" ging vorher als Thema zu Wikipedia.
@@ -481,6 +506,34 @@ def _mit_mal(kern: str) -> str:
                   + r")\b", ersetzen, kern)
 
 
+def _prozent_kette(kern: str) -> str:
+    """20.2.4: "200 + 10% - 10%" -- vorher "sind 220", der Rest fiel ohne Hinweis weg.
+
+    Gerechnet wird der Reihe nach wie auf dem Taschenrechner: 200, 220, 198.
+    """
+    rest = RECHEN_VORN.sub("", kern).rstrip("= ").replace("€", " ")
+    for wort, zeichen in (("plus", "+"), ("minus", "-"), ("prozent", "%")):
+        rest = re.sub(rf"\b{wort}\b", zeichen, rest)
+    rest = " ".join(re.sub(r"\b(?:euro|eur)\b", " ", rest).split())
+    if "%" not in rest or not re.fullmatch(
+            r"\d[\d.,]*(?:\s*[+-]\s*\d[\d.,]*\s*%?){2,12}", rest):
+        return ""
+    anfang = re.match(r"\d[\d.,]*", rest)
+    assert anfang
+    try:
+        wert = zahl(anfang.group(0))
+        schritte = [schoen(wert)]
+        for vorzeichen, menge, anteil in re.findall(r"([+-])\s*(\d[\d.,]*)\s*(%?)",
+                                                    rest[anfang.end():]):
+            betrag = wert * zahl(menge) / 100 if anteil else zahl(menge)
+            wert += betrag if vorzeichen == "+" else -betrag
+            schritte.append(f"{'+' if vorzeichen == '+' else '−'} {schoen(zahl(menge))}"
+                            f"{' %' if anteil else ''}")
+    except ValueError:
+        return ""
+    return f"{' '.join(schritte)} sind **{schoen(wert)}** (der Reihe nach gerechnet)."
+
+
 def prozente(text: str) -> str:
     kern = _mit_mal(falten(text).replace("€", " € "))
     treffer = VIELFACH_VON.search(kern)
@@ -584,6 +637,9 @@ def prozente(text: str) -> str:
         e = "" if not geld else (
             " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
         return f"{schoen(p)} % von {schoen(g)}{e} sind **{schoen(g * p / 100)}{e}**."
+    kette = _prozent_kette(kern)
+    if kette:
+        return kette
     treffer = PROZENT_PLUS.search(kern)
     if treffer:
         g, art, p = zahl(treffer.group(1)), treffer.group(2), zahl(treffer.group(3))
@@ -784,6 +840,11 @@ def einheiten(text: str) -> str:
     # 17.1.1: "1 acre in square meters" -- vorher "Sorry".
     gefaltet = re.sub(r"\bsquare\s+(?:meters?|metres?)\b", "m2", gefaltet)
     gefaltet = re.sub(r"\bsquare\s+(?:kilometers?|kilometres?)\b", "km2", gefaltet)
+    # 20.2.4: "1/2 Liter in ml" rechnete mit 2 Litern, "1 1/2 Liter" ebenso.
+    gefaltet = re.sub(r"(?<![\d.,/])(?:(\d{1,4})\s+)?(\d{1,4})\s*/\s*(\d{1,4})(?=\s*[a-z°])",
+                      lambda b: b.group(0) if int(b.group(3)) == 0 else
+                      f"{int(b.group(1) or 0) + int(b.group(2)) / int(b.group(3)):.9g}"
+                      .replace(".", ","), gefaltet)
     dauer = _dauer_umrechnen(gefaltet)
     if dauer:
         return dauer
@@ -826,7 +887,8 @@ def einheiten(text: str) -> str:
     verb = "ist" if wert == 1 else "sind"
     # 17.1.1: Bei riesigen Zahlen sind Nachkommastellen nur Rauschen ("…580,8008 km").
     stellen = 0 if abs(ergebnis) >= 1e9 else 4
-    return (f"{schoen(wert)} {anzeige(von)} {verb} **{schoen(ergebnis, stellen)} "
+    # 20.2.4: der Wert so, wie er eingegeben wurde ("1,2345 km", vorher "1,23 km").
+    return (f"{schoen(wert, 6)} {anzeige(von)} {verb} **{schoen(ergebnis, stellen)} "
             f"{anzeige(nach)}**.")
 
 
@@ -920,7 +982,7 @@ def im_jahr(tag: date, jahr: int) -> date:
 
 def in_tagen(tage: int) -> str:
     """"morgen" oder "in 3 Tagen" -- vorher stand dort auch "in 1 Tagen" (16.4.5)."""
-    return "morgen" if tage == 1 else f"in {tage} Tagen"
+    return "morgen" if tage == 1 else f"in {schoen(tage)} Tagen"
 
 
 def arbeitstage(von: date, bis: date) -> int:
@@ -1124,6 +1186,32 @@ def _datum_extra(kern: str, jetzt: datetime) -> str:
 
 def _relativer_wochentag(kern: str, heute: date) -> str:
     """18.2.2: "naechsten Montag", "kommenden Freitag", "letzten Sonntag" -- als Datum."""
+    # 20.2.4: "der letzte Montag im August 2027" hiess "Letzter Montag war der 21.12.2026".
+    im_monat = re.search(r"\b(erste|zweite|dritte|vierte|fuenfte|letzte)[nrs]?\s+("
+                         + "|".join(WOCHENTAG_WORT) + r")\s+(?:im|des)\s+(?:monat\s+)?("
+                         + "|".join(MONATE) + r")s?(?:\s+(\d{4}))?\b", kern)
+    if im_monat:
+        wochentag, monat = WOCHENTAG_WORT.index(im_monat.group(2)), MONATE.index(
+            im_monat.group(3)) + 1
+        platz = ("erste", "zweite", "dritte", "vierte", "fuenfte", "letzte").index(
+            im_monat.group(1))
+        jahre = [int(im_monat.group(4))] if im_monat.group(4) else [heute.year, heute.year + 1]
+        name = "März" if monat == 3 else MONATE[monat - 1].capitalize()
+        for jahr in jahre:
+            if not 1 <= jahr <= 9999:
+                return ""
+            tage = [date(jahr, monat, d)
+                    for d in range(1, calendar.monthrange(jahr, monat)[1] + 1)
+                    if date(jahr, monat, d).weekday() == wochentag]
+            tag = tage[-1] if platz == 5 else tage[platz] if platz < len(tage) else None
+            if tag is None:
+                return (f"Im {name} {jahr} gibt es nur {len(tage)} "
+                        f"{WOCHENTAGE[wochentag]}e.")
+            if tag >= heute or len(jahre) == 1 or jahr == jahre[-1]:
+                ordnung = ("erste", "zweite", "dritte", "vierte", "fünfte", "letzte")[platz]
+                return (f"Der {ordnung} {WOCHENTAGE[wochentag]} im {name} {jahr} "
+                        f"{'war' if tag < heute else 'ist'} der **{tag:%d.%m.%Y}** "
+                        f"(KW {tag.isocalendar()[1]}).")
     relativ = re.search(r"\b(naechste[nrs]?|kommende[nrs]?|letzte[nrs]?|vergangene[nrs]?)\s+("
                         + "|".join(WOCHENTAG_WORT) + r")\b", kern)
     if not relativ:
@@ -1135,6 +1223,23 @@ def _relativer_wochentag(kern: str, heute: date) -> str:
                 f"(KW {tag.isocalendar()[1]}).")
     tag = heute - timedelta(days=(heute.weekday() - nummer - 1) % 7 + 1)
     return f"Letzter {WOCHENTAGE[nummer]} war der **{tag:%d.%m.%Y}** (KW {tag.isocalendar()[1]})."
+
+
+#: 20.2.4: nur die Frage nach jetzt -- "Um wie viel Uhr beginnt das Spiel?" und "Wie spät geht die
+#: Sonne im Sommer unter?" bekamen vorher auch die Uhrzeit von jetzt.
+_NUN = (r"(?:\s+(?:es|gerade|jetzt|nun|denn|eigentlich|hier|bitte|genau|aktuell|momentan|heute|mal|"
+        r"ungefaehr|etwa|dort|da|drueben|sagen|nennen|verraten|zeigen|bei\s+(?:uns|mir|dir)|"
+        r"in\s+(?:deutschland|berlin)))*$")
+_UHRZEIT_JETZT = re.compile(
+    r"(?<!um )\b(?:wie\s*spaet|wie\s*viel\s+uhr|wieviel\s+uhr)"
+    r"(?:\s+(?:ist(?:\s+es)?|ists|haben\s+wir|hast\s+du|isses|es\s+ist|wir\s+haben))?" + _NUN
+    + r"|(?<!zu welcher )\buhrzeit(?:\s+(?:ist(?:\s+es)?|haben\s+wir|hast\s+du))?" + _NUN)
+#: "Welcher Tag ist der beste zum Einkaufen?" fragt nicht nach dem Datum.
+_ANDERER_TAG = re.compile(
+    r"\bwelche[rs]?\s+(?:tag|datum)\s+(?:(?:ist|war|waere|wird|gilt)\s+(?:der|die|das|am|zum|fuer|"
+    r"mein|dein|euer|ihr|besser|gut|guenstig|ideal|frei)\b|(?!ist\b|war\b|haben\b|hatten\b|wird\b|"
+    r"heute\b|es\b|gerade\b|jetzt\b|morgen\b|uebermorgen\b|gestern\b|vorgestern\b|in\b|vor\b|"
+    r"naechste|letzte|kommende)\w+)")
 
 
 def zeit(text: str, jetzt: datetime | None = None) -> str:
@@ -1152,7 +1257,10 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
         menge = int(spaeter.group(2))
         schritt = timedelta(hours=menge) if spaeter.group(3).startswith("stunde") else timedelta(
             minutes=menge)
-        dann = jetzt + schritt if spaeter.group(1) == "in" else jetzt - schritt
+        # 20.2.4: ueber UTC -- in der Nacht der Zeitumstellung fehlte sonst eine Stunde.
+        utc = jetzt.astimezone(UTC)
+        dann = (utc + schritt if spaeter.group(1) == "in" else utc - schritt).astimezone(
+            jetzt.tzinfo)
         anderer_tag = "" if dann.date() == heute else f", {WOCHENTAGE[dann.weekday()]}"
         einheit = {"stunde": "Stunde", "stunden": "Stunden", "minute": "Minute",
                    "minuten": "Minuten"}[spaeter.group(3)]
@@ -1171,13 +1279,13 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
         ziel = jetzt.replace(hour=stunde, minute=minute, second=0, microsecond=0)
         if ziel <= jetzt:
             ziel += timedelta(days=1)
-        minuten = int((ziel - jetzt).total_seconds() // 60)
+        minuten = int((ziel.astimezone(UTC) - jetzt.astimezone(UTC)).total_seconds() // 60)
         std, rest = divmod(minuten, 60)
         teile = ([f"{std} {'Stunde' if std == 1 else 'Stunden'}"] if std else []) + (
             [f"{rest} {'Minute' if rest == 1 else 'Minuten'}"] if rest else [])
         dauer = " und ".join(teile) or "0 Minuten"
         return f"Bis {stunde:02d}:{minute:02d} Uhr sind es noch **{dauer}**."
-    if re.search(r"\b(wie\s*spaet|uhrzeit|wieviel\s+uhr|wie\s+viel\s+uhr)\b", kern):
+    if _UHRZEIT_JETZT.search(kern):
         return f"Es ist **{jetzt:%H:%M} Uhr** ({zeit_mod.kurz(jetzt)})."
     # 16.4.5: "Welchen Tag haben wir heute?", "Was ist heute für ein Datum?"
     # 16.4.5: "Welcher Wochentag ist morgen?", "Was ist heute in einer Woche?"
@@ -1200,6 +1308,7 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
                  r"welches\s+datum|was\s+fuer\s+ein\s+(?:tag|datum)|"
                  r"was\s+(?:ist\s+|war\s+|haben\s+wir\s+)?(?:\w+\s+){0,3}fuer\s+ein\s+"
                  r"(?:datum|tag|wochentag))\b", kern) and not datum_aus(kern, heute) \
+            and (not _ANDERER_TAG.search(kern) or _relativer_wochentag(kern, heute)) \
             and not _benannter_tag(kern, heute):
         # 16.4.5: "Welches Datum war vor 100 Tagen?" nannte vorher das Datum von heute.
         monate_ = re.search(r"\b(in|vor)\s+(\d{1,4})\s+(monat|monaten|jahr|jahren)\b", kern)
@@ -1244,7 +1353,8 @@ def zeit(text: str, jetzt: datetime | None = None) -> str:
         return _relativer_wochentag(kern, heute)
     # 16.4.5: "Datum", "Datum heute", "heutiges Datum" -- "Uhrzeit" allein ging schon.
     if re.fullmatch(r"(?:das\s+)?(?:datum(?:\s+(?:heute|von\s+heute))?|heutiges\s+datum|"
-                    r"heute(?:\s+ist)?\s+(?:der|den)\s+wievielte)", kern):
+                    r"heute(?:\s+ist)?\s+(?:der|den)\s+wievielte|"
+                    r"der\s+wievielte\s+(?:ist|haben\s+wir)\s+(?:heute|es))", kern):
         return (f"Heute ist **{WOCHENTAGE[heute.weekday()]}, der {heute:%d.%m.%Y}** "
                 f"(KW {heute.isocalendar()[1]}).")
     # 16.3.0: "Welcher Wochentag ist heute?", "Was ist heute für ein Tag?", "what day is it".
@@ -1524,15 +1634,35 @@ def anlass(text: str, heute: date) -> str:
     if re.search(r"\b(zeitumstellung|sommerzeit|winterzeit|"
                  r"uhr(?:en)?\s+(?:\w+\s+)?um(?:ge)?stell\w*|"
                  r"uhr\s+(?:vor|zurueck)\w*)\b", kern):
-        for jahr in (heute.year, heute.year + 1):
+        # 20.2.4: "Seit wann gibt es die Sommerzeit?" ist Wissen. Ein genanntes Jahr gilt, und
+        # "Wann endet die Sommerzeit?" fragt nach dem Herbst.
+        if _WISSENSFRAGE.match(kern) or re.search(r"\b(?:erfunden|eingefuehrt|abgeschafft)\b",
+                                                  kern):
+            return ""
+        jahr_um = jahr_aus(kern)
+        ende = bool(re.search(r"\b(?:end\w*|vorbei|hoert)\b", kern))
+        anfang = bool(re.search(r"\b(?:beginn\w*|startet|faengt|kommt)\b", kern))
+        herbst = ("winterzeit" in kern and not ende) or ("sommerzeit" in kern and ende)
+        fruehjahr = ("sommerzeit" in kern and anfang) or ("winterzeit" in kern and ende)
+        for jahr in (jahr_um,) if jahr_um else (heute.year, heute.year + 1):
             for monat, satz in ((3, "Die Uhr springt von 2 auf 3 Uhr vor – ab dann gilt die "
                                     "Sommerzeit."),
                                 (10, "Die Uhr geht von 3 auf 2 Uhr zurück – ab dann gilt die "
                                      "Winterzeit. Du kannst eine Stunde länger schlafen.")):
                 tag = _sonntag_am_oder_vor(date(jahr, monat, 31))
+                if (herbst and monat == 3) or (fruehjahr and monat == 10):
+                    continue
+                name = f"Die Zeitumstellung im {'Frühjahr' if monat == 3 else 'Herbst'} {jahr}"
+                if tag < heute and jahr_um and jahr_um < heute.year:
+                    andere = _sonntag_am_oder_vor(date(jahr, 10, 31))
+                    mehr = f", im Herbst am **{andere:%d.%m.%Y}**" if monat == 3 and not (
+                        fruehjahr) else ""
+                    return f"{name} war am **Sonntag, {tag:%d.%m.%Y}**{mehr}."
                 if tag >= heute:
                     wann = "heute" if tag == heute else in_tagen((tag - heute).days)
-                    return (f"Die nächste Zeitumstellung ist am **Sonntag, {tag:%d.%m.%Y}** – "
+                    if not (jahr_um or herbst or fruehjahr):
+                        name = "Die nächste Zeitumstellung"
+                    return (f"{name} ist am **Sonntag, {tag:%d.%m.%Y}** – "
                             f"{wann}. {satz}")
     if not re.search(r"\b(wann|wie\s*(?:viele|vielen|lange)|tage\s+bis|bis\s+zum?)\b", kern):
         return ""
@@ -2415,6 +2545,19 @@ _FRAGEWOERTER = frozenset({"der", "die", "das", "den", "dem", "und", "oder", "th
                            "von", "vom", "mit", "ueber", "about"})
 
 
+#: 20.2.4: "Wie lösche ich Nachrichten auf WhatsApp?", "Wann läuft die Tagesschau?" wollen keinen
+#: Nachrichtenueberblick.
+_KEINE_NEWS = re.compile(
+    r"\b(?:(?:loesch|schick|verschick|empfang|empfaeng|moderier|stummschalt|blockier|archivier|"
+    r"wiederherstell|weiterleit|markier)\w*|versenden|senden|sendezeit|sprecher\w*|delete|send|"
+    r"forward)\b|\bnachrichten?\s+(?:\w+\s+)?(?:auf|bei|ueber|per|in|mit)\s+(?:whatsapp|signal|"
+    r"telegram|instagram|snapchat|sms|messenger)\b|"
+    r"^wann\s+(?:laeuft|laufen|kommt|kommen|beginnt|beginnen|faengt)\b|^wer\s+(?:liest|spricht|"
+    r"moderiert|macht)\b|^wie\s+lange\s+(?:dauert|geht|laeuft)\b|"
+    r"^(?:was|wer)\s+(?:ist|sind|bedeutet)\s+(?:die|eine|der)?\s*(?:tagesschau|nachricht|"
+    r"schlagzeilen?)$")
+
+
 def nachrichten_thema(kern: str) -> str:
     """Das Thema aus "Nachrichten zur Ukraine" / "Was ist in Gaza passiert?" -- sonst leer."""
     treffer = _NEWS_THEMA.search(kern)
@@ -3027,6 +3170,11 @@ def _feiertag_genannt(wort: str, kern: str) -> bool:
 
 def feiertag(text: str, heute: date) -> str:
     kern = falten(text)
+    from aquaticy import faktenbank
+
+    land = faktenbank._land(kern) if "feiertag" in kern else None
+    if land and land[0][0] != "Deutschland":
+        return ""  # 20.2.4: "Wie viele Feiertage hat Japan?" nannte die deutschen
     # 17.1.1: "Mariä Himmelfahrt" ist nicht "Christi Himmelfahrt" -- das beantwortet anlass().
     kern = re.sub(r"\bmaria?e?\s+himmelfahrt\b", "mariae-hf", kern)
     if "feiertag" not in kern and not any(_feiertag_genannt(k, kern) for k in FEIERTAG_NAMEN):
@@ -3047,6 +3195,10 @@ def feiertag(text: str, heute: date) -> str:
                 "Feiertage**. Je nach Bundesland kommen weitere dazu, zum Beispiel Fronleichnam "
                 "oder der Reformationstag.")
     alle = feiertage(heute.year) + feiertage(heute.year + 1)
+    if re.search(r"\b(?:geschaeft\w*|laeden|laden|supermarkt\w*|offen|geoeffnet|einkaufen|zuschlag|"
+                 r"arbeiten|gearbeitet)\b", kern) and not re.search(
+                     r"\b(?:wann|welche\w*)\b", kern):
+        return ""  # 20.2.4: "Haben Geschäfte am Feiertag offen?" bekam die Liste der Feiertage
     bereich = re.search(r"\b(?:zwischen\s+(?:dem\s+)?" + _DATUM_TEIL + r"\s+und\s+(?:dem\s+)?"
                         + _DATUM_TEIL + r"|vom\s+" + _DATUM_TEIL + r"\s+bis\s+(?:zum\s+)?"
                         + _DATUM_TEIL + r")", kern)
@@ -3150,6 +3302,15 @@ def feiertag(text: str, heute: date) -> str:
             "Reformationstag.")
 
 
+#: 20.2.4: Fragen nach Ursache, Herkunft oder Person gehoeren ins Lexikon.
+_WISSENSFRAGE = re.compile(
+    r"^(?:und\s+)?(?:(?:warum|wieso|weshalb|wozu|woher|wovon|wer|seit\s+wann|wie\s+entsteh\w*)\b|"
+    r"was\s+(?:ist|sind|bedeutet|heisst)\s+(?:(?:ein|eine|der|die|das)\s+)?"
+    r"(?:voll|neu)?mond(?:phasen?)?$|was\s+(?:ist|sind|bedeutet)\s+(?:die\s+|eine\s+)?"
+    r"(?:zeitumstellung|sommerzeit|winterzeit)$|"
+    r"wann\s+(?:wurden?|war\s+(?:die|der|das)\s+erste)\b)")
+
+
 MONDPHASEN = ("Neumond 🌑", "zunehmende Sichel 🌒", "erstes Viertel 🌓", "zunehmender Mond 🌔",
               "Vollmond 🌕", "abnehmender Mond 🌖", "letztes Viertel 🌗", "abnehmende Sichel 🌘")
 
@@ -3163,6 +3324,12 @@ def mond(text: str, heute: date) -> str:
                      r"\b(?:mondphase|vollmond|neumond|phase|heute|morgen)\b", kern):
         # 17.1.1: "Erzähl mir etwas über den Mond" bekam vorher die Mondphase -- gemeint ist
         # Wissen, das geht an Wikipedia.
+        return ""
+    # 20.2.4: "Wer war der erste Mensch auf dem Mond?", "Warum hat der Mond Phasen?" sind Wissen,
+    # und "Mond" allein fragt nur mit einem Wort von heute nach der Phase.
+    if _WISSENSFRAGE.match(kern) or not re.search(
+            r"\b(?:mondphase|vollmond|neumond|phase|zunehmend\w*|abnehmend\w*|heute|morgen|gerade|"
+            r"aktuell\w*|jetzt|steht|sieht)\b|^(?:der\s+)?mond$", kern):
         return ""
     synodisch = 29.530588853
     alter = (heute - date(2000, 1, 6)).days % synodisch
@@ -3256,6 +3423,16 @@ def alter(text: str, heute: date) -> str:
                 f"(oder bist es schon, je nach Geburtstag).")
     if geburt > heute:
         return ""
+    # 20.2.4: "Wann werde ich 18, wenn ich am 12.7.2010 geboren bin?" nannte das Alter von heute.
+    runder = re.search(r"\bwann\s+(?:werde|wird|werden|bin|ist|sind|war|wurde)\s+(?:\w+\s+){1,4}?"
+                       r"(\d{1,3})\b(?!\.\d)(?!\.\s*(?:" + "|".join(MONATE) + r"))", kern)
+    if runder and 0 < int(runder.group(1)) <= 130:
+        fest = im_jahr(geburt, geburt.year + int(runder.group(1)))
+        abstand = (fest - heute).days
+        wann = ("heute" if abstand == 0 else in_tagen(abstand) if abstand > 0
+                else f"vor {schoen(-abstand)} {'Tag' if abstand == -1 else 'Tagen'}")
+        return (f"Der {runder.group(1)}. Geburtstag {'war' if fest < heute else 'ist'} am "
+                f"**{WOCHENTAGE[fest.weekday()]}, {fest:%d.%m.%Y}** – {wann}.")
     if re.search(r"\bwie\s*viele\s+tage\b", kern):
         # 16.4.5: "Wie viele Tage bin ich alt?" nannte vorher die Jahre.
         return (f"Seit dem {geburt:%d.%m.%Y} sind **{schoen((heute - geburt).days)} Tage** "
@@ -3268,7 +3445,13 @@ def alter(text: str, heute: date) -> str:
     zusatz = ("Heute ist dein Geburtstag – herzlichen Glückwunsch! 🎉" if bis == 0 else
               "Morgen ist dein Geburtstag. 🎂" if bis == 1 else
               f"Bis zum nächsten Geburtstag sind es noch {bis} Tage.")
-    return f"Dann bist du **{jahre} Jahre** alt. {zusatz}"
+    if re.search(r"\b(?:mein\w*|sein\w*|unser\w*|er|sie|es|jemand|man|kind|sohn|tochter)\b",
+                 kern) and not re.search(r"\b(?:ich|bin)\b", kern):
+        # 20.2.4: "Wie alt ist mein Sohn, wenn er ...?" bekam "Dann bist du ... Jahre alt".
+        andere_ = ("Heute ist der Geburtstag! 🎉" if bis == 0 else "Morgen ist der Geburtstag. 🎂"
+                   if bis == 1 else zusatz)
+        return f"Das sind **{jahre} {'Jahr' if jahre == 1 else 'Jahre'}**. {andere_}"
+    return f"Dann bist du **{jahre} {'Jahr' if jahre == 1 else 'Jahre'}** alt. {zusatz}"
 
 
 BMI_SATZ = re.compile(r"\b(?:bmi|body\s*mass)\b.*?(\d{2,3}(?:[.,]\d)?)\s*kg.*?(\d[.,]\d{1,2}|\d{3})"
@@ -3323,6 +3506,11 @@ def trinkgeld(text: str) -> str:
     rest = kern[:prozent.start()] + " " + kern[prozent.end():] if prozent else kern
     betraege = [zahl(z) for z in re.findall(r"\d[\d.,]*", rest)]
     if not betraege:
+        from aquaticy import faktenbank
+
+        land = faktenbank._land(kern)
+        if land and land[0][0] != "Deutschland":
+            return ""  # 20.2.4: "Wie viel Trinkgeld gibt man in den USA?" nannte die deutsche Regel
         return ("Üblich sind in Deutschland etwa 5 bis 10 % Trinkgeld. Nenn mir den Betrag, dann "
                 "rechne ich es aus.")
     betrag = betraege[0]
@@ -4131,7 +4319,9 @@ def sicherheit(text: str) -> str:
 
 ORT_IM_TEXT = re.compile(r"\*\*(?:Heute|Morgen|Übermorgen|Das Wochenende|Die nächsten Tage|"
                          r"[A-ZÄÖÜ][a-zäöü]+, \d\d\.\d\d\.) in ([^:*]+):\*\*"
-                         r"|\b[Ii]n \*\*([^*]{2,40})\*\*")
+                         r"|\b[Ii]n \*\*([^*]{2,40})\*\*"
+                         # 20.2.4: die englischen Antworten zu Wetter und Uhrzeit
+                         r"|^\*\*([^*]{2,40})\*\* · |^It is \d\d:\d\d \((?!UTC)([^()]{2,40})\)")
 
 
 def letzter_ort(verlauf: list[dict[str, Any]]) -> str:
@@ -4150,7 +4340,7 @@ def letzter_ort(verlauf: list[dict[str, Any]]) -> str:
             continue
         treffer = ORT_IM_TEXT.search(str(eintrag.get("content") or ""))
         if treffer:
-            return (treffer.group(1) or treffer.group(2)).strip()
+            return next(g for g in treffer.groups() if g).strip()
     return ""
 
 
@@ -4174,7 +4364,7 @@ def letzte_wetterfrage(verlauf: list[dict[str, Any]]) -> tuple[str, int] | None:
             continue
         tag = TAG_IM_TEXT.search(text)
         wort = next((g for g in tag.groups() if g), "heute").lower() if tag else "heute"
-        return ((ort.group(1) or ort.group(2)).strip(),
+        return (next(g for g in ort.groups() if g).strip(),
                 ("heute", "morgen", "übermorgen").index(wort))
     return None
 
@@ -4197,6 +4387,35 @@ DEFINITION = re.compile(r"^(?:was\s+(?:ist|sind|bedeutet|heisst)|wer\s+(?:ist|wa
                         r"what\s+(?:is|are)|who\s+(?:is|was))\s+\S")
 WETTER_THEMEN = frozenset({"wetter", "weather", "temperatur", "temperature", "vorhersage",
                            "wettervorhersage", "forecast", "wetterbericht"})
+
+
+#: 20.2.4: Grad, warm und Sturm haben auch andere Bedeutungen -- "Wie viel Grad hat ein Kreis?",
+#: "Wie warm ist die Sonne?", "Wer hat den Regenschirm erfunden?" fragten vorher nach dem Ort.
+_KEIN_WETTER = re.compile(
+    r"\b(?:kreis|dreieck|viereck|quadrat|winkel|sonne|mond|mars|merkur|venus|jupiter|saturn|uranus|"
+    r"neptun|pluto|weltall|weltraum|erdkern|lava|magma|koerper\w*|fieber|bad|badewasser|ofen|"
+    r"backofen|kuehlschrank|gefrierschrank|stickstoff|sauna|kaffee|tee|bier|wein|motor|kerze|feuer|"
+    r"eisen|gold|kupfer|blei|stahl|glas|schmilzt|schmelzpunkt|siedet|siedepunkt|gefriert|"
+    r"gefrierpunkt|sun|moon|oven|fridge|freezer|circle|triangle|angle|fever|bastille)\b")
+_GRAD_FRAGE = re.compile(r"\b(?:wie\s+(?:warm|heiss|kalt|kuehl)|"
+                         r"(?:wie\s*viel|bei\s+wie\s*viel)\s+grad|"
+                         r"temperatur|how\s+(?:warm|hot|cold)|temperature|sturm)\b")
+_SACHE_STATT_WETTER = re.compile(
+    r"\b(?:erfunden|erfand|erfinder|entdeckt|invented|kaufen?|kostet|kosten|preis|reparier\w*|"
+    r"bastel\w*|malen?|zeichn\w*|marke|buy|cost|price)\b|"
+    r"^(?:wer\s+hat|wann\s+(?:wurde|wurden)|wie\s+lange\s+dauert|who\s+invented)\b")
+_WETTER_JETZT = re.compile(r"\b(?:heute|morgen|uebermorgen|wochenende|jetzt|gerade|draussen|montag|"
+                           r"dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|today|tomorrow|"
+                           r"tonight|now|outside|weekend)\b")
+
+
+def kein_wetter(frage: str, kern: str) -> bool:
+    """Klingt nach Wetter, fragt aber nach einer Sache -- ohne Ort und ohne Tag."""
+    if _WETTER_JETZT.search(kern):
+        return False
+    if _GRAD_FRAGE.search(kern) and _KEIN_WETTER.search(kern):
+        return True
+    return bool(_SACHE_STATT_WETTER.search(kern)) and not orte_aus(frage)
 
 
 def definitionsfrage(frage: str, kern: str) -> bool:
@@ -4430,6 +4649,12 @@ def antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure: 
         return FEHLER_TEXT
 
 
+#: Angebote aus wetter_text() -> (Art, Tag; "" = der Tag der letzten Antwort).
+_ANGEBOTE = {"Willst du wissen, was du am besten anziehst?": ("anziehen", ""),
+             "Soll ich auch nach morgen schauen?": ("wetter", "morgen"),
+             "Soll ich dir auch die nächsten Tage zeigen?": ("wetter", "die naechsten tage")}
+
+
 def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure: bool = False,
              holen: Holen | None = None, jetzt: datetime | None = None,
              wuerfel: random.Random | None = None, wohnort: str = "",
@@ -4536,6 +4761,9 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         text = englisch_vorab(falten(englische_zahlen(frage)), heute)
         if text:
             return text
+    if sprache == "en" and re.search(r"\btime\b.*\bthere\b", kern) and letzter_ort(verlauf):
+        # 20.2.4: "What time is it there?" nach Tokio nannte die Uhrzeit von hier.
+        return welt_uhrzeit(letzter_ort(verlauf), "en", holen, jetzt)
     if sprache and sprache != "de":
         text = welt_antwort(frage, sprache, holen, jetzt, wohnort, verlauf)
         if text:
@@ -4550,6 +4778,17 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
                 or englisch_alltag(frage, kern, heute, jetzt))
         if text:
             return text
+
+    # 20.2.4: "Ja" auf das eigene Angebot nach dem Wetter -- vorher "kann ich nicht".
+    if kern in kontext.JA or kern in ("nein", "nein danke", "nee", "nicht noetig"):
+        angebot = next((a for a in _ANGEBOTE if a in _letzte_antwort(verlauf)), "")
+        stand = letzte_wetterfrage(verlauf) if angebot else None
+        if angebot and stand and kern in kontext.JA:
+            art_angebot, tagwort = _ANGEBOTE[angebot]
+            tagwort = tagwort or ("heute", "morgen", "uebermorgen")[stand[1]]
+            return mit_ort(art_angebot, stand[0], tagwort, holen, heute)
+        if angebot:
+            return "Alles klar. Sag einfach Bescheid, wenn du noch etwas wissen willst."
 
     # 1. Antwort auf die eigene Rueckfrage: "Fuer welchen Ort?" -> "Erkelenz"
     vorher_gefragt = offene_ortsfrage(verlauf)
@@ -4672,12 +4911,12 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         if wochentext:
             return wochentext
     news_thema = nachrichten_thema(kern)
-    if news_thema or re.search(
+    if not _KEINE_NEWS.search(kern) and (news_thema or re.search(
             r"\b(nachrichten|news|schlagzeilen|neuigkeiten|tagesschau|headlines|"
             r"what'?s\s+new(?:\s+today)?|"
             r"was\s+gibt\s+es\s+neues)\b|\bwas\s+ist\s+heute\s+(?:in\s+der\s+welt\s+)?"
             r"passiert\b|\bwas\s+ist\s+(?:heute\s+)?in\s+der\s+welt\s+passiert\b|"
-            r"\bwas\s+passiert\s+(?:gerade\s+)?in\s+der\s+welt\b", kern):
+            r"\bwas\s+passiert\s+(?:gerade\s+)?in\s+der\s+welt\b", kern)):
         # 1.1.0: aus allen Quellen, nach Wichtigkeit geordnet, mit eigenem Text -- Standard
         # holt die Meldungen und schreibt den Ueberblick.
         if meldungen is not None or not eigenes_holen:
@@ -4738,7 +4977,7 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
 
     # 3. Alles, was einen Ort braucht: Wetter, Anziehen, Schirm, Sonne
     art = absicht(kern)
-    if art and definitionsfrage(frage, kern):
+    if art and (definitionsfrage(frage, kern) or kein_wetter(frage, kern)):
         art = ""
     if art and (re.match(r"(?:warum|wieso|weshalb|wie\s+entsteh\w*|woraus\s+besteh\w*)\b", kern)
                 or re.match(r"ist\s+\w+\s+(?:gut|schlecht|gesund|ungesund|gefaehrlich|"
@@ -5164,6 +5403,9 @@ def englisch_vorab(kern: str, heute: date) -> str:
 
     "What day is it in 10 days?" und "What date is it in 3 months?" bekamen das Datum von heute.
     """
+    # 20.2.4: "What's the date in 90 days?" bekam das Datum von heute.
+    kern = re.sub(r"^what(?:'s|\s+is|\s+will)\s+the\s+date(?:\s+be)?\s+in\b",
+                  "what date is it in", kern)
     treffer = re.fullmatch(r"(?:what|which)\s+(?:day|date)\s+(?:is\s+it|will\s+it\s+be|is)\s+in\s+"
                            r"(\d{1,4}|a|an|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
                            r"(days?|weeks?|months?|years?)|(?:what|which)\s+(?:day|date)\s+"

@@ -25,7 +25,7 @@ def test_search_and_read_steps_are_shown() -> None:
     output = console.export_text()
     assert "[Suche] cafés mönchengladbach" in output
     assert "[Lese]  2 Seiten..." in output
-    assert "amazon.de uebersprungen: abgewiesen (403)" in output
+    assert "amazon.de übersprungen: abgewiesen (403)" in output
 
 
 def test_limit_notice_is_shown() -> None:

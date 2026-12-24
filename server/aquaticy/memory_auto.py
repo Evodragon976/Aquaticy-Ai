@@ -196,7 +196,10 @@ def explicit_request(text: str) -> bool:
 def own_message(text: str) -> str:
     text = re.sub(r"(?s)```.*?```|~~~.*?~~~", " ", str(text or ""))
     text = re.sub(r"(?ms)^[ \t]{0,3}(?:`{3,}|~{3,})[^\n]*(?:\n|$).*\Z", " ", text)
-    text = re.sub(r'"[^"\n]*"|„[^“\n]*“|“[^”\n]*”', " ", text)
+    # 20.2.4: "[^„“...]" statt "[^“...]" und kurzer Leerraum -- sonst prueft jedes „ und jedes
+    # Leerzeichen den Rest mit: 99.000 davon hielten den Server ueber eine Minute an.
+    text = re.sub(r'"[^"\n]*"|„[^„“\n]*“|“[^“”\n]*”', " ", text)
+    text = re.sub(r"\n\s*\n", "\n\n", re.sub(r"[^\S\n]{2,}", " ", text))
     lines = []
     for line in text.splitlines():
         if re.match(r"(?i)\s*(?:er|sie|mein\w*\s+\w+|das\s+beispiel)\b[^:]*"

@@ -32,7 +32,7 @@ from aquaticy.guardrails import (
     refusal_text,
     rules_prompt,
 )
-from aquaticy.injection import user_words, wrap_block
+from aquaticy.injection import bloecke, ohne_bloecke, user_words, wrap_block
 from aquaticy.jsonutil import loads as bounded_json
 from aquaticy.jsonutil import ohne_surrogate
 from aquaticy.jsonutil import raw_decode as bounded_decode
@@ -771,8 +771,15 @@ def own_words(content: Any) -> str:
     if not text or text.startswith(_EIGENE_ANFAENGE):
         return ""
 
+    # 20.2.4: Eine Marke in einer angehaengten Datei gehoert zur Datei. Vorher endete die
+    # Nachricht dort, und die Frage dahinter fehlte.
+    fremd = bloecke(text)
     for marke in ANGEHAENGT:
-        text = text.split(marke)[0]
+        stelle = text.find(marke)
+        while drin := next((e for a, e in fremd if a <= stelle < e), 0):
+            stelle = text.find(marke, drin)
+        if stelle >= 0:
+            text = text[:stelle]
     return text.strip()
 
 
@@ -1039,6 +1046,25 @@ PROTECTED_TAIL = 6
 
 
 SHRUNK_LENGTH = 300
+
+
+def eingedampft(content: str) -> str:
+    """Eine alte Nachricht in hoechstens :data:`SHRUNK_LENGTH` Zeichen (und " […]").
+
+    20.2.4: Ein Anhang steht vor der Frage. Vorher blieben deshalb 300 Zeichen vom Anhang
+    uebrig, und die Frage war weg. Ausserdem fehlte danach das Ende des fremden Blocks, und
+    sein Text galt als eigenes Wort des Nutzers. Jetzt geht der Anhang, die Frage bleibt.
+    Die Zusammenfassung des Chats bleibt auch gekuerzt eine Zusammenfassung, als Block verpackt.
+    """
+    if content.startswith(KOMPAKT_PREFIX):
+        kern = kompakt_text(content)
+        if len(kern) > SHRUNK_LENGTH:
+            kern = kern[:SHRUNK_LENGTH].rstrip() + " […]"
+        return kompakt_nachricht(kern)
+    kurz = ohne_bloecke(content, "[Anhang gekürzt] ").strip()
+    if len(kurz) > SHRUNK_LENGTH:
+        kurz = kurz[:SHRUNK_LENGTH].rstrip() + " […]"
+    return kurz
 
 
 TOOL_SHARE = 0.35
@@ -4454,7 +4480,7 @@ class Agent:
                 continue
             content = str(message.get("content") or "")
             if len(content) > SHRUNK_LENGTH:
-                message["content"] = content[:SHRUNK_LENGTH].rstrip() + " […]"
+                message["content"] = eingedampft(content)
         return self._history_chars() <= budget
 
     def _drop_oldest(self, budget: int) -> None:
@@ -4482,7 +4508,7 @@ class Agent:
             content = str(self.messages[index].get("content") or "")
             if len(content) <= SHRUNK_LENGTH:
                 continue
-            self.messages[index]["content"] = content[:SHRUNK_LENGTH].rstrip() + " […]"
+            self.messages[index]["content"] = eingedampft(content)
         return self._history_chars() <= budget
 
     def _angeboten(self) -> frozenset[str]:

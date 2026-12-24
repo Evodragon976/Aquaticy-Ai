@@ -1745,6 +1745,7 @@ class AuthStore:
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                                 (table,)).fetchone():
                     conn.execute(_LOESCHEN[(table, column)], (account.id,))
+            _profil_bewusst_geloescht(account.id)
             if profile.exists():
                 shutil.rmtree(profile)
             secure_directory(profile)
@@ -1781,8 +1782,16 @@ class AuthStore:
                             "AND name='aiguard_bans'").fetchone():
                 conn.execute("DELETE FROM aiguard_bans WHERE subject=?",
                              (f"user:{account.id}",))
+            _profil_bewusst_geloescht(account.id)
             if profile.exists():
                 shutil.rmtree(profile)
+
+
+def _profil_bewusst_geloescht(user_id: str) -> None:
+    """20.2.4: Sagt dem Speicher-Verbund (Vercel), dass dieses Profil wirklich weg soll."""
+    from aquaticy.vercel_verbund import PROFIL_GELOESCHT
+
+    PROFIL_GELOESCHT.add(user_id)
 
 
 def folder_bytes(folder: Path) -> int:

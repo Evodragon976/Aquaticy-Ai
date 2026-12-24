@@ -1,7 +1,7 @@
 // Erzeugt von tools/worker_bauen.py -- nicht von Hand aendern.
 // Neu erzeugen: python tools/worker_bauen.py
 export const DATEN = {
- "anrede": "^(?:liebe[rs]?\\s+|hey\\s+)?aquaticy[\\s,:!.-]+|[\\s,]+(?:liebe[rs]?\\s+)?aquaticy$",
+ "anrede": "^(?:liebe[rs]?\\s+|hey\\s+)?aquaticy[\\s,:!.-]+|(?<![\\s,])[\\s,]+(?:liebe[rs]?\\s+)?aquaticy$",
  "design_schluessel": [
   "accent",
   "bg",

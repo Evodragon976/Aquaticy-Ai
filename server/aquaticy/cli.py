@@ -514,7 +514,7 @@ def config_command() -> None:
 def search_command(
     query: str = typer.Argument(..., help="Die Suchanfrage."),
     count: int = typer.Option(8, "--count", "-n", help="Anzahl Treffer."),
-    country: str = typer.Option("", "--country", help="ISO-Laendercode, z.B. de."),
+    country: str = typer.Option("", "--country", help="ISO-Ländercode, z.B. de."),
     lang: str = typer.Option("", "--lang", help="ISO-Sprachcode, z.B. de."),
     no_cache: bool = typer.Option(False, "--no-cache", help="Cache umgehen."),
 ) -> None:
@@ -1125,7 +1125,7 @@ def google_command(
     write: bool = typer.Option(
         False,
         "--aendern",
-        help="Auch Termine anlegen/ändern und Mail-Entwuerfe schreiben dürfen.",
+        help="Auch Termine anlegen/ändern und Mail-Entwürfe schreiben dürfen.",
     ),
     env_file: Path | None = typer.Option(None, "--env-file", help="Zieldatei für die .env."),
 ) -> None:
@@ -1187,7 +1187,7 @@ def google_command(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
 
-    console.print("\nOeffne diese Adresse und stimme zu:\n")
+    console.print("\nÖffne diese Adresse und stimme zu:\n")
     console.print(f"  [cyan]{url}[/cyan]\n")
     console.print(
         "[dim]Danach landest du auf einer Adresse, die mit localhost beginnt. Der\n"
@@ -1579,7 +1579,7 @@ def _run_vision_setup(
             if assume_yes or typer.confirm(f"  Stattdessen {smaller.name} nehmen?", default=True):
                 return _run_vision_setup(smaller.name, assume_yes=True)
         console.print(
-            "  [dim]Sonst: andere Programme schliessen, oder in der .env "
+            "  [dim]Sonst: andere Programme schließen, oder in der .env "
             "OLLAMA_KEEP_ALIVE=0 setzen, damit Ollama Modelle sofort entlädt.[/dim]"
         )
         return ""

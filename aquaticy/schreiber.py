@@ -302,6 +302,7 @@ def seite_lesen(url: str, *, hosts: tuple[str, ...] | None = None,
             return "", ""
         from aquaticy import fetch
 
+        html = fetch.handlich(html)
         titel = fetch.page_title(html)
         text = fetch.extract_text(html, str(url))
         if len(text) < 400:
@@ -327,7 +328,7 @@ def _beschreibung(html: str) -> str:
                     'meta[name="twitter:description"]'):
         knoten = baum.css_first(auswahl)
         inhalt = (knoten.attributes.get("content") or "") if knoten is not None else ""
-        inhalt = " ".join(re.sub(r"<[^>]*>", " ", inhalt).split())
+        inhalt = " ".join(re.sub(r"<[^<>]*>", " ", inhalt).split())
         if len(inhalt) >= 40:
             return inhalt[:600]
     return ""

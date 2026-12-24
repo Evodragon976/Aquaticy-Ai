@@ -126,7 +126,7 @@ PROTECTED: dict[str, str] = {
     "AQUATICY_HA_CONTROL": "ob ich im Haus schalten darf",
     "AQUATICY_HA_DIRECT": "ob ich im Haus ohne Rückfrage schalten darf",
     "AQUATICY_GOOGLE": "ob ich Mail und Kalender lesen darf",
-    "AQUATICY_GOOGLE_WRITE": "ob ich bei Google etwas aendern darf",
+    "AQUATICY_GOOGLE_WRITE": "ob ich bei Google etwas ändern darf",
     "AQUATICY_GOOGLE_DIRECT": "ob ich bei Google ohne Rückfrage etwas ändern darf",
     "AQUATICY_STORAGE_ACCESS": "was ich im Lager darf",
     "AQUATICY_STORAGE_URL": "welches Lager angebunden ist",
@@ -205,14 +205,14 @@ def refusal(name: str) -> str:
     reason = PROTECTED.get(PROTECTED_ALIASES.get(wanted, wanted))
     if reason:
         return (
-            f"Das aendere ich nicht aus dem Gespraech heraus -- es entscheidet, "
+            f"Das ändere ich nicht aus dem Gespräch heraus -- es entscheidet, "
             f"{reason}. Wer Rechte vergibt, darf nicht derselbe sein, der sie "
-            f"bekommt. Das steht in den Einstellungen und gehoert dorthin."
+            f"bekommt. Das steht in den Einstellungen und gehört dorthin."
         )
     if "KEY" in wanted or "TOKEN" in wanted or "SECRET" in wanted:
         return (
-            "Zugangsdaten trage ich nicht aus dem Gespraech heraus ein. Sie "
-            "gehoeren in die Einstellungen, wo sie niemand mitliest."
+            "Zugangsdaten trage ich nicht aus dem Gespräch heraus ein. Sie "
+            "gehören in die Einstellungen, wo sie niemand mitliest."
         )
     return ""
 
@@ -239,7 +239,7 @@ def coerce(preference: Preference, value: str) -> str:
             return "hell"
         if low in _DARK:
             return "dunkel"
-        raise BadValue("Fuer das Erscheinungsbild geht 'hell' oder 'dunkel'.")
+        raise BadValue("Für das Erscheinungsbild geht 'hell' oder 'dunkel'.")
 
     if preference.name == PALETTE:
         raw = (
@@ -285,7 +285,7 @@ def coerce(preference: Preference, value: str) -> str:
         low = raw.lower()
         if low not in preference.choices:
             raise BadValue(
-                f"{preference.label}: moeglich ist {', '.join(preference.choices)}."
+                f"{preference.label}: möglich ist {', '.join(preference.choices)}."
             )
         return low
 
@@ -300,7 +300,7 @@ def coerce(preference: Preference, value: str) -> str:
         return model
 
     if not raw:
-        raise BadValue(f"{preference.label}: dafuer braucht es einen Wert.")
+        raise BadValue(f"{preference.label}: dafür braucht es einen Wert.")
     return raw
 
 

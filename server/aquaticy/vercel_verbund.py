@@ -68,6 +68,20 @@ URL_NAME = re.compile(r"^((?:[A-Z][A-Z0-9]*_)?)(POSTGRES_URL|DATABASE_URL)$")
 URL_PARAMETER = frozenset({"sslmode", "channel_binding", "connect_timeout"})
 KENNUNG = re.compile(r"[0-9a-f]{32}")
 
+#: 20.2.4 (wie in Aquaticy-Drive): So viel darf diese Installation in 30 Tagen vom Blob-Speicher
+#: verbrauchen: Schreibzugriffe, Lesezugriffe, gelesene Bytes. Vercel gibt im kostenlosen Tarif
+#: 2.000, 10.000 und 10 GB frei -- fuer ALLE Projekte eines Vercel-Kontos zusammen. Darueber
+#: sperrt Vercel jeden Blob-Speicher 30 Tage lang, auch den von Aquaticy-Drive. Ist die Grenze
+#: erreicht, uebernehmen die Datenbanken (sie halten denselben Inhalt als Spiegel).
+#: 0 in der Umgebungsvariable heisst: keine Grenze.
+MONAT = 30
+GRENZEN = {"schreiben": ("AQUATICY_BLOB_SCHREIBEN", 200, 1),
+           "lesen": ("AQUATICY_BLOB_LESEN", 1000, 1),
+           "daten": ("AQUATICY_BLOB_MB", 1000, 1024 * 1024)}
+#: Steht im Blob statt des Inhalts, wenn nur noch die Datenbanken den neuen Stand haben. So gilt
+#: ein alter Stand nie als aktuell, wenn die Datenbanken einmal ausfallen.
+VERALTET = b"veraltet"
+
 TABELLEN = (
     f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}",
     f"CREATE TABLE IF NOT EXISTS {SCHEMA}.teile (name TEXT PRIMARY KEY, "
@@ -76,7 +90,15 @@ TABELLEN = (
     f"CREATE TABLE IF NOT EXISTS {SCHEMA}.cache (schluessel TEXT PRIMARY KEY, "
     "art TEXT NOT NULL DEFAULT '', daten BYTEA NOT NULL, ablauf TIMESTAMPTZ NOT NULL)",
     f"CREATE INDEX IF NOT EXISTS cache_ablauf ON {SCHEMA}.cache (ablauf)",
+    f"CREATE TABLE IF NOT EXISTS {SCHEMA}.blob_verbrauch (tag BIGINT NOT NULL, "
+    "art TEXT NOT NULL, zahl BIGINT NOT NULL, PRIMARY KEY (tag, art))",
 )
+
+
+#: 20.2.4: Konten, deren Profil in diesem Prozess bewusst geloescht wurde (Konto weg oder "Alle
+#: Daten loeschen"). Nur sie loescht der Verbund auch in den Speichern -- ein fehlender Ordner
+#: allein heisst nichts. aquaticy/auth.py traegt sie ein.
+PROFIL_GELOESCHT: set[str] = set()
 
 
 class VerbundFehler(RuntimeError):
@@ -254,6 +276,8 @@ class Verbund:
         self.bekannt: set[str] = set()
         #: Teile, deren letzte Speicherung scheiterte -- sie gehen vor fremden Fassungen.
         self.offen: set[str] = set()
+        #: Teile, die waehrend eines Ausfalls der Datenbanken nur in den Blob gingen.
+        self._nur_im_blob: set[str] = set()
         self._fundort: dict[str, Datenbank] = {}
         self._aufgeraeumt: set[str] = set()
         self._sperre = threading.RLock()
@@ -314,15 +338,43 @@ class Verbund:
 
     def _packen(self, teil: str) -> tuple[bytes, str]:
         """Das Archiv eines Teils und seine Pruefsumme (noch unverschluesselt)."""
+        import sqlite3
+        import tarfile
+
         from aquaticy import vercel_blob
 
-        roh = vercel_blob.pack(self.home, only=lambda relativ: teil_von(relativ) == teil)
+        letzte: list[bytes] = []
+
+        def rettung(name: str) -> bytes | None:
+            """Eine Datei aus der letzten Fassung (nur geholt, wenn hier eine kaputt ist)."""
+            if not letzte:
+                letzte.append(b"")
+                with contextlib.suppress(Exception):
+                    zeile = self._holen(teil)
+                    if zeile is not None and zeile[1]:
+                        letzte[0] = self._sealer().unseal(bytes(zeile[1]))
+            return vercel_blob.einzeln(letzte[0], name) if letzte[0] else None
+
+        try:
+            roh = vercel_blob.pack(self.home, only=lambda relativ: teil_von(relativ) == teil,
+                                   rettung=rettung)
+        except (vercel_blob.BlobError, OSError, sqlite3.Error, tarfile.TarError) as fehler:
+            # 20.2.4: Dann wartet nur dieser Teil. Vorher brach eine einzige unlesbare Datei
+            # eines Kontos das Sichern fuer alle Konten ab.
+            raise VerbundFehler(f"Der Teil {teil.split('/')[0]} ließ sich nicht packen "
+                                f"({type(fehler).__name__}).") from fehler
         if len(roh) > MAX_TEIL:
             raise VerbundFehler(f"Der Teil {teil.split('/')[0]} ist zu groß für den Verbund.")
         return roh, hashlib.sha256(roh).hexdigest()
 
     def _entpacken(self, teil: str, daten: bytes) -> str:
-        """Entpackt einen Teil. Returns: die Pruefsumme seines Archivs."""
+        """Entpackt einen Teil. Returns: die Pruefsumme seines Archivs.
+
+        Raises:
+            VerbundFehler: Dann liegt hier noch der alte Stand, ganz und unveraendert.
+        """
+        import tarfile
+
         from aquaticy import vercel_blob
         from aquaticy.aead import TokenError
 
@@ -331,14 +383,91 @@ class Verbund:
         except TokenError as fehler:
             raise VerbundFehler(
                 "Ein Teil passt nicht zu AQUATICY_VERCEL_SECRET.") from fehler
-        if teil != KERN:
-            # Ein Profil ist ein genaues Abbild: was es dort nicht mehr gibt, soll hier weg.
-            shutil.rmtree(self._ordner(teil), ignore_errors=True)
-        vercel_blob.unpack(roh, self.home)
+        try:
+            if teil == KERN:
+                vercel_blob.unpack(roh, self.home)
+            else:
+                self._austauschen(teil, roh)
+        except (OSError, EOFError, tarfile.TarError) as fehler:
+            raise VerbundFehler("Ein Teil ließ sich nicht entpacken "
+                                f"({type(fehler).__name__}).") from fehler
         return hashlib.sha256(roh).hexdigest()
+
+    def _austauschen(self, teil: str, roh: bytes) -> None:
+        """Setzt ein Profil auf den Stand des Archivs: erst daneben entpacken, dann tauschen.
+
+        Ein Profil ist ein genaues Abbild: was es dort nicht mehr gibt, soll hier weg. 20.2.4:
+        Vorher wurde zuerst geloescht. War danach die Platte voll, fehlte das Profil -- und die
+        naechste Sicherung hielt das fuer ein geloeschtes Konto und loeschte es ueberall.
+        """
+        import tempfile
+
+        from aquaticy import vercel_blob
+
+        self.home.mkdir(parents=True, exist_ok=True)
+        neben = Path(tempfile.mkdtemp(prefix=vercel_blob.NEBEN, dir=self.home))
+        ordner, vorher = self._ordner(teil), neben / "vorher"
+        try:
+            vercel_blob.unpack(roh, neben / "neu")
+            frisch = neben / "neu" / DATEN / "users" / teil[len(KONTO):]
+            frisch.mkdir(parents=True, exist_ok=True)
+            ordner.parent.mkdir(parents=True, exist_ok=True)
+            if ordner.exists():
+                os.replace(ordner, vorher)
+            try:
+                os.replace(frisch, ordner)
+            except OSError:
+                if vorher.exists():
+                    os.replace(vorher, ordner)
+                raise
+        finally:
+            shutil.rmtree(neben, ignore_errors=True)
 
     def _gleichstand(self, teil: str, fassung: int, pruefsumme: str) -> None:
         self.stand[teil] = (fassung, self.fingerabdruecke().get(teil, ()), pruefsumme)
+
+    # -- Verbrauch im Blob-Speicher ----------------------------------------------------------
+
+    def _blob_buchen(self, art: str, menge: int = 1, *, immer: bool = False) -> bool:
+        """Bucht einen Verbrauch in der Datenbank. Returns: False, wenn er nicht mehr drin ist.
+
+        Eine einzelne Anweisung: Zaehlen und Pruefen geschehen zusammen, auch wenn mehrere
+        Instanzen gleichzeitig zugreifen. Antwortet die Datenbank nicht, ist der Blob-Speicher
+        gerade der einzige -- dann gilt keine Grenze.
+        """
+        name, vorgabe, einheit = GRENZEN[art]
+        roh = os.environ.get(name, "").strip()
+        grenze = (int(roh) if roh.isdecimal() else vorgabe) * einheit
+        tag = int(time.time() // 86400)
+        bedingung = "" if immer or grenze <= 0 else (
+            f" WHERE (SELECT COALESCE(SUM(zahl), 0) FROM {SCHEMA}.blob_verbrauch "
+            "WHERE art = %s AND tag > %s) < %s")
+        werte: tuple[Any, ...] = (tag, art, int(menge))
+        if bedingung:
+            werte += (art, tag - MONAT, grenze)
+        try:
+            return bool(self.konten.ausfuehren(
+                f"INSERT INTO {SCHEMA}.blob_verbrauch (tag, art, zahl) SELECT %s::bigint, "
+                f"%s::text, %s::bigint{bedingung} ON CONFLICT (tag, art) DO UPDATE SET "
+                f"zahl = {SCHEMA}.blob_verbrauch.zahl + EXCLUDED.zahl RETURNING zahl", werte))
+        except VerbundFehler:
+            return True
+
+    def _blob_marke(self, teil: str, alt: bool) -> bool:
+        """Merkt sich, dass der Blob von *teil* nur einen alten Stand hat (Tag 0 in der Tabelle).
+
+        Returns: ob sich dadurch etwas geaendert hat.
+        """
+        art = "alt:" + teil
+        with contextlib.suppress(VerbundFehler):
+            if alt:
+                return bool(self.konten.ausfuehren(
+                    f"INSERT INTO {SCHEMA}.blob_verbrauch (tag, art, zahl) VALUES (0, %s, 1) "
+                    "ON CONFLICT (tag, art) DO NOTHING RETURNING zahl", (art,)))
+            return bool(self.konten.ausfuehren(
+                f"DELETE FROM {SCHEMA}.blob_verbrauch WHERE tag = 0 AND art = %s "
+                "RETURNING zahl", (art,)))
+        return False
 
     # -- Lesen und Schreiben in den Datenbanken ---------------------------------------------
 
@@ -372,7 +501,14 @@ class Verbund:
         blob_fehler: VerbundFehler | None = None
         im_blob: tuple[int, bytes] | None = None
         try:
+            if not self._blob_buchen("lesen") or not self._blob_buchen("daten", 0):
+                raise VerbundFehler("Das Kontingent des Blob-Speichers ist aufgebraucht.")
             im_blob = self._blob_holen(teil)
+            if im_blob is not None:
+                self._blob_buchen("daten", len(im_blob[1]), immer=True)
+                if im_blob[1] == VERALTET:
+                    im_blob = None
+                    raise VerbundFehler("Im Blob-Speicher liegt nur ein alter Stand.")
         except VerbundFehler as fehler:
             blob_fehler = fehler
             melde(f"{fehler} Ich nehme den Spiegel in den Datenbanken.")
@@ -392,8 +528,22 @@ class Verbund:
         aus_db = self._db_holen(teil)
         if aus_db is not None and blob_fehler is None:
             with contextlib.suppress(VerbundFehler):
-                self._blob_schreiben(teil, aus_db[0], aus_db[1])
+                self._in_den_blob(teil, aus_db[0], aus_db[1])
         return aus_db
+
+    def _in_den_blob(self, teil: str, fassung: int, daten: bytes) -> None:
+        """Legt eine Fassung in den Blob, die auch in der Datenbank steht -- wenn noch Platz ist.
+
+        Ist das Kontingent aufgebraucht, kommt einmal je Teil die Marke VERALTET hinein.
+        Geloeschtes (leere Fassung) geht immer hinein: Sonst bliebe dort der alte Inhalt.
+        """
+        if self._blob_buchen("schreiben", immer=not daten):
+            self._blob_schreiben(teil, fassung, daten)
+            self._blob_marke(teil, False)
+        elif self._blob_marke(teil, True) or teil in self._nur_im_blob:
+            self._blob_buchen("schreiben", immer=True)
+            self._blob_schreiben(teil, fassung, VERALTET)
+        self._nur_im_blob.discard(teil)
 
     def _db_holen(self, teil: str, nur_fassung: bool = False) -> tuple[int, bytes] | None:
         """Die Fassung und der Inhalt eines Teils -- vom Hauptort, sonst vom Spiegel.
@@ -442,9 +592,10 @@ class Verbund:
             fassung = naechste
             melde(f"{fehler} Ich speichere nur im Blob-Speicher.")
             self._blob_schreiben(teil, fassung, daten)
+            self._nur_im_blob.add(teil)
             return fassung
         try:
-            self._blob_schreiben(teil, fassung, daten)
+            self._in_den_blob(teil, fassung, daten)
         except VerbundFehler as fehler:
             melde(f"{fehler} Der Spiegel in den Datenbanken hat die Fassung.")
         return fassung
@@ -558,16 +709,29 @@ class Verbund:
                     self.letzter_fehler = str(fehler)
                     melde(f"Nicht gespeichert: {fehler}")
                     continue
-                # Das Packen selbst kann Zeitstempel bewegen: danach neu nachsehen.
-                self._gleichstand(teil, fassung, pruefsumme)
+                # 20.2.4: Es gilt der Fingerabdruck von VOR dem Packen. Vorher wurde danach
+                # neu nachgesehen -- was eine zweite Anfrage waehrend des Hochladens aenderte,
+                # galt damit als gesichert und kam nie hoch. Hat nur das Packen Zeitstempel
+                # bewegt, stimmt beim naechsten Mal die Pruefsumme, und nichts geht hinaus.
+                self.stand[teil] = (fassung, abdruck, pruefsumme)
                 self.bekannt.add(teil)
                 self.offen.discard(teil)
+                PROFIL_GELOESCHT.discard(teil[len(KONTO):])
                 gespeichert += 1
             for teil in [t for t in self.stand if t != KERN and t not in abdruecke]:
                 # Hier geloescht (Konto oder alle Daten): als leere Fassung ablegen, damit es
                 # ueberall gilt und die Fassungsnummern weiterzaehlen.
                 fassung = self.stand[teil][0]
                 if fassung > 0 and self.stand[teil][2]:
+                    if teil[len(KONTO):] not in PROFIL_GELOESCHT:
+                        # 20.2.4: Die Dateien fehlen, aber niemand hat das Konto geloescht (etwa
+                        # nach einem Fehler auf der Platte). Nie ueberall loeschen, sondern beim
+                        # naechsten Zugriff neu holen.
+                        melde("Ein Profil fehlt hier. Ich hole es beim nächsten Zugriff neu.")
+                        self.stand.pop(teil)
+                        self.bekannt.discard(teil)
+                        self.offen.discard(teil)
+                        continue
                     try:
                         fassung = self._schreiben(teil, b"")
                     except VerbundFehler as fehler:
@@ -577,6 +741,7 @@ class Verbund:
                     gespeichert += 1
                 self.stand[teil] = (fassung, (), "")
                 self.offen.discard(teil)
+                PROFIL_GELOESCHT.discard(teil[len(KONTO):])
         return gespeichert
 
     def auffrischen(self, jetzt: float | None = None, sofort: bool = False) -> int:

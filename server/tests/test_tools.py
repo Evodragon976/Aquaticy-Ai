@@ -796,7 +796,7 @@ def test_changing_rights_is_refused_with_a_reason(settings: Settings) -> None:
     for name in ("storage_access", "ha_control", "google", "lan_enabled", "memory"):
         error = box.change_setting(name, "an")["error"]
         assert "Einstellungen" in error, name
-        assert "aendere ich nicht" in error, name
+        assert "ändere ich nicht" in error, name
 
 
 def test_a_key_is_never_entered_from_the_chat(settings: Settings) -> None:

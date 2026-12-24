@@ -122,6 +122,8 @@ def test_only_post_chat_starts_the_wait() -> None:
     from pathlib import Path
 
     text = Path(vercel.__file__).read_text(encoding="utf-8")
-    assert 'and str(environ.get("PATH_INFO") or "") == "/api/chat" else None)' in text
+    # 20.2.4: Die Vormerkung geschieht jetzt in _relay, sobald die Anfrage mitzaehlt.
+    assert 'chat=methode == "POST" and str(environ.get("PATH_INFO") or "") == "/api/chat"' in text
+    assert "vorher = set(offene_laeufe()) if chat else None" in text
     assert text.index("_eigene_abwarten(vorher, frist)") < text.index(
         "if (speichern or _gaeste_geloescht())")

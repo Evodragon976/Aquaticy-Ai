@@ -137,7 +137,7 @@ class Storage:
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         if not self.url:
             raise StorageError(
-                "Es ist keine Lagerverwaltung eingetragen. Der Nutzer traegt sie in den "
+                "Es ist keine Lagerverwaltung eingetragen. Der Nutzer trägt sie in den "
                 "Einstellungen unter 'Zuhause & Netz' ein."
             )
         if self.access == "off":
@@ -257,7 +257,7 @@ class Storage:
         """
         delta = integer(delta)
         if delta == 0:
-            raise StorageError("Eine Aenderung um null ist keine.")
+            raise StorageError("Eine Änderung um null ist keine.")
         return _clean(
             self._request("POST", f"/api/items/{integer(item_id, minimum=1)}/quantity",
                           json={"delta": delta})
@@ -274,7 +274,7 @@ class Storage:
         """Legt ein Moebel an. Das Nummernpraefix vergibt der Server."""
         name = (name or "").strip()
         if not name:
-            raise StorageError("Ein Moebel braucht einen Namen.")
+            raise StorageError("Ein Möbel braucht einen Namen.")
         return _clean(
             self._request("POST", f"/api/rooms/{integer(room_id, minimum=1)}/furniture",
                           json={"name": name})
@@ -304,9 +304,9 @@ def _explain(response: httpx.Response) -> str:
         if isinstance(body, dict):
             detail = str(body.get("error") or "")
     if response.status_code == 404:
-        return detail or "Nicht gefunden -- Raum, Moebel oder Artikel gibt es nicht."
+        return detail or "Nicht gefunden -- Raum, Möbel oder Artikel gibt es nicht."
     if response.status_code == 400:
-        return detail or "Die Angaben waren unvollstaendig oder unzulaessig."
+        return detail or "Die Angaben waren unvollständig oder unzulässig."
     return f"Lagerverwaltung antwortet mit {response.status_code}: {detail or 'kein Grund genannt'}"
 
 

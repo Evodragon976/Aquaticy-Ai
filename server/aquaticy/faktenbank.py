@@ -119,7 +119,9 @@ def _land(kern: str) -> tuple[tuple[str, ...], str, str, str, str] | None:
 
 
 _RE_HAUPTSTADT = re.compile(r"\bhauptstadt\b|\bcapital\b")
-_RE_WAEHRUNG = re.compile(r"\bwaehrung\b|\bgeld\s+(?:in|von)\b|\bcurrency\b|"
+# 20.2.4: "Geld in" nur als ganze Frage -- "Wo lege ich Geld in Deutschland an?" ist keine.
+_RE_WAEHRUNG = re.compile(r"\bwaehrung\b|\bwelches\s+geld\b|\bwas\s+fuer\s+geld\b|"
+                          r"^geld\s+(?:in|von)\s+(?:der\s+|den\s+)?\S+$|\bcurrency\b|"
                           r"\bmit\s+was\s+(?:bezahlt|zahlt)\s+man\b|\bwomit\s+bezahlt\s+man\b")
 _RE_SPRACHE = re.compile(r"\bwelche\s+sprachen?\b|\bsprache\s+(?:spricht|wird|hat)\b|"
                          r"\bamtssprache\b|\bwhich\s+language\b|\bwhat\s+language\b")
@@ -138,6 +140,17 @@ _ARTIKEL = {
 }
 
 
+_WAEHRUNG_DIE = ("Krone", "Lira", "Hrywnja", "Rupie", "Rupiah")
+_MEHRZAHL_LAND = frozenset({"Niederlande", "USA"})
+
+
+def _mit_waehrung(waehrung: str) -> str:
+    """"Dänische Krone" -> "der **Dänischen Krone**", "Euro" -> "dem **Euro**" (20.2.4)."""
+    artikel = "der" if waehrung.endswith(_WAEHRUNG_DIE) else "dem"
+    beugung = re.sub(r"^([A-ZÄÖÜ][a-zäöüß]+isch)(?:er|es|e)\s", r"\1en ", waehrung)
+    return f"{artikel} **{beugung}**"
+
+
 def laenderwissen(frage: str, kern: str, englisch: bool) -> str:
     """Hauptstadt, Waehrung, Sprache oder Kontinent eines Landes -- oder ""."""
     if len(kern) > 90 or englisch:
@@ -151,13 +164,14 @@ def laenderwissen(frage: str, kern: str, englisch: bool) -> str:
     if _RE_HAUPTSTADT.search(kern):
         return f"Die Hauptstadt von {dativ} ist **{hauptstadt}**."
     if _RE_WAEHRUNG.search(kern):
-        return f"In {dativ} bezahlt man mit dem **{waehrung}**."
+        return f"In {dativ} bezahlt man mit {_mit_waehrung(waehrung)}."
     if _RE_SPRACHE.search(kern):
         if " und " in sprachen or ", " in sprachen:
             return f"In {dativ} sind die Amtssprachen **{sprachen}**."
         return f"In {dativ} ist die Amtssprache **{sprachen}**."
     if _RE_KONTINENT.search(kern):
-        return f"{nominativ} liegt in **{kontinent}**."
+        verb = "liegen" if name in _MEHRZAHL_LAND else "liegt"
+        return f"{nominativ} {verb} in **{kontinent}**."
     return ""
 
 
@@ -184,9 +198,10 @@ _KONSTANTEN: tuple[tuple[str, str], ...] = (
     (r"\bschallgeschwindigkeit\b|\bspeed\s+of\s+sound\b",
      "Der Schall breitet sich in Luft bei 20 °C mit etwa **343 Metern pro Sekunde** aus "
      "(rund 1.235 km/h)."),
-    (r"\bsiedepunkt\s+(?:von\s+)?wasser\w*|\bwann\s+kocht\s+wasser\b",
+    # 20.2.4: "wassers", aber nicht "wasserstoff" (der siedet bei -253 °C).
+    (r"\bsiedepunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+kocht\s+wasser\b",
      "Wasser siedet bei normalem Luftdruck bei **100 °C**."),
-    (r"\bgefrierpunkt\s+(?:von\s+)?wasser\w*|\bwann\s+gefriert\s+wasser\b",
+    (r"\bgefrierpunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+gefriert\s+wasser\b",
      "Wasser gefriert bei normalem Luftdruck bei **0 °C**."),
     (r"\bwie\s+viele\s+knochen\s+(?:hat|besitzt)\s+(?:der|ein|jeder)\s+(?:erwachsene\w*\s+)?"
      r"mensch\w*\b", "Ein erwachsener Mensch hat **206 Knochen**."),
@@ -199,7 +214,11 @@ _KONSTANTEN: tuple[tuple[str, str], ...] = (
      "Indischer, Südlicher und Arktischer Ozean."),
     (r"\bgroesste[nr]?\s+ozean\b", "Der größte Ozean ist der **Pazifik**."),
     (r"\bgroesste[nr]?\s+kontinent\b", "Der größte Kontinent ist **Asien**."),
-    (r"\bwie\s+viele\s+bundeslaender\b", "Deutschland hat **16 Bundesländer**."),
+    # 20.2.4: nur, wenn nach der Zahl gefragt ist -- und Oesterreich hat neun.
+    (r"\bwie\s+viele\s+bundeslaender\s+(?:hat|gibt\s+es\s+in)\s+oesterreich\b",
+     "Österreich hat **9 Bundesländer**."),
+    (r"\bwie\s+viele\s+bundeslaender(?:\s+(?:hat|gibt\s+es)(?:\s+(?:in\s+)?deutschland)?|"
+     r"\s+hat\s+die\s+bundesrepublik)?$", "Deutschland hat **16 Bundesländer**."),
     (r"\bwie\s+alt\s+ist\s+(?:die\s+erde|unser\s+planet)\b",
      "Die Erde ist etwa **4,5 Milliarden Jahre** alt."),
     (r"\bwie\s+alt\s+ist\s+das\s+universum\b|\balter\s+des\s+universums\b",
@@ -276,6 +295,9 @@ _KALORIEN: dict[str, tuple[int, str]] = {
 }
 _MEHRZAHL = frozenset({"weintrauben", "erdbeeren", "kartoffeln", "nudeln", "pommes",
                        "haselnuesse", "haferflocken", "broetchen"})
+_MENGEN = {"g": (1.0, "g"), "gr": (1.0, "g"), "gramm": (1.0, "g"), "kg": (1000.0, "g"),
+           "kilo": (1000.0, "g"), "kilogramm": (1000.0, "g"), "ml": (1.0, "ml"),
+           "l": (1000.0, "ml"), "liter": (1000.0, "ml")}
 _RE_KALORIEN = re.compile(
     r"\bkalorien\b|\bkcal\b|\bcalories\b")
 
@@ -284,12 +306,31 @@ def kalorien(frage: str, kern: str, englisch: bool) -> str:
     """Richtwerte fuer Kalorien -- nur aus der festen Liste."""
     if englisch or len(kern) > 80 or not _RE_KALORIEN.search(kern):
         return ""
+    # 20.2.4: "200 g Reis", "3 Eier" -- vorher fiel die Menge ohne Hinweis weg.
+    menge = re.search(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,5}(?:[.,]\d{1,2})?)\s*"
+                      r"(kg|kilo|kilogramm|gramm|gr|g|liter|l|ml)\b", kern)
+    stueck = re.search(r"\b(\d{1,3})\s+(?:eier|ei)\b", kern)
+    if stueck:
+        n = int(stueck.group(1))
+        return (f"**{n} Ei{'er' if n != 1 else ''}** {'haben' if n != 1 else 'hat'} etwa "
+                f"**{_z(n * _KALORIEN['ei'][0], 0)} kcal** (rund {_KALORIEN['ei'][0]} kcal je "
+                "mittelgroßes Ei). Das ist ein Richtwert.")
     woerter = re.findall(r"[a-z]+", kern)
     for wort in woerter:
         for schluessel, (wert, einheit) in _KALORIEN.items():
             if wort == schluessel or (len(wort) > 4 and wort.rstrip("n") == schluessel.rstrip("n")):
                 name = frage_name(frage, wort)
                 verb = "haben" if schluessel in _MEHRZAHL else "hat"
+                basis = re.match(r"100 (g|ml)(.*)", einheit)
+                if menge and basis:
+                    faktor, art = _MENGEN[menge.group(2)]
+                    if art == basis.group(1):
+                        je = _zahl(menge.group(1)) or 0.0
+                        zusatz = basis.group(2).lstrip(", ")
+                        return (f"**{menge.group(0)} {name}**{f' ({zusatz})' if zusatz else ''} "
+                                f"haben etwa **{_z(je * faktor * wert / 100, 0)} kcal** ({wert} "
+                                f"kcal je 100 {art}). Das ist ein Richtwert – je nach Sorte und "
+                                "Zubereitung weicht es ab.")
                 return (f"**{name}** {verb} etwa **{wert} kcal** ({einheit}). Das ist ein "
                         "Richtwert – je nach Sorte und Zubereitung weicht es ab.")
     return ""
@@ -334,11 +375,12 @@ def zahlen_hilfen(frage: str, kern: str, englisch: bool) -> str:
                     else f"**{n}** ist **{roemisch(n)}** in römischen Zahlen.")
         return ("Roman numerals only go from 1 to 3999." if englisch
                 else "Römische Zahlen gibt es nur von 1 bis 3999.")
-    treffer = re.search(r"\bprimzahlen?\s+(?:unter|bis|kleiner\s+als)\s+(\d{1,6})\b|"
-                        r"\bwie\s+viele\s+primzahlen\s+(?:gibt\s+es\s+)?(?:unter|bis|kleiner\s+als)"
-                        r"\s+(\d{1,6})\b", kern)
+    treffer = re.search(r"\bprimzahlen?\s+(?:gibt\s+es\s+)?(unter|bis|kleiner\s+als)\s+"
+                        r"(\d{1,6})\b", kern)
     if treffer:
-        n = int(treffer.group(1) or treffer.group(2))
+        # 20.2.4: "unter 7" zaehlte die 7 mit.
+        grenze, unter = int(treffer.group(2)), treffer.group(1) != "bis"
+        n = max(0, grenze - 1) if unter else grenze
         sieb = [True] * (n + 1)
         primen: list[int] = []
         for i in range(2, n + 1):
@@ -347,7 +389,10 @@ def zahlen_hilfen(frage: str, kern: str, englisch: bool) -> str:
                 for j in range(i * i, n + 1, i):
                     sieb[j] = False
         anzahl = len(primen)
-        text = f"Bis {n} gibt es **{anzahl} Primzahlen**"
+        bereich = f"{'Unter' if unter else 'Bis'} {grenze}"
+        if not anzahl:
+            return f"{bereich} gibt es keine Primzahl. Die kleinste ist **2**."
+        text = f"{bereich} gibt es **{anzahl} Primzahl{'en' if anzahl != 1 else ''}**"
         if anzahl <= 30:
             text += ": " + ", ".join(str(p) for p in primen) + "."
         else:
@@ -365,13 +410,16 @@ def zahlen_hilfen(frage: str, kern: str, englisch: bool) -> str:
 
 
 def _zahl(text: str) -> float | None:
+    """Deutsche Zahl: "1.000" ist tausend (20.2.4, vorher eins), "2,5" zweieinhalb."""
+    from aquaticy.standard import zahl
+
     try:
-        return float(text.replace(",", "."))
+        return float(zahl(text))
     except ValueError:
         return None
 
 
-_ZAHL = r"(\d+(?:[.,]\d+)?)"
+_ZAHL = r"(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
 
 
 def geometrie(frage: str, kern: str, englisch: bool) -> str:
@@ -386,12 +434,28 @@ def geometrie(frage: str, kern: str, englisch: bool) -> str:
     elif dm:
         d = _zahl(dm.group(1))
         r = d / 2 if d is not None else None
-    if "kreis" in kern and r is not None:
+    # 20.2.4: ganze Woerter -- "Halbkreis" bekam die Flaeche des ganzen Kreises, "Quadratmeter"
+    # galt als Quadrat. Was hier keine Formel hat (Sektor, Ring), geht ans Lexikon.
+    kreis = re.search(r"\bkreis(?:es|e|flaeche|umfang(?:s|es)?|inhalt)?\b", kern)
+    if re.search(r"\bhalbkreis(?:es|e)?\b", kern) and r is not None:
+        if "umfang" in kern:
+            return (f"Der Umfang ist π · r + 2 · r = **{_z(math.pi * r + 2 * r)}** (Bogen und "
+                    f"Durchmesser, r = {_z(r)}).")
+        if "flaeche" in kern or "inhalt" in kern:
+            return f"Die Fläche ist π · r² / 2 = **{_z(math.pi * r * r / 2)}** (r = {_z(r)})."
+    if re.search(r"\bhalbkugel\b", kern) and r is not None:
+        if "volumen" in kern or "inhalt" in kern:
+            return (f"Das Volumen ist 2/3 · π · r³ = **{_z(2 / 3 * math.pi * r ** 3)}** "
+                    f"(r = {_z(r)}).")
+        if "flaeche" in kern:
+            return (f"Die Oberfläche mit dem Boden ist 3 · π · r² = "
+                    f"**{_z(3 * math.pi * r * r)}** (r = {_z(r)}).")
+    if kreis and r is not None:
         if "umfang" in kern:
             return f"Der Umfang ist 2 · π · r = **{_z(2 * math.pi * r)}** (r = {_z(r)})."
         if "flaeche" in kern or "inhalt" in kern:
             return f"Die Fläche ist π · r² = **{_z(math.pi * r * r)}** (r = {_z(r)})."
-    if "kugel" in kern and r is not None:
+    if re.search(r"\bkugel(?:n|volumen|oberflaeche)?\b", kern) and r is not None:
         if "volumen" in kern or "inhalt" in kern:
             volumen = 4 / 3 * math.pi * r ** 3
             return f"Das Volumen ist 4/3 · π · r³ = **{_z(volumen)}** (r = {_z(r)})."
@@ -408,14 +472,14 @@ def geometrie(frage: str, kern: str, englisch: bool) -> str:
     seite = re.search(r"\b(?:seite|seitenlaenge|kante)\s+(?:von\s+|=\s*)?" + _ZAHL, kern) or (
         re.search(r"\b(?:quadrat|wuerfel)\s+(?:mit\s+(?:der\s+)?(?:seite\s+|kante\s+)?)?" + _ZAHL,
                   kern))
-    if "quadrat" in kern and seite:
+    if re.search(r"\bquadrat(?:s|es|e|flaeche)?\b", kern) and seite:
         a = _zahl(seite.group(1))
         if a is not None:
             if "umfang" in kern:
                 return f"Der Umfang ist 4 · a = **{_z(4 * a)}**."
             if "flaeche" in kern or "inhalt" in kern:
                 return f"Die Fläche ist a² = **{_z(a * a)}**."
-    if "wuerfel" in kern and seite:
+    if re.search(r"\bwuerfels?\b", kern) and seite:
         a = _zahl(seite.group(1))
         if a is not None:
             if "volumen" in kern or "inhalt" in kern:
@@ -498,7 +562,10 @@ _HILFE: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
       "Dreh die Hitze klein, deck den Topf zu und lass den Reis 10 bis 12 Minuten ziehen.",
       "Nimm den Topf vom Herd und lass ihn noch 5 Minuten zugedeckt stehen."),
      "Die Zeit steht auch auf der Packung – sie gilt für deine Sorte."),
-    (r"\beier\b.*\b(?:kochen|kochzeit|lange)\b|\b(?:kochzeit|wie\s+lange)\b.*\beier\b",
+    # 20.2.4: nur ums Kochen -- "Wie lange sind Eier haltbar?" bekam die Kochanleitung.
+    (r"\b(?:ei|eier)\b.*\b(?:kochen|kocht|gekocht|kochzeit|koche)\b|"
+     r"\b(?:kochzeit|koche|kocht|kochen)\b.*\b(?:ei|eier)\b|"
+     r"\bwie\s+lange\s+(?:brauchen|muessen|sollen)\s+(?:\w+\s+)?eier$",
      "Eier kochen",
      ("Leg die Eier in kochendes Wasser und zähl ab dann die Zeit.",
       "Weich: 5 bis 6 Minuten. Wachsweich: 7 bis 8 Minuten. Hart: 9 bis 10 Minuten.",
@@ -551,15 +618,16 @@ def hilfen(frage: str, kern: str, englisch: bool) -> str:
 
 # -- Was Aquaticy nicht tut --------------------------------------------------------------------
 _RE_AKTION = re.compile(
-    r"^(?:bitte\s+)?(?:setz\w*|stell\w*|mach\w*|schalt\w*|starte\w*|spiel\w*|bestell\w*|"
-    r"ruf\w*|schick\w*|sende\w*|kauf\w*|oeffne\w*|"
-    r"set|start|play|order|call|send|buy|open|turn)\b.*?"
+    # 20.2.4: nur die Befehlsform -- "Macht Pizza dick?", "Spielt Musik eine Rolle?" sind Fragen.
+    r"^(?:bitte\s+)?(?:setze?|stelle?|mache?|schalte?|starte?|spiele?|bestelle?|"
+    r"rufe?|schicke?|sende|kaufe?|oeffne|"
+    r"set|start|play|order|call|send|buy|open(?!\s+air)|turn)\b.*?"
     r"\b(?:timer|stoppuhr|wecker|alarm|erinnerung|licht|lampe|heizung|musik|song|lied|"
     r"playlist|radio|pizza|taxi|anruf|sms|whatsapp|reminder|light|lights|music)\b|"
     r"^(?:erinnere?\s+mich|wecke?\s+mich|remind\s+me|wake\s+me)\b|"
     r"^(?:ruf|call)\s+\w+\s*(?:an)?$")
-_AUSNAHME = re.compile(r"\b(?:schreib\w*|entwirf\w*|formulier\w*|erstell\w*\s+(?:mir\s+)?"
-                       r"(?:eine?n?\s+)?(?:vorlage|checkliste|liste|plan)|ablauf|wie\s+)\b")
+_AUSNAHME = re.compile(r"\b(?:schreib\w*|entwirf\w*|formulier\w*|(?:erstell|mach)\w*\s+(?:mir\s+)?"
+                       r"(?:eine?n?\s+)?(?:vorlage|checkliste|liste|plan)|ablauf|wie)\b")
 
 
 def aktion_absage(frage: str, kern: str, englisch: bool) -> str:
@@ -576,9 +644,16 @@ def aktion_absage(frage: str, kern: str, englisch: bool) -> str:
             "Wetter und Nachrichten helfe ich dir gern.")
 
 
-_RE_KURS = re.compile(r"\b(?:bitcoin|ethereum|krypto\w*|aktien?kurs|dax|boerse|börse|"
-                      r"aktie|etf|dow\s+jones|nasdaq|gold\s*preis|goldpreis|ölpreis|oelpreis|"
-                      r"spritpreis|benzinpreis)\b")
+_KURS_DING = (r"(?:bitcoins?|ethereum|krypto\w*|aktien?|dax|boersen?|etfs?|dow\s+jones|"
+              r"nasdaq)")
+#: 20.2.4: nur, wenn nach dem Preis gefragt ist -- "Was ist eine Aktie?" steht im Lexikon.
+_RE_KURS = re.compile(
+    r"\b(?:aktien?kurse?|boersenkurse?|bitcoin-?kurs|gold\s*preise?|oel\s*preise?|"
+    r"sprit\s*preise?|benzin\s*preise?|diesel\s*preise?)\b|"
+    rf"\b{_KURS_DING}\b.*\b(?:kurse?|preise?|steht|stehen|stand|kostet|kosten|wert|notier\w*|"
+    r"steigt|faellt|gestiegen|gefallen|aktuell\w*|gerade|heute|jetzt)\b|"
+    r"\b(?:kurse?|preise?|steht|stehen|stand|kostet|kosten|wert|wie\s+viel|notier\w*|"
+    rf"steigt|faellt|aktuell\w*)\b.*\b{_KURS_DING}\b|^(?:der\s+|die\s+)?{_KURS_DING}$")
 
 
 def kurs_absage(frage: str, kern: str, englisch: bool) -> str:

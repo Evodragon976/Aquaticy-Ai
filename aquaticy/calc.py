@@ -4,6 +4,9 @@ Kleine lokale Modelle verrechnen sich zuverlaessig bei Preis-pro-Einheit,
 Rabatten und Umrechnungen -- und aquaticys Kernversprechen ist, nicht zu
 raten. Gerechnet wird deshalb hier, ueber einen AST mit strikter
 Positivliste. Kein `eval`, keine Namen, keine Funktionsaufrufe.
+
+Seit 20.2.4 mit Bruechen statt Gleitkomma: "0,3 - 0,1 - 0,2" ist 0 und nicht
+-0,00000000000000003. Nur Wurzeln und krumme Exponenten bleiben Gleitkomma.
 """
 
 from __future__ import annotations
@@ -14,12 +17,16 @@ import operator
 import re
 import warnings
 from collections.abc import Callable
+from fractions import Fraction
+from typing import Any
 
 MAX_POWER = 1000
 MAX_EXPRESSION_LENGTH = 300
+#: So gross (in Bit) darf eine Potenz genau gerechnet werden, sonst Gleitkomma.
+MAX_GENAU = 4096
 
 
-_BINARY: dict[type[ast.operator], Callable[[float, float], float]] = {
+_BINARY: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -27,12 +34,16 @@ _BINARY: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
 }
-_UNARY: dict[type[ast.unaryop], Callable[[float], float]] = {
+_UNARY: dict[type[ast.unaryop], Callable[[Any], Any]] = {
     ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
 class CalcError(ValueError):
     """Der Ausdruck laesst sich nicht sicher auswerten."""
+
+
+class ZuGross(CalcError):
+    """Das Ergebnis waere zu gross -- Aquaticy Standard sagt das mit eigenen Worten."""
 
 
 def normalize_numbers(expression: str) -> str:
@@ -52,11 +63,26 @@ def normalize_numbers(expression: str) -> str:
     return re.sub(r"\d[\d.]*,\d+|\d[\d.,]*", _one, expression)
 
 
-def _evaluate(node: ast.AST) -> float:
+def _potenz(basis: Any, hoch: Any) -> Any:
+    """Ganze Exponenten genau, solange das Ergebnis klein bleibt -- sonst Gleitkomma."""
+    if isinstance(basis, int) and isinstance(hoch, int) and hoch >= 0:
+        return basis**hoch
+    if not isinstance(basis, float) and not isinstance(hoch, float):
+        bruch, exponent = Fraction(basis), Fraction(hoch)
+        stellen = max(bruch.numerator.bit_length(), bruch.denominator.bit_length())
+        if exponent.denominator == 1 and stellen * abs(exponent) <= MAX_GENAU:
+            return bruch**exponent
+    return float(basis) ** float(hoch)
+
+
+def _evaluate(node: ast.AST) -> Any:
     if isinstance(node, ast.Expression):
         return _evaluate(node.body)
     if isinstance(node, ast.Constant):
         if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            if isinstance(node.value, float) and (
+                    node.value == 0 or 1e-30 < abs(node.value) < 1e30):
+                return Fraction(repr(node.value))  # genau so, wie es da steht
             return node.value
         raise CalcError(f"Nur Zahlen sind erlaubt, nicht {node.value!r}.")
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
@@ -72,8 +98,10 @@ def _evaluate(node: ast.AST) -> float:
                 klein = abs(right) <= 10_000 and (left in (0, 1, -1) or abs(
                     right * math.log10(abs(left))) <= 12 * math.log10(MAX_POWER))
                 if not (bisher or klein):
-                    raise CalcError("Exponent zu gross.")
-                return left**right
+                    raise ZuGross("Exponent zu groß.")
+                return _potenz(left, right)
+            if isinstance(node.op, ast.Div) and isinstance(left, int) and isinstance(right, int):
+                return Fraction(left, right)
             return _BINARY[type(node.op)](left, right)
         except ZeroDivisionError as exc:
             raise CalcError("Division durch null.") from exc
@@ -81,7 +109,7 @@ def _evaluate(node: ast.AST) -> float:
             raise
         except (OverflowError, TypeError, ValueError) as exc:
             raise CalcError("Der Ausdruck hat kein darstellbares reelles Ergebnis.") from exc
-    raise CalcError(f"'{type(node).__name__}' ist in Ausdruecken nicht erlaubt.")
+    raise CalcError(f"'{type(node).__name__}' ist in Ausdrücken nicht erlaubt.")
 
 
 def calculate(expression: str) -> float:
@@ -107,11 +135,17 @@ def calculate(expression: str) -> float:
     except SyntaxError as exc:
         raise CalcError(f"Kein gueltiger Ausdruck: {exc.msg}.") from exc
     result = _evaluate(tree)
+    if isinstance(result, Fraction):
+        ganz = result.denominator == 1 and abs(result) < 2**53
+        try:
+            result = int(result) if ganz else float(result)
+        except OverflowError as exc:
+            raise CalcError("Ergebnis außerhalb des darstellbaren Bereichs.") from exc
     if isinstance(result, complex):
         raise CalcError(
             "Das Ergebnis ist keine reelle Zahl (z. B. Wurzel aus einer negativen Zahl).")
     if isinstance(result, float) and (math.isinf(result) or math.isnan(result)):
-        raise CalcError("Ergebnis ausserhalb des darstellbaren Bereichs.")
+        raise CalcError("Ergebnis außerhalb des darstellbaren Bereichs.")
     return result
 
 

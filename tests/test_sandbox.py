@@ -171,7 +171,7 @@ def test_long_output_is_cut(box: tuple[werkstatt.Sandbox, FakeRun]) -> None:
     ergebnis = sandkasten.run("yes")
     assert len(ergebnis.stdout) < werkstatt.MAX_OUTPUT + 100
     assert ergebnis.truncated
-    assert "gekuerzt" in ergebnis.stdout
+    assert "gekürzt" in ergebnis.stdout
 
 
 def test_host_output_is_buffered_with_a_hard_limit() -> None:
@@ -313,7 +313,7 @@ def test_hineinlegen_geht_durch_die_werkstatt(monkeypatch: pytest.MonkeyPatch) -
 
 def test_zu_grosse_dateien_gehen_nicht_hinein(monkeypatch: pytest.MonkeyPatch) -> None:
     box = _laufende(monkeypatch)
-    with pytest.raises(ValueError, match="zu gross"):
+    with pytest.raises(ValueError, match="zu groß"):
         box.put_bytes("gross.bin", b"x" * (werkstatt.MAX_FILE_BYTES + 1))
 
 
@@ -347,7 +347,7 @@ def test_zu_grosse_datei_kommt_nicht_heraus(monkeypatch: pytest.MonkeyPatch) -> 
         "run",
         lambda args, **kwargs: subprocess.CompletedProcess(args, 0, zuviel, b""),
     )
-    with pytest.raises(ValueError, match="groesser"):
+    with pytest.raises(ValueError, match="größer"):
         box.get_bytes("gross.bin")
 
 

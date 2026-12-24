@@ -33,7 +33,7 @@ dependencies = [
     "pydantic-settings>=2.15.0,<3",
     "python-dotenv>=1.2.3,<2",
     "PyYAML>=6.0.3,<7",
-    "pypdf>=6.21.4,<7",
+    "pypdf>=7.4.2,<8",
     "cryptography>=50.0.1,<52",
     # 20.2.0: RSS/Atom der Nachrichtenquellen sicher lesen (ohne DOCTYPE, Entitaeten, Verweise).
     "defusedxml>=0.7.1,<0.8",

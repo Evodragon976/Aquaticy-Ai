@@ -734,7 +734,7 @@ def _lies_kopf(sock: socket.socket) -> tuple[bytes, bytes]:
             raise ValueError("Verbindung vor dem Ende des Kopfes geschlossen.")
         daten += stueck
         if len(daten) > PROXY_MAX_HEAD:
-            raise ValueError("Anfragekopf zu gross.")
+            raise ValueError("Anfragekopf zu groß.")
     kopf, _, rest = daten.partition(b"\r\n\r\n")
     return kopf, rest
 

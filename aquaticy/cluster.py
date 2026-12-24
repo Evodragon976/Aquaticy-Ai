@@ -268,7 +268,7 @@ def read_frames(chunks: Iterable[bytes], key: bytes, salt: bytes,
         while len(puffer) >= 4:
             laenge = int.from_bytes(puffer[:4], "big")
             if laenge > 64 * CHUNK:
-                raise ClusterError("Stück zu gross.")
+                raise ClusterError("Stück zu groß.")
             if len(puffer) < 4 + laenge:
                 break
             ct = bytes(puffer[4:4 + laenge])

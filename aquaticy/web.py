@@ -467,6 +467,36 @@ KEEP_UPLOADS = 50
 MAX_FILE_CHARS = 20_000
 
 
+def _gekuerzt(text: str, limit: int) -> str:
+    """Der Hinweis im Kopf eines Anhangs, wenn nur sein Anfang ins Gespraech passt.
+
+    20.2.4: Vorher fehlte er. Das Modell hielt die ersten 20.000 Zeichen fuer die ganze Datei
+    und antwortete "steht nicht drin" oder zaehlte zu wenige Zeilen.
+    """
+    if len(text) <= limit:
+        return ""
+    return (f", gekürzt: nur die ersten {limit:,} von {len(text):,} Zeichen"
+            .replace(",", ".").replace(".", ",", 1))
+
+
+def datei_text(data: bytes) -> str | None:
+    """Der Text einer hochgeladenen Datei -- `None`, wenn es keine Textdatei ist.
+
+    20.2.4: auch UTF-16 (Windows-Editor, PowerShell) und Windows-1252. So speichert Excel in
+    Deutschland eine CSV; mit einem Umlaut darin hiess es vorher "kein Text".
+    """
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace").strip()
+    try:
+        return data.decode("utf-8-sig").strip()
+    except UnicodeDecodeError:
+        pass
+    steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
+    if steuer or 127 in data:
+        return None  # Bild, Archiv, Programm ...
+    return data.decode("cp1252", "replace").strip()
+
+
 TOKEN: str = ""
 
 
@@ -480,8 +510,8 @@ DENIED_PAGE = """<!doctype html><html lang="de"><meta charset="utf-8">
              display:grid;place-items:center;height:100vh;margin:0">
 <div style="text-align:center;max-width:34em;padding:20px">
 <h1 style="color:#31c46b;font-size:20px">Aquaticy AI</h1>
-<p>Diese Oberflaeche ist mit einem Zugangswort geschuetzt.</p>
-<p style="color:#8b9590;font-size:13px">Nimm die vollstaendige Adresse, die beim
+<p>Diese Oberfläche ist mit einem Zugangswort geschützt.</p>
+<p style="color:#8b9590;font-size:13px">Nimm die vollständige Adresse, die beim
 Start im Terminal steht &mdash; die mit <code>?token=</code> am Ende.</p>
 </div></body></html>"""
 
@@ -1883,7 +1913,7 @@ class ChatSession:
                 continue
             if len(data) > MAX_UPLOAD_BYTES:
                 blocks.append(
-                    f"[Anhang {name}: zu gross "
+                    f"[Anhang {name}: zu groß "
                     f"({len(data) // 1_000_000} MB, erlaubt sind "
                     f"{MAX_UPLOAD_BYTES // 1_000_000} MB)]"
                 )
@@ -1955,24 +1985,27 @@ class ChatSession:
             return f"[Bild {name}] Darauf ist zu sehen:\n{description}"
 
         if suffix == ".pdf":
-            from aquaticy.fetch import extract_pdf_text
+            from aquaticy.fetch import pdf_lesen
 
-            text, title = extract_pdf_text(data)
-            if not text:
+            pdf = pdf_lesen(data)
+            if pdf.passwort:
+                return f"[PDF {name}: hat ein Passwort – ohne das Passwort nicht lesbar]"
+            if not pdf.text:
                 return (
                     f"[PDF {name}: kein Text enthalten – vermutlich ein Scan. "
                     "Gescannte Seiten kann Aquaticy AI nicht lesen.]"
                 )
-            head = f"[PDF {name}" + (f", Titel: {title}" if title else "") + "]"
-            return f"{head}\n{text[:limit]}"
+            head = f"[PDF {name}" + (f", Titel: {pdf.titel}" if pdf.titel else "")
+            if pdf.gelesen < pdf.seiten:
+                head += f", gelesen sind nur die ersten {pdf.gelesen} von {pdf.seiten} Seiten"
+            return f"{head}{_gekuerzt(pdf.text, limit)}]\n{pdf.text[:limit]}"
 
-        try:
-            text = data.decode("utf-8").strip()
-        except UnicodeDecodeError:
+        text = datei_text(data)
+        if text is None:
             return f"[Anhang {name}: kein Text und kein bekanntes Bildformat]"
         if not text:
             return f"[Anhang {name}: leer]"
-        return f"[Datei {name}]\n{text[:limit]}"
+        return f"[Datei {name}{_gekuerzt(text, limit)}]\n{text[:limit]}"
 
     def _store(self, name: str, data: bytes) -> Path:
         """Legt eine hochgeladene Datei ab -- das Vision-Modell braucht einen Pfad."""
@@ -2110,7 +2143,7 @@ class ChatSession:
                 return self._export(argument or "html")
 
             if command in ("quit", "exit", "q"):
-                return {"text": "Im Browser reicht es, das Fenster zu schliessen."}
+                return {"text": "Im Browser reicht es, das Fenster zu schließen."}
 
         return {"text": f"Unbekannter Befehl `/{command}` — `/help` zeigt alle."}
 
@@ -3642,7 +3675,7 @@ def check_values(values: dict[str, str]) -> str:
             except ValueError:
                 return f"{key}: '{wert}' ist keine Zahl."
             if not von <= zahl <= bis:
-                return f"{key}: {zahl} liegt ausserhalb von {von} bis {bis}."
+                return f"{key}: {zahl} liegt außerhalb von {von} bis {bis}."
         if key in CHOICES and wert and wert not in CHOICES[key]:
             erlaubt = ", ".join(CHOICES[key])
             return f"{key}: '{wert}' gibt es nicht. Erlaubt sind: {erlaubt}."
@@ -5447,10 +5480,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            self._inhalt(body)
             return
         self._json({"error": "Zu viele Anfragen. Warte kurz."}, 429)
+
+    def _inhalt(self, daten: bytes) -> None:
+        """Der Inhalt einer Antwort. Auf HEAD folgen nach HTTP nur Kopfzeilen."""
+        if self.command != "HEAD":
+            self.wfile.write(daten)
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -5461,7 +5498,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self._flush_headers()
         self.end_headers()
-        self.wfile.write(body)
+        self._inhalt(body)
 
     def _json(self, payload: dict[str, Any], status: int = 200) -> None:
         if isinstance(payload, dict) and isinstance(payload.get("error"), str):
@@ -5486,8 +5523,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            self._inhalt(body)
             return
         self._json({"error": message or GENERIC_ERROR}, status)
 
@@ -5623,7 +5659,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self._inhalt(body)
 
     def _reject_body(self, exc: Exception) -> None:
         self.close_connection = True
@@ -5641,7 +5677,7 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("Ungültige Länge der Anfrage.")
         length = int(roh)
         if length > limit:
-            raise TooLarge("Anfrage zu gross.")
+            raise TooLarge("Anfrage zu groß.")
         return length
 
     def _read_body(self, limit: int) -> bytes:
@@ -5714,11 +5750,16 @@ class Handler(BaseHTTPRequestHandler):
         self._guarded(self._delete)
 
     def do_HEAD(self) -> None:
-        """HEAD nur fuer das Logo (9.6.0) -- alles andere bleibt 405."""
+        """HEAD fuer Seiten und Bilder: dieselben Kopfzeilen wie GET, ohne Inhalt.
+
+        So fragen Ueberwachung und Linkpruefer, ob die Seite lebt. Bis 20.2.4 kam fuer die
+        Startseite 405, sie galt dort als kaputt. Die API bleibt bei 405.
+        """
         if self._nur_heimnetz():
             return
-        if self._route() in STATIC_FILES:
-            self._guarded(lambda: self._send_static(self._route()))
+        route = self._route()
+        if route in STATIC_FILES or route in LEGAL_ROUTES or route in ("/", "/index.html"):
+            self._guarded(self._get)
             return
         self.send_response(405)
         self.send_header("Allow", "GET, POST, DELETE")
@@ -5856,8 +5897,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(daten)))
         self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(daten)
+        self._inhalt(daten)
 
     def _get(self) -> None:
         if self._route() in STATIC_FILES:
@@ -7055,7 +7095,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if TOKEN:
             self._set_cookie(TOKEN_COOKIE, TOKEN, 30 * 86400)
         self.end_headers()
-        self.wfile.write(body)
+        self._inhalt(body)
 
     def _sse(self, text: str) -> bool:
         """Schreibt ein Stueck in den Ereignisstrom. `False` = niemand mehr da.

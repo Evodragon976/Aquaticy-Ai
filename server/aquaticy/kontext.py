@@ -125,10 +125,18 @@ _RE_LETZTE = re.compile(
 _RE_LETZTE_EN = re.compile(
     r"\bwhat\s+(?:did|have)\s+i\s+(?:just\s+|last\s+)?(?:ask|asked|say|said|write|wrote|type|typed)"
     r"\b|\bmy\s+(?:last|previous)\s+(?:question|message)\b")
+#: 20.2.4: nur im eigenen Gespraech -- "Wer schickte die erste Nachricht per Telegraf?" und "Was war
+#: das Ergebnis der Bundestagswahl?" sind Wissensfragen.
+_SCHLUSS = (r"(?:\s+(?:noch\s*mal|nochmal|gerade|eben|vorhin|hier|im\s+chat|heute|davon|"
+            r"von\s+vorhin|von\s+eben|bitte|denn|in\s+this\s+chat|again|here))*$")
 _RE_ERSTE = re.compile(
-    r"\b(?:meine\s+)?(?:erste|allererste)\s+(?:frage|nachricht)\b|\bwomit\s+haben\s+wir\s+"
+    r"\bmeine\s+(?:erste|allererste)\s+(?:frage|nachricht)\b|^(?:was|wie)\s+(?:war|lautete)\s+"
+    r"(?:die|deine|unsere)\s+(?:erste|allererste)\s+(?:frage|nachricht)" + _SCHLUSS
+    + r"|^(?:die\s+)?erste\s+(?:frage|nachricht)" + _SCHLUSS + r"|\bwomit\s+haben\s+wir\s+"
     r"angefangen\b|\bwas\s+war\s+das\s+erste\s+(?:was|das)\s+ich\b")
-_RE_ERSTE_EN = re.compile(r"\b(?:my\s+)?first\s+(?:question|message)\b|\bwhat\s+did\s+we\s+start\b")
+_RE_ERSTE_EN = re.compile(r"\bmy\s+first\s+(?:question|message)\b|"
+                          r"\bthe\s+first\s+(?:question|message)" + _SCHLUSS + r"|"
+                          r"\bwhat\s+did\s+we\s+start\b")
 _RE_WIEDERHOLEN = re.compile(
     r"^(?:bitte\s+)?(?:wiederhol\w*(?:\s+(?:das|es|dies|deine\s+antwort|die\s+antwort))?|"
     r"sag\s+(?:das|es|dies)\s+(?:bitte\s+)?noch\s*mal\w*|"
@@ -152,9 +160,10 @@ _RE_ANZAHL = re.compile(
     r"(?:gestellt|geschrieben|geschickt|gesendet)\b")
 _RE_ANZAHL_EN = re.compile(r"\bhow\s+many\s+(?:questions|messages)\s+(?:have|did)\s+i\b")
 _RE_ERGEBNIS = re.compile(
-    r"\b(?:was|wie)\s+war\s+(?:noch\s*mal\s+)?(?:das|die|der)\s+(?:ergebnis|zahl|summe|loesung|"
-    r"wert)\b")
-_RE_ERGEBNIS_EN = re.compile(r"\bwhat\s+was\s+(?:the|that)\s+(?:result|number|sum|answer)\b")
+    r"\b(?:was|wie)\s+war\s+(?:noch\s*mal\s+)?(?:das|die|der)\s+(?:letzte\s+)?"
+    r"(?:ergebnis|zahl|summe|loesung|wert)" + _SCHLUSS)
+_RE_ERGEBNIS_EN = re.compile(r"\bwhat\s+was\s+(?:the|that)\s+(?:last\s+)?"
+                             r"(?:result|number|sum|answer)" + _SCHLUSS)
 
 
 def _zahl(text: str) -> int:
@@ -218,6 +227,8 @@ def meta(frage: str, kern: str, verlauf: list[dict[str, Any]] | None, englisch: 
         return kopf + _wortlaut(text, englisch) + "." + rest
     if (_RE_ANZAHL_EN if englisch else _RE_ANZAHL).search(kern):
         n = len(fragen)
+        if not n:
+            return leer
         return (f"So far you have sent me {n} message{'s' if n != 1 else ''}." if englisch
                 else f"Bisher hast du mir {n} Nachricht{'en' if n != 1 else ''} geschickt.")
     if (_RE_ERSTE_EN if englisch else _RE_ERSTE).search(kern):
@@ -272,7 +283,7 @@ _ARTIKEL_KOPF = re.compile(r"^\*\*\[(.+?)\]\((https://[^)\s]+)\)\*\*\s+\(([^)\n]
 _WIKI_LINK = re.compile(r"\[Wikipedia\]\((https://([a-z\-]{2,12})\.wikipedia\.org/wiki/[^)\s]+)\)")
 _RECHERCHE_KOPF = re.compile(
     r"^\*\*(?:(?:Mehr zur )?Recherche zu „(.+?)“|(?:Research|More) on “(.+?)”)")
-_FETT_ZAHL = re.compile(r"\*\*(-?\d[\d.]*(?:,\d+)?)\*\*")
+_FETT_ZAHL = re.compile(r"\*\*(-?\d[\d.]*(?:,\d+)*(?:\.\d+)?)\*\*")
 
 
 def _letzte_zahl(text: str) -> str:
@@ -379,8 +390,25 @@ _RE_RECHNEN = re.compile(
     r"\s*(-?\d[\d.,]*)$")
 _RE_PROZENT = re.compile(r"^(?:und\s+|and\s+)?(?:davon|of\s+that|of\s+it)\s+(\d[\d.,]*)\s*"
                          r"(?:%|prozent|percent)$")
-_RE_DOPPELT = re.compile(r"^(?:und\s+)?(?:das\s+|davon\s+)?(?:(doppelte)|(haelfte)|(dreifache)|"
+_RE_DOPPELT = re.compile(r"^(?:und\s+)?(?:davon\s+)?(?:das\s+|die\s+)?"
+                         r"(?:(doppelte)|(haelfte)|(dreifache)|"
                          r"(quadrat)|(wurzel))(?:\s+davon)?$")
+
+
+_EN_ZEICHEN = {"mal": "times", "plus": "plus", "minus": "minus", "durch": "divided by",
+               "hoch": "to the power of"}
+
+
+def _englisch_gerechnet(kern: str, verlauf: list[dict[str, Any]] | None) -> bool:
+    """Rechnet der Nutzer auf Englisch? Dann ist "5,000" fuenftausend (20.2.4)."""
+    for text in [kern, *(_falten(f) for f in reversed(nutzerfragen(verlauf)[-6:]))]:
+        if re.search(r"\b(?:times|divided|what|what's|how|much|percent|half|double|squared?|"
+                     r"calculate|of\s+that)\b", text):
+            return True
+        if re.search(r"\b(?:mal|durch|geteilt|was|wie|ist|sind|davon|haelfte|doppelte|prozent|hoch|"
+                     r"wurzel|rechne|berechne)\b", text):
+            return False
+    return False
 
 
 def _plain(wert: str) -> str:
@@ -396,12 +424,18 @@ def umschreiben(frage: str, kern: str, verlauf: list[dict[str, Any]] | None) -> 
     if art != "zahl":
         return ""
     x = _plain(str(daten["wert"]))
+    en = _englisch_gerechnet(kern, verlauf)
     treffer = _RE_RECHNEN.match(kern)
     if treffer:
         op = _OPERATION.get(re.sub(r"\s+", " ", treffer.group(1)), "")
+        if en and op:
+            # 20.2.4: "What is 2,500 times 2?" -> 5,000, dann "plus 1" -> vorher 6.
+            return f"What is {daten['wert']} {_EN_ZEICHEN[op]} {treffer.group(2)}?"
         return f"{x} {op} {treffer.group(2)}" if op else ""
     treffer = _RE_PROZENT.match(kern)
     if treffer:
+        if en:
+            return f"What is {treffer.group(1)}% of {daten['wert']}?"
         return f"{treffer.group(1)} Prozent von {x}"
     treffer = _RE_DOPPELT.match(kern)
     if treffer:
@@ -705,7 +739,7 @@ def _nachrichten_folge(frage: str, kern: str, art: str, daten: dict[str, Any], e
 
 # -- Der Einstieg ----------------------------------------------------------------------------------
 
-_JA = frozenset({"ja", "ja bitte", "gern", "gerne", "ja gerne", "ja gern", "ok", "okay", "klar",
+JA = frozenset({"ja", "ja bitte", "gern", "gerne", "ja gerne", "ja gern", "ok", "okay", "klar",
                  "ja klar", "mach das", "bitte", "unbedingt", "sehr gern", "yes", "yes please",
                  "sure", "please", "go on", "go ahead", "yep", "yeah", "mehr", "weiter",
                  "und weiter", "erzaehl weiter", "mach weiter", "continue"})
@@ -713,7 +747,7 @@ _JA = frozenset({"ja", "ja bitte", "gern", "gerne", "ja gerne", "ja gern", "ok",
 
 def als_mehr(kern: str, verlauf: list[dict[str, Any]] | None) -> str:
     """"ja" nach einem Angebot -> "mehr dazu". Sonst der unveraenderte Text."""
-    if kern in _JA and (ANGEBOT_DE in letzte_antwort(verlauf) or ANGEBOT_EN in
+    if kern in JA and (ANGEBOT_DE in letzte_antwort(verlauf) or ANGEBOT_EN in
                         letzte_antwort(verlauf)):
         return "mehr dazu"
     return kern
@@ -743,11 +777,13 @@ def antwort(frage: str, kern: str, verlauf: list[dict[str, Any]] | None, englisc
         return ("What would you like to know more about? Name the topic or ask a question."
                 if englisch else "Wozu möchtest du mehr wissen? Nenn mir das Thema oder stell "
                 "eine Frage.")
-    if not nachrichten(verlauf):
-        return ""
+    # 20.2.4: auch ohne Verlauf -- "Was war meine erste Frage?" ging als erste Nachricht an
+    # Wikipedia.
     text = meta(frage, kern, verlauf, englisch)
     if text:
         return text
+    if not nachrichten(verlauf):
+        return ""
     kern = als_mehr(kern, verlauf)
     art, daten = letzte_art(verlauf)
     if art in ("nachrichten", "artikel") and (daten.get("punkte") or art == "artikel"):

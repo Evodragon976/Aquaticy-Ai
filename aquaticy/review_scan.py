@@ -76,8 +76,10 @@ _PLACEHOLDER = re.compile(
 
 
 SECRET_FORMATS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # 20.2.4: hoechstens 31 Zeichen vor "://" -- sonst prueft jedes Zeichen einer langen Zeile
+    # (verkleinertes JavaScript) den Rest mit: 1 MB hielt den Server 17 Sekunden an.
     ("Zugangsdaten in einer Adresse", _r(
-        r"[a-z][a-z0-9+.-]*://[^\s/:@\"']+:[^\s/@\"']+@", _I)),
+        r"[a-z][a-z0-9+.-]{0,30}://[^\s/:@\"']+:[^\s/@\"']+@", _I)),
     # 16.4.5: Der Beispielschluessel aus der AWS-Doku (...EXAMPLE) ist kein Fund.
     ("AWS-Zugangsschlüssel", _r(r"\b(?:AKIA|ASIA)(?![0-9A-Z]{9}EXAMPLE\b)[0-9A-Z]{16}\b")),
     ("GitHub-Token", _r(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b")),

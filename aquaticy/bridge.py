@@ -605,7 +605,15 @@ def _app_only() -> str:
     return "Das geht nur in der App."
 
 
-_MD_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+_MD_LINK = re.compile(r"\[([^\[\]]+)\]\((https?://[^)\s]+)\)")
+#: 20.2.4: Langer Leerraum vor den Regeln unten kuerzen. Ein Modell, das sich in Leerzeilen
+#: verfaengt (4.000 Stueck), hielt den Server sonst Minuten lang an.
+_LANGER_LEERRAUM = re.compile(r"\s{9,}")
+
+
+def _kurzer_leerraum(treffer: re.Match[str]) -> str:
+    zeilen = treffer.group(0).count("\n")
+    return "\n\n" if zeilen > 1 else "\n" if zeilen else " "
 
 
 def to_chat_text(antwort: str, *, wide: bool = False, limit: int = 0,
@@ -628,6 +636,7 @@ def to_chat_text(antwort: str, *, wide: bool = False, limit: int = 0,
                   lambda match: preserve(str(match[1]).rstrip("\n")), text, flags=re.S)
     text = re.sub(r"`([^`\n]+)`", lambda match: preserve(str(match[1])), text)
     text = re.sub(r"```[a-zA-Z0-9_+-]*\n?", "", text)
+    text = _LANGER_LEERRAUM.sub(_kurzer_leerraum, text)
     text = _MD_LINK.sub(r"\1 (\2)", text)
     text = re.sub(r"https?://[^\s<>]+", lambda match: preserve(str(match[0])), text)
     text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
@@ -635,10 +644,13 @@ def to_chat_text(antwort: str, *, wide: bool = False, limit: int = 0,
                   lambda match: str(match[1] or match[2]), text)
     text = re.sub(r"(?<!\w)\*([^*\n]+)\*(?!\w)", r"\1", text)
     text = text.replace("`", "")
+    # 20.2.4: Trennzeilen nur innerhalb ihrer Zeile. "\\s" nahm die Umbrueche davor und danach
+    # mit, und in jeder Tabelle klebte die erste Zeile am Kopf ("Laden – PreisRewe – 2 €").
+    text = re.sub(r"(?m)^(?=[^\n]*\|)[-: |\t]{3,}$\n?", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$", "", text)
     text = re.sub(r"(?m)^\s*[-*+]\s+", "• ", text)
-    text = re.sub(r"(?m)^\s*\|?\s*[-: |]{3,}\s*\|?\s*$", "", text)
-    text = re.sub(r"(?m)^\s*\|(.*)\|\s*$",
-                  lambda m: str(m.group(1)).replace("|", " – ").strip(), text)
+    text = re.sub(r"(?m)^[ \t]*\|(.*)\|[ \t]*$",
+                  lambda m: " ".join(str(m.group(1)).replace("|", " – ").split()), text)
     text = "".join(z for z in text if (wide or ord(z) <= 0xFFFF)
                    and (z == "\n" or z.isprintable()))
     text = re.sub(r"[ \t]+", " ", text)

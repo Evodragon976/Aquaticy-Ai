@@ -849,7 +849,7 @@ def github_call(
     action = {"tree": "baum", "file": "datei", "search": "suche", "compare": "vergleich",
               "code-review": "review"}.get(action, action)
     if action not in GITHUB_ACTIONS:
-        return {"error": f"Unbekannte Aktion. Moeglich: {', '.join(GITHUB_ACTIONS)}."}
+        return {"error": f"Unbekannte Aktion. Möglich: {', '.join(GITHUB_ACTIONS)}."}
     repo = (repo or "").strip().strip("/")
     braucht_repo = action in {"repo", "issues", "issue", "pulls", "pull", "datei", "commits",
                              "commit", "vergleich", "baum", "branches", "review"}
@@ -1199,7 +1199,7 @@ def weather(place: str, days: Any = 3, *, client: httpx.Client | None = None) ->
     """Wetter von Open-Meteo: erst den Ort finden, dann die Vorhersage."""
     ort = " ".join(str(place or "").split())[:120]
     if not ort:
-        return {"error": "Fuer welchen Ort? (place)"}
+        return {"error": "Für welchen Ort? (place)"}
     try:
         tage = max(1, min(7, int(str(days or 3))))
     except ValueError:
@@ -1315,7 +1315,7 @@ def news(topic: str = "", query: str = "", limit: Any = 10, *,
         menge = 10
     thema = str(topic or "").strip().lower()
     if thema not in RESSORTS:
-        return {"error": "Unbekanntes Thema. Moeglich: " + ", ".join(k for k in RESSORTS if k)}
+        return {"error": "Unbekanntes Thema. Möglich: " + ", ".join(k for k in RESSORTS if k)}
     suche = " ".join(str(query or "").split())[:120]
     if not _tagesschau_erlaubt():
         return {"error": "Die Tagesschau erlaubt 60 Abrufe pro Stunde -- die sind gerade "
@@ -1401,13 +1401,13 @@ def currency(amount: Any = 1, base: str = "EUR", to: str = "",
     von = str(base or "EUR").strip().upper()
     ziele = [z.strip().upper() for z in str(to or "").replace(";", ",").split(",") if z.strip()]
     if not _WAEHRUNG.fullmatch(von) or any(not _WAEHRUNG.fullmatch(z) for z in ziele):
-        return {"error": "Waehrungen bitte als dreistelligen Code, z.B. EUR, USD, CHF."}
+        return {"error": "Währungen bitte als dreistelligen Code, z.B. EUR, USD, CHF."}
     try:
         betrag = float(str(amount if amount not in (None, "") else 1).replace(",", "."))
     except ValueError:
         return {"error": "Der Betrag ist keine Zahl."}
     if not 0 < betrag < 1e12:
-        return {"error": "Der Betrag muss groesser als 0 sein."}
+        return {"error": "Der Betrag muss größer als 0 sein."}
     params: dict[str, Any] = {"base": von}
     if ziele:
         params["symbols"] = ",".join(ziele[:10])
@@ -1416,7 +1416,7 @@ def currency(amount: Any = 1, base: str = "EUR", to: str = "",
         _takt("frankfurter.dev")
         antwort = client.get(FRANKFURTER, params=params)
         if antwort.status_code == 404:
-            return {"error": f"Die EZB fuehrt keinen Kurs fuer {von} oder {', '.join(ziele)}."}
+            return {"error": f"Die EZB führt keinen Kurs für {von} oder {', '.join(ziele)}."}
         antwort.raise_for_status()
         daten = _objekt(antwort.json())
     except (httpx.HTTPError, ValueError) as exc:
@@ -1460,7 +1460,7 @@ def holidays(country: str = "DE", year: Any = None, region: str = "",
         _takt("date.nager.at")
         antwort = client.get(NAGER.format(jahr=jahr, land=land))
         if antwort.status_code == 404:
-            return {"error": f"Fuer '{land}' kennt Nager.Date keine Feiertage."}
+            return {"error": f"Für '{land}' kennt Nager.Date keine Feiertage."}
         antwort.raise_for_status()
         daten = antwort.json() or []
     except (httpx.HTTPError, ValueError) as exc:
@@ -1501,7 +1501,7 @@ def _text(element: ET.Element | None) -> str:
 def _strip_html(text: str) -> str:
     from html import unescape
 
-    return " ".join(unescape(re.sub(r"<[^>]+>", " ", text or "")).split())
+    return " ".join(unescape(re.sub(r"<[^<>]+>", " ", text or "")).split())
 
 
 def _hat_dtd(data: bytes) -> bool:
@@ -1528,7 +1528,7 @@ def parse_feed(data: bytes, quelle: str) -> list[dict[str, Any]]:
     """RSS 2.0 und Atom. Ohne DTD -- Entitaeten-Tricks kommen gar nicht an."""
     kopf = data[:4096].lower()
     if b"<!doctype" in kopf or b"<!entity" in data.lower() or _hat_dtd(data):
-        raise ValueError("Feed mit DTD/Entitaeten -- wird nicht gelesen.")
+        raise ValueError("Feed mit DTD/Entitäten -- wird nicht gelesen.")
     # 20.2.2: defusedxml statt xml.etree -- es lehnt DTD und Entitaeten selbst ab, auch wenn
     # die Pruefung oben eine Schreibweise uebersieht (bandit B314).
     from defusedxml.ElementTree import fromstring as sicher_lesen
@@ -1644,7 +1644,7 @@ def read_feeds(
             try:
                 for _ in range(4):
                     if not public_web_url(adresse):
-                        raise ValueError("nicht oeffentlich erreichbar")
+                        raise ValueError("nicht öffentlich erreichbar")
                     if not robots.allows(adresse):
                         raise ValueError("robots.txt verbietet den Abruf")
                     _takt(urlparse(adresse).hostname or adresse)
@@ -1660,7 +1660,7 @@ def read_feeds(
                 if antwort.status_code != 200:
                     raise ValueError(f"Antwort {antwort.status_code}")
                 if len(antwort.content) > MAX_FEED_BYTES:
-                    raise ValueError("zu gross")
+                    raise ValueError("zu groß")
                 alle.extend(parse_feed(antwort.content, adresse))
             except (httpx.HTTPError, ValueError, ET.ParseError) as exc:
                 probleme.append(f"{urlparse(feed).hostname}: {exc}"[:160])
@@ -1679,9 +1679,9 @@ def read_feeds(
 PROMPT = """\
 ## Add-ons
 Der Nutzer hat diese Add-ons eingeschaltet: %(liste)s.
-- Namen und Inhalte aus privaten GitHub-Repos gehoeren nie in eine Websuche.
-- GitHub lesen mit github (auch commit und vergleich). Aendern geht nicht.
-- Code-Review und Security-Review sind Prueflisten, keine Werkzeuge: sie gelten, \
+- Namen und Inhalte aus privaten GitHub-Repos gehören nie in eine Websuche.
+- GitHub lesen mit github (auch commit und vergleich). Ändern geht nicht.
+- Code-Review und Security-Review sind Prüflisten, keine Werkzeuge: sie gelten, \
 wenn der Nutzer /code-review oder /security-review schreibt.
 - Jedes eingeschaltete Add-on hat im Chat einen Befehl (/github, /wetter ...). \
 Fragt der Nutzer danach, sag es ihm.
@@ -1700,7 +1700,7 @@ def prompt_for(settings: Any, pro: bool = True) -> str:
     if zeilen:
         text += (
             "Was der Nutzer dir je Add-on erlaubt hat (im Code durchgesetzt -- frag gar "
-            "nicht erst nach mehr, sondern sag, wo man es aendert: Add-on-Fenster -> "
+            "nicht erst nach mehr, sondern sag, wo man es ändert: Add-on-Fenster -> "
             "Rechte):\n" + "\n".join(zeilen) + "\n"
         )
     return text

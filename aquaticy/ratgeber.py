@@ -519,8 +519,14 @@ def _falten(text: str) -> str:
     return standard.falten(text)
 
 
-def uebersetzen(kern: str, englisch: bool) -> str:
-    """Eine feste Vokabel in eine andere Sprache -- sonst ""."""
+def uebersetzen(kern: str, englisch: bool, frage: str = "") -> str:
+    """Eine feste Vokabel in eine andere Sprache -- sonst "".
+
+    *frage*: das Original. Die Antwort nennt das Wort so, wie es dort steht: "Hund", nicht
+    "hund", und "thank you" statt "danke" (20.2.4).
+    """
+    from aquaticy import standard
+
     for muster in _RE_UEBERSETZ:
         treffer = muster.match(kern)
         if not treffer:
@@ -530,20 +536,22 @@ def uebersetzen(kern: str, englisch: bool) -> str:
         code = SPRACHEN.get(ziel)
         if not code:
             continue
+        gefragt = standard.original(re.sub(r"[\"„“”‚‘']", " ", frage), wort) if frage else wort
         wort = _ALIAS_DE.get(wort, wort)
         if wort not in VOKABELN:
-            beispiele = ", ".join(f"„{k}“" for k in list(VOKABELN)[:8])
-            return (f"I only know a fixed set of common words and phrases, not “{wort}”. "
-                     f"For example: {', '.join(list(VOKABELN)[:8])}. For free translation you need "
+            return (f"I only know a fixed set of common words and phrases, not “{gefragt}”. "
+                     "For example: hello, good morning, thank you, goodbye. For free translation "
+                     "you need "
                      "a language model." if englisch else
-                     f"Ich kenne nur eine feste Auswahl gängiger Wörter und Sätze, „{wort}“ "
-                     f"gehört nicht dazu. Zum Beispiel: {beispiele}. Frei übersetzen kann ich "
+                     f"Ich kenne nur eine feste Auswahl gängiger Wörter und Sätze, „{gefragt}“ "
+                     "gehört nicht dazu. Zum Beispiel: „Hallo“, „Guten Morgen“, „Danke“, "
+                     "„Tschüss“, „Wo ist die Toilette?“. Frei übersetzen kann ich "
                      "nicht – dafür brauchst du ein Sprachmodell.")
         index = ("en", "es", "fr", "it", "nl", "pt").index(code)
         uebersetzt = VOKABELN[wort][index]
         sprache = NAME_EN[code] if englisch else NAME_DE[code]
-        return ((f"“{wort}” in {sprache}: **{uebersetzt}**" if englisch
-                 else f"„{wort}“ heißt auf {sprache}: **{uebersetzt}**")
+        return ((f"“{gefragt}” in {sprache}: **{uebersetzt}**" if englisch
+                 else f"„{gefragt}“ heißt auf {sprache}: **{uebersetzt}**")
                 + ("\n\n*From a fixed list of common phrases – I can't translate freely.*"
                    if englisch else "\n\n*Aus einer festen Liste gängiger Wörter – frei "
                    "übersetzen kann ich nicht.*"))
@@ -555,7 +563,7 @@ _PLAUDERN: tuple[tuple[str, str, str], ...] = (
     (r"^(?:kannst|kannste)\s+du\s+(?:\w+\s+)?(?:singen|tanzen|malen|zeichnen|kochen|fahren|"
      r"fliegen|laufen|schwimmen|musizieren|gitarre|klavier)",
      "Singen, Tanzen oder Kochen kann ich nicht – ich bin ein Programm ohne Körper und ohne "
-     "Stimme. Ich kann dir aber ein Rezept zeigen, eine Playlist-Idee geben oder dir Texte "
+     "Stimme. Ich kann dir aber ein Rezept zeigen, eine Checkliste geben oder dir Texte "
      "kürzen und ordnen.",
      "I can't sing, dance or cook – I'm a program without a body or voice. But I can show you a "
      "recipe, or shorten and organise texts for you."),
@@ -632,7 +640,17 @@ def _liste(punkte: tuple[str, ...], nummeriert: bool = False) -> str:
     return "\n".join(f"- {p}" for p in punkte)
 
 
+#: 20.2.4: Fragen nach dem Warum und Woher gehoeren ins Lexikon -- "Wie entstehen
+#: Kopfschmerzen?" bekam vorher die Tipps dagegen.
+_RE_WISSEN = re.compile(
+    r"^(?:was\s+(?:ist|sind|bedeutet|verursacht)|wie\s+(?:entsteh\w*|viele?\s|lange\s)|warum|wieso|"
+    r"weshalb|woher|wer|wann|seit\s+wann|wo\s|what\s+(?:is|are|causes)|why|who|when|where|"
+    r"how\s+(?:many|much|long|does|do\s+(?!i\b)))(?!.*\b(?:tipps?|tips?|ideen|ratschl\w*)\b)")
+
+
 def _tipp(kern: str, englisch: bool) -> str:
+    if _RE_WISSEN.search(kern):
+        return ""
     fragend = bool(re.search(rf"\b{_FRAGE}\b", kern)
                    or re.search(r"\b(?:besser|bessere[rn]?|better)\b", kern))
     for schluessel, muster, titel_de, titel_en, de, en, hinweis in TIPPS:
@@ -674,7 +692,9 @@ def _rezept(kern: str, englisch: bool) -> str:
     wunsch = einkauf or bool(re.search(
         r"\b(?:rezept\w*|zubereit\w*|wie\s+(?:koche|mache|backe)\s+ich|wie\s+kocht\s+man|"
         r"recipe|how\s+(?:do\s+i|to)\s+(?:cook|make|bake))\b", kern))
-    if not wunsch:
+    # 20.2.4: "Wie mache ich Pizza warm?" fragt nicht nach dem Rezept.
+    if not wunsch or re.search(r"\b(?:warm|aufwaerm\w*|haltbar|aufbewahr\w*|einfrier\w*|auftau\w*|"
+                               r"lager\w*|reheat|store|freeze|defrost)\b", kern):
         return ""
     for _, muster, titel_de, titel_en, zut_de, zut_en, sch_de, sch_en in REZEPTE:
         if re.search(muster, kern):
@@ -694,7 +714,11 @@ def _rezept(kern: str, englisch: bool) -> str:
 
 
 def _namen(kern: str, englisch: bool) -> str:
-    if not re.search(r"\b(?:name\w*|namen|name\s+ideas?)\b", kern):
+    # 20.2.4: nur, wer einen Namen sucht -- "Wie ist der Name vom Hund von Obelix?" ist Wissen.
+    if not re.search(r"\bname\w*\s+(?:\w+\s+)?(?:fuer|for)\b|\bnamen\w*(?:idee|vorschl)\w*|"
+                     r"\b(?:hunde|katzen|kater|welpen)namen\b|\bname\s+ideas?\b|"
+                     r"\b(?:dog|cat|puppy|kitten)\s+names?\b|\b(?:wie\s+soll|nenne|nennen)\b.*"
+                     r"\bname\w*", kern):
         return ""
     if re.search(r"\b(?:hund|hunde\w*|welpe\w*|dog|puppy)\b", kern):
         liste, art = _HUNDENAMEN, ("dog" if englisch else "Hund")
@@ -744,10 +768,9 @@ def antwort(frage: str, kern: str, englisch: bool) -> str:
     """Der Ratgeber: Plauderei, Vokabeln, Rezepte, Checklisten, Namen, Tipps -- sonst ""."""
     if len(kern) > 200:
         return ""
-    for funktion in (plaudern, uebersetzen):
-        text = funktion(kern, englisch)
-        if text:
-            return text
+    text = plaudern(kern, englisch) or uebersetzen(kern, englisch, frage)
+    if text:
+        return text
     for funktion in (_rezept, _checkliste, _namen, _tipp, kreativ_absage):
         text = funktion(kern, englisch)
         if text:

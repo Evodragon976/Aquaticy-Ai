@@ -155,6 +155,10 @@ const EINHEIT = String.raw`(?:grad\s+)?[a-z°µ²³/]+(?:\s+(?:celsius|fahrenhei
 export function einheitenAntwort(text, sprache = "de") {
   // 16.4.5: "3 Fuß 6 Zoll in cm" rechnete vorher nur die 6 Zoll; "ein Zoll in cm" ging nicht.
   const t = glatt(text).replace(/\bpro\s+stunde\b/g, "/h").replace(/km\s*\/\s*h/g, "km/h")
+    // 20.2.4: "1/2 Liter in ml" rechnete mit 2 Litern, "1 1/2 Liter" ebenso.
+    .replace(/(?<![\d.,/])(?:(\d{1,4})\s+)?(\d{1,4})\s*\/\s*(\d{1,4})(?=\s*[a-z°])/g,
+      (alles, ganz, oben, unten) => (Number(unten) === 0 ? alles
+        : String(Number((Number(ganz || 0) + oben / unten).toPrecision(9))).replace(".", ",")))
     // 17.1.1: auch "degrees" und "5 feet 10 inches" (vorher nur die 10 Zoll).
     .replace(/\bdegrees?\s+(?=celsius|fahrenheit|kelvin|c\b|f\b)/g, "grad ")
     .replace(/(\d+(?:[.,]\d+)?)\s*(?:fuss|feet|foot|ft|')\s*(\d+(?:[.,]\d+)?)\s*(?:zoll|inches|inch|")/g,
@@ -710,6 +714,21 @@ export async function sonneAntwort(text, sprache, kontext) {
 }
 
 // -- Zufall --------------------------------------------------------------------
+/**
+ * Die zwei Moeglichkeiten einer Frage "Soll ich A oder B?" -- ohne das gemeinsame Verb.
+ * 20.2.4: "Soll ich Pizza oder Pasta essen?" ergab "Pasta essen", "Should I eat pizza or
+ * pasta?" ergab "eat pizza".
+ */
+function zweiWege(a, b) {
+  const links = a.trim().split(/\s+/), rechts = b.trim().split(/\s+/);
+  const verb = rechts[rechts.length - 1];
+  if (rechts.length > 1 && /^\p{Ll}+(?:en|ern|eln|un)$/u.test(verb)
+      && !/^\p{Ll}+(?:en|ern|eln|un)$/u.test(links[links.length - 1])) rechts.pop();
+  if (links.length > 1 && /^(?:eat|drink|have|take|buy|get|wear|watch|read|play|use|order|choose|pick)$/i
+    .test(links[0]) && rechts.length < links.length) links.shift();
+  return [links.join(" "), rechts.join(" ")];
+}
+
 export function zufallAntwort(text, sprache = "de", zufall = Math.random) {
   const t = glatt(text);
   const ganz = (von, bis) => von + Math.floor(zufall() * (bis - von + 1));
@@ -756,7 +775,8 @@ export function zufallAntwort(text, sprache = "de", zufall = Math.random) {
   m = /^(?:soll\s+ich|sollte\s+ich|should\s+i)\s+(.+?)\s+(?:oder|or)\s+(.+?)$/iu
     .exec(String(text).trim().replace(/[?!.]+$/, ""));
   if (m) {
-    const wahl = zufall() < 0.5 ? m[1] : m[2];
+    const [a, b] = zweiWege(m[1], m[2]);
+    const wahl = zufall() < 0.5 ? a : b;
     return { text: sp(sprache, `Ich würde sagen: **${wahl}**! 😉 (Ehrlich gesagt hat das der Zufall entschieden – `
       + "du kennst dich selbst am besten.)", `I'd say: **${wahl}**! 😉 (Honestly, chance decided – you know `
       + "yourself best.)") };

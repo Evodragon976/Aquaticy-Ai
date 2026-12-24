@@ -186,7 +186,9 @@ def _md_url(target: str) -> str:
     return quote(target, safe="/:?#[]@!$&'*+,;=%~._-")
 
 
-_SKRIPT_SCHEMA = (r"<?\s*(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t"
+#: 20.2.4: "(?:<\s*)?" statt "<?\s*" -- sonst zaehlt derselbe Leerraum zweimal, und "](" mit
+#: 98.000 Leerzeichen hielt den Export (und mit ihm den ganzen Server) Minuten lang an.
+_SKRIPT_SCHEMA = (r"(?:<\s*)?(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t"
                   r"|d\s*a\s*t\s*a|f\s*i\s*l\s*e)\s*:")
 _LINK_ZIEL = re.compile(r"\]\(\s*" + _SKRIPT_SCHEMA, re.I)
 _VERWEIS_ZIEL = re.compile(r"^(\s{0,3}\[[^\]\n]+\]:\s*)" + _SKRIPT_SCHEMA, re.I | re.M)

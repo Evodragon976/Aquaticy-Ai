@@ -384,7 +384,7 @@ def model_problem(model: str, api_base: str = "") -> str:
         return "" if model_allowed(model, api_base) else MODEL_RULE_TEXT
     message = (
         f"Modell '{model}' lässt sich keinem Anbieter zuordnen. "
-        "Die Modell-ID braucht ein Anbieter-Praefix."
+        "Die Modell-ID braucht ein Anbieter-Präfix."
     )
     suggestion = suggest_model(model)
     if suggestion:
