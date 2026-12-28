@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import errno
 import os
 import platform
 import re
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -631,7 +633,7 @@ def config_command() -> None:
 @app.command("search")
 def search_command(
     query: str = typer.Argument(..., help="Die Suchanfrage."),
-    count: int = typer.Option(8, "--count", "-n", help="Anzahl Treffer."),
+    count: int = typer.Option(8, "--count", "-n", min=1, help="Anzahl Treffer."),
     country: str = typer.Option("", "--country", help="ISO-Ländercode, z.B. de."),
     lang: str = typer.Option("", "--lang", help="ISO-Sprachcode, z.B. de."),
     no_cache: bool = typer.Option(False, "--no-cache", help="Cache umgehen."),
@@ -667,7 +669,7 @@ def search_command(
 @app.command("fetch")
 def fetch_command(
     url: str = typer.Argument(..., help="Die abzurufende URL."),
-    chars: int = typer.Option(2000, "--chars", "-c", help="Wie viel Text anzeigen?"),
+    chars: int = typer.Option(2000, "--chars", "-c", min=1, help="Wie viel Text anzeigen?"),
     no_cache: bool = typer.Option(False, "--no-cache", help="Cache umgehen."),
     products: bool = typer.Option(True, "--products/--no-products", help="Produktdaten ziehen."),
 ) -> None:
@@ -803,9 +805,9 @@ def list_users_command() -> None:
                        if gesperrt is not None
                        else f"[yellow]{punkte} Anhaltspunkt(e)[/yellow]" if punkte
                        else "ok")
-        table.add_row(
-            account.username,
-            account.email,
+        table.add_row(  # 20.2.5: Namen roh -- "[/x]" liess die ganze Liste abstuerzen
+            _roh(account.username),
+            _roh(account.email),
             account.plan_label,
             adresse,
             geraete,
@@ -863,7 +865,7 @@ def _ist_adresse(wert: str) -> bool:
 def ban_command(
     wen: str = typer.Argument(..., help="Nutzername, E-Mail, IP-Adresse oder #-Kürzel."),
     grund: str = typer.Option("", "--grund", help="Kurzer Vermerk."),
-    tage: int = typer.Option(0, "--tage", help="Dauer in Tagen; 0 = für immer."),
+    tage: int = typer.Option(0, "--tage", min=0, help="Dauer in Tagen; 0 = für immer."),
 ) -> None:
     """Sperrt ein Konto oder eine IP-Adresse (Ai-guard).
 
@@ -895,10 +897,11 @@ def ban_command(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
     if konto is None:
-        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{wen}“.[/yellow]")
+        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{_roh(wen)}“.[/yellow]")
         raise typer.Exit(code=1)
     guard.ban_user(konto.id, reason=grund, until=bis)
-    console.print(f"[green]Konto {konto.username} ({konto.email}){dauer} gesperrt.[/green]")
+    console.print(f"[green]Konto {_roh(konto.username)} ({_roh(konto.email)}){dauer} "
+                  "gesperrt.[/green]")
 
 
 def _ban_tag(store: object, guard: object, kuerzel: str, grund: str, bis: float,
@@ -945,11 +948,11 @@ def unban_command(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
     if konto is None:
-        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{wen}“.[/yellow]")
+        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{_roh(wen)}“.[/yellow]")
         raise typer.Exit(code=1)
     frei = guard.unban_user(konto.id)
-    console.print(f"[green]Konto {konto.username} wieder frei.[/green]" if frei
-                  else f"[yellow]{konto.username} war nicht gesperrt.[/yellow]")
+    console.print(f"[green]Konto {_roh(konto.username)} wieder frei.[/green]" if frei
+                  else f"[yellow]{_roh(konto.username)} war nicht gesperrt.[/yellow]")
 
 
 @app.command("aiguard")
@@ -992,13 +995,14 @@ def aiguard_command(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
     if gefunden is None:
-        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{konto}“.[/yellow]")
+        console.print(f"[yellow]Kein Konto mit Name oder E-Mail „{_roh(konto)}“.[/yellow]")
         raise typer.Exit(code=1)
     guard = guard_for(settings.data_dir)
     vorfaelle = guard.flags(gefunden.id)
     sperre = guard.is_banned(user_id=gefunden.id)
     console.print(f"{gefunden.username}: {len(vorfaelle)} Vorfall/Vorfälle"
-                  + (f" · gesperrt ({sperre.remaining_text()}): {sperre.reason}" if sperre else ""))
+                  + (f" · gesperrt ({sperre.remaining_text()}): {sperre.reason}" if sperre else ""),
+                  markup=False)
     for vorfall in vorfaelle[-20:]:
         wann = _zeit.strftime("%d.%m.%Y %H:%M", _zeit.localtime(vorfall.at))
         console.print(f"  {wann}  {vorfall.kind}  {vorfall.detail}", markup=False)
@@ -1041,7 +1045,7 @@ def notes_command(
 
 @app.command("history")
 def history_command(
-    limit: int = typer.Option(20, "--limit", "-n", help="Wie viele Einträge?"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, help="Wie viele Einträge?"),
 ) -> None:
     """Zeigt vergangene Recherchen."""
     settings = get_settings()
@@ -1089,7 +1093,8 @@ def _altes_aquaticy(port: int) -> None:
 
 @app.command("stop")
 def stop_command(
-    port: int = typer.Option(0, "--port", "-p", help="Nur den Server auf diesem Port."),
+    port: int = typer.Option(0, "--port", "-p", min=0, max=65535,
+                             help="Nur den Server auf diesem Port."),
 ) -> None:
     """Beendet laufende Aquaticy-Server, auch im Hintergrund (15.0.1)."""
     from aquaticy import old_server
@@ -1113,7 +1118,8 @@ def stop_command(
 
 @app.command("web")
 def web_command(
-    port: int = typer.Option(8765, "--port", "-p", help="Port für die Oberfläche."),
+    port: int = typer.Option(8765, "--port", "-p", min=0, max=65535,
+                             help="Port für die Oberfläche."),
     host: str = typer.Option("", "--host", help="Adresse. Default: nur der eigene Rechner."),
     lan: bool = typer.Option(
         False, "--lan",
@@ -1324,7 +1330,19 @@ def website_remove_command(
     from aquaticy import website as website_mod
 
     load_env()
-    config = website_mod.SiteConfig.from_env()
+    ziel = env_file or find_env_file() or DEFAULT_ENV_PATH
+    leer = {website_mod.DOMAIN_ENV: "", website_mod.TOKEN_ENV: "", website_mod.EMAIL_ENV: ""}
+    try:
+        config = website_mod.SiteConfig.from_env()
+    except website_mod.WebsiteError as exc:
+        # 20.2.5: Mit einer vertippten Domain liess sie sich gar nicht mehr austragen.
+        console.print(f"[yellow]{_roh(exc)}[/yellow]")
+        if not yes and not typer.confirm("Diese Angaben trotzdem austragen?", default=False):
+            raise typer.Exit(code=1) from exc
+        write_env_file(leer, ziel)
+        reset_settings_cache()
+        console.print("Ausgetragen. Bei Cloudflare wurde nichts geändert.")
+        return
     if config is None:
         console.print("Keine eigene Domain eingerichtet.")
         return
@@ -1341,9 +1359,7 @@ def website_remove_command(
         except website_mod.WebsiteError as exc:
             console.print(f"[yellow]Bei Cloudflare nicht alles gelöscht:[/yellow] {exc}")
     website_mod.forget_state(data_dir)
-    write_env_file({website_mod.DOMAIN_ENV: "", website_mod.TOKEN_ENV: "",
-                    website_mod.EMAIL_ENV: ""},
-                   env_file or find_env_file() or DEFAULT_ENV_PATH)
+    write_env_file(leer, ziel)
     reset_settings_cache()
     console.print("Website entfernt. [bold]aquaticy web[/bold] läuft jetzt wieder nur "
                   "auf diesem Rechner (oder mit --lan im Heimnetz).")
@@ -2493,7 +2509,7 @@ HELP_TEXT = """\
 
 
 def _banner(settings: Settings) -> Panel:
-    location = settings.location or "kein Ortsfilter"
+    location = _roh(settings.location or "kein Ortsfilter")
     return Panel.fit(
         f"[bold]Aquaticy AI[/bold] [dim]{VERSION_LABEL}[/dim]\n"
         f"[dim]Modell {settings.model} · Suche {settings.search_backend} · {location}[/dim]\n"
@@ -2548,6 +2564,15 @@ def _record_turn(turns: list, question: str, result) -> None:
     )
 
 
+def _schreibfehler(exc: OSError) -> str:
+    """Warum sich eine Datei nicht anlegen liess, in einem Satz."""
+    if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return "In diesen Ordner darfst du nicht schreiben. Nimm einen anderen."
+    if exc.errno == errno.ENOSPC:
+        return "Der Speicher ist voll."
+    return "Diesen Ordner gibt es nicht. Nimm einen anderen."
+
+
 def _do_export(turns: list, fmt: str, settings: Settings) -> None:
     from aquaticy.export import export
 
@@ -2559,9 +2584,12 @@ def _do_export(turns: list, fmt: str, settings: Settings) -> None:
             with_images=settings.download_images,
         )
     except ValueError as exc:
-        console.print(f"[yellow]{exc}[/yellow]")
+        console.print(f"[yellow]{_roh(exc)}[/yellow]")
         return
-    console.print(f"[green]Gespeichert:[/green] {path}")
+    except OSError as exc:  # 20.2.5: kein Schreibrecht, Platte voll -- der Chat laeuft weiter
+        console.print(f"[yellow]Nicht gespeichert. {_schreibfehler(exc)}[/yellow]")
+        return
+    console.print(f"[green]Gespeichert:[/green] {_roh(path)}")
 
 
 def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
@@ -2590,6 +2618,24 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
                       getattr(getattr(agent, "settings", None), "data_dir", None))
     console.print()
     return result
+
+
+@contextlib.contextmanager
+def _nur_diese_antwort(agent: Any, renderer: Any) -> Iterator[None]:
+    """Strg+C beendet nur diese eine Zeile -- der Chat und sein Verlauf bleiben (20.2.5).
+
+    Vorher war bei /image der ganze Chat weg. Bei einem Plugin blieb ein halber Werkzeugaufruf
+    im Verlauf stehen, und der Anbieter lehnte danach jede Frage ab.
+    """
+    verlauf = getattr(agent, "messages", None)
+    vorher = len(verlauf) if isinstance(verlauf, list) else -1
+    try:
+        yield
+    except KeyboardInterrupt:
+        renderer.reset()
+        if vorher >= 0 and isinstance(getattr(agent, "messages", None), list):
+            del agent.messages[vorher:]
+        console.print("\n[yellow]Abgebrochen.[/yellow]")
 
 
 def _plugin_options(line: str, settings: object) -> dict[str, object] | None:
@@ -2685,7 +2731,8 @@ def chat_command(
     country: str = typer.Option("", "--country", help="Land der Suche, z.B. de."),
     model: str = typer.Option("", "--model", "-m", help="Modell im LiteLLM-Format."),
     image: Path | None = typer.Option(None, "--image", help="Bild als Ausgangspunkt."),
-    max_calls: int = typer.Option(0, "--max-calls", help="Werkzeug-Budget (Default 20)."),
+    max_calls: int = typer.Option(0, "--max-calls", min=0,
+                                  help="Werkzeug-Budget (Default 20)."),
     stream: bool = typer.Option(True, "--stream/--no-stream", help="Antwort streamen."),
     show_images: bool = typer.Option(
         True, "--images/--no-images", help="Produktbilder im Terminal anzeigen."
@@ -2722,6 +2769,8 @@ def chat_command(
             full = f"{prefix}\n\n{question}".strip() if prefix else question
             result = _run_turn(agent, renderer, full, stream, show_images)
             _record_turn(turns, question, result)
+            if getattr(result, "error", ""):
+                raise typer.Exit(code=1)  # 20.2.5: ein Skript hielt den Fehler fuer eine Antwort
             return
 
         agent.set_ask_handler(_console_ask)
@@ -2729,8 +2778,9 @@ def chat_command(
         threading.Thread(target=_preload_llm, daemon=True).start()
         console.print(_banner(settings))
         if prefix:
-            result = _run_turn(agent, renderer, prefix, stream, show_images)
-            _record_turn(turns, "Bildrecherche", result)
+            with _nur_diese_antwort(agent, renderer):
+                result = _run_turn(agent, renderer, prefix, stream, show_images)
+                _record_turn(turns, "Bildrecherche", result)
 
         _enable_readline()
         while True:
@@ -2742,33 +2792,19 @@ def chat_command(
             if not line:
                 continue
 
-            plugin = _plugin_options(line, settings) if line.startswith("/") else None
-            if plugin is not None:
-                if plugin:
-                    try:
+            with _nur_diese_antwort(agent, renderer):
+                plugin = _plugin_options(line, settings) if line.startswith("/") else None
+                if plugin is not None:
+                    if plugin:
                         result = _plugin_turn(agent, renderer, line, plugin, stream, show_images)
-                    except KeyboardInterrupt:
-                        renderer.reset()
-                        console.print("\n[yellow]Abgebrochen.[/yellow]")
-                        continue
-                    _record_turn(turns, line, result)
-                continue
-            if line.startswith("/") and not re.match(r"^/max\s+\S", line, re.IGNORECASE):
-                if _handle_slash(line, agent, settings, turns, renderer, stream, show_images):
-                    break
-                continue
-            verlauf = getattr(agent, "messages", None)
-            vorher = len(verlauf) if isinstance(verlauf, list) else -1
-            try:
+                        _record_turn(turns, line, result)
+                    continue
+                if line.startswith("/") and not re.match(r"^/max\s+\S", line, re.IGNORECASE):
+                    if _handle_slash(line, agent, settings, turns, renderer, stream, show_images):
+                        break
+                    continue
                 result = _run_turn(agent, renderer, line, stream, show_images)
-            except KeyboardInterrupt:
-                renderer.reset()
-
-                if vorher >= 0 and isinstance(getattr(agent, "messages", None), list):
-                    del agent.messages[vorher:]
-                console.print("\n[yellow]Abgebrochen.[/yellow]")
-                continue
-            _record_turn(turns, line, result)
+                _record_turn(turns, line, result)
     finally:
         renderer.reset()
         agent.close()
@@ -2797,7 +2833,7 @@ def _resolve_image(path: Path) -> Path | None:
 
     if target.is_file():
         if target.suffix.lower() not in IMAGE_SUFFIXES:
-            console.print(f"[red]{target.name} ist kein Bild.[/red]")
+            console.print(f"[red]{_roh(target.name)} ist kein Bild.[/red]")
             console.print(f"[dim]Bilder sind: {', '.join(IMAGE_SUFFIXES)}[/dim]")
             return None
         return target
@@ -2805,21 +2841,22 @@ def _resolve_image(path: Path) -> Path | None:
     if target.is_dir():
         images = _images_in(target)
         if not images:
-            console.print(f"[red]Keine Bilder in {target} gefunden.[/red]")
+            console.print(f"[red]Keine Bilder in {_roh(target)} gefunden.[/red]")
             console.print(f"[dim]Gesucht wurde nach: {', '.join(IMAGE_SUFFIXES)}[/dim]")
             return None
         if len(images) == 1:
-            console.print(f"[dim]Ein Bild gefunden: {images[0].name}[/dim]")
+            console.print(f"[dim]Ein Bild gefunden: {_roh(images[0].name)}[/dim]")
             return images[0]
 
-        console.print(f"[bold]{len(images)} Bilder in {target}[/bold] [dim](neueste zuerst)[/dim]")
+        console.print(f"[bold]{len(images)} Bilder in {_roh(target)}[/bold] "
+                      "[dim](neueste zuerst)[/dim]")
         table = Table(show_header=False, box=None, pad_edge=False)
         table.add_column(style="cyan", no_wrap=True)
         table.add_column()
         table.add_column(style="dim", justify="right")
         for index, image in enumerate(images[:15], start=1):
             when = deutsche_zeit.aus_stempel(image.stat().st_mtime).strftime("%d.%m.%Y %H:%M")
-            table.add_row(str(index), image.name, when)
+            table.add_row(str(index), _roh(image.name), when)
         console.print(table)
         answer = typer.prompt("  Welches Bild?", default="1").strip()
         if not (answer.isascii() and answer.isdigit()) or not 1 <= int(answer) <= len(images[:15]):
@@ -2827,7 +2864,7 @@ def _resolve_image(path: Path) -> Path | None:
             return None
         return images[int(answer) - 1]
 
-    console.print(f"[red]Bild nicht gefunden: {target}[/red]")
+    console.print(f"[red]Bild nicht gefunden: {_roh(target)}[/red]")
     return None
 
 
@@ -2841,10 +2878,13 @@ def _describe_image(agent, image: Path) -> str | None:
         return None
     image = resolved
     try:
-        with console.status(f"  Sehe mir {image.name} an ..."):
+        with console.status(f"  Sehe mir {_roh(image.name)} an ..."):
             description = agent.describe_image(image)
     except FileNotFoundError as exc:
         console.print(Text(str(exc), style="red"))
+        return None
+    except (OSError, ValueError):  # 20.2.5: kein Leserecht, kaputt -- der Chat laeuft weiter
+        console.print(Text(f"{image.name} lässt sich nicht lesen.", style="red"))
         return None
     except RuntimeError as exc:
         console.print(Text(str(exc), style="red"))
@@ -3019,7 +3059,7 @@ def _show_uploads(settings: Settings, argument: str) -> None:
     table.add_column()
     table.add_column(style="dim", justify="right")
     for item in files[-30:]:
-        table.add_row(item.name.split("-", 1)[-1], human_size(item.stat().st_size))
+        table.add_row(_roh(item.name.split("-", 1)[-1]), human_size(item.stat().st_size))
     console.print(table)
     total = human_size(sum(item.stat().st_size for item in files))
     console.print(f"[dim]{len(files)} Dateien, zusammen {total}. Löschen: /uploads clear[/dim]")
@@ -3070,7 +3110,8 @@ def _produkte(roh: object) -> list:
 @app.command("export")
 def export_command(
     fmt: str = typer.Argument("html", help="html, md oder csv."),
-    limit: int = typer.Option(1, "--limit", "-n", help="Wie viele Einträge aus dem Verlauf?"),
+    limit: int = typer.Option(1, "--limit", "-n", min=1,
+                              help="Wie viele Einträge aus dem Verlauf?"),
     out: Path | None = typer.Option(None, "--out", "-o", help="Zieldatei."),
 ) -> None:
     """Exportiert die letzten Recherchen aus dem Verlauf."""
@@ -3097,9 +3138,12 @@ def export_command(
     try:
         path = export(turns, fmt, path=out, directory=Path.cwd())
     except ValueError as exc:
-        console.print(f"[red]{exc}[/red]")
+        console.print(f"[red]{_roh(exc)}[/red]")
         raise typer.Exit(code=1) from exc
-    console.print(f"[green]Gespeichert:[/green] {path}")
+    except OSError as exc:
+        console.print(f"[red]Nicht gespeichert. {_schreibfehler(exc)}[/red]")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]Gespeichert:[/green] {_roh(path)}")
 
 
 def _update_abgebrochen() -> None:

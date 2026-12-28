@@ -704,7 +704,8 @@ def _nachrichten_folge(frage: str, kern: str, art: str, daten: dict[str, Any], e
             # Nur wenn es Meldungen dazu gibt: "Was ist mit dem Wetter?" meint oft etwas anderes.
             if any(standard._passt_zum_thema(m, gemeint)
                    for m in ergebnis.get("meldungen", []) if isinstance(m, dict)):
-                return standard.schreibe_nachrichten(ergebnis, sprache, gemeint, jetzt)
+                return standard.schreibe_nachrichten(
+                    ergebnis, sprache, standard.original(frage, gemeint), jetzt)
     bezug = bool(_RE_BEZUG.search(kern))
     ziel, sicher = _ziel(kern, punkte)
     schon = ""
@@ -733,7 +734,8 @@ def _nachrichten_folge(frage: str, kern: str, art: str, daten: dict[str, Any], e
         treffer = [p for p in punkte if any(w[:6] in _falten(p["titel"]) for w in wort.split())]
         if len(treffer) >= 2:
             ergebnis = hole()
-            text = standard.schreibe_nachrichten(ergebnis, sprache, wort.split()[0], jetzt)
+            text = standard.schreibe_nachrichten(
+                ergebnis, sprache, standard.original(frage, wort.split()[0]), jetzt)
             if "habe gerade keine" not in text and "found no current" not in text:
                 return text
     return standard.meldung_vertiefen(ziel, sprache, seite, hole() if liefern else None, jetzt,

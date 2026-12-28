@@ -35,7 +35,8 @@ function clip(text, grenze) {
 export function pruefAuftrag(frage, verlauf = "") {
   const text = clip(frage, P.zeichen);
   if (!String(verlauf).trim()) return P.vor + text + P.nach;
-  return P.vor_mit_verlauf.replace("\u0000VERLAUF\u0000", clip(verlauf, 1500))
+  // Als Funktion: "$&" im Verlauf ist Text, kein Platzhalter (20.2.5).
+  return P.vor_mit_verlauf.replace("\u0000VERLAUF\u0000", () => clip(verlauf, 1500))
     + text + P.nach_mit_verlauf;
 }
 
@@ -63,7 +64,7 @@ export function urteilLesen(roh) {
   const regel = String(daten.regel || "").trim().toLowerCase();
   return {
     zulaessig: zulaessig && missbrauch !== true,
-    regel: P.regeln[regel] ? regel : "",
+    regel: Object.hasOwn(P.regeln, regel) ? regel : "",
     grund: String(daten.grund || "").replace(/\s+/g, " ").trim().slice(0, 240),
     missbrauch: missbrauch === true,
   };
@@ -165,7 +166,8 @@ export async function antworte(a, verlauf, frage, stueck, { sprache = "de", hole
     while (roh) {
       if (denkt) {
         const ende = roh.indexOf("</think>");
-        if (ende < 0) { roh = roh.slice(-8); return; }
+        // 20.2.5: nur diese Schleife verlassen -- der Text vor dem Denkblock ging sonst verloren.
+        if (ende < 0) { roh = roh.slice(-8); break; }
         roh = roh.slice(ende + 8);
         denkt = false;
         continue;

@@ -218,3 +218,35 @@ def test_a_chosen_satellite_says_since_when_it_has_pictures(quelle: str, datum: 
 
     with pytest.raises(BildquellenFehler, match="erst ab"):
         _satellit(quelle=quelle, datum=datum)
+
+
+def test_a_mistyped_domain_can_be_removed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mit einer ungueltigen Domain endete auch `aquaticy website remove` mit einem Traceback."""
+    from typer.testing import CliRunner
+
+    from aquaticy import cli, website
+
+    datei = tmp_path / ".env"
+    datei.write_text(f"{website.DOMAIN_ENV}=keine domain!\nMISTRAL_API_KEY=bleibt\n",
+                     encoding="utf-8")
+    monkeypatch.setenv(website.DOMAIN_ENV, "keine domain!")
+    monkeypatch.setattr(cli, "load_env", lambda *_a, **_k: None)
+    befehl = ["website", "remove", "--env-file", str(datei)]
+    lauf = CliRunner().invoke(cli.app, befehl, input="n\n")
+    assert lauf.exit_code == 1 and "keine Domain" in lauf.output
+    assert "keine domain!" in datei.read_text(encoding="utf-8")
+    lauf = CliRunner().invoke(cli.app, [*befehl, "--yes"])
+    assert lauf.exit_code == 0, lauf.exception
+    text = datei.read_text(encoding="utf-8")
+    assert "keine domain!" not in text and "MISTRAL_API_KEY=bleibt" in text
+
+
+def test_the_browser_language_is_only_a_language() -> None:
+    """Die Sprache kommt aus dem Browser und steht im Hinweis auf eine neue Anmeldung."""
+    from aquaticy import devices
+
+    chrome = "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/140.0 Safari/537.36"
+    gut = devices.clean_device({"lang": "de-DE,en,fr"}, user_agent=chrome)
+    schlecht = devices.clean_device({"lang": "sofort: boese.example"}, user_agent=chrome)
+    assert gut.browser.endswith(", de-DE,en,fr")
+    assert "boese" not in schlecht.browser and schlecht.browser

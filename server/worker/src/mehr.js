@@ -7,6 +7,7 @@
 import * as dienste from "./dienste.js";
 import { falten } from "./sprache.js";
 import { eine, sp } from "./stil.js";
+import { ohneZeit, tageAus, VORBEI } from "./tage.js";
 
 const zahl = (wert, sprache = "de", stellen = 2) => Number(wert).toLocaleString(
   sprache === "en" ? "en-GB" : "de-DE", { maximumFractionDigits: stellen });
@@ -14,15 +15,22 @@ const ZAHL = String.raw`-?\d+(?:[.,]\d+)?`;
 /** Geldbetraege immer mit zwei Nachkommastellen: 9,50 statt 9,5. */
 const geld = (wert, sprache = "de") => Number(wert).toLocaleString(
   sprache === "en" ? "en-GB" : "de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const alsZahl = (text) => Number(String(text).replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2")
-  .replace(",", "."));
+/**
+ * Tausenderpunkte weg ("1.000" -> "1000"). 20.2.5: "0.125" ist kleiner als eins -- vorher wurde
+ * daraus 125. Und im Englischen trennt der Punkt die Nachkommastellen: "1.125 miles".
+ */
+export const ohneTausender = (text, sprache = "de") => (sprache === "en" ? String(text)
+  : String(text).replace(/(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?!\d|\.\d)/g,
+    (z) => z.replace(/\./g, "")));
+/** Eine Zahl aus einem glatten Text (siehe *glatt*). */
+const alsZahl = (text) => Number(String(text).replace(",", "."));
 /** Gefaltet, ohne Satzzeichen am Ende, Tausenderpunkte ("1.000") ohne Punkt. */
-const glatt = (text) => falten(text).trim().replace(/[?!.]+$/, "").trim()
-  .replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2");
+const glatt = (text, sprache = "de") => ohneTausender(falten(text).trim().replace(/[?!.]+$/, "")
+  .trim(), sprache);
 
 // -- Prozente und Mehrwertsteuer ---------------------------------------------
-export function prozentAntwort(text, sprache = "de") {
-  const t = glatt(text);
+export function prozentAntwort(text, sprache = "de", zahlen = sprache) {
+  const t = glatt(text, zahlen);
   let m = new RegExp(`(?:wie\\s*viel(?:e)?|wieviel)\\s+prozent\\s+(?:sind|ist|macht|machen)\\s+(${ZAHL})\\s+(?:von|aus)\\s+(${ZAHL})|what\\s+percent(?:age)?\\s+(?:is|of)\\s+(${ZAHL})\\s+(?:of|from)\\s+(${ZAHL})`).exec(t);
   // Die Zahlen vor der Frage (16.4.5): "80 von 200 sind wie viel Prozent?", "80 ist wie viel
   // Prozent von 200?"
@@ -39,10 +47,12 @@ export function prozentAntwort(text, sprache = "de") {
       `${zahl(teil, sprache)} of ${zahl(ganz, sprache)} is **${zahl(p, sprache)} %**.`) };
   }
   // "200 plus 19 %", "80 € minus 25 Prozent"
-  m = new RegExp(`^(?:was\\s+(?:ist|sind|macht)\\s+|wie\\s*viel\\s+(?:ist|sind)\\s+|rechne\\s+)?(${ZAHL})\\s*(?:€|euro|eur|\\$|dollar)?\\s*(plus|\\+|minus|-|abzueglich|zuzueglich|mit|ohne)\\s*(${ZAHL})\\s*(?:%|prozent|percent)(?:\\s+(?:rabatt|aufschlag|mehr|weniger))?$`).exec(t);
+  m = new RegExp(`^(?:was\\s+(?:ist|sind|macht)\\s+|wie\\s*viel\\s+(?:ist|sind)\\s+|rechne\\s+)?(${ZAHL})\\s*(?:€|euro|eur|\\$|dollar)?\\s*(plus|\\+|minus|-|abzueglich|zuzueglich|mit|ohne|with|less)\\s*(${ZAHL})\\s*(?:%|prozent|percent)`
+    + "(?:\\s+(rabatt|nachlass|skonto|ermaessigung|weniger|off|discount|aufschlag|mehr))?$").exec(t);
   if (m) {
     const basis = alsZahl(m[1]), p = alsZahl(m[3]);
-    const plus = /plus|\+|zuzueglich|mit/.test(m[2]);
+    // 20.2.5: "80 Euro mit 25% Rabatt" ergab 100 statt 60.
+    const plus = m[4] ? /aufschlag|mehr/.test(m[4]) : /plus|\+|zuzueglich|mit|with/.test(m[2]);
     const ergebnis = basis * (1 + (plus ? p : -p) / 100);
     const diff = Math.abs(ergebnis - basis);
     return { text: sp(sprache,
@@ -152,9 +162,9 @@ function tempUmrechnen(wert, von, nach) {
 
 const EINHEIT = String.raw`(?:grad\s+)?[a-z°µ²³/]+(?:\s+(?:celsius|fahrenheit))?`;
 
-export function einheitenAntwort(text, sprache = "de") {
+export function einheitenAntwort(text, sprache = "de", zahlen = sprache) {
   // 16.4.5: "3 Fuß 6 Zoll in cm" rechnete vorher nur die 6 Zoll; "ein Zoll in cm" ging nicht.
-  const t = glatt(text).replace(/\bpro\s+stunde\b/g, "/h").replace(/km\s*\/\s*h/g, "km/h")
+  const t = glatt(text, zahlen).replace(/\bpro\s+stunde\b/g, "/h").replace(/km\s*\/\s*h/g, "km/h")
     // 20.2.4: "1/2 Liter in ml" rechnete mit 2 Litern, "1 1/2 Liter" ebenso.
     .replace(/(?<![\d.,/])(?:(\d{1,4})\s+)?(\d{1,4})\s*\/\s*(\d{1,4})(?=\s*[a-z°])/g,
       (alles, ganz, oben, unten) => (Number(unten) === 0 ? alles
@@ -196,8 +206,8 @@ export function einheitenAntwort(text, sprache = "de") {
     const a = TEMPERATUR[von], b = TEMPERATUR[nach];
     const ergebnis = tempUmrechnen(wert, a, b);
     const zeichen = (x) => (x === "K" ? " K" : ` °${x}`);
-    return { text: sp(sprache, `${zahl(wert, sprache)}${zeichen(a)} sind **${zahl(ergebnis, sprache, 2)}${zeichen(b)}**.`,
-      `${zahl(wert, sprache)}${zeichen(a)} is **${zahl(ergebnis, sprache, 2)}${zeichen(b)}**.`) };
+    return { text: sp(sprache, `${zahl(wert, sprache, 10)}${zeichen(a)} sind **${zahl(ergebnis, sprache, 2)}${zeichen(b)}**.`,
+      `${zahl(wert, sprache, 10)}${zeichen(a)} is **${zahl(ergebnis, sprache, 2)}${zeichen(b)}**.`) };
   }
   const a = E[von], b = E[nach];
   if (!a || !b) return null;
@@ -215,8 +225,9 @@ export function einheitenAntwort(text, sprache = "de") {
     "football pitches": "football pitch", "US cups": "US cup", "US gallons": "US gallon",
     "US pints": "US pint", "nautical miles": "nautical mile" };
   const vonEn = eins ? (EINZAHL_EN[a.en] || a.en.replace(/(?<=[a-z])s$/, "")) : a.en;
-  return { text: sp(sprache, `${zahl(wert, sprache)} ${vonDe} ${eins ? "ist" : "sind"} **${zahl(ergebnis, sprache, stellen)} ${b.de}**.`,
-    `${zahl(wert, sprache)} ${vonEn} is **${zahl(ergebnis, sprache, stellen)} ${b.en}**.`) };
+  // 20.2.5: Die Zahl aus der Frage bleibt ganz -- "0,125 l in ml" zeigte "0,13 l sind 125 ml".
+  return { text: sp(sprache, `${zahl(wert, sprache, 10)} ${vonDe} ${eins ? "ist" : "sind"} **${zahl(ergebnis, sprache, stellen)} ${b.de}**.`,
+    `${zahl(wert, sprache, 10)} ${vonEn} is **${zahl(ergebnis, sprache, stellen)} ${b.en}**.`) };
 }
 
 // -- Daten und Countdowns ----------------------------------------------------------
@@ -244,7 +255,7 @@ const nterSonntag = (jahr, monat, n) => {
 };
 
 // Namen besonderer Tage -> Datum in einem Jahr
-const ANLAESSE = [
+export const ANLAESSE = [
   [/heiligabend|christmas\s+eve/, "Heiligabend", "Christmas Eve", (j) => new Date(Date.UTC(j, 11, 24))],
   [/weihnachten/, "Weihnachten (Heiligabend)", "Christmas Eve", (j) => new Date(Date.UTC(j, 11, 24))],
   // 16.4.5: Englisch ist "Christmas" der 25. -- vorher zaehlte der Worker bis zum 24.
@@ -344,12 +355,71 @@ export function datumAus(t, jetztJahr) {
 
 const gueltig = (d) => d instanceof Date && !Number.isNaN(d.getTime());
 
-export function datumAntwort(text, sprache = "de", jetzt = new Date()) {
+/**
+ * Der heutige Tag in der Zeitzone, als Mitternacht in UTC. 20.2.5: Countdown und Feiertage nahmen
+ * den Tag in UTC -- in Berlin war das bis ein oder zwei Uhr nachts noch der Vortag.
+ */
+export function tagInZone(jetzt, zone) {
+  const teile = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone,
+    year: "numeric", month: "numeric", day: "numeric" }).formatToParts(jetzt)
+    .map((t) => [t.type, Number(t.value)]));
+  const d = new Date(0);
+  d.setUTCFullYear(teile.year, teile.month - 1, teile.day);
+  return d;
+}
+
+/** Ein Fest oder Datum aus *ziel* ab *heute*: {datum, name, mitJahr, ungueltig} oder null. */
+function zielTag(ziel, heute, sprache) {
+  const jahr = /\b(\d{4})\b/.exec(ziel);
+  const anlass = ANLAESSE.find(([muster]) => muster.test(ziel));
+  if (anlass) {
+    let datum = anlass[3](jahr ? Number(jahr[1]) : heute.getUTCFullYear());
+    if (!jahr && datum < heute) datum = anlass[3](heute.getUTCFullYear() + 1);
+    return { datum, name: sp(sprache, anlass[1], anlass[2]), mitJahr: Boolean(jahr) };
+  }
+  return datumAus(ziel, heute.getUTCFullYear());
+}
+
+export function datumAntwort(text, sprache = "de", jetzt = new Date(), zeitzone = "UTC") {
   const t = glatt(text);
   const loc = sprache === "en" ? "en-GB" : "de-DE";
   const zeig = (d) => d.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long",
     year: "numeric", timeZone: "UTC" });
-  const heute = new Date(Date.UTC(jetzt.getUTCFullYear(), jetzt.getUTCMonth(), jetzt.getUTCDate()));
+  const heute = tagInZone(jetzt, zeitzone || "UTC");
+  // 20.2.5: "Wie viele Tage liegen zwischen Weihnachten und Silvester?" nannte nur ein Datum.
+  const spanne = /(?:wie\s*viele\s+(tage|wochen)\s+(?:(?:sind|liegen)\s+(?:es\s+)?)?(?:zwischen|vom?)|how\s+many\s+(days|weeks)\s+(?:are\s+(?:there\s+)?)?(?:between|from))\s+(?:dem\s+)?(.+?)\s+(?:und|bis|and|to|until)\s+(?:dem\s+|zum\s+)?(.+)$/
+    .exec(t);
+  const anfang = spanne && zielTag(spanne[3], heute, sprache);
+  const schluss = spanne && zielTag(spanne[4], heute, sprache);
+  if (anfang?.ungueltig || schluss?.ungueltig) {
+    return { text: ungueltigText(anfang?.ungueltig || schluss.ungueltig, sprache) };
+  }
+  if (anfang && schluss) {
+    let [a, b] = [anfang.datum, schluss.datum];
+    const imJahr = (tag, jahr) => echtesDatum(jahr, tag.getUTCMonth() + 1, tag.getUTCDate()) || tag;
+    // "vom 10. Januar bis zum 15. März 2027": Das Jahr gilt fuer beide Tage.
+    if (!anfang.mitJahr && schluss.mitJahr) {
+      a = imJahr(a, b.getUTCFullYear());
+      if (a > b) a = imJahr(a, b.getUTCFullYear() - 1);
+    }
+    // "zwischen dem 20.12. und dem 5.1.": Ohne Jahr liegt der zweite Tag danach.
+    if (b < a && !schluss.mitJahr) b = imJahr(b, a.getUTCFullYear() + 1);
+    const tage = Math.abs(Math.round((b - a) / 86400000));
+    const wochen = /^w/.test(spanne[1] || spanne[2]);
+    const zahlText = wochen
+      ? `${zahl(tage / 7, sprache, 1)} ${tage === 7 ? sp(sprache, "Woche", "week") : sp(sprache, "Wochen", "weeks")}`
+      : `${zahl(tage, sprache)} ${tage === 1 ? sp(sprache, "Tag", "day") : sp(sprache, "Tage", "days")}`;
+    return { text: sp(sprache, `Von ${zeig(a)} bis ${zeig(b)} sind es **${zahlText}**.`,
+      `From ${zeig(a)} to ${zeig(b)} it's **${zahlText}**.`) };
+  }
+  // 20.2.5: "Welches Datum ist Valentinstag?", "What date is Christmas?" nannten das Datum von heute.
+  const wann = /^(?:welches\s+datum\s+(?:ist|hat|war|haben)|what(?:'s|\s+is)?\s+(?:the\s+)?date\s+(?:is|was|of)|which\s+date\s+(?:is|was))\s+(?:de[rnms]\s+|die\s+|das\s+|the\s+)?(.+)$/
+    .exec(t);
+  if (wann && ANLAESSE.some(([muster]) => muster.test(wann[1]))) {
+    const { datum, name } = zielTag(wann[1], heute, sprache);
+    return { text: sp(sprache, `${name} ${datum < heute ? "war" : "ist"} am **${zeig(datum)}**.`,
+      `${name} ${datum < heute ? "was" : "is"} on **${zeig(datum)}**.`) };
+  }
   // 16.4.5: "Welches Datum war vor 100 Tagen?" nannte vorher das Datum von heute.
   // 17.1.1: auch Monate und Jahre ("in einem Monat", "in one year") -- vorher das Datum von heute.
   const v = /\b(in|vor)\s+(\d{1,4}|einem|einer|einen|zwei|drei|a|an|one|two|three)\s+(tag|tagen|woche|wochen|monat|monaten|jahr|jahren|days?|weeks?|months?|years?)\b|\b(\d{1,4}|a|an|one|two|three)\s+(days?|weeks?|months?|years?)\s+ago\b/
@@ -368,11 +438,25 @@ export function datumAntwort(text, sprache = "de", jetzt = new Date()) {
       d = new Date(Date.UTC(ziel.getUTCFullYear(), ziel.getUTCMonth(), Math.min(heute.getUTCDate(), letzter)));
     } else {
       d = new Date(heute.getTime() + n * (/^w/.test(einheit) ? 7 : 1) * richtung * 86400000);
+      // "der Montag in zwei Wochen": der Montag dieser Woche, nicht der Tag in 14 Tagen.
+      const wochentag = /^w/.test(einheit) && /\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/
+        .exec(t);
+      if (wochentag) {
+        const nr = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"]
+          .indexOf(wochentag[1]);
+        d = tagNach(d, nr - (d.getUTCDay() + 6) % 7);
+        return { text: `Das ist **${zeig(d)}**.` };
+      }
     }
     const deWort = { tag: "Tag", tagen: "Tagen", woche: "Woche", wochen: "Wochen", monat: "Monat",
       monaten: "Monaten", jahr: "Jahr", jahren: "Jahren" }[einheit] || einheit;
     return { text: sp(sprache, `${zurueck ? "Vor" : "In"} ${wort} ${deWort} ${zurueck ? "war" : "ist"} **${zeig(d)}**.`,
       zurueck ? `${wort} ${einheit} ago it was **${zeig(d)}**.` : `In ${wort} ${einheit} it will be **${zeig(d)}**.`) };
+  }
+  if (/\bwievielte[nr]?\s+tag\s+(?:im|des)\s+jahr|\bwhat\s+day\s+of\s+the\s+year\s+is\s+(?:it|today)\b/.test(t)) {
+    const nr = Math.round((heute - Date.UTC(heute.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+    return { text: sp(sprache, `Heute ist der **${nr}. Tag** des Jahres ${heute.getUTCFullYear()}.`,
+      `Today is **day ${nr}** of ${heute.getUTCFullYear()}.`) };
   }
   // 17.1.1: "Welches Datum ist der 100. Tag des Jahres?" -- vorher das Datum von heute.
   const nter = /\b(?:der\s+)?(\d{1,3})\.?\s*tag\s+(?:des|im)\s+jahr(?:es)?(?:\s+(\d{4}))?|\bthe\s+(\d{1,3})(?:st|nd|rd|th)\s+day\s+of\s+(?:the\s+year|(\d{4}))/
@@ -678,8 +762,8 @@ export async function sonneAntwort(text, sprache, kontext) {
   if (!/sonne\w*\s+(?:\S+\s+){0,3}?(?:auf|unter)\b|sonnen(?:aufgang|untergang)|wann\s+wird\s+es\s+(?:hell|dunkel)|sunrise|sunset|sun\s+(?:rise|set)/.test(t)) {
     return null;
   }
-  const m = /\b(?:in|im|fuer|bei|for|at)\s+([\p{L}][\p{L}\s.'-]{1,50})$/u.exec(String(text).trim()
-    .replace(/[?!.]+$/, "").replace(/\s+(?:heute|morgen|today|tomorrow)$/i, ""));
+  const m = /\b(?:in|im|für|fuer|bei|auf|for|at)\s+([\p{L}][\p{L}\s.'-]{1,50})$/u
+    .exec(ohneZeit(String(text).trim().replace(/[?!.]+$/, "")));
   // 16.4.5: "Wann geht in Berlin die Sonne unter?" suchte "Berlin die Sonne unter".
   let name = m ? m[1].trim().replace(/\s+(?:geht\s+)?(?:die\s+)?sonne\s+(?:auf|unter)$/i, "")
     .replace(/\s+(?:auf|unter)$/i, "").trim() : "";
@@ -697,14 +781,23 @@ export async function sonneAntwort(text, sprache, kontext) {
       `I can't find a place called “${name}” right now.`) };
   }
   const tage = await dienste.sonne(platz, kontext.holen);
-  const nr = /morgen|tomorrow/.test(t) && !/heute\s+morgen/.test(t) ? 1 : 0;
+  // 20.2.5: "übermorgen" nannte morgen, "am Samstag" heute.
+  const heute = new Date(`${tage?.[0]?.datum || ""}T00:00:00Z`);
+  const nr = gueltig(heute) ? tageAus(text, heute)[0] || 0 : 0;
+  if (nr === VORBEI || (tage?.length && nr >= tage.length)) {
+    return { schritt, text: sp(sprache, "Die Sonnenzeiten kenne ich nur für heute und die nächsten "
+      + "sechs Tage.", "I only know the sun times for today and the next six days.") };
+  }
   const tag = tage?.[nr];
   if (!tag?.auf) {
     return { schritt, text: sp(sprache, "Die Sonnenzeiten lassen sich gerade nicht laden.",
       "Sunrise and sunset times can't be loaded right now.") };
   }
   const uhr = (iso) => iso.slice(11, 16);
-  const wann = nr ? sp(sprache, "Morgen", "Tomorrow") : sp(sprache, "Heute", "Today");
+  const wann = nr > 1 ? new Date(`${tag.datum}T12:00:00Z`).toLocaleDateString(
+    sprache === "en" ? "en-GB" : "de-DE", { weekday: "long", day: "numeric", month: "numeric",
+      timeZone: "UTC" })
+    : nr ? sp(sprache, "Morgen", "Tomorrow") : sp(sprache, "Heute", "Today");
   const wo = naeherung ? sp(sprache, `in deiner Nähe (${platz.name}, geschätzt)`, `near you (${platz.name}, estimated)`)
     : sp(sprache, `in ${platz.name}`, `in ${platz.name}`);
   return { schritt, text: sp(sprache, `${wann} ${wo}: Sonnenaufgang um **${uhr(tag.auf)} Uhr**, `
@@ -751,11 +844,15 @@ export function zufallAntwort(text, sprache = "de", zufall = Math.random) {
     const summe = wuerfe.reduce((a, b) => a + b, 0);
     return { text: `🎲 ${wuerfe.map((w) => `**${w}**`).join(" + ")}${wieOft > 1 ? ` = **${summe}**` : ""}` };
   }
-  const muenzen = /(?:wirf|werfe|wirfst|flip|toss)\s+(?:mal\s+)?(?:eine\s+|a\s+|(zwei|drei|vier|fuenf|two|three|four|five|[2-9]|10)\s+)?(?:muenzen?|coins?)|kopf\s+oder\s+zahl|heads\s+or\s+tails|muenzwurf/.exec(t);
+  const oft = /\b(\d{1,2}|zwei|drei|vier|fuenf|two|three|four|five)\s*(?:mal|x|times)\b|\b(twice)\b/.exec(t);
+  const oftZahl = { zwei: 2, drei: 3, vier: 4, fuenf: 5, two: 2, three: 3, four: 4, five: 5 };
+  const muenzen = /(?:wirf|werfe|wirfst|flip|toss)\s+(?:(?:\d{1,2}|zwei|drei|vier|fuenf)\s*mal\s+|mal\s+)?(?:eine\s+|a\s+|(zwei|drei|vier|fuenf|two|three|four|five|[2-9]|10)\s+)?(?:muenzen?|coins?)|kopf\s+oder\s+zahl|heads\s+or\s+tails|muenzwurf/.exec(t);
   if (muenzen) {
     // 17.1.1: "Wirf zwei Münzen", "Flip two coins" -- vorher keine Antwort.
     const viele = { zwei: 2, drei: 3, vier: 4, fuenf: 5, two: 2, three: 3, four: 4, five: 5 };
-    const n = muenzen[1] ? viele[muenzen[1]] || Number(muenzen[1]) : 1;
+    // 20.2.5: "flip a coin 3 times" und "Wirf dreimal eine Münze" warfen nur einmal.
+    const n = muenzen[1] ? viele[muenzen[1]] || Number(muenzen[1])
+      : oft ? Math.min(10, Math.max(1, oft[2] ? 2 : oftZahl[oft[1]] || Number(oft[1]))) : 1;
     const seiten = Array.from({ length: n }, () => zufall() < 0.5);
     if (n === 1) {
       return { text: sp(sprache, `🪙 **${seiten[0] ? "Kopf" : "Zahl"}**!`, `🪙 **${seiten[0] ? "Heads" : "Tails"}**!`) };
@@ -764,6 +861,9 @@ export function zufallAntwort(text, sprache = "de", zufall = Math.random) {
   }
   // 16.4.5: "zahl zwischen" verbrauchte das "zwischen" -- die Grenzen galten dann nicht.
   let m = /(?:zufallszahl|zufaellige\s+zahl|random\s+number|zahl(?=\s+zwischen)|number(?=\s+between))(?:\s+(?:zwischen|von|between|from)\s+(-?\d+)\s+(?:und|bis|and|to)\s+(-?\d+))?/.exec(t);
+  // "What is a random number generator?" fragt nach einem Begriff, nicht nach einer Zahl.
+  if (m && m[1] === undefined && /^(?:was\s+(?:ist|sind|bedeutet)|wie\s+(?:funktionier|entsteh)\w*|what\s+(?:is|are|does)|how\s+do(?:es)?)\b/
+    .test(t)) return null;
   if (m) {
     let a = m[1] !== undefined ? Number(m[1]) : 1, b = m[2] !== undefined ? Number(m[2]) : 100;
     if (a > b) [a, b] = [b, a];
@@ -796,9 +896,17 @@ const SPRACHEN = { __proto__: null,
   norwegian: "no", tschechisch: "cs", czech: "cs", kroatisch: "hr", croatian: "hr",
   latein: "la", latin: "la", koreanisch: "ko", korean: "ko", finnisch: "fi", finnish: "fi",
   ungarisch: "hu", hungarian: "hu", rumaenisch: "ro", romanian: "ro" };
+// 20.2.5: alle Sprachen aus der Liste darueber -- vorher stand "heißt auf JA" da.
 const SPRACHNAME = { __proto__: null,
-  en: ["Englisch", "English"], de: ["Deutsch", "German"], fr: ["Französisch",
-  "French"], es: ["Spanisch", "Spanish"], it: ["Italienisch", "Italian"] };
+  en: ["Englisch", "English"], de: ["Deutsch", "German"], fr: ["Französisch", "French"],
+  es: ["Spanisch", "Spanish"], it: ["Italienisch", "Italian"], tr: ["Türkisch", "Turkish"],
+  nl: ["Niederländisch", "Dutch"], pl: ["Polnisch", "Polish"], pt: ["Portugiesisch", "Portuguese"],
+  ru: ["Russisch", "Russian"], uk: ["Ukrainisch", "Ukrainian"], ar: ["Arabisch", "Arabic"],
+  zh: ["Chinesisch", "Chinese"], ja: ["Japanisch", "Japanese"], el: ["Griechisch", "Greek"],
+  sv: ["Schwedisch", "Swedish"], da: ["Dänisch", "Danish"], no: ["Norwegisch", "Norwegian"],
+  cs: ["Tschechisch", "Czech"], hr: ["Kroatisch", "Croatian"], la: ["Latein", "Latin"],
+  ko: ["Koreanisch", "Korean"], fi: ["Finnisch", "Finnish"], hu: ["Ungarisch", "Hungarian"],
+  ro: ["Rumänisch", "Romanian"] };
 
 function spracheAus(wort) {
   const w = falten(wort).replace(/[^a-z]/g, "");
@@ -816,13 +924,15 @@ export async function uebersetzenAntwort(text, sprache, kontext) {
     /^(?:translate)\s+["']?(.+?)["']?\s+(?:to|into)\s+([\p{L}]+)$/iu,
     /^how\s+do\s+(?:you|i)\s+say\s+["']?(.+?)["']?\s+in\s+([\p{L}]+)$/iu,
   ];
-  let m = null;
-  for (const re of muster) { m = re.exec(roh); if (m) break; }
-  if (!m) return null;
+  const nr = muster.findIndex((re) => re.test(roh));
+  if (nr < 0) return null;
+  const m = muster[nr].exec(roh);
   const nach = spracheAus(m[2]);
   if (!nach) return null;
   const quelle = m[1].trim();
-  const von = nach === "de" ? "en" : (kontext.quellSprache || "de");
+  // 20.2.5: Wer auf Englisch fragt, meint englischen Text. "How do you say thank you in Spanish?"
+  // ging vorher als Deutsch an den Dienst.
+  const von = nr >= 2 ? (nach === "en" ? "de" : "en") : nach === "de" ? "en" : "de";
   const schritt = { type: "search", query: sp(sprache, `Übersetzung → ${nach}`, `translation → ${nach}`) };
   const ergebnis = await dienste.uebersetzen(quelle, von, nach, kontext.holen);
   if (!ergebnis) {

@@ -112,8 +112,9 @@ def falten(text: str) -> str:
 def zahl(text: str) -> float:
     """'1.234,5' oder '1234.5' oder '1,5' als Zahl."""
     text = text.strip().replace(" ", "")
-    if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", text):
+    if re.fullmatch(r"-?[1-9]\d{0,2}(?:\.\d{3})+", text):
         # "1.000" und "12.500": deutscher Tausenderpunkt. Vorher war "1.000" eins (16.4.5).
+        # 20.2.5: "0.500" ist ein halbes -- vorher wurden daraus 500.
         return float(text.replace(".", ""))
     if "," in text and "." in text:
         text = text.replace(".", "").replace(",", ".")
@@ -128,6 +129,11 @@ def zahl(text: str) -> float:
 HOCHZAHL = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
 
 
+def gefragt(wert: float) -> str:
+    """Eine Zahl aus der Frage, so genau wie eingegeben (20.2.5: "3,375 plus 10 %")."""
+    return schoen(wert, 10)
+
+
 def schoen(wert: float, stellen: int = 2) -> str:
     """Deutsche Schreibweise: 1.234,56 -- ohne ueberfluessige Nullen."""
     if isinstance(wert, int) and not isinstance(wert, bool):
@@ -137,6 +143,9 @@ def schoen(wert: float, stellen: int = 2) -> str:
         return str(wert)
     # 17.1.1: Gleitkomma kennt nur etwa 15 gueltige Stellen. "1,5 * 10^30" zeigte vorher
     # "1.500.000.000.000.000.170.564.425.613.312", "1/7000000" ergab "0".
+    if stellen == 2 and 0 < abs(wert) < 1:
+        # 20.2.5: "1 % von 0,5" ergab 0,01 (richtig 0,005), "50 % von 0,25" 0,12.
+        stellen = min(10, 2 - math.floor(math.log10(abs(wert))))
     klein = 10.0 ** -stellen if stellen >= 4 else 0.5 * 10 ** -stellen
     if wert and (abs(wert) >= 1e15 or abs(wert) < klein):
         mantisse, hoch = f"{wert:.{max(stellen, 6)}e}".split("e")
@@ -200,9 +209,16 @@ def _rechen_worte(text: str) -> str:
     return kurz if re.search(r"\d", kurz) else text
 
 
+#: "24/7" und "9/11" sind feste Ausdruecke, keine Rechnung (20.2.5: ergab 3,428571 und 0,818182).
+_REDEWENDUNG = re.compile(r"^(?:was\s+(?:ist|bedeutet|heisst)|what(?:'s|\s+(?:is|does|means?)))\s+"
+                          r"(?:24\s*/\s*7|9\s*/\s*11)(?![\d.,/])")
+
+
 def rechnen(text: str) -> str:
     from aquaticy.calc import ZuGross, calculate
 
+    if _REDEWENDUNG.search(falten(str(text))):
+        return ""
     # 16.4.5: "3 zum Quadrat", "3 squared", "4²", "√16", "100 : 4", "Kubikwurzel von 27",
     # "minus 5 plus 3" und "15 modulo 4" kannte Standard vorher nicht.
     text = _rechen_worte(str(text))
@@ -257,7 +273,8 @@ def rechnen(text: str) -> str:
                   lambda t: f"({t.group(1) or t.group(2)} ** 0.5)", kern)
     # 1.000.000 oder 1.234,5: Die Punkte trennen Tausender.
     # 16.4.5: auch eine einzelne Gruppe ("1.000 + 1" ergab vorher 2).
-    kern = re.sub(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+(?![\d.])|(?<![\d.,])\d{1,3}\.\d{3}(?=,\d)",
+    kern = re.sub(r"(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.])|"
+                  r"(?<![\d.,])[1-9]\d{0,2}\.\d{3}(?=,\d)",
                   lambda t: t.group(0).replace(".", ""), kern)
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", kern.strip()):
         return ""  # "2026-12-24" ist ein Datum, keine Rechnung (16.4.5)
@@ -438,28 +455,30 @@ def zahlen_vergleich(kern: str, englisch: bool = False) -> str:
         roh_a, wort, roh_b = ja.groups()
     else:
         return ""
+    englisch = englisch or wort in _VERGLEICH_EN
+    if englisch:
+        roh_a, roh_b = englische_zahlen(roh_a), englische_zahlen(roh_b)
     a, b = zahl(roh_a.rstrip(".,")), zahl(roh_b.rstrip(".,"))
     groesser = wort in _GROESSER
-    englisch = englisch or wort in _VERGLEICH_EN
     if a == b:
-        text = (f"Both numbers are equal ({schoen(a)})." if englisch
-                else f"Beide Zahlen sind gleich groß ({schoen(a)}).")
+        text = (f"Both numbers are equal ({gefragt(a)})." if englisch
+                else f"Beide Zahlen sind gleich groß ({gefragt(a)}).")
         return _englisch(text) if englisch else text
     oben, unten = (a, b) if a > b else (b, a)
     if wahl:
         sieger, anderer = (oben, unten) if groesser else (unten, oben)
-        text = (f"**{schoen(sieger)}** is {'bigger' if groesser else 'smaller'} than "
-                f"{schoen(anderer)}." if englisch else
-                f"**{schoen(sieger)}** ist {'größer' if groesser else 'kleiner'} als "
-                f"{schoen(anderer)}.")
+        text = (f"**{gefragt(sieger)}** is {'bigger' if groesser else 'smaller'} than "
+                f"{gefragt(anderer)}." if englisch else
+                f"**{gefragt(sieger)}** ist {'größer' if groesser else 'kleiner'} als "
+                f"{gefragt(anderer)}.")
         return _englisch(text) if englisch else text
     stimmt = (a > b) == groesser
     richtung = ("bigger" if a > b else "smaller") if englisch else (
         "größer" if a > b else "kleiner")
     if englisch:
-        return _englisch(f"{'Yes' if stimmt else 'No'}, {schoen(a)} is **{richtung}** than "
-                         f"{schoen(b)}.")
-    return f"{'Ja' if stimmt else 'Nein'}, {schoen(a)} ist **{richtung}** als {schoen(b)}."
+        return _englisch(f"{'Yes' if stimmt else 'No'}, {gefragt(a)} is **{richtung}** than "
+                         f"{gefragt(b)}.")
+    return f"{'Ja' if stimmt else 'Nein'}, {gefragt(a)} ist **{richtung}** als {gefragt(b)}."
 
 
 def _steuersatz(kern: str) -> float:
@@ -480,7 +499,7 @@ def _mwst(kern: str) -> str:
         brutto = zahl(treffer.group(1))
         steuer = brutto - brutto / (1 + satz / 100)
         return (f"In {geld(brutto)} stecken **{geld(steuer)}** Mehrwertsteuer "
-                f"({schoen(satz)} %, netto {geld(brutto - steuer)}).")
+                f"({gefragt(satz)} %, netto {geld(brutto - steuer)}).")
     treffer = re.search(rf"\b(?:auf|von|fuer)\s+{ZAHL}\s*(?:€|eur|euro)?", ohne) or re.search(
         # 17.1.1: "100 Euro netto plus 7 % Mehrwertsteuer" -- vorher "kann ich nicht".
         rf"{ZAHL}\s*(?:€|eur|euro)?\s*netto\b", ohne)
@@ -488,7 +507,7 @@ def _mwst(kern: str) -> str:
         netto = zahl(treffer.group(1))
         steuer = netto * satz / 100
         return (f"Auf {geld(netto)} kommen **{geld(steuer)}** Mehrwertsteuer "
-                f"({schoen(satz)} %, brutto {geld(netto + steuer)}).")
+                f"({gefragt(satz)} %, brutto {geld(netto + steuer)}).")
     return ""
 
 
@@ -521,12 +540,12 @@ def _prozent_kette(kern: str) -> str:
     assert anfang
     try:
         wert = zahl(anfang.group(0))
-        schritte = [schoen(wert)]
+        schritte = [gefragt(wert)]
         for vorzeichen, menge, anteil in re.findall(r"([+-])\s*(\d[\d.,]*)\s*(%?)",
                                                     rest[anfang.end():]):
             betrag = wert * zahl(menge) / 100 if anteil else zahl(menge)
             wert += betrag if vorzeichen == "+" else -betrag
-            schritte.append(f"{'+' if vorzeichen == '+' else '−'} {schoen(zahl(menge))}"
+            schritte.append(f"{'+' if vorzeichen == '+' else '−'} {gefragt(zahl(menge))}"
                             f"{' %' if anteil else ''}")
     except ValueError:
         return ""
@@ -538,25 +557,25 @@ def prozente(text: str) -> str:
     treffer = VIELFACH_VON.search(kern)
     if treffer:
         mal, g = VIELFACHE[treffer.group(1)], zahl(treffer.group(2))
-        return f"Das {treffer.group(1).capitalize()} von {schoen(g)} ist **{schoen(g * mal)}**."
+        return f"Das {treffer.group(1).capitalize()} von {gefragt(g)} ist **{schoen(g * mal)}**."
     treffer = PROZENT_IN.search(kern)
     if treffer:
         teil, ganz = zahl(treffer.group(1)), zahl(treffer.group(2))
         if ganz:
-            return f"{schoen(teil)} von {schoen(ganz)} sind **{schoen(teil / ganz * 100)} %**."
+            return f"{gefragt(teil)} von {gefragt(ganz)} sind **{schoen(teil / ganz * 100)} %**."
     treffer = PROZENT_AUF.search(kern)
     if treffer:
         a, b = zahl(treffer.group(1)), zahl(treffer.group(2))
         if a:
             aenderung = (b - a) / abs(a) * 100
             wort = "mehr" if aenderung >= 0 else "weniger"
-            return (f"Von {schoen(a)} auf {schoen(b)} sind es **{schoen(abs(aenderung))} % "
+            return (f"Von {gefragt(a)} auf {gefragt(b)} sind es **{schoen(abs(aenderung))} % "
                     f"{wort}**.")
     treffer = PROZENT_MEHR.search(kern)
     if treffer:
         p, art, g = zahl(treffer.group(1)), treffer.group(2), zahl(treffer.group(3))
         faktor = 1 + p / 100 if art == "mehr" else 1 - p / 100
-        return f"{schoen(p)} % {art} als {schoen(g)} sind **{schoen(g * faktor)}**."
+        return f"{gefragt(p)} % {art} als {gefragt(g)} sind **{schoen(g * faktor)}**."
     if MWST.search(kern) and not BRUTTO_NETTO.search(kern):
         text_ = _mwst(kern)
         if text_:
@@ -567,7 +586,7 @@ def prozente(text: str) -> str:
         faktor = 1 + p / 100 if art == "aufschlag" else 1 - p / 100
         wort = "Aufschlag" if art == "aufschlag" else "Rabatt"
         # 17.1.1: "Preis 80 Euro, 25 % Rabatt" -- vorher ohne Euro ("sind 60").
-        return (f"{schoen(p)} % {wort} auf {schoen(g)} € sind **{schoen(g * faktor)} €** "
+        return (f"{gefragt(p)} % {wort} auf {gefragt(g)} € sind **{schoen(g * faktor)} €** "
                 f"(Unterschied: {schoen(abs(g * faktor - g))} €).")
     treffer = re.search(rf"(?<![\d/.,])(\d{{1,4}})\s*/\s*(\d{{1,4}})\s+(?:von|aus|of)\s+"
                         rf"{ZAHL}", kern)
@@ -575,28 +594,28 @@ def prozente(text: str) -> str:
         # 16.4.5: "3/4 von 200" und "1/3 von 90" gingen vorher an Wikipedia.
         z, n, g = int(treffer.group(1)), int(treffer.group(2)), zahl(treffer.group(3))
         if re.search(r"\s+of\s+", treffer.group(0)):
-            return _englisch(f"{z}/{n} of {schoen(g)} is **{schoen(g * z / n)}**.")
-        return f"{z}/{n} von {schoen(g)} sind **{schoen(g * z / n)}**."
+            return _englisch(f"{z}/{n} of {gefragt(g)} is **{schoen(g * z / n)}**.")
+        return f"{z}/{n} von {gefragt(g)} sind **{schoen(g * z / n)}**."
     treffer = BRUCH_VON.search(kern)
     if treffer:
         oben = treffer.group(1) or "ein"
         z = int(oben) if oben.isdigit() else ZAEHLER[oben]
         n, g = BRUECHE[treffer.group(2)], zahl(treffer.group(3))
         if 0 < z <= 1000:
-            return f"{z}/{n} von {schoen(g)} sind **{schoen(g * z / n)}**."
+            return f"{z}/{n} von {gefragt(g)} sind **{schoen(g * z / n)}**."
     # "80 ist wie viel Prozent von 200?" -- die Zahl steht vor der Frage.
     treffer = PROZENT_ANTEIL.search(kern) or PROZENT_ANTEIL_VORN.search(kern)
     if treffer:
         teil, ganz = zahl(treffer.group(1)), zahl(treffer.group(2))
         if ganz:
-            return f"{schoen(teil)} von {schoen(ganz)} sind **{schoen(teil / ganz * 100)} %**."
+            return f"{gefragt(teil)} von {gefragt(ganz)} sind **{schoen(teil / ganz * 100)} %**."
     treffer = PROZENT_ABSTAND.search(kern)
     if treffer:
         a, b = zahl(treffer.group(1)), zahl(treffer.group(2))
         if b:
             richtung = "größer" if a >= b else "kleiner"
-            return (f"{schoen(a)} ist **{schoen(abs(a - b) / abs(b) * 100)} %** {richtung} "
-                    f"als {schoen(b)}.")
+            return (f"{gefragt(a)} ist **{schoen(abs(a - b) / abs(b) * 100)} %** {richtung} "
+                    f"als {gefragt(b)}.")
     treffer = RABATT.search(kern)
     if treffer:
         p, art, g = zahl(treffer.group(1)), treffer.group(2), zahl(treffer.group(3))
@@ -606,7 +625,7 @@ def prozente(text: str) -> str:
         geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
         e = "" if not geld else (
             " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
-        return (f"{schoen(p)} % {wort} auf {schoen(g)}{e} sind **{schoen(g * faktor)}{e}** "
+        return (f"{gefragt(p)} % {wort} auf {gefragt(g)}{e} sind **{schoen(g * faktor)}{e}** "
                 f"(Unterschied: {schoen(abs(g * faktor - g))}{e}).")
     treffer = PROZENT_VON.search(kern)
     if treffer:
@@ -619,7 +638,7 @@ def prozente(text: str) -> str:
             # Wie "20% off 50 dollars" ("50 $ is **40 $**").
             e_en = "" if not geld_en else (
                 " €" if geld_en.group(1) in ("€", "eur", "euro", "euros") else " $")
-            return _englisch(f"{schoen(p)} % of {schoen(g)}{e_en} is "
+            return _englisch(f"{gefragt(p)} % of {gefragt(g)}{e_en} is "
                              f"**{schoen(g * p / 100)}{e_en}**.")
         if kern[treffer.end():].lstrip().startswith(("%", "prozent")):
             # 18.2.2: "10 % von 10 % von 1000" -- vorher fiel "von 1000" weg ("sind 1 %").
@@ -627,15 +646,15 @@ def prozente(text: str) -> str:
                               kern[treffer.end():])
             if weiter:
                 basis = zahl(weiter.group(1))
-                return (f"{schoen(p)} % von {schoen(g)} % von {schoen(basis)} sind "
+                return (f"{gefragt(p)} % von {gefragt(g)} % von {gefragt(basis)} sind "
                         f"**{schoen(basis * g / 100 * p / 100)}**.")
             # 16.4.5: "10 % von 10 %" ist 1 % -- vorher stand dort "sind 1".
-            return f"{schoen(p)} % von {schoen(g)} % sind **{schoen(g * p / 100)} %**."
+            return f"{gefragt(p)} % von {gefragt(g)} % sind **{schoen(g * p / 100)} %**."
         # 17.1.1: mit Waehrung -- "15 % von 80 €" ergab vorher "sind 12" ohne Euro.
         geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
         e = "" if not geld else (
             " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
-        return f"{schoen(p)} % von {schoen(g)}{e} sind **{schoen(g * p / 100)}{e}**."
+        return f"{gefragt(p)} % von {gefragt(g)}{e} sind **{schoen(g * p / 100)}{e}**."
     kette = _prozent_kette(kern)
     if kette:
         return kette
@@ -645,7 +664,7 @@ def prozente(text: str) -> str:
         plus = art in ("plus", "+", "zuzueglich")
         faktor = 1 + p / 100 if plus else 1 - p / 100
         # 19.0.1: das Wort aus der Frage -- "100 plus 0 %" hiess vorher "minus".
-        return (f"{schoen(g)} {'plus' if plus else 'minus'} {schoen(p)} % sind "
+        return (f"{gefragt(g)} {'plus' if plus else 'minus'} {gefragt(p)} % sind "
                 f"**{schoen(g * faktor)}** (Unterschied: {schoen(abs(g * faktor - g))}).")
     treffer = BRUTTO_NETTO.search(kern)
     if treffer:
@@ -658,9 +677,9 @@ def prozente(text: str) -> str:
         if von == "brutto":
             netto = betrag / faktor
             return (f"{schoen(betrag)} € brutto sind **{schoen(netto)} € netto** "
-                    f"({schoen(satz)} % MwSt.: {schoen(betrag - netto)} €).")
+                    f"({gefragt(satz)} % MwSt.: {schoen(betrag - netto)} €).")
         return (f"{schoen(betrag)} € netto sind **{schoen(betrag * faktor)} € brutto** "
-                f"({schoen(satz)} % MwSt.: {schoen(betrag * satz / 100)} €).")
+                f"({gefragt(satz)} % MwSt.: {schoen(betrag * satz / 100)} €).")
     return ""
 
 
@@ -812,13 +831,15 @@ def _dauer_umrechnen(gefaltet: str) -> str:
     englisch = treffer.group(4) in ("hours", "minutes", "seconds")
     namen = ({"h": "h", "min": "min", "s": "s"} if englisch
              else {"h": "Std.", "min": "Min.", "s": "Sek."})
-    vorn = " ".join(f"{schoen(zahl(wert))} {namen[art]}" for wert, art in teile if wert)
+    vorn = " ".join(f"{gefragt(zahl(wert))} {namen[art]}" for wert, art in teile if wert)
     name, faktor = _DAUER_ZIEL[treffer.group(4)]
     verb = "is" if englisch else "sind"
     return f"{vorn} {verb} **{schoen(sekunden / faktor)} {name}**."
 
 
 def einheiten(text: str) -> str:
+    if _EN_EINHEIT.search(text):
+        text = englische_zahlen(text)
     # 16.4.5: "Wie viel sind 72 Grad Fahrenheit?" -- ohne Ziel die andere Temperaturskala.
     ohne_ziel = re.fullmatch(r"(?:wie\s*viel\s+(?:sind|ist)\s+|was\s+(?:sind|ist)\s+)?"
                              r"(-?\d+(?:[.,]\d+)?)\s*(?:grad\s+|°\s*)?(fahrenheit|celsius|f|c)",
@@ -867,9 +888,9 @@ def einheiten(text: str) -> str:
         zeichen = {"c": "°C", "f": "°F", "k": "K"}
         if celsius < -273.15 - 1e-9:
             # 18.2.2: "-300 °C in Kelvin" ergab vorher "-26,85 K" -- kaelter als 0 K geht nicht.
-            return (f"{schoen(wert)} {zeichen[TEMPERATUR[von]]} gibt es nicht: Das liegt unter "
+            return (f"{gefragt(wert)} {zeichen[TEMPERATUR[von]]} gibt es nicht: Das liegt unter "
                     "dem absoluten Nullpunkt (-273,15 °C = 0 K = -459,67 °F).")
-        return (f"{schoen(wert)} {zeichen[TEMPERATUR[von]]} {'ist' if wert == 1 else 'sind'} "
+        return (f"{gefragt(wert)} {zeichen[TEMPERATUR[von]]} {'ist' if wert == 1 else 'sind'} "
                 f"**{schoen(ziel)} {zeichen[TEMPERATUR[nach]]}**.")
     if von in EINHEITEN and nach in EINHEITEN and EINHEITEN[von][0] != EINHEITEN[nach][0]:
         if gefaltet[treffer.end():].strip(" ?!."):
@@ -3038,8 +3059,10 @@ def schreibe_nachrichten(ergebnis: dict[str, Any], sprache: str = "de", thema: s
                     else "Mehr habe ich zu diesem Thema gerade nicht.")
         kurz = schreiber.zusammenfassung(" ".join(str(m.get("anriss") or "") for m in zeigen),
                                          anzahl=2, frage=thema)
-        kopf = (f"**Latest on “{thema}”** ({len(passend)} stories, as of {stand}):" if englisch
-                else f"**Aktuelles zu „{thema}“** ({len(passend)} Meldungen, Stand {stand} Uhr):")
+        zahl_en = f"{len(passend)} {'story' if len(passend) == 1 else 'stories'}"
+        zahl_de = f"{len(passend)} {'Meldung' if len(passend) == 1 else 'Meldungen'}"
+        kopf = (f"**Latest on “{thema}”** ({zahl_en}, as of {stand}):" if englisch
+                else f"**Aktuelles zu „{thema}“** ({zahl_de}, Stand {stand} Uhr):")
         teile = [kopf]
         if kurz and not ab:
             teile.append(("**In short:** " if englisch else "**Kurz gesagt:** ") + kurz)
@@ -3069,11 +3092,13 @@ def schreibe_nachrichten(ergebnis: dict[str, Any], sprache: str = "de", thema: s
     teile.append("\n".join(_meldungszeile(m, jetzt, englisch, ab + i)
                            for i, m in enumerate(zeigen, 1)))
     namen = list(dict.fromkeys(str(m.get("quelle_name") or "") for m in zeigen))
+    beispiel = ab + min(2, len(zeigen))  # 20.2.5: eine Nummer, die es in der Liste gibt
     teile.append(("Sources: " if englisch else "Quellen: ") + ", ".join(n for n in namen if n)
-                 + (" · " + ("Say “More on number 2” and I'll summarise that article in detail. "
-                             "“More news” shows the next ones."
-                             if englisch else "Sag „Mehr zu Nummer 2“, dann fasse ich den Artikel "
-                             "genauer zusammen. „Mehr Nachrichten“ zeigt die nächsten.")))
+                 + (" · " + (f"Say “More on number {beispiel}” and I'll summarise that article in "
+                             "detail. “More news” shows the next ones."
+                             if englisch else f"Sag „Mehr zu Nummer {beispiel}“, dann fasse ich "
+                             "den Artikel genauer zusammen. „Mehr Nachrichten“ zeigt die "
+                             "nächsten.")))
     return "\n\n".join(teile)
 
 
@@ -5442,7 +5467,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
     if not _KEINE_NEWS.search(kern) and (news_thema or re.search(
             r"\b(nachrichten|news|schlagzeilen|neuigkeiten|tagesschau|headlines|"
             r"what'?s\s+new(?:\s+today)?|"
-            r"was\s+gibt\s+es\s+neues)\b|\bwas\s+ist\s+heute\s+(?:in\s+der\s+welt\s+)?"
+            r"was\s+gibt\s+es\s+(?:heute\s+|gerade\s+|sonst\s+|so\s+)?neues)\b|"
+            r"\bwas\s+ist\s+heute\s+(?:in\s+der\s+welt\s+)?"
             r"passiert\b|\bwas\s+ist\s+(?:heute\s+)?in\s+der\s+welt\s+passiert\b|"
             r"\bwas\s+passiert\s+(?:gerade\s+)?in\s+der\s+welt\b", kern)):
         # 1.1.0: aus allen Quellen, nach Wichtigkeit geordnet, mit eigenem Text -- Standard
@@ -5455,7 +5481,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
 
                     liefern = nachrichten_mod.neueste
                 geschrieben = schreibe_nachrichten(
-                    liefern("en" if sprache == "en" else "de"), sprache, news_thema, jetzt)
+                    liefern("en" if sprache == "en" else "de"), sprache,
+                    original(frage, news_thema) if news_thema else "", jetzt)
             except Exception:
                 geschrieben = ""
             if geschrieben and "lassen sich gerade nicht abrufen" not in geschrieben and (
@@ -5770,7 +5797,7 @@ def englisch_kram(kern: str, heute: date) -> str:
         p_, g_ = float(treffer.group(1)), float(treffer.group(3).replace(",", ""))
         zeichen = treffer.group(2) or treffer.group(4) or ""
         e = (" €" if zeichen in ("€", "euro", "euros", "eur") else " $" if zeichen else "")
-        return _englisch(f"{schoen(p_)} % off {schoen(g_)}{e} is **{schoen(g_ * (1 - p_ / 100))}"
+        return _englisch(f"{gefragt(p_)} % off {gefragt(g_)}{e} is **{schoen(g_ * (1 - p_ / 100))}"
                          f"{e}** (you save {schoen(g_ * p_ / 100)}{e}).")
     treffer = re.search(r"\bwhen\s+is\s+mother'?s\s+day(?:\s+(?:in\s+)?(\d{4}))?\b", kern)
     if treffer:
@@ -6041,7 +6068,7 @@ def englisch_alltag(frage: str, kern: str, heute: date, jetzt: datetime) -> str:
     if treffer:
         faktor = 3 if treffer.group(1) == "triple" else 2
         wert = float(treffer.group(2))
-        return _englisch(f"{treffer.group(1).capitalize()} {schoen(wert)} is "
+        return _englisch(f"{treffer.group(1).capitalize()} {gefragt(wert)} is "
                          f"**{schoen(wert * faktor)}**.")
     treffer = re.fullmatch(r"sort\s*:?\s*(.+)", kern)
     if treffer and "," in treffer.group(1):
@@ -6280,7 +6307,8 @@ def englisch_mehr(frage: str, kern: str, holen: Holen, jetzt: datetime) -> str:
         ganz, teil = (werte[0], werte[1]) if treffer.group(1) else (werte[1], werte[0])
         if not ganz:
             return "That doesn't work with 0 as the whole."
-        return _englisch(f"{schoen(teil)} of {schoen(ganz)} is **{schoen(teil / ganz * 100)} %**.")
+        return _englisch(f"{gefragt(teil)} of {gefragt(ganz)} is "
+                         f"**{schoen(teil / ganz * 100)} %**.")
     treffer = re.search(r"\b(?:pick|give\s+me|generate|choose|roll)?\s*(?:a\s+)?random\s+number\s+"
                         r"(?:between|from)\s+(-?\d{1,9})\s+(?:and|to)\s+(-?\d{1,9})\b", kern)
     if treffer:
@@ -6497,8 +6525,17 @@ def _anlass_en(treffer: re.Match[str], kern: str, heute: date) -> str:
 
 def englische_zahlen(text: str) -> str:
     """'1,000,000' -> '1000000', '1,234.5' -> '1234.5' -- nur Gruppen mit drei Ziffern."""
-    return re.sub(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])",
+    text = re.sub(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])",
                   lambda t: t.group(0).replace(",", ""), text)
+    # 20.2.5: "1.125 * 2" ergab 2,250 -- drei Stellen hinter dem Punkt galten als Tausender. Mit
+    # einer Null dahinter ist die Zahl dieselbe und eindeutig.
+    return re.sub(r"(?<![\d.,])(\d+\.\d{3})(?![\d,]|\.\d)", r"\g<1>0", text)
+
+
+#: Diese Einheiten schreibt nur das Englische so -- dann gilt "1,000" als tausend (20.2.5).
+_EN_EINHEIT = re.compile(r"\b(?:kilo|centi|milli)?(?:meters|metres|liters|litres|grams)\b|"
+                         r"\b(?:miles|feet|foot|inches|pounds|ounces|gallons|hours|minutes|"
+                         r"seconds|days|weeks|years)\b", re.IGNORECASE)
 
 
 def welt_texte(code: str) -> dict[str, str]:

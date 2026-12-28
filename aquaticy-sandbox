@@ -49,7 +49,15 @@ case "${1:-}" in
         ;;
     *)
 
-        sed -n '4,9p' "$0" | sed 's/^# //' >&2
+        # 20.2.5: Der Text steht hier, nicht in den Kommentaren oben -- die gibt es nicht mehr, und
+        # es kamen sechs leere Zeilen.
+        cat >&2 <<'HILFE'
+./aquaticy-sandbox            starten
+./aquaticy-sandbox --build    Image neu bauen, dann starten
+./aquaticy-sandbox --stop     anhalten
+./aquaticy-sandbox --logs     mitlesen
+./aquaticy-sandbox --check    nur nachsehen, was offen steht
+HILFE
         exit 2
         ;;
 esac

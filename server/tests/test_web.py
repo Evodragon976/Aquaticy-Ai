@@ -2564,7 +2564,7 @@ def test_the_picker_offers_the_structure_switch_and_the_effort() -> None:
 def test_every_choice_is_sent_with_every_question() -> None:
     """Was oben eingestellt ist, muss auch unten ankommen."""
     html = web.UI_FILE.read_text(encoding="utf-8")
-    body = html[html.index("async function ask(text){") :]
+    body = html[html.index("async function ask(text") :]
     body = body[: body.index("const slashBefehle = new")]
     korb = body[body.index("JSON.stringify({") : body.index("signal: running.signal")]
     for feld in (
@@ -2602,7 +2602,7 @@ def test_the_switch_is_not_shadowed_by_a_local_name() -> None:
     Schalter stand auf aus, der Server sah nichts davon.
     """
     html = web.UI_FILE.read_text(encoding="utf-8")
-    body = html[html.index("async function ask(text){") :]
+    body = html[html.index("async function ask(text") :]
     body = body[: body.index("const slashBefehle = new")]
     assert "thoughtLine" in body, "die Zeile heisst anders als der Schalter"
     assert "let answer" in body
@@ -2716,7 +2716,7 @@ def test_the_code_mode_always_keeps_the_web(
     Signatur nachschlagen, Code in der virtual machine ausprobieren.
     """
     html = web.UI_FILE.read_text(encoding="utf-8")
-    body = html[html.index("async function ask(text){") :]
+    body = html[html.index("async function ask(text") :]
     korb = body[body.index("JSON.stringify({") : body.index("signal: running.signal")]
     assert 'online: mode === "code" ? true : online' in korb
 
@@ -2777,7 +2777,7 @@ def test_the_recheck_is_off_unless_asked_for(
 
 def test_the_recheck_is_sent_with_every_question() -> None:
     html = web.UI_FILE.read_text(encoding="utf-8")
-    body = html[html.index("async function ask(text){") :]
+    body = html[html.index("async function ask(text") :]
     assert "recheck," in body[: body.index("signal: running.signal")]
 
 

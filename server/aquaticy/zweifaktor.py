@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import html
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -47,6 +48,8 @@ NEU_SENDEN_NACH = 60
 MAX_MAILS = 5
 MAILS_FENSTER = 15 * 60
 MAX_MAILS_TAG = 20
+#: Grund, Zeitraum in Sekunden, Zahl der Mails (:meth:`Ablage.mail_platz`).
+MAIL_GRENZEN = (("tag", 86400, MAX_MAILS_TAG), ("fenster", MAILS_FENSTER, MAX_MAILS))
 WARN_ABSTAND = 10 * 60
 AUS_SCHALTER = "AQUATICY_2FA_AUS"
 ANMELDEN = "anmelden"
@@ -79,8 +82,7 @@ class Versuch:
 class Ablage(Protocol):
     def ist_an(self, user_id: str) -> bool: ...
     def setzen(self, user_id: str, an: bool, jetzt: float) -> None: ...
-    def mails_seit(self, user_id: str, seit: float) -> int: ...
-    def mail_merken(self, user_id: str, jetzt: float) -> None: ...
+    def mail_platz(self, user_id: str, jetzt: float) -> str: ...
     def anlegen(self, kennung: str, user_id: str, zweck: str, code_hash: str, bindung: str,
                 jetzt: float) -> None: ...
     def neuer_code(self, kennung: str, code_hash: str, jetzt: float) -> bool: ...
@@ -142,17 +144,18 @@ class SqliteAblage:
             "ON CONFLICT(user_id) DO UPDATE SET an=excluded.an, seit=excluded.seit",
             (user_id, 1 if an else 0, jetzt)))
 
-    def mails_seit(self, user_id: str, seit: float) -> int:
-        with self._verbinden() as conn:
-            return int(conn.execute("SELECT count(*) FROM zf_mails WHERE user_id=? AND zeit>?",
-                                    (user_id, seit)).fetchone()[0])
-
-    def mail_merken(self, user_id: str, jetzt: float) -> None:
-        def arbeit(c: sqlite3.Connection) -> None:
+    def mail_platz(self, user_id: str, jetzt: float) -> str:
+        def arbeit(c: sqlite3.Connection) -> str:
             c.execute("DELETE FROM zf_mails WHERE zeit<?", (jetzt - 86400,))
             c.execute("DELETE FROM zf_codes WHERE ablauf<?", (jetzt - 3600,))
+            for grund, sekunden, grenze in MAIL_GRENZEN:
+                zahl = c.execute("SELECT count(*) FROM zf_mails WHERE user_id=? AND zeit>?",
+                                 (user_id, jetzt - sekunden)).fetchone()[0]
+                if int(zahl) >= grenze:
+                    return grund
             c.execute("INSERT INTO zf_mails (user_id, zeit) VALUES (?, ?)", (user_id, jetzt))
-        self._schreiben(arbeit)
+            return ""
+        return str(self._schreiben(arbeit))
 
     def anlegen(self, kennung: str, user_id: str, zweck: str, code_hash: str, bindung: str,
                 jetzt: float) -> None:
@@ -264,16 +267,22 @@ class PostgresAblage:
                   "ON CONFLICT (user_id) DO UPDATE SET an=EXCLUDED.an, seit=EXCLUDED.seit",
                   (user_id, bool(an), jetzt))
 
-    def mails_seit(self, user_id: str, seit: float) -> int:
-        zeilen = self._sql("SELECT count(*) FROM aquaticy.zf_mails WHERE user_id=%s AND zeit>%s",
-                           (user_id, seit))
-        return int(zeilen[0][0]) if zeilen else 0
-
-    def mail_merken(self, user_id: str, jetzt: float) -> None:
+    def mail_platz(self, user_id: str, jetzt: float) -> str:
         self._sql("DELETE FROM aquaticy.zf_mails WHERE zeit<%s", (jetzt - 86400,))
         self._sql("DELETE FROM aquaticy.zf_codes WHERE ablauf<%s", (jetzt - 3600,))
+        # Erst eintragen, dann zaehlen: Jede Anweisung steht fuer sich. So sieht von mehreren
+        # gleichzeitigen Anfragen keine zu wenig -- im Zweifel lehnt eine zu viel ab.
         self._sql("INSERT INTO aquaticy.zf_mails (user_id, zeit) VALUES (%s, %s)",
                   (user_id, jetzt))
+        for grund, sekunden, grenze in MAIL_GRENZEN:
+            zeilen = self._sql("SELECT count(*) FROM aquaticy.zf_mails WHERE user_id=%s "
+                               "AND zeit>%s", (user_id, jetzt - sekunden))
+            if not zeilen or int(zeilen[0][0]) > grenze:
+                self._sql("DELETE FROM aquaticy.zf_mails WHERE ctid IN (SELECT ctid FROM "
+                          "aquaticy.zf_mails WHERE user_id=%s AND zeit=%s LIMIT 1)",
+                          (user_id, jetzt))
+                return grund
+        return ""
 
     def anlegen(self, kennung: str, user_id: str, zweck: str, code_hash: str, bindung: str,
                 jetzt: float) -> None:
@@ -331,6 +340,25 @@ def maskiert(email: str) -> str:
     if not domain:
         return "•••"
     return (lokal[:2] if len(lokal) > 3 else lokal[:1]) + "•••@" + domain
+
+
+#: So sieht etwas aus, aus dem ein Mail-Programm einen Link macht.
+_WIE_EIN_LINK = re.compile(r"[/\\@:]|www\.|\w\.\w{2,}", re.I)
+
+
+def ohne_link(text: str) -> str:
+    """Text von aussen (Name, Geraet) fuer eine Mail -- leer, wenn er nach einem Link aussieht.
+
+    20.2.5: Ein Konto liess sich mit einer fremden Adresse und dem Namen "boese.example/x"
+    anlegen. Die Bestaetigungs-Mail von Aquaticy trug den Link dann zu der fremden Person.
+    """
+    text = " ".join(str(text or "").split())
+    return "" if _WIE_EIN_LINK.search(text) else text
+
+
+def _gruss(name: str, sprache: str) -> str:
+    name = ohne_link(name)
+    return ("Hi" if sprache == "en" else "Hallo") + (f" {name}," if name else ",")
 
 
 def _zeitpunkt(jetzt: float, sprache: str) -> str:
@@ -395,16 +423,17 @@ def _text(titel: str, absaetze: list[str], code: str = "", website: str = "",
 def mail_code(zweck: str, name: str, email: str, code: str, website: str,
               sprache: str = "de") -> tuple[str, str, str]:
     """(Betreff, Text, HTML) der Mail mit dem Code."""
+    gruss = _gruss(name, sprache)
     if sprache == "en":
         if zweck == EINSCHALTEN:
             betreff, titel = "Confirm your email address for Aquaticy", "Confirm your email"
-            absaetze = [f"Hi {name},\nyou want to turn on two-step verification for your "
+            absaetze = [f"{gruss}\nyou want to turn on two-step verification for your "
                         f"Aquaticy account {email}. Enter this code to confirm your address:",
                         "The code is valid for 10 minutes.",
                         "Wasn't you? Then you can ignore this email."]
         else:
             betreff, titel = "Your Aquaticy verification code", "Verification code"
-            absaetze = [f"Hi {name},\nsomeone is signing in to your Aquaticy account {email}. "
+            absaetze = [f"{gruss}\nsomeone is signing in to your Aquaticy account {email}. "
                         "Use this code to confirm it's you:",
                         "The code is valid for 10 minutes. Don't share it with anyone.",
                         "Wasn't you? Then someone knows your password. Change it in Aquaticy "
@@ -412,13 +441,13 @@ def mail_code(zweck: str, name: str, email: str, code: str, website: str,
     elif zweck == EINSCHALTEN:
         betreff, titel = ("Bestätige deine E-Mail-Adresse für Aquaticy",
                           "Bestätige deine E-Mail-Adresse")
-        absaetze = [f"Hallo {name},\ndu möchtest die {NAME} für dein Aquaticy-Konto {email} "
+        absaetze = [f"{gruss}\ndu möchtest die {NAME} für dein Aquaticy-Konto {email} "
                     "einschalten. Gib dazu diesen Code ein:",
                     "Der Code gilt 10 Minuten.",
                     "Warst du das nicht? Dann kannst du diese E-Mail einfach ignorieren."]
     else:
         betreff, titel = "Dein Aquaticy-Bestätigungscode", "Bestätigungscode"
-        absaetze = [f"Hallo {name},\njemand meldet sich gerade mit deinem Aquaticy-Konto "
+        absaetze = [f"{gruss}\njemand meldet sich gerade mit deinem Aquaticy-Konto "
                     f"{email} an. Mit diesem Code bestätigst du, dass du es bist:",
                     "Der Code gilt 10 Minuten. Gib ihn an niemanden weiter.",
                     "Warst du das nicht? Dann kennt jemand dein Passwort. Ändere es in Aquaticy "
@@ -430,10 +459,12 @@ def mail_code(zweck: str, name: str, email: str, code: str, website: str,
 def mail_warnung(name: str, email: str, jetzt: float, geraet: str, website: str,
                  sprache: str = "de") -> tuple[str, str, str]:
     """(Betreff, Text, HTML) der Warnung nach einem falschen Code."""
+    gruss = _gruss(name, sprache)
     zeit = _zeitpunkt(jetzt, sprache)
+    geraet = ohne_link(geraet)
     if sprache == "en":
         betreff, titel = "Security alert for your Aquaticy account", "Someone tried to sign in"
-        absaetze = [f"Hi {name},\na wrong verification code was just entered for your Aquaticy "
+        absaetze = [f"{gruss}\na wrong verification code was just entered for your Aquaticy "
                     f"account {email}. The password was correct. The sign-in was blocked.",
                     f"Time: {zeit}\nDevice: {geraet or 'unknown'}",
                     "Was it you? Then you don't need to do anything.",
@@ -442,7 +473,7 @@ def mail_warnung(name: str, email: str, jetzt: float, geraet: str, website: str,
     else:
         betreff, titel = ("Sicherheitswarnung für dein Aquaticy-Konto",
                           "Jemand hat versucht, sich anzumelden")
-        absaetze = [f"Hallo {name},\nfür dein Aquaticy-Konto {email} wurde gerade ein falscher "
+        absaetze = [f"{gruss}\nfür dein Aquaticy-Konto {email} wurde gerade ein falscher "
                     "Bestätigungscode eingegeben. Das Passwort war richtig. Die Anmeldung wurde "
                     "nicht zugelassen.",
                     f"Zeit: {zeit}\nGerät: {geraet or 'unbekannt'}",
@@ -457,27 +488,28 @@ def mail_warnung(name: str, email: str, jetzt: float, geraet: str, website: str,
 def mail_schalter(an: bool, name: str, email: str, website: str,
                   sprache: str = "de") -> tuple[str, str, str]:
     """(Betreff, Text, HTML) der Nachricht, wenn die Bestaetigung an- oder ausgeht."""
+    gruss = _gruss(name, sprache)
     if sprache == "en":
         if an:
             betreff = titel = "Two-step verification is now on"
-            absaetze = [f"Hi {name},\ntwo-step verification is now on for your Aquaticy account "
+            absaetze = [f"{gruss}\ntwo-step verification is now on for your Aquaticy account "
                         f"{email}. From now on, we'll send a code to this address every time "
                         "you sign in.",
                         "Wasn't you? Then change your password right away."]
         else:
             betreff = titel = "Two-step verification is now off"
-            absaetze = [f"Hi {name},\ntwo-step verification is now off for your Aquaticy "
+            absaetze = [f"{gruss}\ntwo-step verification is now off for your Aquaticy "
                         f"account {email}. Your password is enough to sign in again.",
                         "Wasn't you? Then change your password right away and turn it back on."]
     elif an:
         betreff = titel = f"Die {NAME} ist jetzt an"
-        absaetze = [f"Hallo {name},\nfür dein Aquaticy-Konto {email} ist die {NAME} jetzt "
+        absaetze = [f"{gruss}\nfür dein Aquaticy-Konto {email} ist die {NAME} jetzt "
                     "eingeschaltet. Bei jeder Anmeldung schicken wir dir ab jetzt einen Code an "
                     "diese Adresse.",
                     "Warst du das nicht? Dann ändere sofort dein Passwort."]
     else:
         betreff = titel = f"Die {NAME} ist jetzt aus"
-        absaetze = [f"Hallo {name},\nfür dein Aquaticy-Konto {email} ist die {NAME} jetzt "
+        absaetze = [f"{gruss}\nfür dein Aquaticy-Konto {email} ist die {NAME} jetzt "
                     "ausgeschaltet. Zum Anmelden reicht wieder dein Passwort.",
                     "Warst du das nicht? Dann ändere sofort dein Passwort und schalte sie wieder "
                     "ein."]
@@ -572,12 +604,18 @@ class ZweiFaktor:
                 "abgeschaltet": self.abgeschaltet()}
 
     def _drosseln(self, user_id: str, jetzt: float) -> None:
+        """Belegt einen Platz fuer eine Mail -- oder sagt, warum es gerade keine gibt.
+
+        20.2.5: Zaehlen und Eintragen gehoeren zusammen. Vorher lag dazwischen eine Luecke:
+        30 gleichzeitige Anfragen verschickten bis zu 29 Mails statt hoechstens 5.
+        """
+        voll = self.ablage.mail_platz(user_id, jetzt)
         # 19.0.1: Die Tagesgrenze sagt das auch -- vorher hiess es immer "eine Viertelstunde",
         # und nach 15 Minuten war es noch bis zu einem Tag gesperrt.
-        if self.ablage.mails_seit(user_id, jetzt - 86400) >= MAX_MAILS_TAG:
+        if voll == "tag":
             raise ZweiFaktorFehler("Du hast heute schon sehr viele Codes bekommen. "
                                    "Versuch es morgen wieder.", 429)
-        if self.ablage.mails_seit(user_id, jetzt - MAILS_FENSTER) >= MAX_MAILS:
+        if voll:
             raise ZweiFaktorFehler("Wir haben dir gerade schon mehrere Codes geschickt. Warte "
                                    "eine Viertelstunde und versuch es dann noch einmal.", 429)
 
@@ -599,7 +637,6 @@ class ZweiFaktor:
         kennung = self._hash("kennung", token)
         self.ablage.anlegen(kennung, account.id, zweck, self._hash("code", kennung, code),
                             self._bindung(account, geraet_text, geraet_kennung), jetzt)
-        self.ablage.mail_merken(account.id, jetzt)
         try:
             self._mail(account.email, mail_code(zweck, account.username or "", account.email,
                                                 code, self.website, sprache))
@@ -626,7 +663,6 @@ class ZweiFaktor:
                                    "Code anfordern.", 429)
         self._drosseln(account.id, jetzt)
         code = f"{secrets.randbelow(10 ** STELLEN):0{STELLEN}d}"
-        self.ablage.mail_merken(account.id, jetzt)
         # 19.0.1: erst die Mail, dann der neue Code. Vorher galt der alte Code schon nicht mehr,
         # wenn der Versand scheiterte -- und neu anfordern ging erst nach einer Minute.
         self._mail(account.email, mail_code(zeile.zweck, account.username or "", account.email,

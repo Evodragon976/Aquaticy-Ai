@@ -12,8 +12,11 @@ import { erlaubteFehler, abstand, falten, musterFalten, woerter, woerterAusMuste
 import { ABSCHLUSS, EINSTIEG, besterSatz, eine, inhaltsWoerter, kernSaetze, saetze }
   from "./stil.js";
 import { seiteAbrufen } from "./abruf.js";
-import { datumAus, datumAntwort, einheitenAntwort, gespraechMehr, ostern, prozentAntwort, sonneAntwort,
-  uebersetzenAntwort, ungueltigText, weltzeitAntwort, zufallAntwort } from "./mehr.js";
+import { ANLAESSE, datumAus, datumAntwort, einheitenAntwort, gespraechMehr, ohneTausender, ostern,
+  prozentAntwort, sonneAntwort, tagInZone, uebersetzenAntwort, ungueltigText, weltzeitAntwort,
+  zufallAntwort } from "./mehr.js";
+import { ohneZeit, tageAus, VORBEI } from "./tage.js";
+import { ECHTE_WOERTER } from "./woerter.js";
 
 // -- Feste Antworten ----------------------------------------------------------
 // Was die App kann, kann diese Fassung nur zum Teil. Diese Arten bekommen deshalb
@@ -150,7 +153,7 @@ const UHRZEIT_JETZT = new RegExp("(?<!um )\\b(?:wie\\s*spaet|wie\\s*viel\\s+uhr|
   + "|right\\s+now))?$");
 const ANDERER_TAG = new RegExp("\\bwelche[rs]?\\s+(?:tag|datum|jahr)\\s+(?:(?:ist|war|waere|wird|gilt)"
   + "\\s+(?:der|die|das|am|zum|fuer|mein|dein|euer|ihr|besser|gut|guenstig|ideal|frei)\\b"
-  + "|(?!ist\\b|war\\b|haben\\b|hatten\\b|wird\\b|heute\\b|es\\b|gerade\\b|jetzt\\b|morgen\\b"
+  + "|(?!ist\\b|war\\b|wir\\b|haben\\b|hatten\\b|wird\\b|heute\\b|es\\b|gerade\\b|jetzt\\b|morgen\\b"
   + "|uebermorgen\\b|gestern\\b|vorgestern\\b|in\\b|vor\\b|naechste|letzte|kommende)\\w+)"
   + "|\\b(?:what|which)\\s+(?:day|date|year)\\s+(?:(?:is|was)\\s+(?:the\\s+(?!day\\b|date\\b)|a\\b|an\\b"
   + "|best\\b|good\\b|my\\b|your\\b|his\\b|her\\b)|(?!is\\b|was\\b|it\\b|are\\b|do\\b|will\\b|today\\b"
@@ -168,13 +171,38 @@ const KEINE_NEWS = new RegExp("\\b(?:(?:loesch|schick|verschick|empfang|empfaeng
   + "|^wann\\s+(?:laeuft|laufen|kommt|kommen|beginnt|beginnen|faengt)\\b"
   + "|^wer\\s+(?:liest|spricht|moderiert|macht)\\b|^wie\\s+lange\\s+(?:dauert|geht|laeuft)\\b"
   + "|^(?:was|wer)\\s+(?:ist|sind|bedeutet)\\s+(?:die|eine|der)?\\s*(?:tagesschau|nachricht"
-  + "|schlagzeilen?)$");
+  + "|schlagzeilen?)$"
+  // 20.2.5 (wie standard.py): Fragen ueber Nachrichten und eigene Nachrichten.
+  + "|\\bfake[\\s-]*news\\b|\\bfox\\s+news\\b|^(?:wem|wen|warum|wieso|weshalb|woher|wozu|who|why)\\b"
+  + "|^(?:was|what)\\s+(?:ist|sind|macht|bedeutet|bedeuten|is|are|makes)\\s+(?:gute\\s+|schlechte\\s+"
+  + "|good\\s+|a\\s+|an\\s+)?(?:nachrichten?|neuigkeiten|news|headlines?)$"
+  + "|^(?:ist|sind|is|are)\\s+(?!there\\b).*\\b(?:serioes|vertrauenswuerdig|reliable|biased|echt|real"
+  + "|wichtig|important)\\b|\\b(?:schreib|bekomm|erhalt|sende|lies|beantwort)\\w*\\b"
+  + "|\\bnachricht\\s+(?:an|von|fuer)\\b");
+/** Nachrichten von frueher hat keine Quelle. */
+const NEWS_FRUEHER = new RegExp("\\bvorgestern\\b|\\b(?:letzte|vorige|vergangene)[nsrm]?\\s+(?:monat|jahr"
+  + "|sommer|winter|fruehling|herbst)\\w*|\\bvor\\s+\\S+\\s+(?:monat|jahr)\\w*|\\blast\\s+(?:month|year"
+  + "|summer|winter)\\b|\\b\\w+\\s+(?:months?|years?)\\s+ago\\b");
+const NEWS_DAVOR = new Set(["ueber", "zu", "zum", "zur", "von", "vom", "aus", "bei", "in", "im", "mit",
+  "about", "on", "from", "with", "at", "for"]);
+
+/** Das Thema hinter "Nachrichten über ...", "Was gibt es Neues bei ...", im Original geschrieben. */
+function newsThema(text) {
+  const worte = ohneZeit(String(text).replace(/[?!.]+\s*$/, "").trim()).split(/\s+/);
+  const stelle = worte.findIndex((wort, i) => NEWS_DAVOR.has(falten(worte[i + 1] || ""))
+    && (/^(?:neues|new)$/i.test(wort) || enthaelt(woerter(wort), STICH.nachrichten)));
+  if (stelle < 0) return "";
+  const thema = worte.slice(stelle + 2).join(" ").slice(0, 80);
+  const kern = falten(thema);
+  return kern.length < 2 || NEWS_ALLGEMEIN.test(kern) || dienste.RESSORTS.includes(kern) ? "" : thema;
+}
+const NEWS_ALLGEMEIN = /^(?:heute|jetzt|gerade|today|now|welt|world|(?:der|the)\s+(?:welt|world)|deutschland|germany|tagesschau|(?:the\s+)?news|nachrichten|politik)$/;
 const WETTER_JETZT = new RegExp("\\b(?:heute|morgen|uebermorgen|wochenende|jetzt|gerade|draussen"
   + "|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|today|tomorrow|tonight|now"
   + "|outside|weekend)\\b");
 const GRAD_FRAGE = new RegExp("\\b(?:wie\\s+(?:warm|heiss|kalt|kuehl)|(?:wie\\s*viel|bei\\s+wie\\s*viel)"
   + "\\s+grad|temperatur|how\\s+(?:warm|hot|cold)|temperature|sturm)\\b");
-const KEIN_WETTER = new RegExp("\\b(?:kreis|dreieck|viereck|quadrat|winkel|sonne|mond|mars|merkur"
+const KEIN_WETTER = new RegExp("\\b(?:erdinner\\w*|kreis|dreieck|viereck|quadrat|winkel|sonne|mond|mars|merkur"
   + "|venus|jupiter|saturn|uranus|neptun|pluto|weltall|weltraum|erdkern|lava|magma|koerper\\w*"
   + "|fieber|bad|badewasser|ofen|backofen|kuehlschrank|gefrierschrank|stickstoff|sauna|kaffee|tee"
   + "|bier|wein|motor|kerze|feuer|eisen|gold|kupfer|blei|stahl|glas|schmilzt|schmelzpunkt|siedet"
@@ -216,7 +244,7 @@ const WORTSCHATZ = new Wortschatz([
   ...Object.values(EN_MUSTER).flatMap(woerterAusMuster),
   ...Object.values(STICH).flat(),
   ...FRAGEWOERTER,
-]);
+], ECHTE_WOERTER);
 for (const wort of KEIN_TIPPFEHLER) WORTSCHATZ.dazu(wort);
 
 /** Wie smalltalk.normalisieren: gefaltet, ohne Satzzeichen an den Enden, ohne Anrede. */
@@ -277,26 +305,40 @@ const WITZE = { __proto__: null,
     "Why did the scarecrow win an award? He was outstanding in his field.",
     "I told my computer a joke about UDP. I'm not sure it got it."],
 };
+// 20.2.5: nur ganze Woerter. "Ich bin Krankenschwester" und "I am Bill" bekamen vorher
+// "Gute Besserung!", "Ich bin unglücklich" ein "Das freut mich!".
 const BEFINDEN = [
-  [/muede|erschoepft|tired|exhausted/, ["Dann gönn dir eine Pause – ein Glas Wasser und kurz "
+  [/(?<![\w-])(?:muede|erschoepft|tired|exhausted)(?![\w-])/, ["Dann gönn dir eine Pause – ein Glas Wasser und kurz "
     + "frische Luft wirken oft Wunder. Kann ich dir noch schnell bei etwas helfen?",
   "Then take a break – a glass of water and some fresh air often help. Anything I can quickly do for you?"]],
-  [/traurig|einsam|sad|lonely/, ["Das tut mir leid. Magst du erzählen, was los ist? Wenn es "
+  [/(?<![\w-])(?:traurig|einsam|ungluecklich|niedergeschlagen|sad|lonely|unhappy)(?![\w-])/, ["Das tut mir leid. Magst du erzählen, was los ist? Wenn es "
     + "dir richtig schlecht geht, hilft die Telefonseelsorge rund um die Uhr: 0800 111 0 111.",
   "I'm sorry to hear that. Want to talk about it? If you're really struggling, please reach "
     + "out to someone you trust or a local helpline."]],
-  [/gestresst|stress|stressed/, ["Stress ist anstrengend. Atme einmal tief durch und nimm dir "
+  [/(?<![\w-])(?:gestresst|im\s+stress|stressed)(?![\w-])/, ["Stress ist anstrengend. Atme einmal tief durch und nimm dir "
     + "eine Sache nach der anderen vor. Womit fangen wir an?",
   "Stress is exhausting. Take a deep breath and tackle one thing at a time. Where do we start?"]],
-  [/hungrig|hunger|hungry/, ["Dann wird's Zeit für was Leckeres! Frag mich ruhig nach einem "
+  [/(?<![\w-])(?:hungrig|hungry)(?![\w-])/, ["Dann wird's Zeit für was Leckeres! Frag mich ruhig nach einem "
     + "Rezept, zum Beispiel: *Was ist Kaiserschmarrn?*", "Time for something tasty! Ask me about "
     + "a dish, for example: *What is pad thai?*"]],
-  [/gluecklich|froh|gut\s+drauf|happy|great/, ["Das freut mich! Was hat dir den Tag schön gemacht?",
+  [/(?<![\w-])(?:gluecklich|froh|gut\s+drauf|happy)(?![\w-])|^great$/, ["Das freut mich! Was hat dir den Tag schön gemacht?",
     "That's great to hear! What made your day?"]],
-  [/krank|erkaeltet|sick|ill/, ["Gute Besserung! Ruh dich aus und trink genug. Wenn es nicht "
+  [/(?<![\w-])(?:krank|erkaeltet|sick|ill)(?![\w-])/, ["Gute Besserung! Ruh dich aus und trink genug. Wenn es nicht "
     + "besser wird, frag lieber einen Arzt.", "Get well soon! Rest and drink enough. If it doesn't "
     + "get better, please see a doctor."]],
 ];
+
+const GUT_SO = ["Das ist schön zu hören! Was kann ich für dich tun?",
+  "That's good to hear! What can I do for you?"];
+
+/** Die Antwort auf "ich bin ..." -- 20.2.5: "nicht glücklich" ist nicht glücklich. */
+function befinden(wie) {
+  const verneint = /^(?:gar\s+|ueberhaupt\s+)?(?:nicht|not)\s+(?:mehr\s+|so\s+|very\s+|really\s+)?/;
+  const treffer = BEFINDEN.find(([muster]) => muster.test(wie.replace(verneint, "")));
+  if (!treffer || !verneint.test(wie)) return treffer?.[1];
+  return /gluecklich/.test(treffer[0].source) && !/ungluecklich/.test(treffer[0].source)
+    ? BEFINDEN[1][1] : GUT_SO;
+}
 
 function gespraech(text, sprache, zufall) {
   // Erst wie geschrieben, dann mit verbesserten Tippfehlern
@@ -305,8 +347,8 @@ function gespraech(text, sprache, zufall) {
       return { art: "witz", text: waehle(WITZE[sprache], `witz:${sprache}`, zufall) };
     }
     const m = /^(?:ich\s+bin|mir\s+ist|bin|i\s+am|i'm|im)\s+(?:so\s+|sehr\s+|total\s+|echt\s+|voll\s+|ziemlich\s+)?(.{2,30})$/.exec(kern);
-    const treffer = m && BEFINDEN.find(([muster]) => muster.test(m[1]));
-    if (treffer) return { art: "befinden", text: treffer[1][sprache === "en" ? 1 : 0] };
+    const treffer = m && befinden(m[1]);
+    if (treffer) return { art: "befinden", text: treffer[sprache === "en" ? 1 : 0] };
     const mehr = gespraechMehr(kern, sprache, zufall);
     if (mehr) return { art: "gespraech", text: mehr };
   }
@@ -327,7 +369,7 @@ export function enthaelt(liste, stichwoerter) {
     if (stichwoerter.includes(wort)) return wort;
   }
   for (const wort of liste) {
-    if (KEIN_TIPPFEHLER.has(wort) || /\d/.test(wort)) continue;
+    if (KEIN_TIPPFEHLER.has(wort) || ECHTE_WOERTER.has(wort) || /\d/.test(wort)) continue;
     const grenze = erlaubteFehler(wort.length);
     if (!grenze) continue;
     for (const stich of stichwoerter) {
@@ -347,9 +389,11 @@ const sp = (sprache, de, en) => (sprache === "en" ? en : de);
 const RECHEN_VORN = /^(?:was\s+(?:ist|ergibt|gibt|sind|macht)|wie\s*viel\s+(?:ist|sind|ergibt|macht|gibt)|rechne(?:\s+mal)?(?:\s+aus)?|berechne(?:\s+mir)?|ausrechnen|what(?:'s|\s+is)|calculate|compute|how\s+much\s+is)\s+/;
 
 /** Ein Rechenausdruck aus normalem Text -- oder "" wenn es keiner ist. */
-export function rechenAusdruck(text) {
+export function rechenAusdruck(text, zahlen = "de") {
   // "!" am Ende bleibt, wenn es direkt an einer Zahl haengt: "5!" ist die Fakultaet
   let t = falten(text).trim().replace(/(?:[?=]|(?<!\d)!)+\s*$/, "").trim();
+  // 20.2.5: Tausenderpunkte zuerst -- "15 % von 1.000.000" rechnete mit 1000, "0.125 * 8" mit 125.
+  t = ohneTausender(t, zahlen);
   t = t.replace(RECHEN_VORN, "");
   // 17.1.1: "20 percent of 250 dollars", "15% of $80" -- vorher keine Antwort.
   t = t.replace(/[$€£]\s*(?=\d)/g, "").replace(/(\d)\s*(?:euros?|eur|dollars?|usd|pounds?)\b/g, "$1");
@@ -378,8 +422,8 @@ export function rechenAusdruck(text) {
     .replace(/\bplus\b|\bund\b/g, "+")
     .replace(/\bminus\b|\bweniger\b/g, "-")
     .replace(/\bhoch\b|\bto\s+the\s+power\s+of\b|\*\*/g, "^");
-  // Dezimalkomma: "3,5" -> "3.5"; Tausenderpunkte ("1.000") nur ohne weitere Stellen
-  t = t.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2").replace(/(\d),(\d)/g, "$1.$2");
+  // Dezimalkomma: "3,5" -> "3.5"
+  t = t.replace(/(\d),(\d)/g, "$1.$2");
   t = t.replace(/\s+/g, "");
   const ohneNamen = t.replace(/sqrt|sin|cos|tan|log|ln|pi/g, "");
   if (!/^[\d.+\-*/^()%!]+$/.test(ohneNamen) || !/\d|pi/.test(t)) return "";
@@ -401,9 +445,13 @@ export function rechne(ausdruck) {
     i += m[0].length;
     return Number(m[0]);
   }
+  // 20.2.5: Das Vorzeichen gilt fuer die ganze Potenz -- "-5^2" ist -25, vorher kam 25.
+  function vorzeichen() {
+    if (s[i] === "-") { i++; return -vorzeichen(); }
+    if (s[i] === "+") { i++; return vorzeichen(); }
+    return potenz();
+  }
   function faktor() {
-    if (s[i] === "-") { i++; return -faktor(); }
-    if (s[i] === "+") { i++; return faktor(); }
     const name = /^(sqrt|sin|cos|tan|log|ln|pi)/.exec(s.slice(i));
     if (name) {
       i += name[1].length;
@@ -437,14 +485,14 @@ export function rechne(ausdruck) {
       for (let n = 2; n <= basis; n++) f *= n;
       basis = f;
     }
-    if (s[i] === "^") { i++; return basis ** potenz(); }
+    if (s[i] === "^") { i++; return basis ** vorzeichen(); }
     return basis;
   }
   function produkt() {
-    let w = potenz();
+    let w = vorzeichen();
     while (s[i] === "*" || s[i] === "/" || s[i] === "%") {
       const op = s[i++];
-      const r = potenz();
+      const r = vorzeichen();
       if (op === "/" && r === 0) throw new Error("durch null");
       w = op === "*" ? w * r : op === "/" ? w / r : (w / 100) * r;
     }
@@ -465,27 +513,39 @@ export function rechne(ausdruck) {
   return ergebnis;
 }
 
+const GRENZE_GANZ = 2n ** 4096n;
+
 /** Nur ganze Zahlen mit + - * ^ und Klammern: exakt mit BigInt (16.4.5).
  *  123456789 × 987654321 ergab vorher ...260 statt ...269 (Gleitkomma). */
 export function rechneGanz(s) {
-  if (!/^[\d+\-*^()]+$/.test(s)) return null;
+  if (s.length > 200 || !/^[\d+\-*^()]+$/.test(s)) return null;
   let i = 0;
   const fehler = () => { throw new Error("kein Ausdruck"); };
+  // 20.2.5: "(9^4096)^4096" rechnete fuenf Sekunden und schickte 42 MB. Bis rund 1200 Stellen.
+  const klein = (w) => (w > GRENZE_GANZ || w < -GRENZE_GANZ ? fehler() : w);
   const summe = () => {
     let wert = produkt();
     while (s[i] === "+" || s[i] === "-") { const op = s[i++]; const r = produkt(); wert = op === "+" ? wert + r : wert - r; }
     return wert;
   };
-  const produkt = () => { let wert = potenz(); while (s[i] === "*") { i++; wert *= potenz(); } return wert; };
+  const produkt = () => {
+    let wert = vorzeichen();
+    while (s[i] === "*") { i++; wert = klein(wert * vorzeichen()); }
+    return wert;
+  };
   const potenz = () => {
-    const basis = vorzeichen();
+    const basis = einzeln();
     if (s[i] !== "^") return basis;
     i++;
-    const hoch = potenz();
-    if (hoch < 0n || hoch > 4096n) fehler();
-    return basis ** hoch;
+    const hoch = vorzeichen();
+    if (hoch < 0n || hoch > 4096n || BigInt(basis.toString(2).length) * hoch > 8192n) fehler();
+    return klein(basis ** hoch);
   };
-  const vorzeichen = () => { if (s[i] === "-") { i++; return -vorzeichen(); } if (s[i] === "+") { i++; return vorzeichen(); } return einzeln(); };
+  const vorzeichen = () => {
+    if (s[i] === "-") { i++; return -vorzeichen(); }
+    if (s[i] === "+") { i++; return vorzeichen(); }
+    return potenz();
+  };
   const einzeln = () => {
     if (s[i] === "(") { i++; const w = summe(); if (s[i++] !== ")") fehler(); return w; }
     const m = /^\d+/.exec(s.slice(i)); if (!m) fehler(); i += m[0].length; return BigInt(m[0]);
@@ -511,8 +571,12 @@ function rechenZahl(wert, sprache) {
   return zahl(w, sprache, 10);
 }
 
-function rechenAntwort(text, sprache) {
-  const ausdruck = rechenAusdruck(text);
+/** "24/7" und "9/11" sind feste Ausdruecke, "08/15" auch -- keine Rechnungen (20.2.5). */
+const REDEWENDUNG = /^(?:was\s+(?:ist|bedeutet|heisst)|what(?:'s|\s+(?:is|does)))\s+(?:24\s*\/\s*7|9\s*\/\s*11|0\d\s*\/\s*\d+)(?!\d)/;
+
+function rechenAntwort(text, sprache, zahlen = sprache) {
+  if (REDEWENDUNG.test(falten(text).trim())) return null;
+  const ausdruck = rechenAusdruck(text, zahlen);
   if (!ausdruck) return null;
   try {
     const ganz = rechneGanz(ausdruck);
@@ -538,6 +602,22 @@ function rechenAntwort(text, sprache) {
 }
 
 // -- Datum und Uhrzeit --------------------------------------------------------
+// 20.2.5: Das Datum von heute bekommt nur, wer danach fragt. "What day is garbage day?" hat mit
+// "garbage" ein Wort, das nicht dazugehoert. Ein Ort darf dabeistehen ("... heute in Berlin").
+const HEUTE_WORTE = new Set(`welcher welche welches welchen tag datum wochentag ist war wird haben
+  hat wir heute morgen gestern uebermorgen vorgestern gerade jetzt denn eigentlich nun bitte mal sag
+  sage mir kannst koennen koenntest du sie sagen nennen verraten zeigen zeig nenn es der die das den
+  dem wievielte wievielten was fuer ein eine einen heutige heutiges heutigen aktuelle aktuelles
+  aktuellen aktuell momentan zurzeit jahr monat kalenderwoche woche kw uhrzeit und oder uhr wie spaet
+  viel wieviel um in am im genau hier dann so noch nochmal ob ich weiss nicht hallo hey hi guten good
+  morning aquaticy danke mein unser deutschland which what day date is it today tomorrow yesterday the
+  of week year month now right current today's tomorrow's yesterday's what's time please tell me can
+  could you know do we have after before number calendar was will be a an our local
+  letzten letzte naechsten naechste diese dieser dieses this next last`.trim().split(/\s+/));
+
+const nurHeute = (kern) => kern.replace(/\b(?:in|fuer|bei|for)\s+(?:der\s+)?\p{L}+$/u, "").split(/\s+/)
+  .every((wort) => !wort || HEUTE_WORTE.has(wort) || /^\d{1,4}$/.test(wort));
+
 function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
   const fragtZeit = /wie\s*spaet|wie\s*viel\s+uhr|wieviel\s+uhr|uhrzeit|what\s+time|current\s+time|what(?:'?s|\s+is)\s+the\s+time/
     .test(kern) || (enthaelt(w, ["uhrzeit"]) && w.length <= 6);
@@ -571,13 +651,10 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
     : /\bmorgen\b|\btomorrow\b/.test(ohneGruss) ? 1
     : /\bgestern\b|\byesterday\b/.test(ohneGruss) ? -1 : 0;
   if (fragtDatum && versatz && !/kalenderwoche/.test(kern)) {
-    let anderer;
-    try {
-      anderer = new Date(jetzt.getTime() + versatz * 86400000).toLocaleDateString(loc, {
-        timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    } catch {
-      return null;
-    }
+    // 20.2.5: vom Kalendertag aus. 24 Stunden weiter war am Abend vor der Zeitumstellung schon
+    // uebermorgen.
+    const anderer = new Date(heute.getTime() + versatz * 86400000).toLocaleDateString(loc, {
+      timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const de = { 2: "Übermorgen ist", 1: "Morgen ist", "-1": "Gestern war", "-2": "Vorgestern war" };
     const en = { 2: "The day after tomorrow is", 1: "Tomorrow is", "-1": "Yesterday was",
       "-2": "The day before yesterday was" };
@@ -629,6 +706,17 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
     return { text: sp(sprache, `Gerade ist es **${uhr} Uhr** (Zeitzone ${ort}).`,
       `It's **${uhr}** right now (time zone ${ort}).`) };
   }
+  // 20.2.5: "Wie viele Kalenderwochen hat 2026?" nannte die Woche von heute. Der 28. Dezember liegt
+  // immer in der letzten Woche des Jahres.
+  const wochenImJahr = /\bwie\s*viele?\s+kalenderwochen\s+(?:hat|gibt\s+es)\s+(?:im\s+jahr\s+|(?:das|dieses)\s+jahr\s*)?(\d{4})?|\bhow\s+many\s+calendar\s+weeks\s+(?:are\s+(?:there\s+)?in|does)\s+(\d{4})?/
+    .exec(kern);
+  if (wochenImJahr) {
+    const jahr = Number(wochenImJahr[1] || wochenImJahr[2]) || heute.getUTCFullYear();
+    const letzte = new Date(Date.UTC(2000, 11, 28));
+    letzte.setUTCFullYear(jahr);
+    return { text: sp(sprache, `Das Jahr ${jahr} hat **${kw(letzte)} Kalenderwochen**.`,
+      `${jahr} has **${kw(letzte)} calendar weeks**.`) };
+  }
   if (/kalenderwoche|(?:what|which)\s+week\b|\bweek\s+number|\bcalendar\s+week/.test(kern)) {
     // 17.1.0: "Welche Kalenderwoche ist der 1.1.2027?" nannte vorher die Woche von heute -- und
     // die Woche hing am Tag in UTC, nicht am Tag in der Zeitzone (Sonntag 23:30 UTC ist in Berlin
@@ -646,9 +734,11 @@ function zeitAntwort(w, kern, sprache, { jetzt, zeitzone, original }) {
         `Der ${zeig} liegt in **Kalenderwoche ${kw(ziel)}**${anders ? ` von ${jahr}` : ""}.`,
         `${zeig} is in **week ${kw(ziel)}**${anders ? ` of ${jahr}` : ""}.`) };
     }
+    if (!nurHeute(kern)) return null;
     return { text: sp(sprache, `Wir haben **Kalenderwoche ${kw(heute)}**. Heute ist ${tag}.`,
       `It's **week ${kw(heute)}**. Today is ${tag}.`) };
   }
+  if (!nurHeute(kern)) return null;
   return { text: sp(sprache, `Heute ist **${tag}**. Gerade ist es ${uhr} Uhr (Zeitzone ${ort}).`,
     `Today is **${tag}**. It's ${uhr} right now (time zone ${ort}).`) };
 }
@@ -695,16 +785,6 @@ export function kwJahr(datum) {
   return donnerstag(datum).getUTCFullYear();
 }
 
-/** Der heutige Tag in der Zeitzone, als Mitternacht in UTC. */
-function tagInZone(jetzt, zone) {
-  const teile = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone,
-    year: "numeric", month: "numeric", day: "numeric" }).formatToParts(jetzt)
-    .map((t) => [t.type, Number(t.value)]));
-  const d = new Date(0);
-  d.setUTCFullYear(teile.year, teile.month - 1, teile.day);
-  return d;
-}
-
 // -- Wetter -------------------------------------------------------------------
 const WOCHENTAGE = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag",
   "samstag"];
@@ -721,13 +801,10 @@ const ORT_STOP = new Set([...FRAGEWOERTER, ...STICH.wetter, "wie", "wird", "ist"
 
 /** Der Ort in einer Wetterfrage -- aus dem Originaltext, damit Umlaute bleiben. */
 export function ortAus(text) {
-  // 17.1.1: "für die nächsten 7 Tage in Berlin", "in 3 Tagen in Berlin" -- die Zeit war Teil des Orts.
-  const t = String(text || "").replace(/[?!.]+\s*$/, "")
-    .replace(/\s*(?:\b(?:für|fuer|for|over)\s+)?(?:\b(?:die|the)\s+)?\b(?:nächsten|naechsten|kommenden|next|coming)\s+(?:\d{1,2}|zwei|drei|vier|fünf|sieben|two|three|four|five|seven)\s+(?:tage|days)\b/giu, " ")
-    .replace(/\s*\bin\s+\d{1,2}\s+(?:tagen|days)\b/giu, " ").replace(/\s+/g, " ").trim();
-  const m = /(?:^|\s)(?:in|für|fuer|bei|um|nahe|around|for|at)\s+([\p{L}][\p{L}\p{N} .'-]{1,60})$/iu
-    // 16.4.5: nur echte Tage -- "am Main" schnitt vorher "Frankfurt am Main" zu "Frankfurt".
-    .exec(t.replace(/\s+(?:heute|morgen|übermorgen|uebermorgen|today|tomorrow|am\s+(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|wochenende)|on\s+\p{L}+day|diese\s+woche|this\s+week|next\s+week|nächste\s+woche|naechste\s+woche|jetzt|gerade|now)\b/giu, ""));
+  // Die Zeit ist kein Teil des Orts: "in Berlin am 24. Dezember", "London on November 22" (20.2.5).
+  const t = ohneZeit(String(text || "").replace(/[?!.]+\s*$/, "")).replace(/[\s,;:]+$/, "");
+  const m = /(?:^|\s)(?:in|für|fuer|bei|um|nahe|auf|nach|around|for|at|near)\s+([\p{L}][\p{L}\p{N} .'-]{1,60})$/iu
+    .exec(t);
   if (m) {
     // Fuellwoerter nur vorn und hinten -- "Frankfurt am Main" behaelt sein "am" (16.4.5).
     // 16.4.5: "für eine Radtour in Köln" -- der Ort steht hinter dem zweiten "in".
@@ -746,34 +823,8 @@ export function ortAus(text) {
   return rest.length && rest.length <= 3 ? rest.join(" ") : "";
 }
 
-const ZAHLWORT = { __proto__: null, zwei: 2, drei: 3, vier: 4, fuenf: 5, sieben: 7, two: 2,
-  three: 3, four: 4, five: 5, seven: 7 };
-
-function welcheTage(kern, heute, anzahl) {
-  if (/uebermorgen|day\s+after\s+tomorrow/.test(kern)) return [2];
-  // 17.1.1: "Wetter in 3 Tagen" zeigte heute, "die nächsten 3 Tage" sieben Tage.
-  const inTagen = /\bin\s+(\d{1,2})\s+(?:tagen|days)\b/.exec(kern);
-  if (inTagen) return [Number(inTagen[1])];
-  const naechste = /\b(?:naechsten|kommenden|next|coming)\s+(\d{1,2}|zwei|drei|vier|fuenf|sieben|two|three|four|five|seven)\s+(?:tage|days)\b/.exec(kern);
-  if (naechste) {
-    const n = Number(naechste[1]) || ZAHLWORT[naechste[1]];
-    return [...Array(Math.min(n, anzahl)).keys()];
-  }
-  if (/morgen|tomorrow/.test(kern) && !/guten\s+morgen|good\s+morning|heute\s+morgen/.test(kern)) {
-    return [1];
-  }
-  if (/wochenende|weekend/.test(kern)) {
-    const bisSa = (6 - heute + 7) % 7, bisSo = (7 - heute) % 7;
-    return [bisSa, bisSo].filter((t) => t < anzahl).sort((a, b) => a - b);
-  }
-  if (/woche|week|vorhersage|forecast|7\s*tage|naechsten\s+tage|next\s+days/.test(kern)) {
-    return [...Array(anzahl).keys()];
-  }
-  for (const [nr, name] of [...WOCHENTAGE.entries(), ...WOCHENTAGE_EN.entries()]) {
-    if (new RegExp(`\\b${name}\\b`).test(kern)) return [(nr - heute + 7) % 7];
-  }
-  return [];
-}
+const VORBEI_TEXT = (sprache) => sp(sprache, "Vergangenes Wetter kenne ich leider nicht – nur das von "
+  + "heute und den nächsten sechs Tagen.", "I don't know past weather – only today and the next six days.");
 
 const DEFINITION = /^(?:(?:was|wer)\s+(?:ist|sind|bedeutet|bedeuten|heisst)|what\s+(?:is|are))\s+(?:ein|eine|der|die|das|a|an|the)?\s*([\p{L}-]+)$/u;
 const WETTER_THEMEN = new Set(["wetter", "vorhersage", "wettervorhersage", "temperatur",
@@ -783,6 +834,10 @@ async function wetterAntwort(text, w, kern, sprache, kontext) {
   if (keinWetter(text, kern)) return null;
   const definition = DEFINITION.exec(kern);
   if (definition && !WETTER_THEMEN.has(definition[1])) return null;
+  // 20.2.5: "What is a snow leopard?", "Was passiert bei einem Gewitter?" suchten einen Ort.
+  if (/^(?:was\s+(?:ist|sind|bedeutet|passiert|verursacht)|wer|what\s+(?:is|are|does|do|causes)|who)\b|raining\s+men/
+    .test(kern) && !WETTER_JETZT.test(kern) && !w.some((x) => WETTER_THEMEN.has(x))
+    && !/\b(?:chance|probability|risk|regenwahrscheinlichkeit|niederschlag)\b/.test(kern)) return null;
   // 16.4.5: "Ist Regen gut für Pflanzen?" zeigte das Wetter im Ort "Pflanzen".
   if ((/^(?:warum|wieso|weshalb|wie\s+entsteh\w*|woraus\s+besteh\w*)\b/.test(kern)
       || /^ist\s+\S+\s+(?:gut|schlecht|gesund|ungesund|gefaehrlich|schaedlich|wichtig)\s+fuer\b/
@@ -791,6 +846,9 @@ async function wetterAntwort(text, w, kern, sprache, kontext) {
   if (!enthaelt(w, STICH.wetter) && !w.some((x) => WETTER_GENAU.has(x)) && !WETTER_SATZ.test(kern)
       && !/wie\s+(?:warm|kalt)\s+(?:ist|wird)\s+es|how\s+(?:warm|cold)\s+is\s+it/.test(kern)) {
     return null;
+  }
+  if (tageAus(text, tagInZone(kontext.jetzt, kontext.zeitzone || "Europe/Berlin"))[0] === VORBEI) {
+    return { text: VORBEI_TEXT(sprache) };
   }
   let name = ortAus(text);
   let naeherung = false;
@@ -834,9 +892,10 @@ async function wetterAntwort(text, w, kern, sprache, kontext) {
     return { schritt, text: sp(sprache, "Der Wetterdienst antwortet gerade nicht. Versuch es "
       + "gleich noch einmal.", "The weather service isn't answering. Try again in a moment.") };
   }
-  const heute = new Date(`${daten.tage[0]?.datum || ""}T12:00:00Z`).getUTCDay();
-  const tage = welcheTage(kern, Number.isNaN(heute) ? 0 : heute, daten.tage.length);
-  if (tage.length === 1 && tage[0] >= daten.tage.length) {
+  const heute = new Date(`${daten.tage[0]?.datum || ""}T00:00:00Z`);
+  const tage = Number.isNaN(heute.getTime()) ? [] : tageAus(text, heute);
+  if (tage[0] === VORBEI) return { schritt, text: VORBEI_TEXT(sprache) };
+  if (tage.length && tage.every((nr) => nr >= daten.tage.length)) {
     return { schritt, text: sp(sprache, `So weit reicht die Vorhersage nicht – ich sehe höchstens `
       + `${daten.tage.length} Tage voraus.`, `The forecast doesn't reach that far – I can look `
       + `${daten.tage.length} days ahead.`) };
@@ -856,7 +915,11 @@ async function wetterAntwort(text, w, kern, sprache, kontext) {
     if (typeof j.gefuehlt === "number" && Math.abs(j.gefuehlt - j.temperatur) >= 2) {
       satz += sp(sprache, ` – gefühlt eher ${grad(j.gefuehlt)}`, ` – feels more like ${grad(j.gefuehlt)}`);
     }
-    if (j.wind >= 30) {
+    if (/\bwind|sturm|stuermisch|\bstormy\b/.test(kern) && typeof j.wind === "number") {
+      // 20.2.5: "Wie windig ist es in Köln?" nannte keinen Wind.
+      satz += sp(sprache, `. Der Wind weht mit **${zahl(j.wind, sprache, 0)} km/h**`,
+        `. The wind blows at **${zahl(j.wind, sprache, 0)} km/h**`);
+    } else if (j.wind >= 30) {
       satz += sp(sprache, `, dazu kräftiger Wind (${zahl(j.wind, sprache, 0)} km/h)`,
         `, with strong wind (${zahl(j.wind, sprache, 0)} km/h)`);
     }
@@ -934,27 +997,39 @@ const WAEHRUNGSNAME = { __proto__: null,
     + "Kronen", "Norwegian kroner"], DKK: ["Dänische Kronen", "Danish kroner"], CZK: [
     "Tschechische Kronen", "Czech korunas"], INR: ["Indische Rupien", "Indian rupees"],
 };
-const ZUSATZ = [
-  [/kanadische[rn]?\s+dollar|canadian\s+dollars?/, "CAD"],
-  [/australische[rn]?\s+dollar|australian\s+dollars?/, "AUD"],
-  [/schwedische[rn]?\s+kronen?|swedish\s+krona/, "SEK"],
-  [/norwegische[rn]?\s+kronen?|norwegian\s+krone/, "NOK"],
-  [/tschechische[rn]?\s+kronen?|czech\s+koruna/, "CZK"],
-  [/(?:hong\s*kong|hongkong)[\s-]?dollar/, "HKD"],
-];
+// 20.2.5 (wie standard.py): Welches Land dazugehoert. "100 Neuseeland-Dollar" rechnete mit
+// US-Dollar, isländische Kronen mit daenischen, aegyptische Pfund mit britischen.
+const LAND_GATTUNG = "dollars?|kronen?|kroner|kronor|krona|koruna|pfund|pounds?|franken|francs?|lira"
+  + "|rupien?|rupees?|pesos?|won|dinar|dirham|rubel|schilling|shilling";
+const LAND = { __proto__: null,
+  dollar: { us: "USD", amerikanisch: "USD", american: "USD", kanadisch: "CAD", canadian: "CAD",
+    australisch: "AUD", australian: "AUD", neuseelaendisch: "NZD", neuseeland: "NZD",
+    zealand: "NZD", singapur: "SGD", singapore: "SGD", hongkong: "HKD", kong: "HKD" },
+  kr: { schwedisch: "SEK", swedish: "SEK", daenisch: "DKK", danish: "DKK", norwegisch: "NOK",
+    norwegian: "NOK", tschechisch: "CZK", czech: "CZK", islaendisch: "ISK", icelandic: "ISK" },
+  koruna: { czech: "CZK", tschechisch: "CZK" },
+  pfund: { britisch: "GBP", british: "GBP", englisch: "GBP" },
+  pound: { british: "GBP", english: "GBP" },
+  fran: { schweiz: "CHF", swiss: "CHF" }, lira: { tuerkisch: "TRY", turkish: "TRY" },
+  rup: { indisch: "INR", indian: "INR" }, peso: { mexikanisch: "MXN", mexican: "MXN" },
+  won: { suedkoreanisch: "KRW", koreanisch: "KRW", korean: "KRW" },
+};
+const MIT_LAND = new RegExp("(?<![a-z])(?:(?:new|hong|south)\\s+)?([a-z]+?)(isch|ish|ian)?(?:e[nrsm]?)?"
+  + `[\\s-]+(${LAND_GATTUNG})(?![a-z])`, "g");
 // 16.3.0: Waehrungsnamen sind Woerter -- die Tippfehler-Korrektur macht aus "euro" nie "eure".
 for (const name of Object.keys(WAEHRUNGEN)) WORTSCHATZ.dazu(name);
 
-export function waehrungenIn(kern) {
+/** Die Waehrungen eines gefalteten Textes: [{code, stelle, name}] -- code "" ist eine ohne Kurs. */
+function waehrungsStellen(kern) {
   const gefunden = [];
-  let rest = kern;
-  for (const [muster, code] of ZUSATZ) {
-    const m = muster.exec(rest);
-    if (m) {
-      gefunden.push({ code, stelle: m.index });
-      rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length);
-    }
-  }
+  const rest = kern.replace(MIT_LAND, (ganz, stamm, endung, gattung, stelle) => {
+    const laender = LAND[Object.keys(LAND).find((k) => gattung.startsWith(k))] || {};
+    const code = laender[stamm + (endung || "")] || laender[stamm];
+    if (!code && !endung) return ganz;
+    // "wie viele schwedische kronen": Die Stelle ist das Wort mit dem Land.
+    gefunden.push({ code: code || "", stelle, name: ganz });
+    return " ".repeat(ganz.length);
+  });
   const re = /[€$£]|[\p{L}]+/gu;
   let m;
   while ((m = re.exec(rest))) {
@@ -967,7 +1042,24 @@ export function waehrungenIn(kern) {
     }
     if (code && !gefunden.some((g) => g.stelle === m.index)) gefunden.push({ code, stelle: m.index });
   }
-  return gefunden.sort((a, b) => a.stelle - b.stelle).map((g) => g.code);
+  return gefunden.sort((a, b) => a.stelle - b.stelle);
+}
+
+export function waehrungenIn(kern) {
+  return waehrungsStellen(kern).map((g) => g.code).filter(Boolean);
+}
+
+/**
+ * Zu welcher Waehrung der Betrag gehoert. 20.2.5: "Wie viel Dollar sind 20 Euro?" rechnete vorher
+ * 20 Dollar um, weil Dollar zuerst dasteht.
+ */
+function betragBei(kern, funde) {
+  const m = /\d[\d.,]*(?:\s*(?:mio|millionen?|million|mrd|milliarden?|tsd|tausend))?|\b(?:eine?n?|one|an?)(?=\s)/
+    .exec(kern);
+  if (!m) return funde[0];
+  const davor = funde.find((f) => /^\s*$/.test(kern.slice(f.stelle + 1, m.index)) && f.stelle < m.index
+    && /[€$£]/.test(kern[f.stelle]));
+  return davor || funde.find((f) => f.stelle >= m.index + m[0].length) || funde[0];
 }
 
 /** Der Betrag einer Frage: deutscher Tausenderpunkt, Dezimalkomma, Mio/Mrd/Tsd -- sonst 1. */
@@ -988,14 +1080,25 @@ export function betragAus(text) {
 
 async function kursAntwort(w, kern, sprache, kontext) {
   // "try" ist auch ein englisches Wort: nur als Waehrung, wenn es gross geschrieben war
-  const codes = waehrungenIn(kern).filter((c, i, alle) => alle.indexOf(c) === i
-    && (c !== "TRY" || /\bTRY\b|lira/i.test(kontext.original)));
+  // 20.2.5: aus dem Text selbst, nicht aus *kern* -- dort fehlen "€" und "$" ("100 € in $").
+  const roh = falten(kontext.original || kern).replace(/\s+/g, " ");
+  const stellen = waehrungsStellen(roh).filter((f) => f.code !== "TRY" || /\bTRY\b|lira/i
+    .test(kontext.original));
+  const funde = stellen.filter((f, i) => stellen.findIndex((g) => g.code === f.code) === i);
   const stich = enthaelt(w, STICH.kurse);
-  if (codes.length < 2 && !(codes.length === 1 && stich)) return null;
-  if (codes.length >= 2 && !stich && !/\d|\bin\b|\bnach\b|\bzu\b|\bto\b|\binto\b|\bwie\s*viel/.test(kern)) {
+  if (funde.length < 2 && !(funde.length === 1 && stich)) return null;
+  if (funde.length >= 2 && !stich && !/\d|\bin\b|\bnach\b|\bzu\b|\bto\b|\binto\b|\bwie\s*viel/.test(kern)) {
     return null;
   }
-  let [von, nach] = codes;
+  // "Welche Länder haben den Euro als Währung?" fragt nicht nach dem Kurs.
+  if (funde.length === 1 && ["waehrung", "currency"].includes(stich) && !/\d/.test(roh)) return null;
+  const fremd = funde.find((f) => !f.code);
+  if (fremd) {
+    return { text: sp(sprache, `Für „${fremd.name.trim()}“ habe ich keinen Kurs. Die EZB führt rund 30 `
+      + "Währungen.", `I don't have a rate for “${fremd.name.trim()}”. The ECB lists about 30 currencies.`) };
+  }
+  const von = betragBei(roh, funde).code;
+  let nach = funde.find((f) => f.code !== von)?.code;
   if (!nach) nach = von === "EUR" ? "USD" : "EUR";
   // 16.4.5: Aus "1.000.000 Yen", "1.500,50 Euro" und "1,5 Mio Euro" wurde vorher 1.
   const betrag = betragAus(kontext.original || kern);
@@ -1055,13 +1158,21 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
   const stich = FEIERTAGE_EN.find(([muster]) => muster.test(kern))?.[1]
     || enthaelt(w, STICH.feiertage);
   if (!stich) return null;
-  if (WISSENSFRAGE.test(kern) && !NACH_DEM_TAG.test(kern)) return null;
+  if (WISSENSFRAGE.test(kern) && !NACH_DEM_TAG.test(kern.replace(/^(?:seit\s+wann|since\s+when)\b/, ""))) {
+    return null;
+  }
+  // 20.2.5: "When was Easter invented?" bekam das naechste Datum.
+  if (/\b(?:erfunden|eingefuehrt|entstanden|abgeschafft|invented|introduced|created|abolished)\b/.test(kern)) {
+    return null;
+  }
+  const heuteTag = tagInZone(kontext.jetzt, kontext.zeitzone || "Europe/Berlin");
+  const heuteOrt = heuteTag.toISOString().slice(0, 10);
   if (stich === "einheit" && !/tag\s+der\s+(?:deutschen\s+)?einheit/.test(kern)) return null;
   if ((stich === "buss" || stich === "bettag") && !/buss-?\s*und\s+bettag/.test(kern)) return null;
   // 17.1.1: "Wann ist chinesisches Neujahr?" bekam vorher den 1. Januar -- das kennt die Liste nicht.
   if (/chinesisch\w*\s+neujahr|chinese\s+new\s+year|lunar\s+new\s+year|neujahrsfest/.test(kern)) return null;
   const jahrText = /\b(19[9]\d|20\d\d|2100)\b/.exec(kern);
-  const jetztJahr = kontext.jetzt.getUTCFullYear();
+  const jetztJahr = heuteTag.getUTCFullYear();
   const jahr = jahrText ? Number(jahrText[1]) : jetztJahr;
   const loc_ = sprache === "en" ? "en-GB" : "de-DE";
   const lang_ = (d) => d.toLocaleDateString(loc_, { weekday: "long", day: "numeric", month: "long",
@@ -1082,8 +1193,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
     const versatz = pfingsten ? 49 * 86400000 : 0;
     const sonntagIm = (j) => new Date(ostern(j).getTime() + versatz);
     let sonntag = sonntagIm(gewollt);
-    const heuteUtc = Date.UTC(kontext.jetzt.getUTCFullYear(), kontext.jetzt.getUTCMonth(),
-      kontext.jetzt.getUTCDate());
+    const heuteUtc = heuteTag.getTime();
     // "Wann war Ostern?" (ohne Jahr) meint das letzte Ostern, sonst das naechste.
     const zurueck = /\bwar\b|\bwas\b/.test(kern);
     if (!jahrText && !fremdesJahr && zurueck && sonntag.getTime() > heuteUtc) {
@@ -1128,7 +1238,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
   if (tagFrage) {
     const wort = tagFrage[1] || tagFrage[2];
     const plus = { heute: 0, today: 0, morgen: 1, tomorrow: 1, uebermorgen: 2 }[wort];
-    const tag = new Date(kontext.jetzt.getTime() + plus * 86400000).toISOString().slice(0, 10);
+    const tag = new Date(heuteTag.getTime() + plus * 86400000).toISOString().slice(0, 10);
     const treffer = liste.filter((f) => f.datum === tag);
     const wann = sp(sprache, { heute: "Heute", morgen: "Morgen", uebermorgen: "Übermorgen" }[wort]
       || "Heute", wort === "tomorrow" ? "Tomorrow" : "Today");
@@ -1180,7 +1290,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
     const imJahr = amTag.datum.getUTCFullYear() === jahr ? liste
       : await dienste.feiertage(amTag.datum.getUTCFullYear(), land, kontext.holen) || [];
     const treffer = imJahr.filter((f) => f.datum === iso);
-    const vorbei = iso < kontext.jetzt.toISOString().slice(0, 10);
+    const vorbei = iso < heuteOrt;
     const tag = datum(iso);
     const welcher = /\bwelche[rs]?\b|\bwhich\b/.test(kern);
     // 17.1.1: Ein regionaler Feiertag ist kein "Ja" fuer alle -- vorher fehlte der Hinweis.
@@ -1222,7 +1332,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
       himmelfahrt: /mariae?\s+himmelfahrt/.test(kern) ? ["mariae himmelfahrt", "assumption"]
         : /christi\s+himmelfahrt/.test(kern) ? ["christi himmelfahrt", "ascension"]
           : ["himmelfahrt"] }[stich] || [stich];
-    const heuteIso = kontext.jetzt.toISOString().slice(0, 10);
+    const heuteIso = heuteOrt;
     if (/\bseit\b|\bsince\b/.test(kern) && /wie\s*(?:viele|lange)|how\s+(?:many|long)/.test(kern)) {
       // 17.1.1: "Wie viele Tage sind seit Neujahr vergangen?" nannte vorher das naechste Neujahr.
       const vorher = await dienste.feiertage(jahr - 1, land, kontext.holen) || [];
@@ -1256,7 +1366,7 @@ async function feiertagAntwort(w, kern, sprache, kontext) {
         "\n\nRelated:\n") + rest.join("\n") : "") + QUELLE_NAGER(sprache) };
     }
   }
-  const heute = kontext.jetzt.toISOString().slice(0, 10);
+  const heute = heuteOrt;
   if (/naechste|kommende|next|upcoming/.test(kern) || !jahrText) {
     const kommend = liste.filter((f) => f.datum >= heute).slice(0, 5);
     if (kommend.length) {
@@ -1281,16 +1391,15 @@ async function nachrichtenAntwort(text, w, kern, sprache, kontext) {
   const frage = /was\s+gibt(?:\s+es|'?s)\s+neues|was\s+ist\s+(?:heute\s+)?passiert|was\s+ist\s+los\s+in\s+der\s+welt|what'?s\s+(?:new|happening)/
     .test(kern);
   if ((!stich && !frage) || KEINE_NEWS.test(kern)) return null;
-  const thema = dienste.RESSORTS.find((r) => w.includes(r)) || "";
-  const m = /^(.*?(?:nachrichten|news|neuigkeiten|meldungen|schlagzeilen)\s+(?:ueber|zu|zum|zur|von|aus|about|on|from)\s+)(.{2,80})$/
-    .exec(kern);
-  let suche = "";
-  if (m && !dienste.RESSORTS.includes(m[2].trim())) {
-    // Das Thema im Original (Gross-/Kleinschreibung, Umlaute), so viele Woerter wie vorne
-    const vorn = m[1].trim().split(/\s+/).length;
-    suche = String(text).replace(/[?!.]+\s*$/, "").trim().split(/\s+/).slice(vorn).join(" ")
-      || m[2].trim();
+  const jahr = /\b(1[89]\d\d|20\d\d)\b/.exec(kern);
+  if (NEWS_FRUEHER.test(kern) || (jahr && Number(jahr[1]) < kontext.jetzt.getUTCFullYear())) {
+    // 20.2.5: "Schlagzeilen von 1989" zeigte die Meldungen von heute.
+    return { text: sp(sprache, "Ältere Nachrichten habe ich leider nicht – die Tagesschau zeigt hier nur "
+      + "aktuelle Meldungen.", "I only have current news – Tagesschau doesn't offer older reports here.") };
   }
+  const thema = dienste.RESSORTS.find((r) => w.includes(r)) || "";
+  // 20.2.5: "Was gibt es Neues bei Apple?" zeigte die allgemeinen Meldungen.
+  const suche = newsThema(text);
   const schritt = { type: "search", query: `Tagesschau ${suche || thema || ""}`.trim() };
   const meldungen = await dienste.nachrichten({ thema, suche, menge: 5 }, kontext.holen);
   if (!meldungen) {
@@ -1338,9 +1447,13 @@ export function passtZu(thema) {
 }
 
 // -- Folgefragen ----------------------------------------------------------------
-const PRONOMEN = /\b(er|sie|ihn|ihm|he|she|him)\b/i;
+// 20.2.5: "Sie" mitten im Satz ist die Anrede: "Können Sie mir helfen?" wurde nach einer Frage zum
+// Eiffelturm zu "Können Eiffelturm mir helfen".
+const PRONOMEN = /(?<!\p{L})(?:[Ee]r|sie|ihn|ihm|[Hh]e|[Ss]he|him)(?!\p{L})|^Sie(?=\s+(?:ist|war|hat|lebt|wurde|starb)(?!\p{L}))/u;
+const ANGEREDET = /\b(?:koennen|koennten|wuerden|sagen|helfen)\s+sie\s+(?:mir|mich|uns|bitte|das)\b/;
+/** Ein eigener Satz hinter "und" oder "aber" ist keine Folgefrage: "Und was kostet ein Döner?" */
+const EIGENER_SATZ = /^(?:was|wer|wen|wem|wie|wo|woher|wohin|wann|warum|wieso|weshalb|welche[rsnm]?|wieviele?|what|who|how|where|when|why|which|kannst|kann|koennen|ist|sind|hat|hast|gibt|ich|du|wir|es|das\s+ist|dann|jetzt\s+\p{L}+st|can|do|does|is|are|i|you|it)(?!\p{L})/u;
 const DORT = /\b(dort|dorthin|da\s+drueben|there)\b/i;
-const TAGWORT = /^(?:heute|morgen|uebermorgen|am\s+wochenende|naechste\s+woche|diese\s+woche|am\s+(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|today|tomorrow|(?:on\s+the\s+)?weekend|next\s+week)$/;
 
 function wetterFrage(text) {
   const kern = normalisieren(WORTSCHATZ.verbessern(text));
@@ -1356,15 +1469,22 @@ function aufloesen(text, vorher) {
   const wetter = wetterFrage(vorher);
   const m = /^(?:und|aber|and|what\s+about|how\s+about)\s+(?:(?:was|wie)\s+ist\s+(?:es\s+)?mit\s+)?(.+)$/iu.exec(roh)
     || /^(?:was\s+ist\s+mit|wie\s+sieht\s+es\s+(?:mit|in)|what\s+about)\s+(.+?)(?:\s+aus)?$/iu.exec(roh);
+  // 20.2.5: "Und danke!" suchte nach einer Wetterfrage den Ort "danke".
+  if (m && (EIGENER_SATZ.test(falten(m[1])) || artVon(m[1].trim()))) return text;
   if (m && roh.split(/\s+/).length <= 7) {
     const rest = m[1].trim();
     if (wetter) {
       const ort = ortAus(vorher);
-      if (TAGWORT.test(falten(rest))) return ort ? `Wetter ${rest} in ${ort}` : `Wetter ${rest}`;
+      // Zeit und Ort getrennt: "und am 22.11.?" behaelt den Ort, "und in Bonn?" den Tag.
+      const ohne = ohneZeit(rest).replace(/^(?:in|im|für|fuer|bei|auf|for|at)\s+/iu, "").trim();
+      const zeit = (t) => t.split(/\s+/).filter((x) => !ohneZeit(t).split(/\s+/).includes(x)).join(" ");
+      if (!ohne) return ort ? `Wetter ${rest} in ${ort}` : `Wetter ${rest}`;
       if (ort && DORT.test(rest)) return `Wetter ${rest.replace(DORT, () => `in ${ort}`)}`;
-      const tag = /\b(heute|morgen|übermorgen|uebermorgen|am\s+wochenende|today|tomorrow)\b/iu
-        .exec(vorher);
-      return `Wetter ${tag ? `${tag[1]} ` : ""}in ${rest.replace(/^(?:in|im|für|fuer|bei)\s+/iu, "")}`;
+      if (enthaelt(woerter(ohne), STICH.wetter) || woerter(ohne).some((x) => WETTER_GENAU.has(x))) {
+        return ort && !ortAus(rest) ? `${rest} in ${ort}` : rest;
+      }
+      const tag = zeit(rest) || zeit(String(vorher).replace(/[?!.]+\s*$/, ""));
+      return `Wetter ${tag ? `${tag} ` : ""}in ${ohne}`;
     }
     if (vorspann) {
       const thema = themaAus(vorher);
@@ -1382,7 +1502,7 @@ function aufloesen(text, vorher) {
       const ort = ortAus(vorher);
       if (ort) return roh.replace(DORT, () => `in ${ort}`);
     }
-    if (vorspann && PRONOMEN.test(roh)) {
+    if (vorspann && PRONOMEN.test(roh) && !ANGEREDET.test(falten(roh))) {
       const thema = themaAus(vorher);
       if (thema && thema.split(/\s+/).length <= 5) return roh.replace(PRONOMEN, () => thema);
     }
@@ -1564,14 +1684,17 @@ export async function festeAntwort(text, kontext) {
   const kern = normalisieren(WORTSCHATZ.verbessern(text));
   const w = woerter(kern);
   // 16.4.5: "What is 1,000 + 1?" ergab 2 -- im Englischen trennt das Komma Tausender.
-  const zahlen = sprache === "en"
+  // 20.2.5: Es zaehlt die Sprache der Frage, nicht nur die der Oberflaeche.
+  const zahlSprache = sprache === "en" || /^(?:what|how|calculate|compute|convert)\b/i.test(kern) ? "en"
+    : "de";
+  const zahlen = zahlSprache === "en"
     ? String(text).replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])/g, (z) => z.replace(/,/g, ""))
     : text;
   for (const [art, antwort] of [
-    ["prozent", () => prozentAntwort(zahlen, sprache)],
-    ["einheiten", () => einheitenAntwort(zahlen, sprache)],
-    ["rechnen", () => rechenAntwort(zahlen, sprache)],
-    ["datum", () => datumAntwort(text, sprache, k.jetzt)],
+    ["prozent", () => prozentAntwort(zahlen, sprache, zahlSprache)],
+    ["einheiten", () => einheitenAntwort(zahlen, sprache, zahlSprache)],
+    ["rechnen", () => rechenAntwort(zahlen, sprache, zahlSprache)],
+    ["datum", () => datumAntwort(text, sprache, k.jetzt, k.zeitzone || "Europe/Berlin")],
     ["zufall", () => zufallAntwort(text, sprache, k.zufall)],
   ]) {
     const fund = antwort();

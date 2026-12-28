@@ -75,7 +75,7 @@ export async function ort(name, sprache = "de", holen = fetch) {
 export async function sonne(platz, holen = fetch) {
   const daten = await holeJson(adresse(Q.wetter, {
     latitude: platz.breite, longitude: platz.laenge, daily: "sunrise,sunset",
-    timezone: "auto", forecast_days: 3,
+    timezone: "auto", forecast_days: 7,
   }), { cache: 3600, holen });
   const t = daten?.daily;
   if (!t?.time) return null;

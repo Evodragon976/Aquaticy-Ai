@@ -315,7 +315,7 @@ def test_the_session_takes_a_note_only_while_working(settings) -> None:
 def test_the_page_knows_btw() -> None:
     assert "const BTW_RE = " in SEITE and '["btw", "Nachtrag, während Aquaticy arbeitet"]' in SEITE
     assert '"Nachtrag, während Aquaticy arbeitet":' in SEITE
-    frage = SEITE[SEITE.index("async function ask(text){"):]
+    frage = SEITE[SEITE.index("async function ask(text"):]
     frage = frage[:frage.index("\n}\n")]
     assert "if (BTW_RE.test(text)) await btwSenden(text);" in frage
     assert '"/api/btw"' in SEITE

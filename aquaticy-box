@@ -36,8 +36,12 @@ case "${1:-}" in
         "${COMPOSE[@]}" build aquaticy
         ;;
     --setup)
-
-
+        # 20.2.5: Die bisherigen Einstellungen mitgeben. Vorher begann jedes --setup mit einer
+        # leeren Datei, und Schluessel oder Adressen aus der alten .env waren danach weg.
+        trap 'rm -f exports/.env' EXIT
+        if [[ -f .env ]]; then
+            (umask 077 && cp .env exports/.env)
+        fi
         "${COMPOSE[@]}" run --rm aquaticy setup --env-file /work/.env
         if [[ -f exports/.env ]]; then
             mv exports/.env .env

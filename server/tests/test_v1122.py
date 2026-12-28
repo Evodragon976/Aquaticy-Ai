@@ -44,8 +44,8 @@ def test_hover_only_controls_are_visible_on_touch() -> None:
 
 def test_collapsed_sidebar_casts_no_shadow_and_takes_no_focus() -> None:
     css = _css()
-    assert "body.collapsed aside{box-shadow:none}" in css
-    assert re.search(r"body\.collapsed aside\{visibility:hidden;", css)
+    # 20.2.5: auch auf breiten Fenstern unsichtbar -- Tab lief sonst durch die zugeklappte Leiste.
+    assert "body.collapsed aside{box-shadow:none;visibility:hidden;" in css
 
 
 def test_page_height_follows_the_visible_area() -> None:
@@ -68,7 +68,7 @@ def test_send_button_is_smaller_but_easy_to_hit() -> None:
 
 def test_phone_start_page_puts_the_input_at_the_bottom() -> None:
     css = _css()
-    start = css.index("body.collapsed aside{box-shadow:none}")
+    start = css.index("body.collapsed aside{box-shadow:none;visibility:hidden;")
     block = css[start:]
     assert "body.start .pane{justify-content:flex-start}" in block
     assert "body.start .chips{order:-1" in block

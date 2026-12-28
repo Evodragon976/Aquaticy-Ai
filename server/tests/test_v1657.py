@@ -157,9 +157,11 @@ def test_line_breaks_in_headers_are_refused(an: str, betreff: str) -> None:
 
 
 def test_the_mails_escape_names_and_never_name_google() -> None:
-    betreff, text, html = mail_code(ANMELDEN, "<script>x</script>", "jonas@example.org",
+    # 20.2.5: Namen mit "/" kommen gar nicht mehr in die Mail (test_v2025_zweifaktor.py).
+    betreff, text, html = mail_code(ANMELDEN, "Tom <script> & Co", "jonas@example.org",
                                     "123456", "aquaticy-test.vercel.app")
-    assert "<script>" not in html and "&lt;script&gt;" in html
+    assert "<script>" not in html and "Tom &lt;script&gt; &amp; Co" in html
+    assert "script" not in mail_code(ANMELDEN, "<script>x</script>", "j@example.org", "1", "")[2]
     assert "123456" in text and "123456" in html
     assert "https://aquaticy-test.vercel.app" in text and "10 Minuten" in text
     for teil in (betreff, text, html):

@@ -159,7 +159,7 @@ def test_cancel_closes_an_open_model_stream_at_once(settings: Any,
 
 
 def test_a_slash_command_can_be_stopped_too() -> None:
-    befehl = SEITE[SEITE.index("async function runCommand(line){"):]
+    befehl = SEITE[SEITE.index("async function runCommand(line"):]
     befehl = befehl[:befehl.index("\n}\n")]
     assert "running = new AbortController()" in befehl and "signal: running.signal" in befehl
 

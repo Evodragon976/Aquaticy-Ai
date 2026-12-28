@@ -1092,7 +1092,9 @@ input:focus,select:focus{border-color:var(--accent)}
 .addon-list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .error-dot{background:var(--err)}
 
-.offline-hinweis{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:90;
+/* 20.2.5: Fehler und "Keine Verbindung" auch vor der Anmeldeseite (z-index 1000). */
+#errorbox{z-index:1100}
+.offline-hinweis{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:1100;
   max-width:calc(100vw - 32px);background:var(--surface);color:var(--text-2);
   border:1px solid var(--line-2);border-radius:999px;padding:6px 14px;
   font-size:calc(12.5px * var(--fs));box-shadow:0 2px 10px rgba(0,0,0,.08)}
@@ -1267,12 +1269,11 @@ button{touch-action:manipulation}
   .hello h1{font-size:calc(20px * var(--fs))}
 }
 
-body.collapsed aside{box-shadow:none}
-@media (max-width:900px){
-  aside{transition:margin-left .18s ease,visibility 0s linear 0s}
-  body.collapsed aside{visibility:hidden;
-    transition:margin-left .18s ease,visibility 0s linear .18s}
-}
+/* Zugeklappt ist die Leiste ganz weg -- 20.2.5: auch am Rechner. Dort lief die Tab-Taste sonst
+   durch rund zwanzig unsichtbare Knoepfe. */
+aside{transition:margin-left .18s ease,visibility 0s linear 0s}
+body.collapsed aside{box-shadow:none;visibility:hidden;
+  transition:margin-left .18s ease,visibility 0s linear .18s}
 
 .composer textarea:focus-visible{outline:none}
 
@@ -1732,6 +1733,7 @@ html.vv,html.vv body{height:var(--app-h)}
   Aquaticy macht von selbst weiter, sobald das Netz wieder da ist.</div>
 
 
+<div id="toast" role="status" aria-live="polite"></div>
 <div class="overlay ask" id="errorbox">
   <div class="sheet ask-sheet" role="alertdialog" aria-modal="true"
        aria-labelledby="error-title" aria-describedby="error-text">
@@ -1930,11 +1932,11 @@ html.vv,html.vv body{height:var(--app-h)}
 </div>
 
 <div class="overlay" id="overlay">
-  <div class="sheet">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet-head">
       <div class="sheet-titel">
         <button type="button" class="sheet-back" id="cancel" aria-label="Zurück">‹ Zurück</button>
-        <h2>Einstellungen</h2>
+        <h2 id="settings-title">Einstellungen</h2>
         <span class="saved-pill" id="saved-pill" role="status" aria-live="polite"></span>
       </div>
       <p class="lead">Stell Aquaticy ein, wie du willst. Alles gilt sofort und wird gespeichert.</p>
@@ -2215,6 +2217,11 @@ html.vv,html.vv body{height:var(--app-h)}
 
 <script>
 const $ = (s) => document.querySelector(s);
+// 20.2.5: Bei Japanisch, Chinesisch und Koreanisch bestaetigt Enter erst das Zeichen der
+// Eingabehilfe. Das ist kein Absenden -- vorher ging der halbe Satz schon raus.
+addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.isComposing || e.keyCode === 229)) e.stopImmediatePropagation();
+}, true);
 
 
 
@@ -2525,9 +2532,12 @@ let running = null;
 let chatView = 0;
 let chatOpening = 0;
 const chatDrafts = new Map();
-function detachChat(){
+function detachChat(entwurf = {text: input.value, files: pending}, chat = currentChat){
   hoerenStoppen(false);
-  chatDrafts.set(currentChat, {text: input.value, files: pending});
+  // 20.2.5: Ein /btw, das noch wartet, gehoert zu diesem Chat. Es kommt in seinen Entwurf --
+  // vorher ging es im naechsten Chat als neue Nachricht raus.
+  chatDrafts.set(chat, {...entwurf, text: [...btwDanach, entwurf.text].filter(Boolean).join("\n")});
+  btwDanach = [];
   chatView++;
   if (running) running.abort();
   setBusy(false);
@@ -3116,10 +3126,11 @@ function md(text){
     return `\u0000C${stuecke.length - 1}\u0000`;
   };
   // Eine Klammer im Link (Wikipedia: "Klammer_(Begriff)") gehoert zur Adresse.
-  h = h.replace(/\[([^\]]+)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g,
+  h = h.replace(/\[([^\]]+)\]\((https?:(?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g,
                 (m, label, href) => link(href, label));
   // Satzzeichen am Ende ("… https://example.com.") gehoeren nicht zum Link.
-  h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)|\u0000]+)/g, (m, vor, href) => {
+  // 20.2.5: Auch ohne Link-Text gehoeren Klammern dazu (…/wiki/Merkur_(Planet)).
+  h = h.replace(/(^|[\s(>])(https?:\/\/(?:[^\s<()|\u0000]|\([^\s<()|\u0000]*\))+)/g, (m, vor, href) => {
     const rest = href.match(/(?:[.,;:!?]|&#39;|&quot;)+$/);
     const ende = rest ? rest[0] : "";
     const sauber = href.slice(0, href.length - ende.length);
@@ -3175,7 +3186,10 @@ function md(text){
     out.push(`<p>${line}</p>`);
   }
   closeList();
-  return out.join("").replace(/\u0000C(\d+)\u0000/g, (m, i) => stuecke[Number(i)] || "");
+  // 20.2.5: Ein Stueck kann ein frueheres enthalten (Code als Link-Text) -- sonst stand dort "C0".
+  const einsetzen = (text) => text.replace(/\u0000C(\d+)\u0000/g,
+    (m, i) => einsetzen(stuecke[Number(i)] || ""));
+  return einsetzen(out.join(""));
 }
 
 
@@ -3362,7 +3376,8 @@ function renderResultMedia(bubble, products = [], visuals = []){
     if (visual.captured_at){
       const captured = document.createElement("div"); captured.className = "why";
 
-      captured.textContent = visual.captured_text ? "Aufgenommen: " + visual.captured_text : "";
+      captured.textContent = visual.captured_text
+        ? sp("Aufgenommen: ", "Captured: ") + visual.captured_text : "";
       if (captured.textContent) body.appendChild(captured);
     }
     const link = sourceLink(visual.source_url || url, "Bildquelle öffnen");
@@ -3392,7 +3407,8 @@ function renderResultMedia(bubble, products = [], visuals = []){
       });
       body.appendChild(list);
     }
-    const label = product.source_domain ? `Quelle: ${product.source_domain}` : "Quelle öffnen";
+    const label = product.source_domain ? sp("Quelle: ", "Source: ") + product.source_domain
+      : "Quelle öffnen";
     const link = sourceLink(page, label);
     if (link) body.appendChild(link); card.appendChild(body); grid.appendChild(card);
   });
@@ -3425,7 +3441,7 @@ function downloadText(name, text, type){
 
 
 function dateiname(roh){
-  const rein = String(roh || "aquaticy").normalize("NFKD")
+  const rein = String(roh || "aquaticy").normalize("NFC")  // NFKD machte aus "für" "fu-r"
     .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   return rein.toLowerCase() || "aquaticy";
 }
@@ -3666,7 +3682,7 @@ let pending = [];
 
 const prettySize = (n) => n < 1000000
   ? Math.max(1, Math.round(n / 1000)) + " KB"
-  : (n / 1000000).toFixed(1) + " MB";
+  : (n / 1000000).toFixed(1).replace(".", sp(",", ".")) + " MB";
 const kindOf = (name) => {
   const ext = (name.split(".").pop() || "").toLowerCase();
   if (["png","jpg","jpeg","webp","gif","bmp"].includes(ext)) return "Bild";
@@ -3856,10 +3872,11 @@ addEventListener("keydown", (e) => {
 
 
 
-async function runCommand(line){
+function feldLeeren(){ input.value = ""; input.style.height = "auto"; markiereBefehl(); }
+async function runCommand(line, ausFeld = true){
   const view = chatView;
   setBusy(true);
-  addUser(line); input.value = ""; input.style.height = "auto"; markiereBefehl();
+  addUser(line); if (ausFeld) feldLeeren();
   const { steps, bubble } = addBot();
   steps.remove();
   try {
@@ -3901,8 +3918,9 @@ async function btwSenden(text){
   if (!rest){
     toast(sp("Schreib nach /btw, was dazukommt.", "Write what to add after /btw.")); return;
   }
-  input.value = ""; input.style.height = "auto"; markiereBefehl();
+  feldLeeren();
   $("#send").disabled = true;
+  const view = chatView, chat = currentChat;
   try {
     const res = await api("/api/btw", { method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({ text: rest }) });
@@ -3913,6 +3931,11 @@ async function btwSenden(text){
       return;
     }
   } catch {}
+  if (view !== chatView){  // inzwischen in einem anderen Chat: zurueck in den Entwurf
+    const entwurf = chatDrafts.get(chat) || {text: "", files: []};
+    chatDrafts.set(chat, {...entwurf, text: [rest, entwurf.text].filter(Boolean).join("\n")});
+    return;
+  }
   // Laeuft gerade nichts mehr: als neue Nachricht, sobald Aquaticy frei ist.
   btwDanach.push(rest);
   if (!busy) btwAbschicken();
@@ -3921,20 +3944,25 @@ function btwAbschicken(){
   if (busy || !btwDanach.length) return;
   const text = btwDanach.join("\n");
   btwDanach = [];
-  ask(text);
+  ask(text, []);
 }
 input.addEventListener("input", () => {
   if (busy) $("#send").disabled = !/^\s*\/btw\s+\S/i.test(input.value);
 });
 
-async function ask(text){
+// 20.2.5: `anhang` gibt es nur, wenn der Text nicht aus dem Eingabefeld kommt (Erneut versuchen,
+// Nachtrag). Dann bleibt das Feld, wie es ist -- vorher war Angefangenes weg, und "Erneut
+// versuchen" schickte die Frage ohne ihre Dateien.
+async function ask(text, anhang = null){
+  const ausFeld = anhang === null;
   if (neuerChatOffen) await neuerChatOffen;
   if (busy){
     if (BTW_RE.test(text)) await btwSenden(text);
     return;
   }
   if (BTW_RE.test(text)) text = text.replace(BTW_RE, "");
-  if (!text.trim() && !pending.length) return;
+  const attachments = ausFeld ? pending : anhang;
+  if (!text.trim() && !attachments.length) return;
 
 
 
@@ -3945,15 +3973,14 @@ async function ask(text){
   const plugin = !secureChat && befehl ? pluginNamen.get(befehl[2].toLowerCase()) : null;
   if (plugin){
     const rest = eingabe.slice(befehl[0].length).trim();
-    if (!rest && !pending.length && plugin.needs_text) return runCommand(eingabe);
+    if (!rest && !attachments.length && plugin.needs_text) return runCommand(eingabe, ausFeld);
   } else if (!secureChat && eingabe.startsWith("/") && !/^\/image\b/i.test(eingabe)
       && !/^\/max\s+\S/i.test(eingabe)){
-    return runCommand(eingabe);
+    return runCommand(eingabe, ausFeld);
   }
   setBusy(true);
-  const attachments = pending;
-  pending = []; drawFiles();
-  addUser(text, attachments); input.value = ""; input.style.height = "auto"; markiereBefehl();
+  if (ausFeld){ pending = []; drawFiles(); }
+  addUser(text, attachments); if (ausFeld) feldLeeren();
   noteChat(text.trim() || "Angehängte Datei");
   const { steps, bubble } = addBot();
   await verfolge(() => {
@@ -3969,17 +3996,20 @@ async function ask(text){
       }),
       signal: running.signal,
     });
-  }, steps, bubble, text);
+  }, steps, bubble, text, attachments);
 }
 
 
-function wiederholenKnopf(bubble, text){
+function wiederholenKnopf(bubble, text, anhang){
   if (!text || !String(text).trim() || bubble.querySelector(".retry")) return;
   const knopf = document.createElement("button");
   knopf.type = "button";
   knopf.className = "btn retry";
   knopf.textContent = "↻ Erneut versuchen";
-  knopf.addEventListener("click", () => { knopf.remove(); ask(String(text)); });
+  knopf.addEventListener("click", () => {
+    if (busy) return;
+    knopf.remove(); ask(String(text), anhang);
+  });
   bubble.appendChild(knopf);
 }
 
@@ -4007,7 +4037,7 @@ function streamRenderer(bubble, readText, active){
   };
 }
 
-async function verfolge(hole, steps, bubble, text){
+async function verfolge(hole, steps, bubble, text, anhang = []){
   const view = chatView;
 
 
@@ -4101,7 +4131,7 @@ async function verfolge(hole, steps, bubble, text){
       || /network|fetch|load failed|abgebrochen/i.test(String(err.message || err));
     if (err && err.gezeigt){
 
-    } else if (broken && await wiederAnhaengen(steps, bubble, text, hole)){
+    } else if (broken && await wiederAnhaengen(steps, bubble, text, hole, anhang)){
       return;
     } else if (broken){
       step(steps, "[Verbindung]",
@@ -4114,7 +4144,7 @@ async function verfolge(hole, steps, bubble, text){
       step(steps, "[Fehler]", nutzerFehler(err && err.message), "err");
     }
     if (answer) bubble.innerHTML = md(answer);
-    if (!(err && err.gezeigt)) wiederholenKnopf(bubble, text);
+    if (!(err && err.gezeigt)) wiederholenKnopf(bubble, text, anhang);
   } finally {
     renderer.cancel();
   }
@@ -4451,7 +4481,7 @@ async function verfolge(hole, steps, bubble, text){
         break;
       case "error":
         step(steps, "[Fehler]", nutzerFehler(ev.message), "err");
-        if (!answer) wiederholenKnopf(bubble, text);
+        if (!answer) wiederholenKnopf(bubble, text, anhang);
         break;
       case "interim":
 
@@ -4492,7 +4522,7 @@ async function verfolge(hole, steps, bubble, text){
 
 
 
-async function wiederAnhaengen(steps, bubble, text, hole){
+async function wiederAnhaengen(steps, bubble, text, hole, anhang){
 
 
 
@@ -4525,7 +4555,7 @@ async function wiederAnhaengen(steps, bubble, text, hole){
     return api("/api/run?since=0&id=" + encodeURIComponent(stand.id), { signal: running.signal });
   };
   neu._versuch = versuch + 1;
-  await verfolge(neu, steps, bubble, text);
+  await verfolge(neu, steps, bubble, text, anhang);
   return true;
 }
 function sichtbarWieder(){
@@ -4787,13 +4817,13 @@ thread.addEventListener("click", async (e) => {
   if (!knopf) return;
   const code = knopf.closest(".codeblock")?.querySelector("code");
   if (!code) return;
-  try {
-    await navigator.clipboard.writeText(code.textContent || "");
-    knopf.textContent = "Kopiert";
-    setTimeout(() => { knopf.textContent = "Kopieren"; }, 1600);
-  } catch {
+  // 20.2.5: copyText() kann es auch ohne https (Heimnetz) -- wie der Knopf unter der Antwort.
+  if (!await copyText(code.textContent || "")){
     toast("Kopieren ging nicht — der Browser lässt es hier nicht zu.");
+    return;
   }
+  knopf.textContent = "Kopiert";
+  setTimeout(() => { knopf.textContent = "Kopieren"; }, 1600);
 });
 
 document.querySelectorAll(".chip").forEach(c =>
@@ -4834,6 +4864,7 @@ function zeigeHoeren(an){
 function hoerenStoppen(senden){
   if (!hoeren) return;
   hoeren.senden = senden;
+  hoeren.gestoppt = true;
   try { if (senden) hoeren.rec.stop(); else hoeren.rec.abort(); } catch {}
 }
 
@@ -4870,6 +4901,8 @@ async function hoerenStarten(){
   zeigeHoeren(true);
   if ("processLocally" in rec && await aufDemGeraet(rec.lang)) rec.processLocally = true;
   if (hoeren !== stand) return;
+  // 20.2.5: Waehrend der Nachfrage schon wieder abgebrochen? Dann geht das Mikrofon nicht an.
+  if (stand.gestoppt){ hoeren = null; zeigeHoeren(false); return; }
   rec.onresult = (e) => {
     if (hoeren !== stand) return;
     let fertig = "", vorlaeufig = "";
@@ -4958,8 +4991,7 @@ async function neuerChat({ leiste = true } = {}){
     const data = await res.json();
     if (opening !== chatOpening) return;
     if (input.value !== entwurf.text) getippt = input.value;
-    detachChat();
-    chatDrafts.set(bisher, entwurf);
+    detachChat(entwurf, bisher);
     currentChat = data.current || "";
     secureChat = false; $("#secure-panel").hidden = true;
   } catch {
@@ -6154,6 +6186,15 @@ const schluessel = text => text.replace(/\s+/g, " ").trim();
 
 
 const EN_MUSTER = [
+  // 20.2.5: zusammengesetzte Zeilen, die in der englischen Seite deutsch blieben
+  [/^(.+) wirklich deinstallieren\?$/, "Really uninstall $1?"],
+  [/^Angemeldet als (.+)\.$/, "Signed in as $1."],
+  [/^Angemeldet \(laut dir\)\.$/, "Signed in (you said so)."],
+  [/^Angemeldet \((.+)\)\.$/, "Signed in ($1)."],
+  [/^Abgemeldet: (\d+) andere Sitzung\(en\)\.$/, "Signed out: $1 other session(s)."],
+  [/^Tokens frei: (.+) von (.+) je (Minute|Monat)$/, (m, a, b, z) =>
+    `Tokens free: ${a.replace(/\./g, ",")} of ${b.replace(/\./g, ",")} per `
+    + (z === "Monat" ? "month" : "minute")],
   // 20.2.4: Zusammengesetzte Zeilen. Vorher übersetzte eine Regel weiter unten nur den Anfang.
   [/^Zuletzt genutzte Adresse: (.+) · angemeldet auf (\d+) Gerät\(en\)$/,
    "Last used address: $1 · signed in on $2 device(s)"],
@@ -6270,7 +6311,6 @@ const EN_MUSTER = [
   [/^(.+): Limit gerade erreicht oder kein Guthaben\.$/, "$1: limit reached or no credit left."],
   [/^(.+) ist nicht erreichbar \((.+)\)\.$/, "$1 can't be reached ($2)."],
   [/^(.+) antwortet mit Fehler (\d+)\.$/, "$1 answers with error $2."],
-  [/^Tokens frei: (.+) von (.+) je (.+)$/, "Tokens free: $1 of $2 per $3"],
   [/^Modelle: (.+)$/s, "Models: $1"],
   [/^(.+) trennen\?$/, "Disconnect $1?"],
   [/^(.+) API-Schlüssel einfügen$/, "$1  paste API key"],
@@ -6466,6 +6506,7 @@ function setSprache(wanted, { merken = true } = {}){
     attributes: true, attributeFilter: ATTRIBUTE,
   });
   paintSprache();
+  if (wechsel) drawRecents();
   if (wechsel && document.body.classList.contains("start")) greet();
 }
 document.querySelectorAll("#langs .tmode").forEach(button =>
@@ -6496,7 +6537,9 @@ function markiere(ziel, text, needle){
   ziel.append(treffer, text.slice(stelle + needle.length));
 }
 
+let umbenennt = false;  // 20.2.5: Solange ein Name getippt wird, bleibt die Liste stehen.
 function drawRecents(){
+  if (umbenennt) return;
   const box = $("#recents");
   box.innerHTML = "";
   if (chatQuery && !chats.length){
@@ -6516,7 +6559,7 @@ function drawRecents(){
   const showGroups = !chatQuery && groups.size > 1;
   let group = "";
   for (const chat of chats){
-    const label = (chat.title || "Ohne Titel").replace(/\s+/g, " ").trim();
+    const label = (chat.title || sp("Ohne Titel", "Untitled")).replace(/\s+/g, " ").trim();
     const where = chat.group || "";
     if (showGroups && where !== group){
       group = where;
@@ -6529,11 +6572,17 @@ function drawRecents(){
     row.className = "recent"
       + (chat.session_id === currentChat ? " active" : "")
       + (chat.unread ? " neu" : "");
+    row.dataset.chat = chat.session_id;
     row.innerHTML = '<button type="button" class="name"></button>'
-      + '<button class="more" title="Mehr" aria-label="Mehr">⋯</button>';
+      + '<button class="more">⋯</button>';
+    // 20.2.5: sp() -- .recent wird nicht uebersetzt (der Titel bleibt, wie er ist).
+    const mehr = row.querySelector(".more");
+    mehr.title = sp("Mehr", "More");
+    mehr.setAttribute("aria-label", mehr.title);
     const name = row.querySelector(".name");
     markiere(name, label, chatQuery);
-    name.title = chat.turns > 1 ? `${label}  (${chat.turns} Fragen)` : label;
+    name.title = chat.turns > 1
+      ? `${label}  (${sp(`${chat.turns} Fragen`, `${chat.turns} questions`)})` : label;
     if (chatQuery && chat.snippet){
       row.classList.add("fund");
       const stelle = document.createElement("span");
@@ -6541,7 +6590,7 @@ function drawRecents(){
       markiere(stelle, chat.snippet, chatQuery);
       name.appendChild(stelle);
     }
-    name.setAttribute("aria-label", `Chat öffnen: ${label}`);
+    name.setAttribute("aria-label", sp(`Chat öffnen: ${label}`, `Open chat: ${label}`));
     if (chat.secure_pro){
       const art = document.createElement("span");
       art.className = "art pro"; art.textContent = "Secure Pro";
@@ -6551,7 +6600,8 @@ function drawRecents(){
       const art = document.createElement("span");
       art.className = "art" + (pro ? " pro" : "");
       art.textContent = pro ? "Pro" : "Normal";
-      art.title = pro ? "Chat im Pro-Modus" : "Chat im Normal-Modus";
+      art.title = pro ? sp("Chat im Pro-Modus", "Chat in Pro mode")
+        : sp("Chat im Normal-Modus", "Chat in Normal mode");
       row.insertBefore(art, row.querySelector(".more"));
     }
     name.addEventListener("click", () => openChat(chat.session_id));
@@ -6647,12 +6697,7 @@ function noteChat(question){
 
 let toastTimer = null;
 function toast(text){
-  let box = $("#toast");
-  if (!box){
-    box = document.createElement("div");
-    box.id = "toast";
-    document.body.appendChild(box);
-  }
+  const box = $("#toast");  // 20.2.5: steht von Anfang an da, sonst sagt ihn kein Vorleser an
   box.textContent = text;
   box.classList.add("on");
   clearTimeout(toastTimer);
@@ -6689,11 +6734,16 @@ function chatMenu(row, chat){
     e.stopPropagation();
     const what = e.target.dataset.do;
     closeChatMenu();
-    if (what === "rename") renameChat(row, chat);
+    // 20.2.5: Hat die Liste inzwischen neu geladen, ist die alte Zeile weg.
+    if (what === "rename") renameChat([...document.querySelectorAll("#recents .recent")]
+      .find((zeile) => zeile.dataset.chat === chat.session_id) || row, chat);
     if (what === "export") exportChat(chat);
     if (what === "delete") deleteChat(chat);
   });
   document.body.appendChild(menu);
+  // 20.2.5: Unten kein Platz? Dann nach oben -- sonst lag "Loeschen" ausserhalb des Fensters.
+  if (box.bottom + 4 + menu.offsetHeight > innerHeight - 8)
+    menu.style.top = Math.max(8, box.top - menu.offsetHeight - 4) + "px";
   openMenu = menu;
 }
 
@@ -6712,13 +6762,14 @@ function renameChat(row, chat){
   field.className = "rename";
   field.value = chat.title || "";
   field.maxLength = 120;
+  umbenennt = true;
   row.replaceChild(field, name);
   field.focus(); field.select();
 
   let done = false;
   const finish = async (keep) => {
     if (done) return;
-    done = true;
+    done = true; umbenennt = false;
     const title = field.value.trim();
     if (keep && title !== (chat.title || "")){
       const data = await chatEdit({
@@ -6726,7 +6777,11 @@ function renameChat(row, chat){
       });
 
 
-      if (data && data.ok && title) chat.title = data.title;
+      if (data && data.ok && title){
+        chat.title = data.title;
+        const neu = chats.find(eintrag => eintrag.session_id === chat.session_id);
+        if (neu) neu.title = data.title;  // die Liste kann inzwischen neu geladen sein
+      }
       else if (data && !data.ok) toast(data.error || "Umbenennen hat nicht geklappt.");
       else { await loadRecents(); return; }
     }
@@ -6976,7 +7031,8 @@ function fokusFalle(behaelter, e){
     e.preventDefault();
     const n = e.shiftKey ? (i <= 0 ? ziele.length - 1 : i - 1) : (i + 1) % ziele.length;
     ziele[n].focus();
-  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && behaelter === modelBox){
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && behaelter === modelBox
+             && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName || "")){
     e.preventDefault();
     const n = e.key === "ArrowDown" ? (i + 1) % ziele.length : (i <= 0 ? ziele.length - 1 : i - 1);
     ziele[n].focus();
@@ -7170,7 +7226,7 @@ async function agentWahlLaden(){
 }
 $("#picker-agent-model").addEventListener("change", async () => {
   const auswahl = $("#picker-agent-model"), note = $("#picker-agent-note");
-  const wert = auswahl.value;
+  const wert = auswahl.value, hatteFokus = document.activeElement === auswahl;
   auswahl.disabled = true;
   note.className = "note"; note.textContent = sp("Speichere …", "Saving …");
   try {
@@ -7190,7 +7246,10 @@ $("#picker-agent-model").addEventListener("change", async () => {
     note.className = "note bad";
     note.textContent = nutzerFehler(error.message);
     agentWahlLaden();
-  } finally { auswahl.disabled = false; }
+  } finally {
+    auswahl.disabled = false;
+    if (hatteFokus) auswahl.focus({ preventScroll: true });  // gesperrt verliert es den Fokus
+  }
 });
 function closeModelSettings(){
   closeOverlay(modelOverlay, () => $("#btn-model").focus({preventScroll:true}));
@@ -7866,21 +7925,45 @@ function addonRechte(a){
 
 
 
+// 20.2.5: Waehrend ein Add-on installiert, laedt die Liste alle 2 Sekunden neu. Karten ohne
+// Aenderung bleiben stehen -- sonst war alles weg, was man in einer anderen Karte gerade tippt.
+let addonFolge = "";
+const addonKarten = new Map();
 function zeigeAddons(){
   const liste = $("#addon-list");
+  const alle = addonDaten?.addons || [];
+  const standVon = (a) => JSON.stringify([a, kontoWartet === a.id]);
+  const folge = JSON.stringify(alle.map(a => [a.group, a.id]));
+  if (folge === addonFolge){
+    for (const a of alle){
+      const alt = addonKarten.get(a.id), stand = standVon(a);
+      if (alt.stand === stand) continue;
+      const karte = addonKarte(a);
+      alt.karte.replaceWith(karte);
+      addonKarten.set(a.id, { stand, karte });
+    }
+    addonsNachladen();
+    return;
+  }
+  addonFolge = folge;
+  addonKarten.clear();
   liste.innerHTML = "";
   let gruppe = "";
-  for (const a of addonDaten?.addons || []){
+  for (const a of alle){
     if (a.group !== gruppe){
       gruppe = a.group;
       const titel = document.createElement("div");
       titel.className = "addon-group"; titel.textContent = gruppe;
       liste.appendChild(titel);
     }
-    liste.appendChild(addonKarte(a));
+    const karte = addonKarte(a);
+    addonKarten.set(a.id, { stand: standVon(a), karte });
+    liste.appendChild(karte);
   }
   stagger(liste.querySelectorAll(".addon"), 18);
-
+  addonsNachladen();
+}
+function addonsNachladen(){
   clearTimeout(addonTakt);
   const laeuft = (addonDaten?.addons || []).some(a => a.status === "installiert gerade");
   if (laeuft && !document.hidden && addonBox.classList.contains("open")) addonTakt = setTimeout(addonsLaden, 2000);
@@ -7894,6 +7977,7 @@ document.addEventListener("visibilitychange", () => {
 function addonsSchliessen(){ clearTimeout(addonTakt); closeOverlay(addonBox); }
 function addonsOeffnen(){
   $("#addon-note").textContent = "";
+  addonFolge = "";  // beim Oeffnen alles frisch, ohne alte Eingaben
   openOverlay(addonBox);
   addonsLaden();
 }
@@ -7981,7 +8065,12 @@ function addonKonto(a){
     if (k.note) zeilen.push(k.note);
     if (k.warning) zeilen.push("" + k.warning);
     if (k.checked) zeilen.push(`Stand: ${k.checked}`);
-    info.textContent = zeilen.join("\n");
+    // 20.2.5: je Zeile ein Element -- als ein Text passte keine Regel der englischen Seite.
+    info.append(...zeilen.map((zeile) => {
+      const teil = document.createElement("div");
+      teil.textContent = zeile;
+      return teil;
+    }));
     reihe.appendChild(knopf("Aktualisieren", "", (b) =>
       kontoTun({ action: "refresh", provider: a.id }, box, b)));
     reihe.appendChild(knopf("Schlüssel entfernen", "", async (b) => {
@@ -8270,7 +8359,6 @@ async function loadSecureChat(){}
 async function openSecureChat(){
   try {
     const data = await featureRequest({action:"open"});
-    currentChat = data.session_id;
     closeSettings();
     setMode("normal");
     await openChat(data.session_id, {force:true});
@@ -8828,10 +8916,10 @@ $("#probe").addEventListener("click", async () => {
   } catch { data = null; }
   button.disabled = false;
   if (!data){ note.className = "note bad"; note.textContent = "Keine Verbindung zu Aquaticy. Versuch es gleich noch einmal."; return; }
-  const mark = (part) => (part.ok ? "✓" : "✗") + " " + part.message;
+  const mark = (part) => (part.ok ? "✓" : "✗") + " " + enOderDe(part.message);
   note.className = "note " + (data.ok ? "ok" : "bad");
-  note.textContent = `Modell (${data.llm.model}): ${mark(data.llm)}
-Suche (${data.search.backend}): ${mark(data.search)}`;
+  note.textContent = sp("Modell", "Model") + ` (${data.llm.model}): ${mark(data.llm)}\n`
+    + sp("Suche", "Search") + ` (${data.search.backend}): ${mark(data.search)}`;
 });
 
 
@@ -8844,10 +8932,13 @@ form.addEventListener("submit", async (e) => {
   }
   const note = $("#savenote");
   note.textContent = "Speichere …"; note.className = "note";
-  const res = await api("/api/config", {
-    method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(values)
-  });
-  const data = await res.json();
+  let data;
+  try {
+    const res = await api("/api/config", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(values)
+    });
+    data = await res.json();
+  } catch { data = { ok: false, error: FEHLER_VERBINDUNG }; }  // vorher blieb "Speichere …" stehen
   if (data.ok){
 
 

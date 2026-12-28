@@ -342,6 +342,47 @@ def freie_tasten(belegung: str) -> tuple[list[int], set[str]]:
     return frei, belegt
 
 
+def eigene_tasten(tabelle: str) -> dict[int, int]:
+    """Tasten, die schon ein Sonderzeichen tragen, aus `xmodmap -pk`: Nummer -> Zeichen.
+
+    So belegt nur dieses Programm: dasselbe Zeichen ohne und mit Umschalttaste.
+    """
+    tasten: dict[int, int] = {}
+    for zeile in tabelle.splitlines():
+        teile = zeile.split()
+        if len(teile) < 2 or not teile[0].isdigit() or int(teile[0]) < 100:
+            continue
+        werte = [int(w, 16) for w in teile[1:] if re.fullmatch(r"0x[0-9a-fA-F]{1,8}", w)]
+        if len(werte) >= 2 and werte[0] == werte[1] and (
+                0xA0 <= werte[0] <= 0xFF or werte[0] > 0x1000000):
+            tasten[int(teile[0])] = werte[0]
+    return tasten
+
+
+def ist_sonderzeichen(zeichen: str) -> bool:
+    return ord(zeichen) > 0x7E or (ord(zeichen) < 0x20 and zeichen not in "\n\t")
+
+
+def stuecke(text: str, tasten: int) -> list[str]:
+    """Teilt *text*: je Stueck hoechstens *tasten* verschiedene Sonderzeichen."""
+    fertig_: list[str] = []
+    anfang, gesehen = 0, set()
+    for i, zeichen in enumerate(text):
+        if not ist_sonderzeichen(zeichen) or zeichen in gesehen:
+            continue
+        if len(gesehen) >= max(1, tasten):
+            fertig_.append(text[anfang:i])
+            anfang, gesehen = i, set()
+        gesehen.add(zeichen)
+    return [*fertig_, text[anfang:]]
+
+
+def tasten_lesen() -> tuple[list[int], dict[int, int]]:
+    """Leere Tasten und die, die schon ein Sonderzeichen tragen."""
+    frei, _ = freie_tasten(rufe("xmodmap", "-pke", zeit=10).stdout.decode("utf-8", "replace"))
+    return frei, eigene_tasten(rufe("xmodmap", "-pk", zeit=10).stdout.decode("utf-8", "replace"))
+
+
 def sonderzeichen_belegen(text: str) -> None:
     """Legt jedes Nicht-ASCII-Zeichen vorab auf eine freie Taste.
 
@@ -349,20 +390,22 @@ def sonderzeichen_belegen(text: str) -> None:
     Programm bekommt die Umbelegung manchmal erst nach dem Tastendruck mit.
     Aus "Grüße aus Köln" wird dann "Grüe aus Kln". Vorab belegt, kurz
     gewartet, und die Zeichen kommen an.
+
+    20.2.5: Es gibt nur rund 16 leere Tasten, und jeder Text belegte neue. Ab dem dritten Text
+    waren sie weg: Aus "Ärger" wurde "ärger". Was schon eine Taste hat, behaelt sie jetzt; sind
+    alle belegt, bekommt eine nicht mehr gebrauchte das neue Zeichen.
     """
-    gebraucht: list[str] = []
-    for zeichen in dict.fromkeys(text):
-        if ord(zeichen) > 0x7E or (ord(zeichen) < 0x20 and zeichen not in "\n\t"):
-            gebraucht.append(zeichen)
+    gebraucht = [zeichen for zeichen in dict.fromkeys(text) if ist_sonderzeichen(zeichen)]
     if not gebraucht:
         return
-    belegung = rufe("xmodmap", "-pke", zeit=10).stdout.decode("utf-8", "replace")
-    frei, belegt = freie_tasten(belegung)
+    frei, eigene = tasten_lesen()
+    werte = {int(keysym_fuer(zeichen), 16) for zeichen in gebraucht}
+    frei = [nummer for nummer, wert in eigene.items() if wert not in werte] + frei
     befehle: list[str] = []
     for zeichen in gebraucht:
         name = keysym_fuer(zeichen)
-
-
+        if int(name, 16) in eigene.values():
+            continue
         if not frei:
             break
         befehle += ["-e", f"keycode {frei.pop()} = {name} {name}"]
@@ -383,12 +426,20 @@ def cmd_type(_args: list[str]) -> int:
         print("Zeichen ausserhalb der Unicode-Grundebene (etwa Emoji) gehen nicht.",
               file=sys.stderr)
         return 2
-    sonderzeichen_belegen(klartext)
-    done = rufe("xdotool", "type", "--delay", "25", "--clearmodifiers", "--file", "-",
-                eingabe=text, zeit=300)
-    if done.returncode != 0:
-        sys.stderr.write(done.stderr.decode("utf-8", "replace")[:300])
-        return 1
+    # 20.2.5: Mehr verschiedene Sonderzeichen als Tasten (etwa Griechisch): Stueck fuer Stueck.
+    platz = 1
+    if any(map(ist_sonderzeichen, klartext)):
+        frei, eigene = tasten_lesen()
+        platz = len(frei) + len(eigene)
+    for nummer, teil in enumerate(stuecke(klartext, platz)):
+        if nummer:
+            time.sleep(0.5)  # erst alles ankommen lassen, dann Tasten neu belegen
+        sonderzeichen_belegen(teil)
+        done = rufe("xdotool", "type", "--delay", "25", "--clearmodifiers", "--file", "-",
+                    eingabe=teil.encode("utf-8"), zeit=300)
+        if done.returncode != 0:
+            sys.stderr.write(done.stderr.decode("utf-8", "replace")[:300])
+            return 1
     return fertig()
 
 

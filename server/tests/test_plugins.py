@@ -200,7 +200,9 @@ def test_the_ui_offers_commands_while_typing() -> None:
     assert 'api("/api/plugins")' in html
     action = html[html.index("async function addonTun("):html.index("function knopf(")]
     assert "pluginsLaden();" in action
-    assert "if (!rest && !pending.length && plugin.needs_text) return runCommand(eingabe);" in html
+    # 20.2.5: Die Dateien stehen in *attachments* -- so gehen sie auch beim Wiederholen mit.
+    assert ("if (!rest && !attachments.length && plugin.needs_text) "
+            "return runCommand(eingabe, ausFeld);") in html
     assert '"Was geprüft wird": "What is checked"' in html
 
 

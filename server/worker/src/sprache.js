@@ -59,8 +59,9 @@ export function erlaubteFehler(laenge) {
 }
 
 export class Wortschatz {
-  constructor(liste = []) {
+  constructor(liste = [], echt = new Set()) {
     this.woerter = new Set();
+    this.echt = echt;       // Woerter, die nie "verbessert" werden (siehe woerter.js)
     for (const wort of liste) this.dazu(wort);
   }
 
@@ -109,7 +110,7 @@ export class Wortschatz {
   /** Der ganze Text mit verbesserten Woertern, gefaltet und mit einfachen Leerzeichen. */
   verbessern(text) {
     return woerter(text)
-      .map((w) => this.trennen(w) || this.bestes(w))
+      .map((w) => (this.echt.has(w) ? w : this.trennen(w) || this.bestes(w)))
       .join(" ");
   }
 

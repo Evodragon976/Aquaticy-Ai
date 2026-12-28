@@ -134,21 +134,21 @@ def test_standard_writes_an_overview_with_an_intro_sentence_and_sources() -> Non
 
 def test_standard_writes_a_topic_digest_with_a_short_summary() -> None:
     text = standard.antwort("Nachrichten zur Ukraine", meldungen=_meldungen, jetzt=JETZT)
-    assert text.startswith("**Aktuelles zu „ukraine“** (3 Meldungen")
+    assert text.startswith("**Aktuelles zu „Ukraine“** (3 Meldungen")
     assert "**Kurz gesagt:**" in text
     assert "Haushalt" not in text and "Kitakasse" not in text, "nur passende Meldungen"
     text = standard.antwort("Was ist in der Ukraine passiert?", meldungen=_meldungen, jetzt=JETZT)
-    assert "Aktuelles zu „ukraine“" in text
+    assert "Aktuelles zu „Ukraine“" in text
 
 
 def test_a_topic_without_a_story_says_so_honestly() -> None:
     text = standard.antwort("Nachrichten zu Quantenfußball", meldungen=_meldungen, jetzt=JETZT)
-    assert "keine Meldung gefunden" in text and "quantenfussball" in text
+    assert "keine Meldung gefunden" in text and "Quantenfußball" in text
 
 
 def test_the_english_overview_and_topic_digest() -> None:
     text = standard.antwort("news about Ukraine", meldungen=_meldungen, jetzt=JETZT)
-    assert text.startswith("**Latest on “ukraine”**") and "In short:" in text
+    assert text.startswith("**Latest on “Ukraine”**") and "In short:" in text
     text = standard.antwort("What's the latest news?", meldungen=_meldungen, jetzt=JETZT)
     assert text.startswith("**Top news**") and "Sources:" in text
 

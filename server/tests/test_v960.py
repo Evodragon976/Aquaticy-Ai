@@ -396,7 +396,7 @@ def test_settings_save_themselves_with_a_small_note() -> None:
         '<form id="settings">'))]
     assert 'type="submit"' not in form, "kein Speichern-Knopf mehr"
     kopf = html[html.index('<div class="sheet-head">'):html.index('<form id="settings">')]
-    assert kopf.index('id="cancel"') < kopf.index("<h2>Einstellungen</h2>"), "Zurück oben links"
+    assert kopf.index('id="cancel"') < kopf.index(">Einstellungen</h2>"), "Zurück oben links"
     assert 'id="saved-pill"' in kopf
     pille = html[html.index(".saved-pill{"):]
     assert "color:var(--accent)" in pille[:pille.index("}")], "in der Farbe des Designs"

@@ -170,7 +170,9 @@ def test_only_a_complete_slash_command_glows_in_the_accent_colour() -> None:
         in html
     )
 
-    assert html.count('input.value = ""; input.style.height = "auto"; markiereBefehl()') >= 3
+    assert ('function feldLeeren(){ input.value = ""; input.style.height = "auto"; '
+            'markiereBefehl(); }') in html
+    assert html.count("feldLeeren();") >= 3
 
 
 def test_person_search_is_allowed_but_private_snooping_is_not() -> None:

@@ -62,7 +62,9 @@ CACHE_PAUSE = 60.0
 #: Datenbank nach einem Ausfall nicht wieder.
 VERBINDEN_SEKUNDEN = 6
 AUSFALL_PAUSE = 30.0
-URL_NAME = re.compile(r"^((?:[A-Z][A-Z0-9]*_)?)(POSTGRES_URL|DATABASE_URL)$")
+#: 20.2.5: Der Vorsatz darf aus mehreren Teilen bestehen. "MY_DB_POSTGRES_URL" wurde vorher still
+#: uebergangen, und die Konten lagen nur im fluechtigen Speicher.
+URL_NAME = re.compile(r"^((?:[A-Z][A-Z0-9_]*_)?)(POSTGRES_URL|DATABASE_URL)$")
 #: Nur diese Angaben einer Adresse gehen an den Treiber. Supabase haengt eigene an
 #: (``supa=base-pooler.x``), an denen libpq sonst scheitert.
 URL_PARAMETER = frozenset({"sslmode", "channel_binding", "connect_timeout"})

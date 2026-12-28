@@ -149,6 +149,19 @@ def test_the_databases_come_from_the_environment_in_a_fixed_order() -> None:
     assert adressen["STORAGE3"] == "postgresql://u:p@vier.example:6543/db?sslmode=require"
 
 
+def test_a_prefix_may_have_several_parts() -> None:
+    """20.2.5: "MY_DB" als Vorsatz -- die Datenbank wurde vorher still uebergangen."""
+    adresse = "postgres://u:p@{}.example/db"
+    gefunden = vv.adressen({
+        "MY_DB_POSTGRES_URL": adresse.format("zwei"), "MY_DB2_DATABASE_URL": adresse.format("drei"),
+        "POSTGRES_URL": adresse.format("eins"),
+        "MY_DB_POSTGRES_URL_NON_POOLING": adresse.format("x"),
+        "MY_DB_POSTGRES_PRISMA_URL": adresse.format("x"), "my_db_POSTGRES_URL": adresse.format("x"),
+    })
+    assert [name for name, _ in gefunden] == ["HAUPT", "MY_DB", "MY_DB2"]
+    assert "zwei.example" in gefunden[1][1] and "drei.example" in gefunden[2][1]
+
+
 def test_only_postgres_addresses_count() -> None:
     assert vv.saubere_adresse("https://example.org/x") == ""
     assert vv.saubere_adresse("") == ""

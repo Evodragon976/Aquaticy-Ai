@@ -81,7 +81,12 @@ _PROPER = re.compile(r"\b([A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ0-9][\wäö�
 
 def content_words(query: str) -> list[str]:
     """Die inhaltstragenden Woerter einer Anfrage, in ihrer Reihenfolge."""
-    words = _WORD.findall(query)
+    words = []
+    for roh in _WORD.findall(query):
+        # Ein Punkt am Ende ist Satzzeichen ("Bremen."), ausser das Wort hat noch einen
+        # ("e.V." bleibt, "3.5" bleibt).
+        word = roh.rstrip(".") if roh.count(".") == 1 and roh.endswith(".") else roh
+        words.append(word)
     # 20.2.4: Eine einzelne Ziffer oder ein grosser Buchstabe gehoert zum Namen ("iPhone 5",
     # "Vitamin C"). Ohne sie suchte die zweite Anfrage nach etwas anderem.
     return [word for word in words if word.lower() not in STOPWORDS

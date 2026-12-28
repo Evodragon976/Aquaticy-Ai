@@ -358,3 +358,66 @@ def test_a_single_foreign_word_changes_no_language(frage: str) -> None:
 def test_an_apostrophe_inside_a_place_name(code: str, frage: str, ort: str) -> None:
     sprache = weltsprachen.SPRACHEN[code]
     assert weltsprachen.ort_aus(frage, sprache, ("wetter", "zeit")) == ort
+
+
+# -- Zahlen --------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("frage, soll", [
+    ("0.500 kg in g", "0,5 kg sind **500 g**."), ("0.125 * 8", "**1**"),
+    ("50 % von 0.250", "**0,125**"), ("Was ist 1 % von 0,5?", "**0,005**"),
+    ("1.000 + 1", "**1.001**"), ("1.000 yards in m", "**914,4 m**"),
+    ("1.234,5 + 1", "**1.235,5**"),
+])
+def test_a_leading_zero_is_no_thousand(frage: str, soll: str) -> None:
+    """Vorher waren 0.500 kg fünfhundert Kilo."""
+    assert soll in frag(frage)
+
+
+@pytest.mark.parametrize("frage, soll", [
+    ("What is 1.125 * 2?", "**2.25**"), ("5.125 miles in km", "5.125 miles is **8.2479 km**."),
+    ("1,000 meters in km", "1,000 meters is **1 km**."), ("What is 1,500.50 + 1?", "**1,501.5**"),
+    ("Is 3.991 bigger than 3.994?", "No, 3.991 is **smaller** than 3.994."),
+    ("What is 1,000 + 1?", "**1,001**"),
+])
+def test_english_numbers_use_the_dot_for_decimals(frage: str, soll: str) -> None:
+    assert soll in frag(frage)
+
+
+@pytest.mark.parametrize("frage, soll", [
+    ("3,375 plus 10 %", "3,375 plus 10 % sind"), ("37,456 Grad Celsius in Fahrenheit", "37,456 °C"),
+    ("Wie viel Prozent sind 0,125 von 0,5?", "0,125 von 0,5 sind **25 %**."),
+    ("Was ist größer: 3,991 oder 3,994?", "**3,994** ist größer als 3,991."),
+])
+def test_the_number_in_the_question_is_not_rounded(frage: str, soll: str) -> None:
+    assert soll in frag(frage)
+
+
+@pytest.mark.parametrize("frage", ["What is 24/7?", "Was ist 9/11?", "Was bedeutet 24/7?"])
+def test_a_figure_of_speech_is_no_division(frage: str) -> None:
+    """Vorher: 3,428571 und 0,818182."""
+    assert not re.search(r"\*\*\d", frag(frage))
+    assert "**3,2**" in frag("24/7,5") and "**0,818182**" in frag("9/11")
+
+
+# -- Nachrichten ---------------------------------------------------------------------------------
+
+def _meldungen(anzahl: int) -> Any:
+    alle = [{"titel": f"Stau in Köln, Teil {i}", "anriss": "Auf der A3.", "quelle_name": "WDR",
+             "link": f"https://www.tagesschau.de/{i}", "datum": JETZT.isoformat()}
+            for i in range(1, anzahl + 1)]
+    return lambda sprache="de": {"meldungen": alle}
+
+
+def test_the_topic_keeps_its_spelling_and_one_story_is_singular() -> None:
+    """Vorher: "Aktuelles zu „koeln“ (1 Meldungen)" und "Mehr zu Nummer 2"."""
+    def sag(text: str, anzahl: int) -> str:
+        return standard._antwort(text, [], holen=quelle, jetzt=JETZT, meldungen=_meldungen(anzahl))
+
+    eine = sag("Was gibt es Neues in Köln?", 1)
+    assert eine.startswith("**Aktuelles zu „Köln“** (1 Meldung, Stand"), eine
+    assert "Mehr zu Nummer 1“" in eine
+    zwei = sag("Nachrichten aus Köln", 2)
+    assert zwei.startswith("**Aktuelles zu „Köln“** (2 Meldungen, Stand") and "Nummer 2“" in zwei
+    englisch = sag("news about Köln", 1)
+    assert englisch.startswith("**Latest on “Köln”** (1 story, as of"), englisch
+    assert "Stau in Köln" in sag("Was gibt es heute Neues?", 2)

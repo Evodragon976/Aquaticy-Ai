@@ -205,7 +205,7 @@ def test_more_news_pages_on_and_a_topic_can_follow_a_topic() -> None:
     assert "7. **[Berliner Tafel" in weiter and "8. **[Neue Studie" in weiter
     assert "Mehr Meldungen habe ich gerade nicht" in chat.sag("Mehr Nachrichten")
     thema = chat.sag("Und was ist mit der Ukraine?")
-    assert thema.startswith("**Aktuelles zu „ukraine“** (3 Meldungen")
+    assert thema.startswith("**Aktuelles zu „Ukraine“** (3 Meldungen")
     assert "Haushalt" not in thema
 
 

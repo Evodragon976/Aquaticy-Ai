@@ -67,12 +67,12 @@ export function adressProblem(roh) {
   if (url.username || url.password) return "Adressen mit Zugangsdaten rufe ich nicht ab.";
   if (url.port && !["80", "443"].includes(url.port)) return "Nur die üblichen Ports 80 und 443.";
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("[")) {
+    return ipv6Oeffentlich(host) ? "" : "Adressen im eigenen Netz rufe ich nicht ab.";
+  }
   if (!host || !host.includes(".")) return "Die Adresse hat keinen öffentlichen Namen.";
   if (host === "localhost" || VERBOTENE_ENDEN.some((e) => host.endsWith(e))) {
     return "Adressen im eigenen Netz rufe ich nicht ab.";
-  }
-  if (host.startsWith("[")) {
-    return ipv6Oeffentlich(host) ? "" : "Adressen im eigenen Netz rufe ich nicht ab.";
   }
   if (/^[\d.]+$/.test(host)) {
     return ipv4Oeffentlich(host) ? "" : "Adressen im eigenen Netz rufe ich nicht ab.";
@@ -95,6 +95,9 @@ export async function aufloesen(host, holen = fetch) {
       });
       if (!antwort.ok) return null;
       const daten = await antwort.json();
+      // 20.2.5: 0 ist "gefunden", 3 "gibt es nicht". Alles andere (SERVFAIL) ist eine Stoerung --
+      // vorher hiess es dann "Diese Seite gibt es nicht."
+      if (daten?.Status && daten.Status !== 3) return null;
       for (const eintrag of daten?.Answer || []) {
         if (eintrag.type === 1 || eintrag.type === 28) adressen.push(String(eintrag.data));
       }
@@ -149,16 +152,40 @@ export function robotsRegeln(text) {
   return passend.flatMap((g) => g.regeln);
 }
 
+/** Dieselbe Schreibweise fuer Pfad und Regel: "/käse" und "/k%C3%A4se" sind dasselbe (20.2.5). */
+function robotsPfad(wert) {
+  return String(wert).replace(/%([0-9a-f]{2})/gi, (_, hex) => {
+    const zeichen = String.fromCharCode(parseInt(hex, 16));
+    return /[A-Za-z0-9\-._~]/.test(zeichen) ? zeichen : `%${hex.toUpperCase()}`;
+  }).replace(/[^\x00-\x7f]+/g, (z) => [...new TextEncoder().encode(z)]
+    .map((b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`).join(""));
+}
+
+/**
+ * Passt der Pfad auf ein Muster mit * und $? 20.2.5: Stueck fuer Stueck gesucht. Der regulaere
+ * Ausdruck von vorher brauchte bei "/*a*a*a*a*a*a*a*b" Minuten: Eine fremde robots.txt hielt so
+ * den Worker an.
+ */
 function passt(pfad, muster) {
   if (!muster) return false;
   const ende = muster.endsWith("$");
-  const quelle = (ende ? muster.slice(0, -1) : muster).split("*")
-    .map((t) => t.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
-  return new RegExp(`^${quelle}${ende ? "$" : ""}`).test(pfad);
+  const stuecke = (ende ? muster.slice(0, -1) : muster).split("*").map(robotsPfad);
+  if (!pfad.startsWith(stuecke[0])) return false;
+  let stelle = stuecke[0].length;
+  const letztes = ende && stuecke.length > 1 ? stuecke.pop() : null;
+  for (const stueck of stuecke.slice(1)) {
+    const wo = pfad.indexOf(stueck, stelle);
+    if (wo < 0) return false;
+    stelle = wo + stueck.length;
+  }
+  if (!ende) return true;
+  if (letztes === null) return stelle === pfad.length;
+  return pfad.length - letztes.length >= stelle && pfad.endsWith(letztes);
 }
 
 /** Darf *pfad* nach diesen Regeln gelesen werden? Laengste Regel gewinnt, Allow bei Gleichstand. */
-export function robotsErlaubt(regeln, pfad) {
+export function robotsErlaubt(regeln, roh) {
+  const pfad = robotsPfad(roh);
   let beste = null;
   for (const r of regeln) {
     if (!passt(pfad, r.pfad)) continue;
@@ -168,13 +195,24 @@ export function robotsErlaubt(regeln, pfad) {
   return !beste || beste.erlaubt;
 }
 
+const WEITER = [301, 302, 303, 307, 308];
+
 async function robotsPruefen(url, holen) {
   const ziel = new URL(url);
   try {
-    const antwort = await holen(`${ziel.origin}/robots.txt`, {
-      headers: { "User-Agent": KENNUNG }, redirect: "manual", signal: AbortSignal.timeout(5000),
-      cf: { cacheTtl: 3600, cacheEverything: true },
-    });
+    let adresse = `${ziel.origin}/robots.txt`, antwort;
+    // 20.2.5: Weiterleitungen folgen (RFC 9309: fuenf). Vorher galt eine umgezogene robots.txt als
+    // "keine Regeln", und gesperrte Seiten wurden gelesen.
+    for (let schritt = 0; schritt < 6; schritt++) {
+      antwort = await holen(adresse, {
+        headers: { "User-Agent": KENNUNG }, redirect: "manual", signal: AbortSignal.timeout(5000),
+        cf: { cacheTtl: 3600, cacheEverything: true },
+      });
+      const weiter = WEITER.includes(antwort.status) && antwort.headers.get("Location");
+      if (!weiter) break;
+      adresse = new URL(weiter, adresse).toString();
+      if (await zielProblem(adresse, holen)) return false;
+    }
     if (antwort.status >= 500 || antwort.status === 401 || antwort.status === 403) return false;
     if (!antwort.ok) return true;    // keine robots.txt: alles erlaubt
     const text = (await antwort.text()).slice(0, 200_000);
@@ -251,7 +289,7 @@ export async function seiteAbrufen(roh, holen = fetch) {
     } catch {
       return { fehler: "Die Seite antwortet nicht." };
     }
-    if ([301, 302, 303, 307, 308].includes(antwort.status)) {
+    if (WEITER.includes(antwort.status)) {
       const weiter = antwort.headers.get("Location");
       if (!weiter) return { fehler: "Die Seite leitet ins Leere weiter." };
       try {
@@ -306,8 +344,21 @@ export function entschluesseln(text) {
   });
 }
 
-const ohneTags = (html) => entschluesseln(html.replace(/<[^<>]+>/g, " "))
-  .replace(/\s+/g, " ").trim();
+const IM_SATZ = new Set(("a abbr b bdi bdo big cite code del dfn em font i ins kbd mark q s samp small "
+  + "span strike strong sub sup time tt u var wbr").split(" "));
+
+/**
+ * HTML ohne Tags. 20.2.5: Links und Fettdruck gehoeren zum Satz -- vorher wurde aus
+ * "<a>Anna</a>, dann" ein "Anna , dann" und aus H<sub>2</sub>O ein "H 2 O".
+ */
+const ohneTags = (html) => entschluesseln(html.replace(/(?:<[^<>]+>)+/g, (tags, stelle, ganz) => {
+  const namen = (tags.match(/<\/?[a-z][a-z0-9-]*/gi) || []).map((t) => t.replace(/^<\/?/, "").toLowerCase());
+  if (!namen.every((n) => IM_SATZ.has(n))) return " ";
+  // Zwei Links oder Kaesten nebeneinander sind zwei Woerter.
+  const rand = /[\p{L}\p{N}]/u;
+  return namen.some((n) => n === "a" || n === "span") && rand.test(ganz[stelle - 1] || "")
+    && rand.test(ganz[stelle + tags.length] || "") ? " " : "";
+})).replace(/\s+/g, " ").trim();
 
 /** Kommentare und Teile ohne Artikeltext weg -- in einem Durchgang, egal wie die Seite aussieht. */
 function ohneBeiwerk(h) {
@@ -324,6 +375,8 @@ function ohneBeiwerk(h) {
       offen.add(name);
       continue;
     }
+    // 20.2.5: Manche Seiten (ASP.NET) stehen ganz in einem Formular -- sie galten als leer.
+    if (name === "form" && /<(?:p|h1|article|main)\b/i.test(h.slice(m.index, zu.lastIndex))) continue;
     teile.push(h.slice(stelle, m.index), " ");
     stelle = anfang.lastIndex = zu.lastIndex;
   }

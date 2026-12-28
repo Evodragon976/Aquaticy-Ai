@@ -154,6 +154,8 @@ def clean_device(raw: Any, *, user_agent: str = "", accept_language: str = "",
     zone = _text(daten.get("tz"), 40)
     gpu = _text(daten.get("gpu"), 120)
     sprache = _text(daten.get("lang") or accept_language.split(";")[0], 40)
+    if not re.fullmatch(r"[A-Za-z0-9*-]{1,20}(?:, ?[A-Za-z0-9*-]{1,20})*", sprache):
+        sprache = ""  # 20.2.5: nur Kuerzel -- sonst stand beliebiger Text in der Warn-Mail
 
     teile = [system or "unbekanntes System"]
     if kerne:
