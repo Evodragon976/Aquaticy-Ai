@@ -247,3 +247,18 @@ def test_prices_in_nested_offers_are_found(angebot: dict[str, Any], preis: str,
     produkt = product_from_jsonld(HTMLParser(
         f'<script type="application/ld+json">{seite}</script>'), "https://shop.example/lampe")
     assert produkt is not None and (produkt.price, produkt.currency) == (preis, waehrung)
+
+
+# -- Abmelden -------------------------------------------------------------------------------------
+
+def test_signing_out_says_when_the_key_is_still_there(settings: Any, monkeypatch: Any) -> None:
+    """Vorher hiess es "abgemeldet", und der Schluessel fuer GitHub lag weiter da."""
+    addons.mark_installed(settings, "github")
+    settings.github_token = TOKEN
+
+    def voll(*a: Any, **k: Any) -> None:
+        raise OSError("kein Platz")
+
+    monkeypatch.setattr(addons, "_write_secret", voll)
+    with pytest.raises(addons.AddOnError, match="nicht löschen"):
+        addons.logout(settings, "github")

@@ -352,21 +352,6 @@ def test_uninstalling_says_when_the_login_could_not_be_deleted(settings: Setting
     assert addons.installed(settings, "whatsapp"), "es steht weiter als installiert da"
 
 
-def test_signing_out_says_when_the_key_is_still_there(settings: Settings,
-                                                      monkeypatch: Any) -> None:
-    from aquaticy import addons
-
-    addons.mark_installed(settings, "github")
-    settings.github_token = "ghp_" + "t" * 36
-
-    def voll(*a: Any, **k: Any) -> None:
-        raise OSError("kein Platz")
-
-    monkeypatch.setattr(addons, "_write_secret", voll)
-    with pytest.raises(addons.AddOnError, match="nicht löschen"):
-        addons.logout(settings, "github")
-
-
 @pytest.mark.parametrize("fehler", ["ReadTimeout", "ReadError", "RemoteProtocolError"])
 def test_a_lost_answer_from_github_is_not_a_failed_step(fehler: str) -> None:
     import httpx
