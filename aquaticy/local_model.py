@@ -526,6 +526,11 @@ def _show(name: str, base_url: str = DEFAULT_OLLAMA_URL,
         return _show_once(name, base_url, timeout)
 
 
+#: 20.2.5: So lange (Sekunden) gilt "keine Antwort". Vorher galt auch das zehn Minuten: Wer Ollama
+#: erst nach Aquaticy startete, hatte so lange ein Modell ohne bekannte Faehigkeiten.
+OHNE_ANTWORT_TTL = 15.0
+
+
 def _show_once(name: str, base_url: str = DEFAULT_OLLAMA_URL,
                timeout: float = 3.0) -> dict[str, Any] | None:
     """Die Antwort von ``/api/show`` zu *name* -- zehn Minuten gemerkt, None ohne Antwort.
@@ -537,7 +542,8 @@ def _show_once(name: str, base_url: str = DEFAULT_OLLAMA_URL,
     jetzt = time.monotonic()
     with _CAPS_LOCK:
         gemerkt = _SHOW.get(schluessel)
-    if gemerkt is not None and jetzt - gemerkt[0] < CAPABILITY_TTL:
+    if gemerkt is not None and jetzt - gemerkt[0] < (
+            CAPABILITY_TTL if gemerkt[1] is not None else OHNE_ANTWORT_TTL):
         return gemerkt[1]
     daten: dict[str, Any] | None = None
     try:
@@ -591,7 +597,9 @@ def ollama_capabilities(name: str, base_url: str = DEFAULT_OLLAMA_URL,
     if gemerkt is not None and jetzt - gemerkt[0] < CAPABILITY_TTL:
         return gemerkt[1]
     daten = _show(name, base_url, timeout)
-    liste = daten.get("capabilities") if daten else None
+    if daten is None:
+        return None
+    liste = daten.get("capabilities")
     faehig = (frozenset(str(x).lower() for x in liste if isinstance(x, str))
               if isinstance(liste, list) else None)
     with _CAPS_LOCK:

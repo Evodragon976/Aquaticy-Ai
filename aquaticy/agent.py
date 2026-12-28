@@ -1538,6 +1538,9 @@ def model_error_hint(exc: BaseException, model: str) -> str:
     anbieter = PROVIDER_LABELS.get(provider_of(model), "Der Modell-Anbieter")
     if anbieter == "lokal":
         return ""
+    # 20.2.5: Nur wer einen Namen hat, hat auch ein Add-on ("im Add-on Der Modell-Anbieter").
+    wo = (f"im Add-on {anbieter} oder erstelle dort einen neuen"
+          if provider_of(model) in PROVIDER_LABELS else "beim Anbieter oder erstelle einen neuen")
     name = type(exc).__name__
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
@@ -1547,8 +1550,7 @@ def model_error_hint(exc: BaseException, model: str) -> str:
             re.search(rf"\b{c}\b", text) for c in codes))
 
     if "Authentication" in name or "PermissionDenied" in name or hat(401, 403):
-        return (f"{anbieter} lehnt deinen API-Schlüssel ab. Prüfe ihn im Add-on {anbieter} "
-                "oder erstelle dort einen neuen.")
+        return f"{anbieter} lehnt deinen API-Schlüssel ab. Prüfe ihn {wo}."
     if "RateLimit" in name or hat(429):
         return (f"{anbieter} meldet zu viele Anfragen. Warte eine Minute und frag dann noch "
                 "einmal.")

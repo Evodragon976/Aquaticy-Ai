@@ -39,6 +39,88 @@ def test_code_as_link_text_is_shown(offen: Any) -> None:
     assert "C0" not in html and "C1" not in html and "\0" not in html
 
 
+@pytest.mark.parametrize(("text", "html"), [
+    ("Also **5 * 3 = 15** Meter", "<p>Also <strong>5 * 3 = 15</strong> Meter</p>"),
+    ("**sehr *wichtig* hier**", "<p><strong>sehr <em>wichtig</em> hier</strong></p>"),
+    ("***beides*** und **eins** und *zwei*",
+     "<p><strong><em>beides</em></strong> und <strong>eins</strong> und <em>zwei</em></p>"),
+    ("5 * 3 * 2 und a ** b", "<p>5 * 3 * 2 und a ** b</p>"),
+])
+def test_a_star_inside_bold_text(offen: Any, text: str, html: str) -> None:
+    """„**5 * 3 = 15**“ stand samt Sternen da."""
+    with seite(offen) as pg:
+        assert pg.evaluate("(t) => md(t)", text) == html
+
+
+def test_lines_and_underscores(offen: Any) -> None:
+    """Modelle trennen Abschnitte gern mit „---“. Die Striche standen roh in der Antwort."""
+    with seite(offen) as pg:
+        assert pg.evaluate("md('Eins\\n\\n---\\n\\nZwei')") == "<p>Eins</p><hr><p>Zwei</p>"
+        assert pg.evaluate("md('- a\\n* * *\\n- b')") == (
+            "<ul><li>a</li></ul><hr><ul><li>b</li></ul>")
+        assert pg.evaluate("md('Das ist _wichtig_, sagt sie.')") == (
+            "<p>Das ist <em>wichtig</em>, sagt sie.</p>")
+        # Gegenprobe: Namen, Adressen und Tabellen bleiben, wie sie sind.
+        for text in ("MAX_ZEILEN_JE_BLATT und _privat_name", "a -- b", "--"):
+            assert pg.evaluate("(t) => md(t)", text) == f"<p>{text}</p>"
+        assert "/_foo_/bar" in pg.evaluate("md('https://example.com/_foo_/bar')")
+        assert "<table>" in pg.evaluate("md('| a | b |\\n|---|---|\\n| 1 | 2 |')")
+
+
+BLOCK = """(t) => {
+  const teil = document.createElement("div");
+  teil.innerHTML = md(t);
+  return [...teil.querySelectorAll(".codeblock")].map(b =>
+    [b.querySelector(".lang").textContent, b.querySelector("code").textContent]);
+}"""
+
+
+@pytest.mark.parametrize(("text", "bloecke"), [
+    ("1. Erst:\n   ```python\n   if True:\n       print(1)\n   ```\n2. Dann",
+     [["python", "if True:\n    print(1)"]]),
+    ("- ```bash\n  ls\n  ```", [["bash", "ls"]]),
+], ids=["Liste", "gleich hinter dem Punkt"])
+def test_code_in_a_list_can_be_copied(offen: Any, text: str, bloecke: list[list[str]]) -> None:
+    """Der Code behielt die Einrueckung der Liste: Python meldet dann „unexpected indent“."""
+    with seite(offen) as pg:
+        assert pg.evaluate(BLOCK, text) == bloecke
+
+
+def test_code_on_one_line_keeps_its_first_word(offen: Any) -> None:
+    """„```pip install x```“ wurde ein Block „install x“ in der Sprache „pip“."""
+    with seite(offen) as pg:
+        text = "Nutze ```pip install x``` oder ``a ` b`` dafür."
+        assert pg.evaluate(BLOCK, text) == []
+        assert pg.evaluate("(t) => md(t)", text) == (
+            "<p>Nutze <code>pip install x</code> oder <code>a ` b</code> dafür.</p>")
+
+
+@pytest.mark.parametrize(("text", "bloecke"), [
+    ("````markdown\n# Titel\n```bash\nnpm i\n```\n````\nEnde",
+     [["markdown", "# Titel\n```bash\nnpm i\n```"]]),
+    ('```python\ns = "```"\nprint(s)\n```\nEnde', [["python", 's = "```"\nprint(s)']]),
+], ids=["README mit vier Strichen", "Striche in einer Zeichenkette"])
+def test_code_may_contain_the_sign_for_code(offen: Any, text: str,
+                                            bloecke: list[list[str]]) -> None:
+    """Der Block endete beim naechsten „```“, egal wo. Der Rest stand als Text daneben."""
+    with seite(offen) as pg:
+        assert pg.evaluate(BLOCK, text) == bloecke
+        assert pg.evaluate("(t) => md(t)", text).endswith("<p>Ende</p>")
+
+
+@pytest.mark.parametrize(("text", "bloecke"), [
+    ('```python title="a.py"\nx = 1\n```', [["python", "x = 1"]]),
+    ("~~~\nx = 1\n~~~", [["Code", "x = 1"]]), ("```\n```", [["Code", ""]]),
+    ("Hier:\n```js\nlet a = 1;", [["js", "let a = 1;"]]),
+    ("Beispiel: ```c++\nint a;```", [["c++", "int a;"]]),
+    ("```js\na\n```\nText\n```js\n  b\n```", [["js", "a"], ["js", "  b"]]),
+    ("```html\n<b>x</b>\n```", [["html", "<b>x</b>"]]),
+])
+def test_all_kinds_of_code_blocks(offen: Any, text: str, bloecke: list[list[str]]) -> None:
+    with seite(offen) as pg:
+        assert pg.evaluate(BLOCK, text) == bloecke
+
+
 def test_the_file_name_keeps_umlauts(offen: Any) -> None:
     """„Als Datei“ machte aus „Rezept für Kürbissuppe“ „rezept-fu-r-ku-rbissuppe“."""
     with seite(offen) as pg:

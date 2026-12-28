@@ -348,6 +348,7 @@ body:not(.start) .hint{display:none}
 .bubble th,.bubble td{border:1px solid var(--line);padding:7px 11px;text-align:left}
 .bubble th{background:var(--surface-2)}
 .bubble .z-mitte{text-align:center} .bubble .z-rechts{text-align:right}
+.bubble hr{border:0;border-top:1px solid var(--line-2);margin:1.2em 0}
 .bubble blockquote{border-left:2px solid var(--line-2);margin:.8em 0;padding-left:14px;
   color:var(--text-2)}
 .result-media{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
@@ -2983,7 +2984,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.2.4";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.2.5";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3718,22 +3719,45 @@ function md(text){
   const block = (lang, code) => {
     bloecke.push(`<div class="codeblock"><div class="code-head"><span class="lang">${
       lang || "Code"}</span><button type="button" class="copy">Kopieren</button></div>`
-      + `<pre><code>${code.replace(/\s+$/, "")}</code></pre></div>`);
+      + `<pre><code>${code.trimEnd()}</code></pre></div>`);
     return `\n\u0000B${bloecke.length - 1}\u0000\n`;
   };
   let h = esc(String(text || "").replace(/\u0000/g, ""));
 
 
-  h = h.replace(/```([a-zA-Z0-9+#._-]*)[ \t]*\n?([\s\S]*?)```/g, (m, lang, code) => block(lang, code));
-
-  h = h.replace(/```([a-zA-Z0-9+#._-]*)[ \t]*\n?([\s\S]*)$/, (m, lang, code) => block(lang, code));
-  h = h.replace(/`([^`\n]+)`/g, (m, code) => {
-    stuecke.push(`<code>${code}</code>`);
-    return `\u0000C${stuecke.length - 1}\u0000`;
+  // 20.2.5: Code-Bloecke Zeile fuer Zeile, wie im Markdown-Standard. Das Ende braucht mindestens
+  // so viele Striche wie der Anfang ("````" haelt "```" in einem Beispiel aus), danach steht
+  // nichts mehr. Die Einrueckung in einer Liste gehoert nicht zum Code: Kopierter Python-Code lief
+  // sonst nicht. Und "```pip install x```" in einer Zeile ist Code im Satz -- "pip" fehlte.
+  const roh = h.split("\n"), fertig = [];
+  for (let nr = 0; nr < roh.length; nr++){
+    const auf = roh[nr].match(/^((?:(?!```).)*)(`{3,})([^\s`]*)[^`]*$/)
+      || roh[nr].match(/^(\s*)(~{3,})([^\s~]*)/);
+    if (!auf){ fertig.push(roh[nr]); continue; }
+    const [, davor, zaun, lang] = auf;
+    const rein = /^\s*(?:(?:[-*•]|\d+[.)])\s+)?$/.test(davor) ? davor.length : 0;
+    const einzug = new RegExp(`^[ \\t]{0,${rein}}`);
+    const zu = new RegExp(`^(.*?)${zaun[0]}{${zaun.length},}\\s*$`);
+    const code = [];
+    for (nr++; nr < roh.length; nr++){
+      const ende = roh[nr].match(zu);
+      if (!ende){ code.push(roh[nr].replace(einzug, "")); continue; }
+      if (ende[1].trim()) code.push(ende[1].replace(einzug, ""));
+      break;
+    }
+    if (davor.trim()) fertig.push(davor);
+    fertig.push(block(lang, code.join("\n")));
+  }
+  h = fertig.join("\n").replace(/(^|[^`])(`+)(?!`)([^\n]*?[^`\n])\2(?!`)/g, (m, vor, zaun, code) => {
+    stuecke.push(`<code>${code.trim() || code}</code>`);
+    return `${vor}\u0000C${stuecke.length - 1}\u0000`;
   });
-  h = h.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  // 20.2.5: Im Fetten darf ein Stern stehen: "**5 * 3 = 15**" oder "**sehr *wichtig* hier**".
+  h = h.replace(/\*\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*\*/g, "<strong><em>$1</em></strong>")
+    .replace(/\*\*(?=[^\s*])((?:[^*\n]|\*(?!\*))+?)\*\*/g, "<strong>$1</strong>");
   // Kursiv nur ohne Leerzeichen innen: "a * b * c" ist eine Rechnung, keine Betonung.
-  h = h.replace(/(^|[\s(])\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, "$1<em>$2</em>");
+  h = h.replace(/(^|[\s(>])\*([^*\s](?:[^*\n]*[^*\s])?)\*/g, "$1<em>$2</em>")
+    .replace(/(^|[\s(>])_([^_\s](?:[^_\n]*[^_\s])?)_(?![\wäöüß])/gi, "$1<em>$2</em>");
 
 
 
@@ -3779,6 +3803,10 @@ function md(text){
     }
     const codeblock = line.match(/^\u0000B(\d+)\u0000$/);
     if (codeblock){ closeList(); out.push(bloecke[Number(codeblock[1])]); continue; }
+    // 20.2.5: Eine Zeile nur aus "---" ist eine Trennlinie.
+    if (/^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)){
+      closeList(); out.push("<hr>"); continue;
+    }
     const head = line.match(/^(#{1,4})\s+(.*)$/);
     const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
     const ul = line.match(/^\s*[-*•]\s+(.*)$/);
@@ -5192,7 +5220,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         step(steps, "[Ai-guard]", "In den Normal-Modus gewechselt (virtual machine aus).");
         break;
       case "error":
-        step(steps, "[Fehler]", nutzerFehler(ev.message), "err");
+        step(steps, "[Fehler]", enOderDe(nutzerFehler(ev.message)), "err");
         if (!answer) wiederholenKnopf(bubble, text, anhang);
         break;
       case "interim":
@@ -7464,6 +7492,24 @@ const schluessel = text => text.replace(/\s+/g, " ").trim();
 
 
 const EN_MUSTER = [
+  // 20.2.5: Warum der Anbieter nicht antwortet (agent.py, model_error_hint) -- blieb deutsch.
+  [/^(.+) lehnt deinen API-Schlüssel ab\. Prüfe ihn (im Add-on|unter|beim) .+ einen neuen\.$/,
+   (m, wer, wo) => `${enAnbieter(wer)} rejects your API key. Check it ${wo === "beim"
+     ? "with the provider" : wo === "unter" ? "under “Models and keys”" : `in the ${wer} add-on`}`
+     + " or create a new one."],
+  [/^(.+) meldet zu viele Anfragen\. Warte eine Minute und frag dann noch einmal\.$/, (m, wer) =>
+    `${enAnbieter(wer)} reports too many requests. Wait a minute, then ask again.`],
+  [/^Das Modell (.+) gibt es bei (.+) nicht oder nicht mehr\. Wähle oben ein anderes Modell\.$/,
+   (m, modell, wer) => `${enAnbieter(wer)} doesn’t have the model ${modell}, or no longer does. `
+     + "Choose another model at the top."],
+  [/^(.+) hat nicht rechtzeitig geantwortet\. Frag gleich noch einmal oder nimm ein schnelleres Modell\.$/,
+   (m, wer) => `${enAnbieter(wer)} didn’t answer in time. Ask again or pick a faster model.`],
+  [/^(.+) lehnt die Anfrage mit (.+) ab\. Nimm oben ein anderes Modell\. Die genaue Meldung steht im Terminal\.$/,
+   (m, wer, modell) => `${enAnbieter(wer)} rejects the request with ${modell}. Pick another model at `
+     + "the top. The exact message is in the terminal."],
+  [/^(.+) ist gerade nicht erreichbar oder überlastet\. Frag in ein paar Minuten noch einmal\.$/,
+   (m, wer) => `${enAnbieter(wer)} can’t be reached right now or is overloaded. Ask again in a few `
+     + "minutes."],
   [/^(.+): selbst anmelden$/, "$1: sign in yourself"],
   [/^Nachricht an (.+?)( …)?$/, "Message to $1$2"],
   [/^(\d+) neu$/, "$1 new"],
@@ -7693,6 +7739,7 @@ function aufEnglisch(text, tiefe = 0, nurFest = false){
 }
 
 // 20.2.5: "3,1" -> "3.1". Die Seite zeigt Zahlen jetzt auf Deutsch mit Komma.
+const enAnbieter = name => name === "Der Modell-Anbieter" ? "The model provider" : name;
 const enZahl = text => String(text).replace(/(\d),(\d)/g, "$1.$2");
 const EN_TAGE = {Montag: "Monday", Dienstag: "Tuesday", Mittwoch: "Wednesday",
   Donnerstag: "Thursday", Freitag: "Friday", Samstag: "Saturday", Sonntag: "Sunday"};

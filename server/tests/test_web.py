@@ -2739,7 +2739,9 @@ def test_code_blocks_carry_their_language_and_a_copy_button() -> None:
     assert "codeblock" in html and "code-head" in html
     assert "clipboard.writeText" in html
 
-    assert "```([a-zA-Z0-9+#._-]*)" in html
+    # 20.2.5: Der Block wird Zeile fuer Zeile gelesen; die Sprache steht weiter in einer eigenen
+    # Gruppe. Was im Browser herauskommt, prueft test_v2025_oberflaeche.py.
+    assert "(`{3,})([^\\s`]*)[^`]*$" in html
 
 
 def test_the_recheck_switch_sits_under_the_structure_switch() -> None:

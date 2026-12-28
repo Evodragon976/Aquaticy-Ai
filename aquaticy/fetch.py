@@ -747,8 +747,11 @@ def public_web_url(url: str) -> bool:
 def _page_limit(headers: httpx.Headers) -> tuple[int, bool]:
     """Wie viel eine Seite haben darf: PDF (und Unbekanntes) ganz oder gar nicht,
     HTML wird nach MAX_HTML_BYTES abgeschnitten -- mehr liest ohnehin niemand."""
-    art = headers.get("content-type", "").lower()
-    if "pdf" in art or "octet-stream" in art:
+    art = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    # 20.2.5: Auch hinter "application/force-download" oder ganz ohne Angabe steckt oft eine PDF.
+    # Nach 4 MB abgeschnitten, laesst sie sich nicht mehr oeffnen.
+    if not art or (art.startswith("application/")
+                   and not any(wort in art for wort in ("html", "xml", "json", "script"))):
         return MAX_PDF_BYTES, False
     return MAX_HTML_BYTES, True
 

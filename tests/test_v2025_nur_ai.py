@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -250,3 +252,50 @@ def test_the_browser_language_is_only_a_language() -> None:
     schlecht = devices.clean_device({"lang": "sofort: boese.example"}, user_agent=chrome)
     assert gut.browser.endswith(", de-DE,en,fr")
     assert "boese" not in schlecht.browser and schlecht.browser
+
+
+def test_switching_a_messenger_on_while_the_worker_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nach einer Minute Ruhe hoert der Lauf auf. Wer genau dann einschaltete, bekam "Die Bruecke
+    ist an" -- aber es lief nichts mehr."""
+    from aquaticy import bridge, messenger_native
+
+    an: list[str] = []
+    uhr = [0.0]
+    laeufe: list[str] = []
+    ergebnis: list[bool] = []
+    monkeypatch.setattr(bridge, "enabled_messengers", lambda s: list(s))
+    monkeypatch.setattr(bridge, "load_config", lambda s: {"signal": {"takt": 15}})
+    monkeypatch.setattr(messenger_native, "linked", lambda s, name: False)
+    monkeypatch.setattr(bridge.Runner, "TICK", 0.05)
+
+    class Bruecke:
+        def run_once(self, name: str) -> Any:
+            laeufe.append(name)
+            return SimpleNamespace(state="ok")
+
+    def einstellungen() -> list[str]:
+        jetzt = list(an)
+        if uhr[0] > 60 and not an:  # Der Lauf hat "aus" gelesen, und jetzt schaltet jemand ein.
+            an.append("signal")
+            helfer = threading.Thread(target=lambda: ergebnis.append(lauf.ensure_running()))
+            helfer.start()
+            helfer.join(5)
+        return jetzt
+
+    an.append("signal")
+    lauf = bridge.Runner(Bruecke(), einstellungen, clock=lambda: uhr[0])
+    assert lauf.ensure_running()
+    an.clear()
+    warten = time.monotonic() + 5
+    while not lauf._due and time.monotonic() < warten and not laeufe:
+        time.sleep(0.01)
+    laeufe.clear()
+    lauf._due.clear()
+    time.sleep(0.2)
+    uhr[0] = 61.0
+    warten = time.monotonic() + 3
+    while not laeufe and time.monotonic() < warten:
+        time.sleep(0.02)
+    lauf.stop()
+    assert ergebnis == [True] and laeufe, "eingeschaltet, aber es laeuft nichts"
+

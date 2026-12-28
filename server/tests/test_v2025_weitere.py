@@ -146,3 +146,50 @@ def test_the_search_gets_the_whole_name_of_the_town(ort: str, name: str) -> None
     ("New York City, USA", "New York City"), ("Zürich 8001, Schweiz", "Zürich")])
 def test_counterpart_ordinary_places_stay_as_they_were(ort: str, name: str) -> None:
     assert queries.place_of(ort) == name
+
+
+# -- Meldungen ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("roh", "text"), [
+    ("Inflation < 2 %, Wachstum > 1 %", "Inflation < 2 %, Wachstum > 1 %"),
+    ("Wir <3 Berlin -> hier lang", "Wir <3 Berlin -> hier lang"),
+    ("Preis <b>steigt</b><br/>stark<!-- a > b --> &amp; schnell", "Preis steigt stark & schnell"),
+])
+def test_smaller_and_greater_are_no_html_tag(roh: str, text: str) -> None:
+    """Alles zwischen "<" und ">" fiel weg, auch wenn es kein Tag war."""
+    from aquaticy import nachrichten
+
+    assert nachrichten._text(roh, 300) == text
+
+
+# -- Ollama startet erst nach Aquaticy ------------------------------------------------------------
+
+def test_a_model_is_known_soon_after_ollama_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """"Keine Antwort" galt zehn Minuten lang. So lange fehlten Werkzeuge und Speicherbedarf."""
+    import httpx
+
+    from aquaticy import local_model
+
+    laeuft: list[bool] = []
+
+    def antworten(anfrage: httpx.Request) -> httpx.Response:
+        if not laeuft:
+            raise httpx.ConnectError("aus")
+        return httpx.Response(200, json={"capabilities": ["tools"], "model_info": {}})
+
+    strom = httpx.Client(transport=httpx.MockTransport(antworten)).stream
+    monkeypatch.setattr(local_model.httpx, "stream", lambda *a, **k: strom(
+        *a, **{n: w for n, w in k.items() if n != "trust_env"}))
+    uhr = [1000.0]
+    monkeypatch.setattr(local_model.time, "monotonic", lambda: uhr[0])
+    monkeypatch.setattr(local_model, "_SHOW", {})
+    monkeypatch.setattr(local_model, "_CAPS", {})
+    adresse = "http://127.0.0.1:59999"
+    assert local_model.ollama_capabilities("llama-spaet", adresse) is None
+    laeuft.append(True)
+    uhr[0] += 20
+    assert local_model.ollama_capabilities("llama-spaet", adresse) == frozenset({"tools"})
+    # Gegenprobe: Eine echte Antwort gilt weiter zehn Minuten.
+    laeuft.clear()
+    uhr[0] += 300
+    assert local_model.ollama_capabilities("llama-spaet", adresse) == frozenset({"tools"})

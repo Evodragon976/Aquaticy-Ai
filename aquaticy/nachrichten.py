@@ -177,7 +177,9 @@ CREDITS = {
 }
 
 _MEDIA = "{http://search.yahoo.com/mrss/}"
-_TAGS = re.compile(r"<[^>]*>")
+#: 20.2.5: Nach "<" muss ein Tag kommen. Aus "Inflation < 2 %, Wachstum > 1 %" wurde sonst
+#: "Inflation 1 %".
+_TAGS = re.compile(r"<!--.*?-->|</?[a-zA-Z][^<>]*>|<![^<>]*>", re.DOTALL)
 #: Ein Bild im HTML der Beschreibung (Deutschlandfunk, NDR, SRF): <img ... src="...">.
 _IMG = re.compile(r"""<img\b[^>]*?\ssrc\s*=\s*["']([^"'<>\s]+)["']""", re.IGNORECASE)
 

@@ -205,8 +205,12 @@ wenn von demselben Gerät weitere Konten angelegt werden (Schutz vor Mehrfachkon
 <tr><td><code>aquaticy_token</code></td><td>Schützt eine im Netzwerk freigegebene
 Installation mit dem Zugangswort des Servers. Wird nur gesetzt, wenn dieser Schutz aktiv ist.</td>
 <td>30 Tage</td></tr>
+<tr><td><code>aquaticy_google_flow</code></td><td>Nur wenn du Google-Dienste verbindest: Merkt,
+dass du die Anmeldung bei Google in diesem Browser begonnen hast.</td><td>10 Minuten</td></tr>
 </tbody></table>
-<p>Alle Cookies verwenden <code>HttpOnly</code> und <code>SameSite=Strict</code>. Über HTTPS
+<p>Alle Cookies verwenden <code>HttpOnly</code> und <code>SameSite=Strict</code>. Nur
+<code>aquaticy_google_flow</code> verwendet <code>SameSite=Lax</code>, weil Google dich danach
+zu Aquaticy zurückschickt. Über HTTPS
 setzt Aquaticy zusätzlich <code>Secure</code>. Wenn du die notwendigen Cookies ablehnst,
 erstellt Aquaticy kein Konto. Ohne sie kann die Mehrbenutzer-Web-App Anmeldungen nicht sicher
 auseinanderhalten.</p>

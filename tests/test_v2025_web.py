@@ -316,3 +316,16 @@ def test_the_search_test_counts_against_the_quota(konto: web.ChatSession,
     antwort = web.Handler._probe(SimpleNamespace(), {})  # type: ignore[arg-type]
     assert antwort["search"] == {"ok": False, "message": "aufgebraucht",
                                  "backend": konto.settings().search_backend}
+
+
+def test_the_cookie_policy_names_every_cookie() -> None:
+    """Der Cookie fuer die Google-Anmeldung fehlte, und fuer alle stand dort "SameSite=Strict"."""
+    from aquaticy import devices, legal
+
+    seite = legal._cookies()
+    namen = {wert for modul in (web, devices) for name, wert in vars(modul).items()
+             if name.endswith("_COOKIE") and isinstance(wert, str)}
+    assert "aquaticy_google_flow" in namen and len(namen) >= 5
+    assert {n for n in namen if f"<code>{n}</code>" not in seite} == set()
+    quelle = Path(web.__file__).read_text(encoding="utf-8")
+    assert "SameSite=Lax" in quelle and "SameSite=Lax" in seite

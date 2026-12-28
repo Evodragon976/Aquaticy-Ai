@@ -364,7 +364,7 @@ def _beschreibung(html: str) -> str:
                     'meta[name="twitter:description"]'):
         knoten = baum.css_first(auswahl)
         inhalt = (knoten.attributes.get("content") or "") if knoten is not None else ""
-        inhalt = " ".join(re.sub(r"<[^<>]*>", " ", inhalt).split())
+        inhalt = " ".join(re.sub(r"</?[a-zA-Z][^<>]*>", " ", inhalt).split())
         if len(inhalt) >= 40:
             return inhalt[:600]
     return ""

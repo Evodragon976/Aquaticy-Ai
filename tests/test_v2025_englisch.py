@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from aquaticy import quota, web
+from aquaticy.agent import model_error_hint
 from tests.test_v1122 import _en, _ui
 
 STUNDE = 3600
@@ -66,3 +67,26 @@ def test_numbers_get_a_point_in_english(tmp_path: Path) -> None:
         "Stand: 14:32": "As of 14:32",
     }
     assert englisch(tmp_path, *faelle) == list(faelle.values())
+
+
+class _Fehler(Exception):
+    def __init__(self, status: int, text: str = "") -> None:
+        super().__init__(text)
+        self.status_code = status
+
+
+@pytest.mark.parametrize("modell", ["mistral/mistral-large-latest", "openai/gpt-x"])
+def test_the_reason_a_model_does_not_answer_is_english_too(tmp_path: Path, modell: str) -> None:
+    """Falscher Schluessel, zu viele Anfragen, Modell weg: Diese Saetze blieben deutsch."""
+    saetze = [model_error_hint(_Fehler(status), modell) for status in (401, 429, 404, 400, 503)]
+    saetze.append(model_error_hint(_Fehler(0, "Request timed out"), modell))
+    assert len(set(saetze)) == 6 and all(saetze)
+    for deutsch, text in zip(saetze, englisch(tmp_path, *saetze), strict=True):
+        assert text != deutsch
+        for wort in ("ab.", "Prüfe", "Anbieter", "Modell ", "Wähle", "Frag", "Minuten", "steht"):
+            assert wort not in text, text
+    assert "im Add-on Der Modell-Anbieter" not in " ".join(saetze)
+
+
+def test_the_page_uses_the_translation_for_errors() -> None:
+    assert 'step(steps, "[Fehler]", enOderDe(nutzerFehler(ev.message)), "err")' in _ui()

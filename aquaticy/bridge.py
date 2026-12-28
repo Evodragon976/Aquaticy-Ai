@@ -1563,8 +1563,12 @@ class Runner:
             jetzt = self._clock()
             if not aktiv:
                 leer_seit = leer_seit if leer_seit is not None else jetzt
-                if jetzt - leer_seit >= self.IDLE_EXIT:
-                    return
+                # 20.2.5: Schaltet gerade jemand eine Bruecke ein, sieht ``ensure_running`` diesen
+                # Lauf noch und weckt ihn nur. Dann darf er nicht enden.
+                with self._lock:
+                    if jetzt - leer_seit >= self.IDLE_EXIT and not self._wake.is_set():
+                        self._thread = None
+                        return
             else:
                 leer_seit = None
             for name in aktiv:

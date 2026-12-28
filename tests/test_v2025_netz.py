@@ -150,3 +150,51 @@ def test_the_own_device_is_known_when_signing_in_with_the_user_name(
     assert not store.seen_device_for_login("jemand", geraet)
     fremd = clean_device({}, user_agent="Mozilla/5.0 Firefox/140.0", cookie=new_device_token())
     assert not store.seen_device_for_login("Anna Muster", fremd)
+
+
+# -- Grosse PDF ohne passende Angabe --------------------------------------------------------------
+
+@pytest.mark.parametrize("art", ["", "application/force-download", "application/download"])
+def test_a_big_pdf_without_the_right_type_is_not_cut(art: str) -> None:
+    """Nach 4 MB abgeschnitten, liess sich die PDF nicht mehr oeffnen."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject
+
+    satz = b"(Alles da, von der ersten bis zur letzten Seite im Bericht.) Tj "
+    schreiber = PdfWriter(clone_from=io.BytesIO(_pdf(b"BT /F1 12 Tf " + satz * 9 + b"ET")))
+    ballast = DecodedStreamObject()
+    ballast.set_data(b"%" + bytes(range(256)) * 18_000)
+    schreiber._add_object(ballast)
+    puffer = io.BytesIO()
+    schreiber.write(puffer)
+    daten = puffer.getvalue()
+    assert len(daten) > fetch.MAX_HTML_BYTES
+    ergebnis = _abrufer({"/bericht": httpx.Response(
+        200, content=daten, headers={"content-type": art} if art else {})}).fetch(
+            "https://example.org/bericht")
+    assert "Alles da" in ergebnis.text, ergebnis.skipped_reason
+
+
+def test_other_big_files_are_still_cut() -> None:
+    """Gegenprobe: Von Webseiten, Bildern und Videos kommen hoechstens 4 MB."""
+    for art in ("text/html; charset=utf-8", "application/xhtml+xml", "application/json",
+                "video/mp4", "image/png", "text/plain"):
+        assert fetch._page_limit(httpx.Headers({"content-type": art})) == (
+            fetch.MAX_HTML_BYTES, True)
+
+
+def test_a_page_full_of_pictures_does_not_ask_for_every_name(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """80 Bilder auf 80 fremden Domains: Jeder Name wurde einzeln aufgeloest, je bis zu 2 s."""
+    gefragt: list[str] = []
+
+    def pruefen(name: str, *_: object, **__: object) -> tuple[str, bool]:
+        gefragt.append(name)
+        return ("nicht oeffentlich", False) if name.startswith("bild") else ("", False)
+
+    monkeypatch.setattr(netguard, "_host_check", pruefen)
+    seite = "<html><body>" + "".join(
+        f'<img src="https://bild{n}.example/a.jpg">' for n in range(80)) + "</body></html>"
+    abrufer = _abrufer({"/galerie": httpx.Response(200, html=seite)})
+    abrufer.load_public_visual("https://example.org/galerie")
+    assert 0 < len({n for n in gefragt if n.startswith("bild")}) <= 3

@@ -670,8 +670,11 @@ def public_web_url(url: str) -> bool:
 def _page_limit(headers: httpx.Headers) -> tuple[int, bool]:
     """Wie viel eine Seite haben darf: PDF (und Unbekanntes) ganz oder gar nicht,
     HTML wird nach MAX_HTML_BYTES abgeschnitten -- mehr liest ohnehin niemand."""
-    art = headers.get("content-type", "").lower()
-    if "pdf" in art or "octet-stream" in art:
+    art = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    # 20.2.5: Auch hinter "application/force-download" oder ganz ohne Angabe steckt oft eine PDF.
+    # Nach 4 MB abgeschnitten, laesst sie sich nicht mehr oeffnen.
+    if not art or (art.startswith("application/")
+                   and not any(wort in art for wort in ("html", "xml", "json", "script"))):
         return MAX_PDF_BYTES, False
     return MAX_HTML_BYTES, True
 
@@ -999,10 +1002,18 @@ class Fetcher:
                 if source:
                     candidates.append((rank, source))
             selected = ""
+            # 20.2.5: Nur fuer die ersten drei Bilder den Namen aufloesen. Eine Seite mit 80 Bildern
+            # auf 80 Domains hielt den Abruf sonst Minuten auf (je Name bis zu 2 Sekunden).
+            gefragt = 0
             for _, candidate in sorted(candidates, key=lambda item: item[0]):
                 absolute = urljoin(final, candidate)
 
-                if placeholder_image(absolute) or not public_web_url(absolute):
+                if placeholder_image(absolute) or not netguard.url_plausible(absolute):
+                    continue
+                gefragt += 1
+                if gefragt > 3:
+                    break
+                if not public_web_url(absolute):
                     continue
 
                 if final.startswith("https://") and absolute.startswith("http://"):

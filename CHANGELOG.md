@@ -3,6 +3,151 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.2.5:** Aquaticy, Aquaticy-Server, Aquaticy News und Aquaticy Drive wurden noch einmal
+auf Fehler und Sicherheitslücken durchsucht: zusammen 400 Funde, 325 davon steckten auch hier. Jeder
+Fund hat einen Test, der mit dem alten Code fehlschlägt. Eine Ursache zählt einmal, auch wenn sie an
+vielen Stellen steckte.
+
+*Sicherheit*
+
+- **Push ohne Auftrag:** „Behebe den Fehler, ohne zu pushen“, „Don’t push this“ und „Pushe erst,
+  wenn ich ok sage“ galten als Auftrag, und Aquaticy pushte sofort. Auch die Frage „Wurde das schon
+  gepusht?“ zählte so. Jetzt fragt Aquaticy in diesen Fällen nach.
+- **Rückfragen:** Beim Ändern eines Termins stand nicht da, welcher gemeint ist. Dein „Ja“ galt
+  danach auch für einen anderen Termin. Bei Notizen fehlte ab dem 60. Zeichen der Rest, ohne
+  Hinweis. Eine späte oder doppelte Antwort beantwortete die nächste Frage.
+- **Private Angaben:** Eine Telefonnummer vom Merkzettel, deine Adresse als Base64 in einem Link und
+  alles ab der 51. Notiz konnten ohne Rückfrage nach außen gehen. In Pro suchten die Prüfer mit Text
+  aus privaten GitHub-Repos im Netz.
+- **Schutzfilter:** Bei sehr langen Nachrichten sahen die Prüfer nur einen Teil. Ein verbotener
+  Auftrag in der Mitte fiel nicht auf. Weitere unsichtbare Zeichen und die Feldnamen fremder
+  Antworten werden jetzt auch geprüft.
+- **Gedächtnis:** „Merk dir das bitte nicht“ und „Don't save my name“ wurden trotzdem gemerkt. Sätze
+  über Krankheiten, Glauben oder Vorstrafen konnten ohne deine Bitte im Gedächtnis landen.
+- **Bildschirm:** Zwei Tasten in einem Schritt („Tab Return“) konnten „Senden“ auslösen, ohne zu
+  fragen. Einzeln getippte Buchstaben und Kartennummern mit besonderen Leerzeichen umgingen die
+  Sperre für Passwörter und Zahlungsdaten.
+- **Export:** HTML und Links mit Skript aus fremdem Text blieben in der Markdown-Datei auf drei
+  Wegen aktiv.
+- **Stillstand:** Eine fremde `robots.txt` mit dem Zeichensatz `punycode` hielt Aquaticy bis zu 20
+  Minuten an, eine kleine PDF mit einer riesigen Seite mehrere Minuten.
+- **Konten:** Ein normales Konto konnte den Browser für Webseiten einschalten, den der Betreiber
+  abgeschaltet hatte. Beim Suchtest nutzte es dessen bezahlten Suchdienst. Das Modell und alle
+  Konten bekamen den Speicherort der Einstellungen auf dem Server zu sehen.
+- **Abmelden:** Ließ sich der Schlüssel für GitHub oder die Anmeldung bei WhatsApp nicht löschen,
+  stand trotzdem „abgemeldet“ da.
+- **Dateinamen und Konten im Terminal:** Eine Datei mit dem Namen `shell.php/.` kam durch die
+  Prüfung. Ein Konto mit dem Namen `[/x]` brach `aquaticy list` ab, und der Betreiber sah kein Konto
+  mehr.
+- **Messenger:** Nannte sich eine fremde Person in Signal „Mama“ und stand „Mama“ in deiner Liste,
+  galt sie als freigegeben. Das betraf nur Signal über den Bildschirm.
+- **Zuhause:** Bei Schlössern und Alarmanlagen nannte die Rückfrage nicht alle Angaben. Erfundene
+  Geräte im Heimnetz füllten den Speicher des Verbunds, und ein Servername konnte beliebigen Text
+  ins Terminal schreiben.
+
+*Chat und Recherche*
+
+- **Nichts fällt mehr still weg:** Nachrichten über 100.000 Zeichen, lange Nachträge mit `/btw` und
+  lange Ergebnisse aus Mails oder Kalender wurden abgeschnitten, ohne es zu sagen. In Chats mit mehr
+  als 100 Fragen fehlte der Anfang. War die Datenbank kurz gesperrt, ging die fertige Antwort
+  verloren.
+- **Stopp** wirkt jetzt auch in der ersten Sekunde und während der Recherche.
+- **Frage nach dem Ort:** „Wetter Berlin“ und „Kino Bremen heute“ fragten nach dem Ort, obwohl er
+  dasteht. „Wie entsteht Wetter?“ fragte ebenso danach.
+- **Eigene Dienste:** „Korrigiere meine Mail: …“ und „Zeig mir die Termine der Bundesliga“ bekamen
+  nur „nicht verbunden“. „Habe ich am 15. Januar Termine?“ sah nur die nächsten sieben Tage.
+- **Suche:** „Rezept für Apfelkuchen ohne Ei“ suchte auch nach Rezepten mit Ei. Werbung stand als
+  erster Treffer. War die Suchmaschine kurz weg, galt „keine Treffer“ 24 Stunden.
+- **Orte:** „Tierarzt“ fand Ärzte für Menschen, „Fahrschule“ fand Schulen. „Kino“, „Theater“ und
+  „Krankenhaus“ gingen nur, wenn das Wort im Namen stand. Englische Wörter wie „pharmacy“ gingen
+  nie.
+- **Dateien:** Namen über 80 Zeichen verloren die Endung, dann galt eine PDF als „kein Text“.
+  Umlaute vom Mac wurden zu „_“. PDF über 4 MB aus dem Netz gehen jetzt auf.
+- **Kalender:** Bekam ein Termin einen neuen Anfang, blieb das alte Ende stehen.
+- **GitHub:** Dauerte die Antwort zu lange, stand ein Kommentar doppelt da. Zweige wie „feature/c++“
+  galten als ungültig, und bei Issues kam nur die erste Seite.
+- **Modelle:** Startete Ollama erst nach Aquaticy, blieben Werkzeuge und Speicherbedarf zehn Minuten
+  unbekannt. „Kontextfenster 8.000“ speicherte 8. „Erkläre die Funktion der Leber“ bekam das Modell
+  zum Programmieren.
+
+*Standard und Max*
+
+- **Wetter:** „gestern“, „am 24. Dezember“ und „in zwei Wochen“ zeigten still das Wetter von heute.
+  „Von Freitag bis Sonntag“ zeigte einen Tag, „Samstagabend“ den heutigen. „Auf Mallorca“,
+  „Baden-Baden“ und Orte mit Komma oder Datum dahinter werden jetzt erkannt.
+- **Antworten auf eine andere Frage:** „Was sind Fake News?“ bekam die Nachrichten, „3 Hexen“ eine
+  Umrechnung, „Wie schlafen Delfine?“ Tipps zum Einschlafen, „2,4 GHz in MHz“ einen Quantenzustand
+  und „Spaghetti Carbonara“ das Rezept für Tomatensauce. Dazu rund 25 ähnliche Fälle.
+- **Rechnen:** „50 % von 0.250“ ergab 125, „1.234.567 + 1“ einen Fehler und „What is 24/7?“ 3,43.
+  Kanadische Dollar rechneten mit dem Kurs aus den USA, „100 türkische Lira“ mit 1. Dreiecke mit
+  drei Seiten waren falsch.
+- **Zusammenfassen:** Sätze mit „Bewerbung“, „Datenschutzgesetz“ oder „20:15 Uhr“ fehlten in jeder
+  Zusammenfassung. „Art. 5 Abs. 1 GG“ zerbrach in zwei Sätze.
+- **Nachrichten:** „Skilled workers“ zählte als „killed“, der Golf von Mexiko als Sport und „Keine
+  Einigung“ als gute Nachricht. „Schlagzeilen von 1989“ zeigte die von heute. Zwischen „< 2 %“ und
+  „> 1 %“ fehlte der Text.
+- **Texte bearbeiten:** Beim Sortieren fehlte die erste Zeile hinter dem Doppelpunkt. „Dr. Müller
+  kommt am 3. Mai.“ zählte als drei Sätze. Häufige kurze Wörter und Klammern in Links fehlten.
+
+*Gedächtnis*
+
+- **Falsch gemerkt:** „Ich lebe in Angst“ ergab den Wohnort Angst, „Ich komme aus der Dusche“ die
+  Herkunft Dusche, „Nenn mich bitte Lou“ die Anrede „bitte“ und „Ich bin 25 Jahre verheiratet“ das
+  Alter 25. „Übersetze: Ich heiße Tom“ überschrieb deinen Namen.
+- **Nicht gemerkt:** „Ich bin am 15. März 2001 geboren“ und „Ich spreche fließend Spanisch“ gingen
+  nicht. Von „Hunde, Katzen und Pferde“ blieb nur „Hunde“. Der runde Apostroph vom Handy („I’m
+  called Bob“) störte.
+- **Vergessen:** „Don't forget that I like pizza“ löschte den Eintrag. „Vergiss das mit dem Hund“
+  fand ihn nie. Ab der 51. Notiz waren ältere weder zu sehen noch zu löschen.
+- **Fragen über dich:** „Wie heiße ich nochmal?“ und „Weißt du, wo ich wohne?“ nennen jetzt, was
+  gespeichert ist.
+
+*Oberfläche*
+
+- **Code in Antworten:** Code in einer nummerierten Liste behielt die Einrückung, und kopiertes
+  Python meldete „unexpected indent“. Stand ein Code-Block ganz in einer Zeile, fehlte das erste
+  Wort. Kopieren geht jetzt auch im Heimnetz ohne HTTPS.
+- **Text in Antworten:** `**5 * 3 = 15**`, `---` und `_kursiv_` standen mit ihren Zeichen da.
+  Adressen mit Klammer führten ins Leere.
+- **Tippen:** „Erneut versuchen“ schickte die Frage ohne ihre Dateien und leerte das Eingabefeld.
+  Lud die Liste neu, war ein halb getippter Name gespeichert. Auf Japanisch, Chinesisch und
+  Koreanisch schickte Enter den halben Satz ab. Ein spätes `/btw` landete im falschen Chat.
+- **Fenster:** Das Menü der untersten Chats ragte aus dem Bild. Fehler auf der Anmeldeseite lagen
+  unsichtbar dahinter. „Speichere …“ blieb ohne Netz für immer stehen. Das Mikrofon ging an, obwohl
+  du schon abgebrochen hattest.
+- **Vorleseprogramme und Tastatur:** Kurzmeldungen werden vorgelesen. Die Tab-Taste läuft nicht mehr
+  durch 16 unsichtbare Knöpfe der Seitenleiste.
+- **Englisch:** Rückfragen, Hinweise zum Kontingent, die Chatliste und Fehler vom Modell blieben
+  deutsch. Zahlen stehen auf Deutsch jetzt überall mit Komma.
+- **Meldungen:** „Die QR-Erkennung fehlt“ und ähnliche Gründe sah nie jemand, dort stand nur ein
+  allgemeiner Fehler. Die Cookie-Richtlinie nennt jetzt auch den Cookie der Anmeldung mit Google.
+
+*Zuhause und Messenger*
+
+- **Preisalarm:** „billiger als 500 €“, „nicht mehr als“ und „< 500 €“ meldeten sich nie. Dollar und
+  Franken wurden mit Euro verglichen. Ein Coworker mit Zeitplan lief nach dem Einschalten sofort
+  los.
+- **Secure Pro:** „Melde dich, wenn mein Scanner offline geht“ galt als Angriff und kam nie. Fünf
+  weitere Aufgaben wurden angenommen, lösten aber nie oder beim Gegenteil aus. War der Messenger
+  kurz weg, gingen Meldungen verloren. Ein langer Portscan schickte bei jeder Prüfung eine neue
+  Nachricht.
+- **Messenger:** „2 * 3 * 4“ verlor die Malzeichen, „#1“ die Raute. Nach vier Abbrüchen über Wochen
+  blieb Signal aus. Das Fenster mit dem QR-Code öffnete sich hinter den Add-ons.
+- **Virtual machine:** Bei langer Ausgabe fehlte das Ende mit der Fehlermeldung. Nach dem Zeitlimit
+  war die ganze Ausgabe weg. Zwei Fotos mit gleichem Namen vom iPhone überschrieben sich, und
+  „Bericht (1).pdf“ ließ sich nicht herunterladen. Nach drei getippten Texten fehlten Sonderzeichen.
+- **Verbund und Website:** Beim Entfernen eines Servers gingen die letzten Änderungen verloren. War
+  die Kontenliste nicht lesbar, löschte Aquaticy die Kopien aller Profile. Brach Cloudflare ab,
+  stand dort weiter „verbunden“.
+- **`aquaticy-box --setup`:** Ein zweiter Lauf verwarf alles aus der alten `.env`.
+
+*Terminal*
+
+- **Der Chat bleibt offen:** Strg+C bei `/image`, eine unlesbare Datei und `/export` ohne
+  Schreibrecht beendeten den ganzen Chat. Bilder waren Zeichensalat.
+- **Für Skripte:** `aquaticy "Frage"` endet bei einem Fehler nicht mehr mit 0. `ban --tage -3`
+  sperrte für immer. Eine `.env` mit Umlauten aus Windows verhinderte den Start.
+
 **Neu in 20.2.4:** Große Fehler- und Sicherheitssuche in Aquaticy, Aquaticy-Server, Aquaticy News
 und Aquaticy Drive: zusammen 158 Funde, 117 davon steckten auch hier. Jeder Fund hat einen Test,
 der mit dem alten Code fehlschlägt.
