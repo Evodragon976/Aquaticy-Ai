@@ -181,9 +181,19 @@ _ROLE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+#: 20.2.5: In diesen Woertern steckt ein Hinweis nur zufaellig: "Europa" ist kein Euro, der
+#: "Nobelpreis" kein Preis und die "Vereinigten Staaten" sind kein Verein.
+_KEIN_HINWEIS = re.compile(
+    r"\beurop\w*|\beurovision\w*|\beurasi\w*"
+    r"|\b\w*(?:nobel|friedens|literatur|film|kunst|ehren|buch|musik|umwelt)preis\w*"
+    r"|\bpreistr(?:ä|ae)ger\w*|\bpreisverleihung\w*"
+    r"|\bverein(?:ig|bar|fach|heit|zel|nahm|sam|t)\w*"
+    r"|\bklein(?:asien|kunst|schreib|geschrieb)\w*")
+
+
 def role_for(task: str) -> str:
     """Welche Rolle zu dieser Teilfrage passt -- oder "standard"."""
-    text = (task or "").lower()
+    text = _KEIN_HINWEIS.sub(" ", (task or "").lower())
     beste, punkte = "standard", 0
     for rolle, hinweise in _ROLE_HINTS:
         treffer = sum(1 for wort in hinweise if wort in text)
@@ -224,14 +234,19 @@ Sein Ergebnis:
 VERDICTS = ("ABWEICHUNG", "UNKLAR", "BESTAETIGT")
 
 
+#: 20.2.5: "Keine Abweichung" ist keine Abweichung, "nicht bestaetigt" keine Bestaetigung.
+_VERNEINTES_URTEIL = re.compile(r"\b(?:KEINE?|NICHT|OHNE|NICHTS)\s+(?:\w+\s+)?"
+                                r"(?:ABWEICHUNG|BESTAETIGT)\w*")
+
+
 def verdict_of(text: str) -> str:
     """Das Urteil aus der Antwort des Pruefers -- oder "" wenn keins dasteht."""
-    anfang = (text or "").strip().lstrip("*# ").upper()[:40]
+    # 20.2.5: Modelle schreiben "BESTÄTIGT" mit Umlaut. Das galt vorher als "kein Urteil".
+    kopf = (text or "").strip().upper()[:200].replace("Ä", "AE").lstrip("*#_`>\"„“ ")
     for urteil in VERDICTS:
-        if anfang.startswith(urteil):
+        if kopf.startswith(urteil):
             return urteil
-
-    kopf = (text or "").strip().upper()[:200]
+    kopf = _VERNEINTES_URTEIL.sub(" ", kopf)
     for urteil in VERDICTS:
         if urteil in kopf:
             return urteil
@@ -363,7 +378,8 @@ ANGLES_BY_TOPIC: dict[str, tuple[str, ...]] = {
 _TOPIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("software", re.compile(
         r"\b(?:github|gitlab|bitbucket|repo|repos|repository|repositorys|quellcode|"
-        r"source ?code|code|software|programm\w*|python|javascript|typescript|java|rust|"
+        r"source ?code|(?<!qr-)(?<!qr )(?<!pin-)(?<!pin )(?<!zip )(?<!dress )(?<!dress-)code|"
+        r"software|programmier\w*|computerprogramm\w*|python|javascript|typescript|java|rust|"
         r"api|sdk|bug|bugs|commit\w*|pull request\w*|issue|issues|release\w*|open[ -]?source|"
         r"library|bibliothek|framework|npm|pypi|docker|linux|plugin\w*|app|apps)\b")),
     ("person", re.compile(
@@ -567,8 +583,8 @@ def _parse_questions(raw: str) -> tuple[str, list[str], list[tuple[str, list[str
         return " ".join(str(text or "").translate(sauber).split())[:grenze]
 
     def optionen_aus(roh: Any) -> list[str]:
-        return [kurz(o, 80) for o in (roh if isinstance(roh, list) else [])
-                if str(o).strip()][:4]
+        return [text for o in (roh if isinstance(roh, list) else [])
+                if (text := kurz(_als_text(o), 80))][:4]
 
     frage = kurz(payload.get("rueckfrage"), 200)
     weitere: list[tuple[str, list[str]]] = []
@@ -656,21 +672,40 @@ def _parse_plan(raw: str, question: str, limit: int) -> tuple[bool, list[str]]:
             except (ValueError, RecursionError):
                 payload = None
 
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or not {"recherche", "teilfragen"} & set(payload):
         tasks = _parse_task_list(raw) or _cut_off_tasks(raw)
         return True, (tasks[:limit] if tasks else [question.strip()])
 
-    if payload.get("recherche") is False:
+    # 20.2.5: Kleine Modelle schreiben "false" als Text. Vorher startete auf "Hallo" dann
+    # trotzdem eine Recherche.
+    recherche = payload.get("recherche")
+    if recherche is False or (isinstance(recherche, str)
+                              and recherche.strip().lower() in ("false", "nein", "no")):
         return False, []
 
     roh = payload.get("teilfragen") or []
-    if isinstance(roh, str):
+    if isinstance(roh, (str, dict)):
         roh = [roh]
-    tasks = [
-        str(item).strip() for item in (roh if isinstance(roh, list) else [])
-        if str(item).strip()
-    ]
+    tasks = [text for item in (roh if isinstance(roh, list) else []) if (text := _als_text(item))]
     return True, (tasks[:limit] if tasks else [question.strip()])
+
+
+_TEXT_FELDER = ("teilfrage", "frage", "text", "auftrag", "query", "question", "task", "titel",
+                "label", "option", "name")
+
+
+def _als_text(wert: Any) -> str:
+    """Ein Eintrag aus einer Liste des Modells als Text -- "" fuer nichts Brauchbares.
+
+    20.2.5: Manche Modelle liefern Objekte ({"frage": "..."}) oder null. Vorher ging genau
+    diese Schreibweise samt Klammern als Suchanfrage hinaus, und aus null wurde "None".
+    """
+    if isinstance(wert, dict):
+        werte = [wert.get(feld) for feld in _TEXT_FELDER] + list(wert.values())
+        wert = next((w for w in werte if isinstance(w, str) and w.strip()), "")
+    if wert is None or isinstance(wert, (bool, list, dict)):
+        return ""
+    return str(wert).strip()
 
 
 def plan_subtasks(
@@ -758,7 +793,7 @@ def _parse_task_list(raw: str) -> list[str]:
         return []
     if not isinstance(data, list):
         return []
-    return [str(item).strip() for item in data if str(item).strip()]
+    return [text for item in data if (text := _als_text(item))]
 
 
 NORMAL_DEADLINE = 40.0
@@ -1050,7 +1085,9 @@ def _run_one(
                 for call in cut
             )
 
-        if not result.summary:
+        # 20.2.5: Nach Stopp ist Schluss. Vorher machte jeder Helfer noch einen Modellaufruf
+        # fuer seine Zusammenfassung -- bei zwoelf Agenten zwoelf bezahlte Aufrufe umsonst.
+        if not result.summary and not (stop is not None and stop.is_set()):
             messages.append(
                 {
                     "role": "user",
@@ -1226,6 +1263,11 @@ def run_subagents(
         if on_event:
             on_event("check", {"task": result.task})
         box = Toolbox(settings, cache=cache, fetcher=shared_fetcher)
+        if privat:
+            # 20.2.5: Auch der Pruefer bekommt den Schutz. Sein Auftrag enthaelt, was der
+            # Kollege gefunden hat -- vorher suchte er damit ohne Rueckfrage oeffentlich.
+            box._github_private = True
+            box.untrusted_seen = True
         box.avoid_domains = shared_domains
         box.claim_sources = True
         try:

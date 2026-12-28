@@ -31,6 +31,13 @@ TRIGGERS: dict[str, str] = {
 # 19.0.1: Ein Punkt am Satzende gehoert nicht zur Adresse ("... bei 192.168.1.20.").
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 _PORT = re.compile(r"\bport\s*(\d+)\b", re.I)
+# 20.2.5: "192.168.1.0/24" ist ein Netz, kein Geraet. /32 meint genau eine Adresse.
+_NETZ = re.compile(_IP.pattern + r"/(?!32\b)\d{1,2}\b")
+# 20.2.5: nicht nur "wenn": Mit "falls" und "sobald" fing die Bedingung sonst nie an.
+_BEDINGUNG = r"\b(?:wenn|falls|sobald|when|whenever|if|once|as soon as)\b"
+_SCHLIESST = re.compile(r"geschlossen|schlie(?:ß|ss)|\bzu(?:geht| ist)\b|\bclos(?:es|ed|ing)\b|"
+                        r"nicht mehr (?:offen|antwort|erreichbar)|no longer open", re.I)
+_OEFFNET = re.compile(r"(?:ö|oe)ffnet|\baufgeht\b|\bneue\w*|\bopens?\b|\bnew\b", re.I)
 
 # Reihenfolge zaehlt: das Genaueste zuerst.
 _REGELN: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -39,7 +46,8 @@ _REGELN: tuple[tuple[str, re.Pattern[str]], ...] = (
                            re.I)),
     ("vulnerability", re.compile(r"schwachstelle|sicherheitsl(?:ü|ue)cke|\bl(?:ü|ue)cke|"
                                  r"\bcve\b|vulnerab|nmap", re.I)),
-    ("attack", re.compile(r"angriff|attack|attacke|portscan|port-scan|\bscan\w*|spoof|"
+    # 20.2.5: "Scanner" ist ein Geraet, kein Scan ("wenn mein Scanner offline geht").
+    ("attack", re.compile(r"angriff|angegriffen|attack|portscan|port-scan|\bscan(?!ner)\w*|spoof|"
                           r"eindring|hack|brute|passwort-?versuch|einbruch|intrusion",
                           re.I)),
     ("device_offline", re.compile(r"offline|nicht (?:mehr )?erreichbar|ausf(?:ä|ae)ll|"
@@ -60,8 +68,12 @@ _REGELN: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def parse(text: str) -> dict[str, Any]:
+def parse(text: str, *, gespeichert: bool = False) -> dict[str, Any]:
     """Wertet eine Aufgabe aus.
+
+    Args:
+        gespeichert: Die Aufgabe steht schon in den Einstellungen. Was heute abgelehnt wird,
+            weil es nie ausloesen konnte, gilt dann so weit wie moeglich weiter.
 
     Raises:
         ValueError: Wenn der Text leer, zu lang oder nicht verstaendlich ist.
@@ -69,10 +81,10 @@ def parse(text: str) -> dict[str, Any]:
     roh = " ".join(str(text or "").split())
     if not roh or len(roh) > 300 or not all(c.isprintable() for c in roh):
         raise ValueError("Beschreib die Aufgabe in einem Satz mit höchstens 300 Zeichen.")
-    prefix = re.split(r"\b(?:wenn|when)\b", roh, maxsplit=1, flags=re.I)[0]
+    prefix = re.split(_BEDINGUNG, roh, maxsplit=1, flags=re.I)[0]
     if (re.search(r"(?:melde|benachrichtig|sag).{0,35}\bnicht\b|"
                   r"\b(?:do not|don't|never)\s+(?:notify|tell|alert)", prefix, re.I)
-            or re.search(r"\b(?:wenn|when)\s+(?:kein|keine|keinen|no)\b", roh, re.I)):
+            or re.search(_BEDINGUNG + r"\s+(?:kein|keine|keinen|no)\b", roh, re.I)):
         raise ValueError("Verneinte Benachrichtigungen sind keine Aufgabe. "
                          "Lösche die alte Aufgabe.")
     if re.search(r"[0-9a-f]*:[0-9a-f:]*:[0-9a-f:]+", roh, re.I):
@@ -82,8 +94,18 @@ def parse(text: str) -> dict[str, Any]:
         raise ValueError("Das verstehe ich nicht. Beispiele: „Melde dich, wenn ein neues "
                          "Gerät ins Netz kommt.“ „Sag Bescheid, wenn 192.168.1.20 offline "
                          "geht.“ „Melde jeden Malware-Verdacht.“")
+    if trigger == "new_port" and not gespeichert and _SCHLIESST.search(roh) and not (
+            _OEFFNET.search(_SCHLIESST.sub(" ", roh))):
+        # 20.2.5: Vorher wurde daraus "Ein Gerät öffnet einen neuen Dienst" -- das Gegenteil.
+        raise ValueError("Secure Pro meldet einen Dienst, wenn er dazukommt, nicht wenn er "
+                         "aufhört.")
     host = ""
-    addresses = list(dict.fromkeys(_IP.findall(roh)))
+    netze = _NETZ.findall(roh)
+    if netze and not gespeichert:
+        # Vorher galt die Aufgabe nur fuer die Adresse x.x.x.0 und loeste nie aus.
+        raise ValueError("Nenne ein einzelnes Gerät oder lass die Adresse weg. Ohne Adresse "
+                         "gilt die Aufgabe für dein ganzes Heimnetz.")
+    addresses = list(dict.fromkeys(_IP.findall(_NETZ.sub(" ", roh))))
     if len(addresses) > 1:
         raise ValueError("Lege für jedes Gerät eine eigene Aufgabe an.")
     for treffer in addresses:
@@ -102,6 +124,13 @@ def parse(text: str) -> dict[str, Any]:
             raise ValueError("Ein Port liegt zwischen 1 und 65535.")
     if trigger in ("device_offline", "device_online") and not host:
         raise ValueError("Nenne die IP-Adresse des Geräts, zum Beispiel 192.168.1.20.")
+    if port and trigger in ("device_offline", "device_online"):
+        # 20.2.5: Diese Ereignisse gelten dem ganzen Geraet und haben keinen Port. Mit Port
+        # loeste die Aufgabe nie aus.
+        if not gespeichert:
+            raise ValueError("Das meldet Secure Pro nur für das ganze Gerät, nicht für einen "
+                             "einzelnen Port. Lass den Port weg.")
+        port = 0
     label = TRIGGERS[trigger]
     return {"id": secrets.token_hex(6), "text": roh, "trigger": trigger, "host": host,
             "port": port, "label": label}
@@ -116,7 +145,7 @@ def clean(tasks: Any) -> list[dict[str, Any]]:
         if not isinstance(eintrag, dict):
             continue
         try:
-            neu = parse(str(eintrag.get("text", "")))
+            neu = parse(str(eintrag.get("text", "")), gespeichert=True)
         except ValueError:
             continue
         kennung = str(eintrag.get("id", ""))
@@ -130,7 +159,9 @@ def matches(task: dict[str, Any], event: dict[str, Any]) -> bool:
     """Passt ein Ereignis zu einer Aufgabe?"""
     trigger = task.get("trigger")
     art = event.get("kind")
-    if task.get("host") and event.get("host") != task["host"]:
+    # 20.2.5: Bei einem Angriff zaehlen beide Seiten, der Angreifer und das Ziel. Vorher blieb
+    # "Melde Angriffe auf 192.168.1.20" bei einem Portscan gegen dieses Geraet still.
+    if task.get("host") and task["host"] not in (event.get("host"), *event.get("others", ())):
         return False
     if task.get("port") and int(event.get("port") or 0) != int(task["port"]):
         return False

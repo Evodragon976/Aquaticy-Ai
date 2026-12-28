@@ -192,7 +192,14 @@ _SKRIPT_SCHEMA = (r"(?:<\s*)?(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\
                   r"|d\s*a\s*t\s*a|f\s*i\s*l\s*e)\s*:")
 _LINK_ZIEL = re.compile(r"\]\(\s*" + _SKRIPT_SCHEMA, re.I)
 _VERWEIS_ZIEL = re.compile(r"^(\s{0,3}\[[^\]\n]+\]:\s*)" + _SKRIPT_SCHEMA, re.I | re.M)
-_CODE_TEIL = re.compile(r"(```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`)", re.S)
+#: 20.2.5: Was nach "](" oder "]:" steht -- entschluesselt geprueft, denn Markdown liest dort
+#: auch "javascript\:" und "&#106;avascript:" als Skript-Adresse.
+_ZIEL_ANFANG = re.compile(r"(\]\(|\]:)([ \t]*\n?[ \t]*<?)([^\n]{0,200})")
+_SCHEMA_ANFANG = re.compile(r"(?:javascript|vbscript|data|file):", re.I)
+_ZAUN = re.compile(r"^( *)(`{3,}|~{3,})(.*)$")
+#: Ein Zaun, der in einer Liste oder einem Zitat beginnt ("- ```") oder mit Tab eingerueckt ist.
+_ZAUN_UNKLAR = re.compile(r"^[\s>*+\-\d.)]*(?:`{3,}|~{3,})")
+_MAX_ZAUN_SCHRITTE = 200_000
 
 
 def _md_block(text: object) -> str:
@@ -202,13 +209,154 @@ def _md_block(text: object) -> str:
     Datei: ``<img src=x onerror=...>`` oder ``[Klick](javascript:...)`` liefen in einem
     Markdown-Betrachter, der HTML zeigt. Jetzt beginnt ausserhalb von Code kein HTML-Tag
     mehr, und Links mit Skript-Schema zeigen ins Leere.
+
+    20.2.5: Als Code zaehlt nur, was jeder Betrachter als Code liest. Vorher reichte ein "```"
+    mitten in der Zeile oder ein maskiertes "\\`" -- alles danach blieb unbehandelt.
     """
-    teile = _CODE_TEIL.split(str(text or ""))
-    for nummer in range(0, len(teile), 2):  # gerade Teile: ausserhalb von Code
-        stueck = _LINK_ZIEL.sub("](#", teile[nummer])
-        stueck = _VERWEIS_ZIEL.sub(r"\1#", stueck)
-        teile[nummer] = re.sub(r"<(?=[A-Za-z/!?])", r"\\<", stueck)
-    return "".join(teile)
+    zeilen = str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    code = _code_zeilen(zeilen)
+    ergebnis: list[str] = []
+    block: list[str] = []
+
+    def fertig() -> None:
+        if block:
+            ergebnis.append(_text_block("\n".join(block)))
+            block.clear()
+
+    for zeile, ist_code in zip(zeilen, code, strict=True):
+        if ist_code:
+            fertig()
+            ergebnis.append(zeile)
+        else:
+            block.append(zeile)
+    fertig()
+    return "\n".join(ergebnis)
+
+
+def _code_zeilen(zeilen: list[str]) -> list[bool]:
+    """Welche Zeilen sicher in einem Codeblock stehen. Ab der ersten unklaren Stelle: keine mehr.
+
+    Sicher ist ein Block mit Anfang und Ende auf eigenen, gleich eingerueckten Zeilen, dessen
+    Inhalt mindestens so weit eingerueckt ist (sonst endet er in einer Liste schon vorher).
+    """
+    code = [False] * len(zeilen)
+    stelle = schritte = 0
+    while stelle < len(zeilen):
+        zeile = zeilen[stelle]
+        treffer = _ZAUN.match(zeile)
+        if treffer is None:
+            if _ZAUN_UNKLAR.match(zeile):
+                return code
+            stelle += 1
+            continue
+        einzug, zaun, rest = len(treffer[1]), treffer[2], treffer[3]
+        if zaun[0] == "`" and "`" in rest:  # "```a``` b" ist kein Zaun, sondern Text
+            stelle += 1
+            continue
+        ende = None
+        for j in range(stelle + 1, len(zeilen)):
+            schritte += 1
+            inhalt = zeilen[j]
+            if schritte > _MAX_ZAUN_SCHRITTE or (
+                    inhalt.strip() and len(inhalt) - len(inhalt.lstrip(" ")) < einzug):
+                break
+            schluss = _ZAUN.match(inhalt)
+            if schluss is None or schluss[2][0] != zaun[0] or schluss[3].strip():
+                if "\t" in inhalt[:einzug + 4] and _ZAUN_UNKLAR.match(inhalt):
+                    break
+                continue
+            if len(schluss[2]) < len(zaun):
+                continue
+            gleich = schluss[2] == zaun and zaun[0] == "`"
+            if len(schluss[1]) == einzug and (einzug <= 3 or gleich):
+                ende = j
+            break
+        if ende is None or (einzug > 3 and not _eindeutig(zeilen, stelle, ende)):
+            return code
+        code[stelle:ende + 1] = [True] * (ende + 1 - stelle)
+        stelle = ende + 1
+    return code
+
+
+def _eindeutig(zeilen: list[str], stelle: int, ende: int) -> bool:
+    """Ein Zaun mit vier und mehr Leerzeichen steht in einer Liste -- oder er setzt nur den
+    Absatz davor fort. Dann zaehlen seine ` als Code in der Zeile, und jedes weitere ` stoert."""
+    inhalt = zeilen[stelle + 1:ende]
+    if any("```" in z for z in inhalt):
+        return False
+    oben = stelle - 1
+    if oben >= 0 and zeilen[oben].strip() and not all(z.strip() for z in inhalt):
+        return False  # die Leerzeile beendet den Absatz, bevor sich der Zaun schliesst
+    while oben >= 0 and zeilen[oben].strip():
+        if "`" in zeilen[oben]:
+            return False
+        oben -= 1
+    unten = ende + 1
+    while unten < len(zeilen) and zeilen[unten].strip():
+        if "`" in zeilen[unten]:
+            return False
+        unten += 1
+    return True
+
+
+def _text_block(text: str) -> str:
+    """Text ausserhalb von Codebloecken: Links pruefen, HTML-Tags maskieren.
+
+    Kurzer Code in der Zeile (`<div>`) bleibt, wenn die Zeile eindeutig ist: kein Rest eines
+    offenen ` im selben Absatz und kein | darin (in einer Tabelle endet dort die Zelle).
+    """
+    text = _LINK_ZIEL.sub("](#", text)
+    text = _VERWEIS_ZIEL.sub(r"\1#", text)
+    text = _ZIEL_ANFANG.sub(_ziel_entschaerfen, text)
+    absaetze = re.split(r"(\n[ \t]*\n)", text)
+    for nummer in range(0, len(absaetze), 2):
+        zeilen = [_zeile_mit_code(z) for z in absaetze[nummer].split("\n")]
+        # Ein offenes ` kann ueber Zeilen reichen, und manche Betrachter lesen dann auch die
+        # geschlossenen davor als Text. Deshalb zaehlt der Absatz ganz oder gar nicht.
+        absaetze[nummer] = (_ohne_tags(absaetze[nummer]) if any(z is None for z in zeilen)
+                            else "\n".join(z for z in zeilen if z is not None))
+    return "".join(absaetze)
+
+
+def _ohne_tags(text: str) -> str:
+    """Maskiert jedes "<", das ein Tag beginnen koennte -- ausser es ist schon maskiert.
+
+    20.2.5: Aus "\\<img ...>" machte ein weiterer Backslash "\\\\<img ...>": ein maskierter
+    Backslash und dahinter ein lebendiges Tag.
+    """
+    return re.sub(r"(\\*)<(?=[A-Za-z/!?])",
+                  lambda m: m[0] if len(m[1]) % 2 else f"{m[1]}\\<", text)
+
+
+def _zeile_mit_code(zeile: str) -> str | None:
+    """Eine Zeile mit `Code`, Tags davor und dahinter maskiert -- None, wenn sie unklar ist."""
+    teile: list[str] = []
+    ab = 0
+    laeufe = [(m.start(), len(m[0])) for m in re.finditer(r"`+", zeile)]
+    nummer = 0
+    while nummer < len(laeufe):
+        start, laenge = laeufe[nummer]
+        davor = zeile[:start]
+        if (len(davor) - len(davor.rstrip("\\"))) % 2:  # maskiert: \\` ist kein Code
+            return None
+        partner = next((n for n in range(nummer + 1, len(laeufe)) if laeufe[n][1] == laenge), None)
+        if partner is None or "|" in zeile[start:laeufe[partner][0]]:
+            return None
+        ende = laeufe[partner][0] + laenge
+        teile.append(_ohne_tags(zeile[ab:start]) + zeile[start:ende])
+        ab = ende
+        nummer = partner + 1
+    return "".join(teile) + _ohne_tags(zeile[ab:])
+
+
+def _ziel_entschaerfen(treffer: re.Match[str]) -> str:
+    """Setzt ein # vor eine verkleidete Skript-Adresse -- dann zeigt der Link ins Leere."""
+    ziel = html.unescape(html.unescape(treffer[3]))
+    ziel = re.sub(r"\\(?=[!-/:-@\[-`{-~])", "", ziel)
+    ziel = re.sub(r"[\x00-\x20\x7f-\xa0\u200b-\u200f\u2028\u2029\ufeff<]+", "", ziel)
+    if _SCHEMA_ANFANG.match(ziel):
+        return f"{treffer[1]}#{treffer[3]}"
+    return treffer[0]
 
 
 def to_markdown(turns: list[Turn], image_map: dict[str, str] | None = None) -> str:

@@ -177,11 +177,22 @@ def find_env_file() -> Path | None:
     return None
 
 
+def _env_text(path: Path) -> str:
+    """Der Inhalt einer `.env`, auch wenn Windows sie anders gespeichert hat.
+
+    20.2.5: PowerShell schreibt mit ``>>`` UTF-16 oder das alte Windows-Alphabet. Ein "Köln"
+    darin beendete Aquaticy beim Start mit einem UnicodeDecodeError.
+    """
+    from aquaticy.zeichensatz import lesen
+
+    return lesen(path.read_bytes(), "text/plain").replace("\x00", "")
+
+
 def load_env(path: Path | None = None, *, override: bool = False) -> Path | None:
     """Laedt die `.env` in die Prozessumgebung und gibt den benutzten Pfad zurueck."""
     env_path = path or find_env_file()
     if env_path and env_path.is_file():
-        load_dotenv(env_path, override=override, interpolate=False)
+        load_dotenv(stream=io.StringIO(_env_text(env_path)), override=override, interpolate=False)
         return env_path
     return None
 
@@ -931,7 +942,8 @@ def read_env_file(path: Path | None) -> dict[str, str]:
         return {}
     return {
         str(key): str(value or "")
-        for key, value in dotenv_values(path, interpolate=False).items()
+        for key, value in dotenv_values(stream=io.StringIO(_env_text(Path(path))),
+                                        interpolate=False).items()
         if key
     }
 
@@ -952,7 +964,7 @@ def write_env_file(values: dict[str, str], path: Path | None = None, *,
         lock = _ENV_LOCKS.setdefault(str(target.resolve()), threading.RLock())
     with lock:
         target.parent.mkdir(parents=True, exist_ok=True)
-        existing = target.read_text(encoding="utf-8-sig") if target.is_file() else ""
+        existing = _env_text(target) if target.is_file() else ""
         remaining = dict(zeilen)
         out: list[str] = []
         for binding in parse_stream(io.StringIO(existing)):

@@ -24,6 +24,10 @@ ACTIONS: dict[str, str] = {
 }
 SYSTEMS = ("linux", "windows")
 _UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,79}")
+# 20.2.5: Ohne diese Dienste ist das Geraet nicht mehr erreichbar -- wie bei SSH.
+_ZUGANG = frozenset({"dropbear", "tinysshd", "network", "networking", "networkmanager",
+                     "systemd-networkd", "netplan", "dhcpcd", "wpa_supplicant", "tailscaled",
+                     "iwd", "connman", "dhcp", "dnscache", "nsi", "netman", "wlansvc"})
 
 
 _UFW_ACTIVE = ("command -v ufw >/dev/null 2>&1 && "
@@ -203,8 +207,12 @@ def build(action: str, *, system: str = "linux", host: str, port: Any = 0,
                 f"Remove-NetFirewallRule -DisplayName '{name}'")
     elif action == "stop_service":
         name = str(service or "").strip()
-        if not _UNIT.fullmatch(name) or name.lower().startswith(("ssh", "sshd", "openssh")):
+        kern = re.sub(r"\.(?:service|socket|target)$", "", name.lower()).partition("@")[0]
+        if not _UNIT.fullmatch(name) or kern.startswith(("ssh", "sshd", "openssh")):
             raise ValueError("Nenne einen gültigen Dienstnamen. SSH stoppt Secure Pro nie.")
+        if kern in _ZUGANG:
+            raise ValueError("Diesen Dienst stoppt Secure Pro nie: Ohne ihn ist das Gerät nicht "
+                             "mehr erreichbar.")
         data["service"] = name
         data["command"] = (f"sudo -n systemctl disable --now {name}" if system == "linux"
                            else _windows(f"Stop-Service -Name '{name}'; Set-Service -Name "

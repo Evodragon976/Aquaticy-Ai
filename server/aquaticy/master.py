@@ -203,13 +203,49 @@ def _json_call(
     except Exception:
         return {}
     start, end = raw.find("{"), raw.rfind("}")
-    if start == -1 or end == -1:
+    if start == -1:
         return {}
     try:
-        payload = bounded_json(raw[start : end + 1])
+        payload = bounded_json(raw[start : end + 1]) if end > start else None
     except (ValueError, RecursionError):
-        return {}
+        payload = None
+    if payload is None:
+        payload = _abgeschnitten(raw[start:])
     return payload if isinstance(payload, dict) else {}
+
+
+def _abgeschnitten(raw: str) -> Any:
+    """20.2.5: Was von einer mitten abgebrochenen JSON-Antwort noch vollstaendig ist.
+
+    Sind die Tokens zu Ende, bricht die Antwort im letzten Auftrag ab. Vorher galt sie dann
+    ganz als unlesbar: Elf fertige Auftraege des Masters waren weg, und die Recherche lief nach
+    der festen Liste. Jetzt fehlt nur der angefangene.
+    """
+    offen: list[str] = []
+    im_text = maskiert = False
+    stellen: list[tuple[int, str]] = []
+    for stelle, zeichen in enumerate(raw[:60_000]):
+        if im_text:
+            if maskiert:
+                maskiert = False
+            elif zeichen == "\\":
+                maskiert = True
+            elif zeichen == '"':
+                im_text = False
+        elif zeichen == '"':
+            im_text = True
+        elif zeichen in "{[":
+            offen.append("}" if zeichen == "{" else "]")
+        elif zeichen in "}]":
+            if not offen or offen.pop() != zeichen:
+                return None
+            stellen.append((stelle, "".join(reversed(offen))))
+    for stelle, rest in reversed(stellen[-3:]):
+        try:
+            return bounded_json(raw[: stelle + 1] + rest)
+        except (ValueError, RecursionError):
+            continue
+    return None
 
 
 def _tasks_from(raw: Any, limit: int, strong_left: int) -> list[Task]:

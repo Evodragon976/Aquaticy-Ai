@@ -58,7 +58,11 @@ _STOPWORD_TEXT = """
     or our should so some tell than that the their them there these they this
     to was we were what when where which who why will with would you your
 """
-STOPWORDS = frozenset(_STOPWORD_TEXT.split())
+#: 20.2.5: Eine Verneinung ist kein Fuellwort. Aus "Apfelkuchen ohne Ei" wurde sonst die Suche
+#: "Apfelkuchen Ei" -- das Gegenteil.
+NEGATIONS = frozenset({"ohne", "nicht", "kein", "keine", "keinen", "keiner", "without", "not",
+                       "no"})
+STOPWORDS = frozenset(_STOPWORD_TEXT.split()) - NEGATIONS
 
 
 _STARTER_TEXT = """
@@ -98,18 +102,33 @@ def keywords(query: str, keep: int = 6) -> str:
     return " ".join(words[:keep])
 
 
+#: Danach geht der Ortsname weiter ("Frankfurt an der Oder", "Rothenburg ob der Tauber").
+_NAME_GEHT_WEITER = frozenset(("am", "an", "auf", "bei", "de", "del", "der", "dem", "den", "di",
+                               "im", "in", "la", "le", "ob", "of", "on", "the", "unter", "upon",
+                               "vor"))
+_STRASSE = re.compile(r"(?i)(?:\s\d{1,3}\s*[a-z]?|(?<!an der wein)stra(?:ß|ss)e|"
+                      r"(?:str\.?|weg|platz|allee|gasse|chaussee|damm|ufer))$")
+
+
 def place_of(location: str) -> str:
     """Der Ortsname allein -- ohne Land, Postleitzahl und Beiwerk.
 
     Aus "Bremen, Deutschland" wird "Bremen", aus "28195 Bremen" ebenfalls.
     Was in eine Suchanfrage gehoert, ist der Name, nicht die Adresse.
+    20.2.5: auch aus "Musterstraße 12, 28195 Bremen" (vorher "Musterstraße"), und
+    "Frankfurt an der Oder" bleibt ganz (vorher "Frankfurt an der").
     """
     text = " ".join((location or "").replace(";", ",").split())
-    if not text:
+    teile = [teil.strip() for teil in text.split(",") if teil.strip()]
+    if not teile:
         return ""
-    erster = text.split(",")[0].strip()
-    woerter = [wort for wort in erster.split() if not wort.isdigit()]
-    return " ".join(woerter[:3])
+    ort = teile[1] if len(teile) > 1 and _STRASSE.search(teile[0]) else teile[0]
+    woerter = [wort for wort in ort.split()
+               if not wort.isdigit() and not re.fullmatch(r"(?i)[a-z]{1,2}-\d{4,5}", wort)]
+    name = woerter[:3]
+    while len(name) < min(len(woerter), 6) and name[-1].lower() in _NAME_GEHT_WEITER:
+        name.append(woerter[len(name)])
+    return " ".join(name)
 
 
 def mentions_place(query: str, location: str) -> bool:

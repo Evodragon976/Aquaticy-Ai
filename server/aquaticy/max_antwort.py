@@ -161,7 +161,10 @@ def _link(titel: str, url: str) -> str:
 
 _EN_ANFANG = frozenset({"summarize", "summarise", "summary", "shorten", "condense", "research",
                         "compare", "draft", "write", "search", "look", "keywords", "bullet",
-                        "what", "can", "how", "please"})
+                        "what", "can", "how", "please",
+                        # 20.2.5: "Create a weekly plan" bekam die deutsche Vorlage.
+                        "create", "make", "compose", "give", "tell", "show", "explain", "list",
+                        "remove", "replace", "convert", "translate", "why", "should", "could"})
 
 
 def _englisch(frage: str) -> bool:
@@ -823,8 +826,19 @@ _SIE = (("Ich hoffe, du kannst mir", "Ich hoffe, Sie können mir"),
         ("Bitte sag mir", "Bitte sagen Sie mir"))
 
 
+#: 20.2.5: Eine Frage *ueber* Briefe ist kein Auftrag -- "Was macht das HTTP-Protokoll?", "Wie mache
+#: ich eine Kündigung rückgängig?" und "Muss ich eine Krankmeldung schreiben?" bekamen eine Vorlage.
+_NUR_FRAGE = re.compile(
+    r"^(?:was|wer|wen|wem|wann|wo|warum|wieso|weshalb|welche\w*|wozu|woher|muss|darf|soll|sollte|"
+    r"brauche\s+ich|kann\s+ich|ist|sind|hat|haben|gibt|what|who|when|where|why|which|is|are|does|"
+    r"do\s+i|should|must|can\s+i)\b|"
+    r"^wie\s+(?!(?:\w+\s+){0,2}?(?:schreib|formulier|verfass|erstell)\w*|sieht\b|"
+    r"mach\w*\s+(?:ich|man)\s+(?:eine?n?|mein\w*)\s+\S+$)|"
+    r"^how\s+(?!(?:do\s+(?:i|you)|to|can\s+i|should\s+i)\s+(?:write|draft|create|word|compose)\b)")
+
+
 def _vorlage(frage: str, kern: str, englisch: bool, jetzt: datetime | None) -> str:
-    if not _SCHREIB.search(kern):
+    if not _SCHREIB.search(kern) or _NUR_FRAGE.search(kern):
         return ""
     art = next((name for name, muster in _ARTEN if muster.search(kern)), "")
     if not art:

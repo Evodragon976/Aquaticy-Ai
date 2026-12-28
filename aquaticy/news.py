@@ -99,7 +99,8 @@ _FUELLWOERTER = frozenset({
     "bitte", "kannst", "du", "könntest", "koenntest", "würdest", "wuerdest", "so", "denn",
     "neues", "passiert", "los", "welt", "deutschland", "international", "inland", "ausland",
     "weltweit", "the", "latest", "today", "what's", "whats", "what", "is", "are", "happening",
-    "new", "in", "im", "zu", "zum", "zur", "von", "aus", "über", "ueber", "auf", "für", "fuer",
+    "new", "in", "im", "zu", "zum", "zur", "von", "aus",
+    "bei", "beim", "über", "ueber", "auf", "für", "fuer",
     "about", "on", "from", "of", "world", "breaking", "current", "recent", "und", "and",
     "oder", "or", "welche", "welcher", "welches", "erzähl", "erzähle", "erzaehl", "erzaehle",
     "fass", "fasse", "zusammen", "überblick", "ueberblick", "kurz", "kurze", "kurzen",
@@ -118,6 +119,11 @@ class NewsRequest:
     topic: str = ""
 
 
+#: 20.2.5: "AT&T", "C++" und "3.13" sind je ein Wort -- vorher suchte Aquaticy nach "at t", "c"
+#: und "python 3 13".
+_WORTE_RE = re.compile(r"[\w'äöüß]+(?:[-.&/+][\w'äöüß]+)*(?:\+\+|#)?")
+
+
 def news_request(text: str) -> NewsRequest | None:
     """Ist *text* eine Frage nach aktuellen Nachrichten? Dann mit Thema.
 
@@ -130,7 +136,7 @@ def news_request(text: str) -> NewsRequest | None:
         return None
     if _SCHREIBEN_RE.search(text) or _POST_RE.search(text):
         return None
-    worte = re.findall(r"[\w'äöüß-]+", text.lower())
+    worte = _WORTE_RE.findall(text.lower())
     if _PASSIERT_RE.search(text):
         return NewsRequest(topic=_topic(worte))
     if not _FRAGE_RE.search(text) and not (_MELDUNG_RE.search(text) and _AKTUELL_RE.search(text)):
@@ -147,7 +153,7 @@ def _topic(worte: list[str]) -> str:
 
 def is_generic(query: str) -> bool:
     """Fragt *query* nach den Schlagzeilen allgemein -- ohne eigenes Thema?"""
-    worte = re.findall(r"[\w'äöüß-]+", (query or "").lower())
+    worte = _WORTE_RE.findall((query or "").lower())
     return bool(worte) and not _topic(worte)
 
 

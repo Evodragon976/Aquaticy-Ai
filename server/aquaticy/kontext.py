@@ -173,8 +173,11 @@ def _zahl(text: str) -> int:
 def _klar(text: str) -> str:
     """Markdown weglassen: Links werden zu ihrem Text, Fettdruck und Listenzeichen fallen weg."""
     text = re.sub(r"\[([^\]]*)\]\(https?://[^)\s]*\)", r"\1", text)
-    text = re.sub(r"[*_`#>]+", "", text)
-    return re.sub(r"(?m)^\s*(?:[-•]|\d+\.)\s+", "", text)
+    # 20.2.5: nur echtes Markdown -- aus "Was ist 2*3?" wurde sonst im Zitat "Was ist 23?", aus
+    # "my_func in C#" "myfunc in C".
+    text = re.sub(r"(?m)^\s{0,3}(?:#{1,6}|>+)\s+", "", text)
+    text = re.sub(r"(?<!\w)(\*{1,3}|_{1,3}|`+)(?=\S)(.+?)(?<=\S)\1(?!\w|\.\w)", r"\2", text)
+    return re.sub(r"(?m)^\s*(?:[-•*]|\d+\.)\s+", "", text)
 
 
 def _wortlaut(text: str, englisch: bool = False) -> str:

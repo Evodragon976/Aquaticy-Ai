@@ -87,9 +87,11 @@ ORBITAL_FORMEN: dict[str, tuple[int, str]] = {
 #: 19.0.1: "quant" traf auch Quantität/quantity, "atom" auch Atomkraft und Atommüll.
 QUANTEN_RE = re.compile(
     r"quant(?:en|um)|qubit|qiskit|atom(?:e|s|en)?\b|orbital|wasserstoff|hydrogen"
-    r"|elektron(?!ik)|electron(?!ic)|molek[üu]l|molecul"
+    # 20.2.5: ohne "elektronische Rechnung"; "GHZ" nur gross -- "3 GHz" sind Gigahertz.
+    r"|elektron(?!i[ks])|electron(?!ic)|molek[üu]l|molecul"
     r"|\bh2\b|h₂|\bvqe\b|superposition|verschr[aä]nk|entangl|bell[- ]?zustand|bell state"
-    r"|\bghz\b|grover|hadamard|schr[oö]e?dinger|energieniveau|energy level|spektrallinie"
+    r"|\b(?-i:GHZ)\b|\bghz[- ]?(?:zustand|state)"
+    r"|grover|hadamard|schr[oö]e?dinger|energieniveau|energy level|spektrallinie"
     r"|spectral line|balmer|lyman", re.IGNORECASE)
 
 
@@ -925,9 +927,31 @@ def vqe_png(ergebnis: VqeResult, lang: str = "de") -> bytes:
 
 _NAMEN_ATOM = {
     "wasserstoff": "H", "hydrogen": "H", "helium": "He", "lithium": "Li", "beryllium": "Be",
-    "kohlenstoff": "C", "carbon": "C", "stickstoff": "N", "nitrogen": "N",
-    "sauerstoff": "O", "oxygen": "O",
+    "bor": "B", "boron": "B", "kohlenstoff": "C", "carbon": "C", "stickstoff": "N",
+    "nitrogen": "N", "sauerstoff": "O", "oxygen": "O", "fluor": "F", "fluorine": "F",
+    "neon": "Ne", "natrium": "Na", "sodium": "Na", "magnesium": "Mg", "aluminium": "Al",
+    "aluminum": "Al", "silizium": "Si", "silicium": "Si", "silicon": "Si", "phosphor": "P",
+    "phosphorus": "P", "schwefel": "S", "sulfur": "S", "sulphur": "S", "chlor": "Cl",
+    "chlorine": "Cl", "argon": "Ar", "kalium": "K", "potassium": "K", "calcium": "Ca",
+    "kalzium": "Ca", "scandium": "Sc", "titan": "Ti", "titanium": "Ti", "vanadium": "V",
+    "chrom": "Cr", "chromium": "Cr", "mangan": "Mn", "manganese": "Mn", "eisen": "Fe",
+    "iron": "Fe", "kobalt": "Co", "cobalt": "Co", "nickel": "Ni", "kupfer": "Cu", "copper": "Cu",
+    "zink": "Zn", "zinc": "Zn", "gallium": "Ga", "germanium": "Ge", "arsen": "As",
+    "arsenic": "As", "selen": "Se", "selenium": "Se", "brom": "Br", "bromine": "Br",
+    "krypton": "Kr",
 }
+_NAME_IM_TEXT = re.compile(r"(?<![a-zäöüß])(" + "|".join(sorted(_NAMEN_ATOM, key=len, reverse=True))
+                           + r")(?=-?atom|s?(?![a-zäöüß]))")
+#: 20.2.5: Fuer schwerere Elemente gibt es kein Bild -- "Zeig mir ein Goldatom" zeigte Wasserstoff.
+_FREMDES_ATOM = re.compile(
+    r"(?<![a-zäöüß])(?!(?:ein|eine|einem|einen|eines|kein|keine|das|dem|des|dieses|the|this|an|one|"
+    r"single|einzelnes|einfaches|simple|some|jedes|every)(?:\s|-?atom))([a-zäöüß]{3,})"
+    r"(?:-?atom(?:e|s|en)?|\s+atoms?)\b|"
+    r"\b(?:gold|silber|silver|uran|uranium|blei|lead|quecksilber|mercury|platin|platinum|zinn|tin|"
+    r"iod|jod|iodine|plutonium|radium|wolfram|tungsten|xenon|radon|barium|c[aä]sium|thorium)\b")
+#: Fragen zu Zahl und Masse von Atomen, keine Bitte um ein Bild.
+_ANDERE_ATOMFRAGE = re.compile(r"\bwie\s*viele?\b|\bhow\s+many\b|\bmasse\b|\bgewicht\b|\bmass\b|"
+                               r"\bweight\b|periodensystem|periodic\s+table", re.IGNORECASE)
 _H2 = re.compile(r"\bh2\b|h₂|wasserstoff[- ]?molek|hydrogen molecule|\bvqe\b", re.IGNORECASE)
 #: 19.0.1: Ein blosses "H2" ist noch keine VQE-Rechnung ("H2 fuer die Brennstoffzelle").
 _H2_RECHNUNG = re.compile(r"\bvqe\b|grundzustand|ground state|bindungsenergie|binding energy"
@@ -936,7 +960,8 @@ _ORBITAL_IN_TEXT = re.compile(r"\b([1-6])\s*-?\s*([spdf])(x2-y2|xy|xz2|yz2|xz|yz
                               r"(?=[\s-]*orbital|\b)", re.IGNORECASE)
 _ION_IN_TEXT = re.compile(r"(?<![A-Za-z])(He|Li|Be|B|C|N|O|F|Ne)(\d?)\+")
 _BELL = re.compile(r"bell[- ]?(?:zustand|state|paar|pair)", re.IGNORECASE)
-_GHZ = re.compile(r"\bghz\b", re.IGNORECASE)
+#: 20.2.5: "Rechne 2,4 GHz in MHz um" bekam vorher einen verschraenkten GHZ-Zustand.
+_GHZ = re.compile(r"\b(?-i:GHZ)\b|\bghz[- ]?(?:zustand|state)", re.IGNORECASE)
 _SUPER = re.compile(r"superposition|überlagerung|ueberlagerung", re.IGNORECASE)
 _QUBITS = re.compile(r"\b(\d{1,2})\s*qubits?\b", re.IGNORECASE)
 _ATOM_WORT = re.compile(r"atom(?:e|s|en)?\b|orbital|energieniveau|energy level|spektrallinie"
@@ -949,6 +974,16 @@ _RECHNEN = re.compile(r"berechn|\brechne|\bzeig|\bzeichne|simulier|darstell|visu
                       r"|visuali[sz]e|grundzustand|ground state", re.IGNORECASE)
 
 
+def _orbital_im_text(text: str) -> re.Match[str] | None:
+    """Das genannte Orbital -- "3D-Bild" und "in 3D" meinen keins (20.2.5)."""
+    for treffer in _ORBITAL_IN_TEXT.finditer(text):
+        dreid = treffer.group(1) == "3" and treffer.group(2).lower() == "d" and not treffer.group(3)
+        if not dreid or re.match(r"[\s-]*orbital", text[treffer.end():], re.IGNORECASE) or (
+                re.search(r"orbital\w*\s+$", text[:treffer.start()], re.IGNORECASE)):
+            return treffer
+    return None
+
+
 def standard_auftrag(frage: str) -> tuple[str, dict[str, Any]] | None:
     """Ein fester Weg fuer Aquaticy Standard: (Werkzeug, Argumente) -- oder None.
 
@@ -957,7 +992,7 @@ def standard_auftrag(frage: str) -> tuple[str, dict[str, Any]] | None:
     text = str(frage or "")[:2000]
     if not wanted(text):
         return None
-    orbital = _ORBITAL_IN_TEXT.search(text) if _ATOM_WORT.search(text) else None
+    orbital = _orbital_im_text(text) if _ATOM_WORT.search(text) else None
     if not _RECHNEN.search(text) and not orbital and not _QUBITS.search(text) \
             and not re.search(r"\bvqe\b", text, re.IGNORECASE):
         return None
@@ -980,13 +1015,15 @@ def standard_auftrag(frage: str) -> tuple[str, dict[str, Any]] | None:
     atom = "H"
     ion = _ION_IN_TEXT.search(text)
     klein = text.lower()
+    genannt = _NAME_IM_TEXT.search(klein)
     if ion:
         atom = f"{ion.group(1)}{ion.group(2)}+"
-    else:
-        for name, symbol in _NAMEN_ATOM.items():
-            if name in klein:
-                atom = symbol
-                break
+    elif genannt:
+        atom = _NAMEN_ATOM[genannt.group(1)]
+    elif _FREMDES_ATOM.search(klein):
+        return None
+    if not orbital and _ANDERE_ATOMFRAGE.search(text):
+        return None  # "Wie viele Atome hat ein Mensch?" ist keine Bitte um ein Bild
     return "quantum_atom", {
         "atom": atom,
         "orbital": (orbital.group(1) + orbital.group(2) + (orbital.group(3) or "")).lower()

@@ -91,9 +91,11 @@ def _result_url(value: str) -> str:
     except ValueError:
         return ""
     host = (parsed.hostname or "").lower().rstrip(".")
-    if (host == "duckduckgo.com" or host.endswith(".duckduckgo.com")) \
-            and parsed.path.startswith("/l/"):
-        return (parse_qs(parsed.query).get("uddg") or [""])[0]
+    if host == "duckduckgo.com" or host.endswith(".duckduckgo.com"):
+        if parsed.path.startswith("/l/"):
+            return (parse_qs(parsed.query).get("uddg") or [""])[0]
+        if parsed.path == "/y.js":
+            return ""  # 20.2.5: Werbung ist kein Treffer
     return value
 
 
@@ -110,8 +112,10 @@ def _search_duckduckgo_html(query: str, options: SearchOptions) -> list[SearchRe
         follow_redirects=True,
     )
     response.raise_for_status()
+    from aquaticy.zeichensatz import lesen
+
     parser = _DuckDuckGoHTML()
-    parser.feed(response.text)
+    parser.feed(lesen(response.content, response.headers.get("content-type", "")))
     parsed = [
         SearchResult(
             title=item["title"].strip(), url=item["url"].strip(), snippet=item["snippet"].strip()

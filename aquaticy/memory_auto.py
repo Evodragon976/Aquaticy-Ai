@@ -93,6 +93,27 @@ _SENSIBEL_EXTRA = re.compile(
     r"pregnan\w*|disabled|disability|bisexual\w*|sexual\w*|convicted|criminal|"
     r"depression|medication|health|ethnicity|api[ _-]?key|geheimnis|secret)\b")
 
+# 20.2.5: Was in den Listen fehlte. "Ist vorbestraft" oder "Hat Epilepsie" vom schnellen Modell
+# landete im Speicher -- entgegen der Zusage oben im Modul.
+_SENSIBEL_MEHR = re.compile(
+    r"(?i)\b(?:epilep\w*|asthma\w*|parkinson\w*|alzheimer\w*|demen[zt]\w*|rheuma\w*|tumor\w*|"
+    r"krebs(?:patient|krank|erkrank|leiden)\w*|cancer|chemo(?:therap\w*)?|"
+    r"\w{3,}krank(?:e[nrs]?|heit\w*)?|(?:drogen|alkohol|spiel|tabletten|ess|nikotin)sucht|"
+    r"sucht(?:krank|erkrank|problem)\w*|\w*süchtig\w*|alkoholi\w*|alcoholi\w*|addict(?:ed|ion)?|"
+    r"antidepress\w*|psychopharmak\w*|multiple\s+sklerose|schizophren\w*|borderline|"
+    r"magers(?:ucht|üchtig)\w*|bulimi\w*|essstörung\w*|rollstuhl\w*|gehörlos\w*|"
+    r"querschnitt\w*|diabetic|pregnancy|disabilities|illnesses|"
+    r"homosexu\w*|heterosexu\w*|asexu\w*|pansexu\w*|transsexu\w*|nicht-?binär\w*|"
+    r"non-?binary|jewish|judaism|zeugen?\s+jehovas|jehova\w*|mormon\w*|scientolog\w*|"
+    r"konfession\w*|linkspartei|republikaner\w*|kommunist\w*|communist\w*|sozialist\w*|"
+    r"socialist\w*|faschist\w*|nazis?|bsw|npd|sinti|sinto|sintezza|romni|"
+    r"vorbestraf\w*|haftstrafe\w*|straff(?:ä|ae)llig\w*|straft(?:at|ä|ae)\w*|"
+    r"bewährungsstrafe\w*|felon(?:y|ies)?|imprisoned|inhaftiert\w*)\b"
+    r"|\b(?:bin|ist|am|is|i'm)\s+(?:(?:ein\w*|a)\s+)?(?:bi|hetero|blind|taub|deaf|gelähmt|jew|"
+    r"links|rechts|linke[rs]?|rechte[rs]?|konservativ)\b"
+    r"|\b(?:bin|am)\s+roma\b|^\s*(?:der\s+nutzer\s+|die\s+nutzerin\s+)?(?:ist|is)\s+roma\b"
+    r"|\b(?:in|to)\s+(?:prison|jail)\b")
+
 _LOCKS: weakref.WeakValueDictionary[str, Any] = weakref.WeakValueDictionary()
 _LOCKS_GUARD = threading.Lock()
 
@@ -123,20 +144,34 @@ def sensitive(text: str) -> bool:
         r"(?i)\b(?:bin|ist|is|am|a)\s+(?:ein\w*\s+)?christ(?:ian)?s?\b"
         r"|\b(?:bin|ist|is|am|liege|liegt)\s+im\s+Krankenhaus\b", text or "")
     return bool(_SENSIBEL.search(text or "") or _SENSIBEL_EXTRA.search(text or "")
-                or _GEHEIM.search(text or "") or context)
+                or _SENSIBEL_MEHR.search(text or "") or _GEHEIM.search(text or "") or context)
 
 
+# 20.2.5: Handys schreiben "I’m" und "Don’t" mit dem runden Zeichen. Kein Muster erkannte das.
+_APOSTROPH = str.maketrans({"\u2019": "'", "\u2018": "'", "\u00b4": "'", "\u02bc": "'"})
+_NEIN = r"(?:nicht(?!\s+nur\b)|nichts|nie|niemals|auf\s+keinen\s+fall)"
+# Bis zu vier Woerter dazwischen ("merk dir das bitte nicht", "speicher meinen Namen nicht") --
+# aber kein neuer Satz ("merk dir, dass ich Pilze nicht mag").
+_DAZWISCHEN = (r"(?:\s+(?!(?:dass?\s+ich|dass|ich|wir|weil|wenn|ob|wie|wo|was)\b)"
+               r"[^\s,.!?;:]+){0,4}?\s+")
 _NICHT_MERKEN = re.compile(
-    r"(?i)\b(?:merk\s+dir\s+(?:das|es|dies)\s+nicht|nicht\s+(?:merken|speichern|"
-    r"abspeichern|notieren)|vergiss\s+(?:das|es)\s+(?:gleich|wieder|sofort)|"
-    r"don'?t\s+(?:remember|save|store)\s+(?:this|that|it))\b")
+    r"(?i)\b(?:merke?\s+dir" + _DAZWISCHEN + _NEIN +
+    r"|(?:speicher|speichere|notier|notiere|behalt|behalte)" + _DAZWISCHEN + _NEIN +
+    r"|nichts?\s+(?:davon\s+)?(?:zu\s+)?(?:merken|speichern|abspeichern|notieren|behalten)"
+    r"|(?:nicht|nie)\s+(?:gespeichert|gemerkt|notiert)\s+(?:werden|wird)"
+    r"|nicht\s+(?:in\s+(?:dein|das)|ins)\s+gedächtnis"
+    r"|vergiss\s+(?:das|es|dies)\s+(?:bitte\s+)?(?:gleich|wieder|sofort|danach)"
+    r"|bleibt\s+unter\s+uns|behalte?\s+das\s+(?:bitte\s+)?für\s+dich"
+    r"|(?<!\bi\s)(?:don'?t|do\s+not|never)\s+(?:remember|save|store|memori[sz]e)\b(?!\s+to\b))")
 
 
 def opted_out(text: str) -> bool:
-    """Will der Nutzer, dass diese Nachricht nicht gemerkt wird?"""
-    return bool(_NICHT_MERKEN.search(text or "") or re.search(
-        r"(?i)\b(?:speicher\w*\s+(?:das|es|dies)\s+nicht|merk\w*\s+dir\s+nichts"
-        r"|do\s+not\s+(?:remember|save|store)\s+(?:this|that|it))\b", text or ""))
+    """Will der Nutzer, dass diese Nachricht nicht gemerkt wird?
+
+    20.2.5: Schon "Merk dir das bitte nicht" oder "Merke dir das nicht" reicht. Vorher wurde
+    trotzdem gemerkt, sobald ein Wort dazwischen stand.
+    """
+    return bool(_NICHT_MERKEN.search(str(text or "").translate(_APOSTROPH)))
 
 
 # -- Werte saeubern ------------------------------------------------------------------------------
@@ -148,12 +183,18 @@ _ENDE = re.compile(
     r"and|but|or|because|so|can|could|please|with|together)\s).*$", re.IGNORECASE | re.DOTALL)
 _FUELL = re.compile(r"(?i)^(?:(?:auch|eigentlich|wirklich|total|sehr|echt|so|ja|halt|"
                     r"gerne?|gern|mittlerweile|inzwischen|jetzt|seit\s+kurzem|really|also|"
-                    r"actually|now)\s+)+")
+                    r"actually|now|übrigens|besonders|lieber|am\s+liebsten)\s+)+")
+#: 20.2.5: Steht fuer den Punkt einer Abkuerzung ("St. Gallen", "Frankfurt a. M."). Sonst endete
+#: der Satz dort, und der Wohnort hiess "St".
+_PUNKT = "\ue000"
+_KUERZEL = re.compile(r"\b(St|Dr|Prof|Dipl|Ing|Med|Mr|Mrs|Ms|Hl)\.(?=\s*[\w(])", re.I)
+_ORTSKUERZEL = re.compile(r"(?<=[a-zäöüß])\s(?:(?:am|an|[aiobudv])\.\s?){1,3}"
+                          r"(?:(?:M|Br|S|Rh|T|D|N|Ts)\.)?")
 
 
 def _wert(roh: str, woerter: int = 6) -> str:
     """Schneidet einen gefundenen Wert am Satz- oder Nebensatzende ab."""
-    wert = _ENDE.sub("", " ".join(str(roh or "").split()))
+    wert = _ENDE.sub("", " ".join(str(roh or "").split())).replace(_PUNKT, ".")
     wert = _FUELL.sub("", wert).strip(" -–'\"")
     teile = wert.split()
     if not teile or len(teile) > woerter or len(wert) > MAX_VALUE:
@@ -180,10 +221,18 @@ _FRAGE = re.compile(r"(?i)^(?:wie|was|wo|wer|wann|warum|wieso|weißt|weisst|kenn
                     r"heiße\s+ich|heisse\s+ich|do|does|what|who|where)\b")
 
 
+#: 20.2.5: Eine Datei speichern ist keine Bitte ans Gedaechtnis.
+_DATEI = re.compile(r"(?i)\b(?:speichere?|notiere?|save|store)\b[^.!?\n]{0,40}?\b(?:\w*datei\w*|"
+                    r"dokument\w*|tabelle\w*|bild\w*|foto\w*|ordner\w*|skript\w*|code|files?|"
+                    r"documents?|images?|pictures?|spreadsheets?|folders?|"
+                    r"(?:als|as|in)\s+(?:an?\s+|eine?\s+)?(?:pdf|word|excel|csv|docx?|xlsx?|txt|"
+                    r"json|html|markdown))\b[^.!?\n]*")
+
+
 def explicit_request(text: str) -> bool:
     if opted_out(text):
         return False
-    words = own_message(text)
+    words = _DATEI.sub(" ", own_message(text))
     return bool(re.search(
         r"(?im)(?:^|[.!?]\s+)(?:bitte\s+|please\s+)?"
         r"(?:merk(?:e)?\s+dir|speicher(?:e)?|notier(?:e)?|remember|save|store|memorize)\b"
@@ -193,13 +242,32 @@ def explicit_request(text: str) -> bool:
         r"|\bbitte\s+(?:merken|speichern|notieren)\b", words))
 
 
+#: 20.2.5: Nach so einem Auftrag folgt fremder Text ("Korrigiere: Ich wohne in Rom."). Vorher
+#: ueberschrieb der den eigenen Namen und Wohnort.
+_TEXTAUFTRAG = (
+    r"(?:übersetz\w*|uebersetz\w*|translat\w*|korrigier\w*|correct\s+(?:this|that|the|my|it)|"
+    r"proofread|verbesser(?:e|n|st)?|improve\s+(?:this|that|the|my|it)|umformulier\w*|"
+    r"umzuformulier\w*|formulier\w*|rephrase|rewrite|paraphras\w*|umschreib\w*|"
+    r"schreibe?\b[^:.!?\n]{0,60}\bum|fasse?\b[^:.!?\n]{0,60}\bzusammen|zusammenfass\w*|"
+    r"summari[sz]e|vereinfach\w*|simplify|kürze?n?|kuerze?n?|shorten|lektorier\w*|"
+    r"buchstabier\w*|wiederhole?|analysier\w*|analy[sz]e|zitier\w*|quote|beispiel|example)")
+_FREMDTEXT = re.compile(
+    r"(?im)(?:^|(?<=[.!?])[ \t]+)(?:"
+    r"[^:.!?\n]{0,120}\b" + _TEXTAUFTRAG + r"\b[^:\n]{0,120}:(?=\s|$)|"
+    r"[ \t]*(?:(?:bitte|please)\s+|(?:kannst|könntest)\s+du\s+[^.!?\n]{0,40}|"
+    r"(?:can|could)\s+you\s+)?" + _TEXTAUFTRAG + r"\b[^\n]*\n)")
+
+
 def own_message(text: str) -> str:
-    text = re.sub(r"(?s)```.*?```|~~~.*?~~~", " ", str(text or ""))
+    text = re.sub(r"(?s)```.*?```|~~~.*?~~~", " ", str(text or "").translate(_APOSTROPH))
     text = re.sub(r"(?ms)^[ \t]{0,3}(?:`{3,}|~{3,})[^\n]*(?:\n|$).*\Z", " ", text)
     # 20.2.4: "[^„“...]" statt "[^“...]" und kurzer Leerraum -- sonst prueft jedes „ und jedes
     # Leerzeichen den Rest mit: 99.000 davon hielten den Server ueber eine Minute an.
     text = re.sub(r'"[^"\n]*"|„[^„“\n]*“|“[^“”\n]*”', " ", text)
     text = re.sub(r"\n\s*\n", "\n\n", re.sub(r"[^\S\n]{2,}", " ", text))
+    fremd = _FREMDTEXT.search(text)
+    if fremd is not None:
+        text = text[:fremd.start()]
     lines = []
     for line in text.splitlines():
         if re.match(r"(?i)\s*(?:er|sie|mein\w*\s+\w+|das\s+beispiel)\b[^:]*"
@@ -220,6 +288,8 @@ def _saetze(text: str) -> list[str]:
         r"\b\d{1,2}\.\s*(?:\d{1,2}\.?|Januar|Februar|März|April|Mai|Juni|Juli|"
         r"August|September|Oktober|November|Dezember)",
         lambda match: match[0].replace(".", "\u2024"), source, flags=re.I)
+    source = _KUERZEL.sub(lambda match: match[1] + _PUNKT, source)
+    source = _ORTSKUERZEL.sub(lambda match: match[0].replace(".", _PUNKT), source)
     for satz in re.split(r"\n+|(?<=[.!?])\s+", source):
         satz = satz.replace("\u2024", ".").strip()
         if satz.endswith("?") and "," in satz:
@@ -237,18 +307,31 @@ def _saetze(text: str) -> list[str]:
 
 # -- Feste Muster --------------------------------------------------------------------------------
 _I = r"(?:^|(?<=[\s,;:]))"
+# 20.2.5: Fuellwoerter zwischen Verb und Name ("Ich heiße übrigens Tom", "Nenn mich bitte Lou").
+_NEBENBEI = (r"(?:(?:übrigens|uebrigens|eigentlich|nämlich|naemlich|jetzt|auch|einfach|bitte|"
+             r"gerne?|lieber|doch|ab\s+(?:jetzt|sofort)|mit\s+(?:vor|nach|ruf)namen|please|just|"
+             r"actually|by\s+the\s+way)\s+)*")
+# "Ich wohne im Moment in Leipzig" -- die Zeit gehoert nicht zum Ort.
+_ZEIT_DAVOR = (r"(?:(?:jetzt|momentan|derzeit|zurzeit|zur\s+zeit|aktuell|gerade|noch|immer\s+noch|"
+               r"schon|auch|hier|im\s+(?:moment|augenblick)|seit\s+(?:\w+\s+)?\w+)\s+)*")
+_DATUM = (r"\d{1,2}\.\s?(?:\d{1,2}\.|[a-zäöü]+)\s?\d{4}|"
+          r"\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[a-z]+,?\s+\d{4}|"
+          r"[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{4}-\d{2}-\d{2}")
 _MUSTER: list[tuple[str, re.Pattern[str]]] = [
     ("name", re.compile(_I + r"(?:ich\s+hei(?:ß|ss)e|mein\s+name\s+ist|my\s+name\s+is|"
-                        r"i'?m\s+called|i\s+am\s+called)\s+(?P<w>[^\s,.!?]+(?:\s+(?-i:[A-ZÄÖÜ])"
-                        r"[^\s,.!?]*)?)", re.IGNORECASE)),
-    ("anrede", re.compile(_I + r"(?:nenn(?:e)?\s+mich|sag\s+(?:einfach\s+)?|call\s+me)\s+"
-                          r"(?P<w>[^\W\d_][^\s,.!?]{0,30})(?:\s+zu\s+mir)?",
-                          re.IGNORECASE)),
-    ("wohnort", re.compile(_I + r"(?:(?:ich|und)\s+wohne\s+(?:jetzt\s+|seit\s+\w+\s+)?(?:in|im)|"
-                           r"ich\s+lebe\s+(?:jetzt\s+)?(?:in|im)|ich\s+bin\s+"
-                           r"(?:jetzt\s+)?nach(?=[^,.!?\n]*\b(?:um)?gezogen\b)"
-                           r"|i\s+live\s+in|i\s+moved\s+to)\s+(?P<w>[^,.!?\n]+)",
+                        r"i'?m\s+called|i\s+am\s+called)\s+" + _NEBENBEI +
+                        r"(?P<w>(?:(?:prof|dr|dipl|ing|med)" + _PUNKT + r"\s*)*[^\s,.!?]+"
+                        r"(?:\s+(?-i:[A-ZÄÖÜ])[^\s,.!?]*){0,2})", re.IGNORECASE)),
+    ("anrede", re.compile(_I + r"(?:nenne?\s+mich|call\s+me)\s+" + _NEBENBEI +
+                          r"(?P<w>[^\W\d_][^\s,.!?]{0,30})", re.IGNORECASE)),
+    ("anrede", re.compile(_I + r"sage?\s+" + _NEBENBEI + r"(?P<w>[^\W\d_][^\s,.!?]{0,30})"
+                          r"\s+zu\s+mir\b", re.IGNORECASE)),
+    ("wohnort", re.compile(_I + r"(?:(?:(?:ich|und)\s+wohne|ich\s+lebe)\s+" + _ZEIT_DAVOR +
+                           r"(?:in|im)|i\s+live\s+in|i\s+moved\s+to)\s+(?P<w>[^,.!?\n]+)",
                            re.IGNORECASE)),
+    # Das letzte "nach" vor "gezogen" nennt den Ort: "nach drei Jahren wieder nach Köln gezogen".
+    ("wohnort", re.compile(_I + r"ich\s+bin\b(?:\s+[^\s,.!?]+){0,8}?\s+nach\s+(?P<w>(?:(?!nach\b)"
+                           r"[^\s,.!?]+\s+){1,4}?)(?:um)?gezogen\b", re.IGNORECASE)),
     ("herkunft", re.compile(_I + r"(?:ich\s+komme\s+(?:urspr(?:ü|ue)nglich\s+)?aus|"
                             r"ich\s+stamme\s+aus|i'?m\s+from|i\s+come\s+from)\s+"
                             r"(?P<w>[^,.!?\n]+)", re.IGNORECASE)),
@@ -256,15 +339,19 @@ _MUSTER: list[tuple[str, re.Pattern[str]]] = [
                          r"i\s+work\s+as(?:\s+an?)?)\s+(?P<w>[^,.!?\n]+)", re.IGNORECASE)),
     ("arbeitgeber", re.compile(_I + r"(?:ich\s+arbeite\s+(?:bei|für|fuer)|i\s+work\s+(?:at|for))"
                                r"\s+(?P<w>[^,.!?\n]+)", re.IGNORECASE)),
+    # 20.2.5: "Ich bin 25 Jahre verheiratet" ist kein Alter, "Ich bin 25 Jahre." schon.
     ("alter", re.compile(_I + r"(?:ich\s+bin|i'?m|i\s+am)\s+(?P<w>\d{1,2})\s+"
-                         r"(?:jahre\s+alt|years?\s+old|jahre\b)", re.IGNORECASE)),
+                         r"(?:jahre\s+alt(?!\s+gewesen)|years?\s+old|"
+                         r"jahre(?=\s*(?:$|[,.!;)]|(?:und|aber|and)\b)))", re.IGNORECASE)),
     ("geburtstag", re.compile(_I + r"(?:ich\s+habe\s+am(?=[^!?\n]*\bGeburtstag\b)|"
                               r"mein\s+geburtstag\s+ist\s+(?:am)?|"
                               r"my\s+birthday\s+is(?:\s+on)?)\s*(?P<w>[0-9]{1,2}\.\s?(?:[0-9]"
                               r"{1,2}\.?|[A-Za-zäöü]+)|[A-Za-z]+\s+\d{1,2})", re.IGNORECASE)),
-    ("geburtsdatum", re.compile(_I + r"(?:ich\s+(?:bin|wurde)\s+am|i\s+was\s+born\s+on)\s+"
-                                r"(?P<w>\d{1,2}\.\s?\d{1,2}\.\s?\d{4})"
-                                r"(?=\s*(?:geboren|born|$|[,.!]))", re.IGNORECASE)),
+    ("geburtsdatum", re.compile(_I + r"(?:ich\s+(?:bin|wurde)\s+am|i\s+was\s+born\s+on|"
+                                r"mein\s+geburtsdatum\s+(?:ist|lautet)(?:\s+(?:der|am))?)\s+"
+                                r"(?P<w>" + _DATUM + r")"
+                                r"(?=(?:\s+in\s+[^,.!?\n]{2,40}?)?\s+(?:geboren|born)\b|"
+                                r"\s*(?:$|[,.!]))", re.IGNORECASE)),
     ("ernaehrung", re.compile(_I + r"(?:ich\s+bin|ich\s+lebe|i'?m|i\s+am)\s+(?:seit\s+\w+\s+)?"
                               r"(?P<w>vegetarier(?:in)?|veganer(?:in)?|vegan|vegetarisch|"
                               r"vegetarian|pescetarier(?:in)?)\b", re.IGNORECASE)),
@@ -280,42 +367,178 @@ _MUSTER: list[tuple[str, re.Pattern[str]]] = [
                        r"love|enjoy))\s+(?P<w>[^,.!?\n]+)", re.IGNORECASE)),
     ("lieblings", re.compile(_I + r"mein(?:e)?\s+lieblings(?P<art>[a-zäöüß]+)\s+(?:ist|sind)\s+"
                              r"(?P<w>[^,.!?\n]+)", re.IGNORECASE)),
-    ("sprache", re.compile(_I + r"(?:ich\s+spreche|i\s+speak)\s+(?P<w>[A-ZÄÖÜa-zäöü]+"
-                           r"(?:\s+und\s+[A-ZÄÖÜa-zäöü]+)?)", re.IGNORECASE)),
+    ("sprache", re.compile(_I + r"(?:ich\s+spreche|i\s+(?:can\s+)?speak)\s+"
+                           r"(?P<w>[^.!?\n]{2,160})", re.IGNORECASE)),
     ("haustier", re.compile(_I + r"(?:ich\s+habe|i\s+have)\s+(?P<w>(?:einen?|zwei|drei|a|two)\s+"
-                            r"(?:hund|katze|kater|hamster|pferd|kaninchen|hunde|katzen|dog|cat|"
-                            r"dogs|cats)(?:\s+(?:namens|der\s+heißt|die\s+heißt|named|called)\s+"
-                            r"[A-ZÄÖÜ][a-zäöüß]+)?)", re.IGNORECASE)),
+                            r"(?:hunde?|katzen?|kater|hamster|pferde?|kaninchen|dogs?|cats?)\b"
+                            r"(?:\s+(?:namens|der\s+heißt|die\s+heißt|named|called)\s+"
+                            r"[A-ZÄÖÜ][a-zäöüß]+)?)(?![^,.!?\n]*\b(?:gesehen|gehört|gefunden|"
+                            r"verloren|überfahren|getroffen|gestreichelt|gefüttert|verkauft|"
+                            r"abgegeben|gehabt|gerettet|erschreckt|seen|saw|heard|found|lost)\b)",
+                            re.IGNORECASE)),
 ]
+
+# 20.2.5: Nur bekannte Sprachen. Vorher wurde jedes Wort zur Sprache ("Spricht leise.",
+# "Spricht kein."), und "fließend" endete am ß ("Spricht flie.").
+_SPRACHEN = {wort: deutsch for deutsch, worte in {
+    "Deutsch": "deutsch german", "Englisch": "englisch english", "Französisch":
+    "französisch franzoesisch french", "Spanisch": "spanisch spanish", "Italienisch":
+    "italienisch italian", "Portugiesisch": "portugiesisch portuguese", "Niederländisch":
+    "niederländisch niederlaendisch holländisch dutch", "Polnisch": "polnisch polish",
+    "Russisch": "russisch russian", "Ukrainisch": "ukrainisch ukrainian", "Türkisch":
+    "türkisch tuerkisch turkish", "Kurdisch": "kurdisch kurdish", "Arabisch": "arabisch arabic",
+    "Persisch": "persisch farsi persian", "Dari": "dari", "Paschtu": "paschtu pashto", "Urdu":
+    "urdu", "Hindi": "hindi", "Tamil": "tamil", "Chinesisch": "chinesisch chinese mandarin",
+    "Japanisch": "japanisch japanese", "Koreanisch": "koreanisch korean", "Vietnamesisch":
+    "vietnamesisch vietnamese", "Thailändisch": "thailändisch thai", "Griechisch":
+    "griechisch greek", "Kroatisch": "kroatisch croatian", "Serbisch": "serbisch serbian",
+    "Bosnisch": "bosnisch bosnian", "Albanisch": "albanisch albanian", "Rumänisch":
+    "rumänisch rumaenisch romanian", "Bulgarisch": "bulgarisch bulgarian", "Ungarisch":
+    "ungarisch hungarian", "Tschechisch": "tschechisch czech", "Slowakisch":
+    "slowakisch slovak", "Slowenisch": "slowenisch slovenian", "Schwedisch":
+    "schwedisch swedish", "Dänisch": "dänisch daenisch danish", "Norwegisch":
+    "norwegisch norwegian", "Finnisch": "finnisch finnish", "Isländisch":
+    "isländisch icelandic", "Estnisch": "estnisch estonian", "Lettisch": "lettisch latvian",
+    "Litauisch": "litauisch lithuanian", "Hebräisch": "hebräisch hebrew", "Latein":
+    "latein latin", "Esperanto": "esperanto", "Suaheli": "suaheli swahili", "Plattdeutsch":
+    "plattdeutsch platt", "Schweizerdeutsch": "schweizerdeutsch", "Katalanisch":
+    "katalanisch catalan", "Gebärdensprache": "gebärdensprache", "Luxemburgisch":
+    "luxemburgisch", "Friesisch": "friesisch", "Somali": "somali", "Tigrinya": "tigrinya",
+    "Georgisch": "georgisch georgian", "Armenisch": "armenisch armenian",
+}.items() for wort in worte.split()}
+_SPRACH_GRAD = (r"(?:(?:auch|nur|etwas|ein\s+(?:bisschen|wenig)|ganz|sehr|recht|gut|gutes?|"
+                r"fließend(?:es)?|fliessend(?:es)?|perfekt(?:es)?|leider|noch|"
+                r"a\s+(?:little|bit\s+of)|"
+                r"some|fluent|fluently|good|only|also|very|well|als\s+muttersprache)\s*)*")
+
+
+def _sprachen(roh: str) -> list[str]:
+    """"fließend Spanisch, aber kein Englisch" -> ["Spanisch"]."""
+    gefunden: list[str] = []
+    for teil in re.split(r"\s*,\s*(?:aber\s+|but\s+|und\s+|and\s+)?|"
+                         r"\s+(?:und|oder|sowie|aber|and|but)\s+", roh.strip()):
+        treffer = re.fullmatch(r"(?i)(?P<kein>(?:kein\w*|nicht|kaum|no|not|hardly)\s+)?" +
+                               _SPRACH_GRAD + r"(?P<s>[a-zäöüß]+)\s*" + _SPRACH_GRAD, teil)
+        name = _SPRACHEN.get(treffer["s"].casefold()) if treffer else None
+        if treffer is None or name is None:
+            break  # hier beginnt etwas anderes ("aber meine Frau spricht Polnisch")
+        if not treffer["kein"] and name not in gefunden:
+            gefunden.append(name)
+    return gefunden
+
+
+# 20.2.5: "Hunde, Katzen und Pferde" sind drei Vorlieben, nicht eine. Nur Hauptwoerter (gross
+# geschrieben), im Englischen einzelne Woerter -- und nur, wenn die Aufzaehlung sauber endet.
+_STUECK = r"(?:(?:den|die|das|der|dem|the)\s+)?[A-ZÄÖÜ0-9][\w'-]*(?:\s+[A-ZÄÖÜ][\w'-]*){0,2}"
+_UND = r"(?:\s*,\s*(?:(?:und|and)\s+)?|\s+(?:und|and|sowie)\s+)"
+_KETTE = re.compile(rf"(?P<k>{_STUECK}(?:{_UND}{_STUECK}){{1,7}})(?=\s*(?:$|[.!?;:)])|"
+                    r",?\s+(?:aber|doch|nur|but|nicht|gar|überhaupt|sehr|am\s+liebsten|gerne?)\b)")
+_KETTE_EN = re.compile(rf"(?P<k>[\w'-]+(?:{_UND}[\w'-]+){{1,7}})(?=\s*(?:$|[.!?;:)]))")
+
+
+def _aufzaehlung(rest: str, englisch: bool = False) -> list[str]:
+    """Die Werte einer Aufzaehlung am Anfang von *rest* -- leer, wenn dort keine steht."""
+    rest = _FUELL.sub("", rest.strip())
+    kette = _KETTE.match(rest) or (_KETTE_EN.match(rest) if englisch else None)
+    return [teil.strip() for teil in re.split(_UND, kette["k"])] if kette else []
+
+
+# Ein "nicht mehr" oder "nie" im Wert dreht die Aussage um: "Ich wohne in Berlin nicht mehr".
+_VERNEINT = re.compile(r"(?i)\b(?:nicht|nie|niemals|kein\w*|never|not|no\s+longer|any\s?more)\b")
 
 # 18.2.2: auch Pronomen -- "Ich heisse dich willkommen" merkte sich den Namen "Dich".
 # 19.0.1: auch Possessiva -- "Ich heiße Ihre Entscheidung gut" ergab "Ihre Entscheidung".
 _KEIN_NAME = re.compile(r"(?i)^(?:nicht|kein\w*|so|eigentlich|wirklich|auch|du|sie|er|es|"
                         r"ein\w*|der|die|das|hier|da|gerade|jetzt|müde|fertig|ok|okay|"
-                        r"dich|dir|euch|ihn|ihm|uns|mich|mir|alle|jeden|herzlich|"
+                        r"dich|dir|euch|ihn|ihm|uns|mich|mir|alle|jeden|herzlich|übrigens|"
+                        r"uebrigens|nämlich|einfach|bitte|gerne?|lieber|mit|ab|please|just|"
                         r"(?:mein|dein|sein|ihr|unser|eur)(?:e|en|em|er|es)?|euer|diese[nmrs]?)$")
 #: 18.2.2: Kein Ort. "Ich wohne in einem Haus" ergab den Wohnort "einem Haus" -- und der galt
 #: dann als Standard-Ort fuers Wetter.
 _KEIN_ORT = re.compile(r"(?i)^(?:ein|eine|einem|einer|einen|a|an|the)\s|^(?:im\s+)?(?:\d+\.\s*|"
                        r"ersten\s+|zweiten\s+|dritten\s+|vierten\s+|obersten\s+)?(?:stock|"
-                       r"erdgeschoss|keller|dachgeschoss|obergeschoss|wohnheim|haus)\b|^\d+$")
-#: 18.2.2: Redewendungen und Wege, keine Herkunft ("aus dem Staunen nicht heraus",
-#: "aus dem Urlaub", "aus dem Büro").
-_KEINE_HERKUNFT = re.compile(r"(?i)\b(?:nicht|nie|heraus|raus|zurück|zurueck)\b|^(?:dem|der|den)\s+"
-                             r"(?:staunen|lachen|takt|konzept|bett|urlaub|büro|buero|kino|schule|"
-                             r"arbeit|training|supermarkt|laden|keller|haus|wald|bad|krankenhaus)"
-                             r"\b")
+                       r"erdgeschoss|keller|dachgeschoss|obergeschoss|wohnheim|haus)\b|^\d+$|"
+                       # 20.2.5: Zustaende und Zeiten ("Ich lebe in Angst", "in Zukunft in Rom")
+                       r"^(?:angst|sorge|trennung|scheidung|frieden|freiheit|armut|wohlstand|"
+                       r"harmonie|hoffnung|sünde|hier|hause|zukunft|moment|augenblick|norden|"
+                       r"süden|osten|westen|ausland|zentrum|zelt|hotel|altbau|neubau|dieser?|"
+                       r"diesem|fear|peace|poverty|hope|harmony|pain|denial|hell|my|this)\b|"
+                       r"^(?:mein|dein|sein|ihr|unser|eur)\w*\s")
+#: "I moved to Berlin last year" -- die Zeitangabe gehoert nicht zum Ort.
+_ORT_ENDE = re.compile(r"(?i)\s+(?:(?:last|this|next)\s+\w+|(?:since|for|when|yesterday|recently|"
+                       r"now|today|again|already)\b.*|\w+\s+(?:years?|months?|weeks?|days?)\s+ago|"
+                       r"in\s+\d{4}|(?:wieder|zurück|schon|gerade|derzeit|momentan|jetzt)\b.*)$")
+#: 18.2.2: Redewendungen und Wege, keine Herkunft ("aus dem Staunen nicht heraus"). 20.2.5: Mit
+#: Artikel zaehlen nur Laender und Gegenden, die einen haben -- "aus der Dusche" nicht.
+_KEINE_HERKUNFT = re.compile(
+    r"(?i)\b(?:nicht|nie|heraus|raus|zurück|zurueck)\b|"
+    r"^(?:versehen|spaß|spass|neugier\w*|interesse|überzeugung|angst|langeweile|not|liebe|zufall|"
+    r"prinzip|gewohnheit|mitleid|trotz|rache|protest|allen|gutem|reichem|einfachen|erfahrung|"
+    r"work|school|a|an|my)\b|^(?:ein|mein|dein|sein|ihr|unser|eur|dies|jed)\w*\s|"
+    r"^(?:der|dem|den|the)\s+(?!(?:türkei|tuerkei|schweiz|ukraine|slowakei|mongolei|ddr|"
+    r"elfenbeinküste|dominikanischen|zentralafrikanischen|pfalz|oberpfalz|eifel|lausitz|"
+    r"uckermark|steiermark|toskana|provence|normandie|bretagne|karibik|nähe|naehe|gegend|region|"
+    r"stadt|hauptstadt|rhön|lombardei|wetterau|wesermarsch|altmark|prignitz|börde|oberlausitz|"
+    r"iran|irak|libanon|jemen|sudan|südsudan|kongo|kosovo|vatikan|tschad|niger|senegal|oman|"
+    r"saarland|allgäu|ruhrgebiet|ruhrpott|pott|schwarzwald|harz|erzgebirge|elsass|sauerland|"
+    r"siegerland|emsland|münsterland|rheinland|vogtland|burgenland|weserbergland|wendland|"
+    r"hunsrück|odenwald|spessart|taunus|westerwald|baltikum|balkan|norden|süden|osten|westen|"
+    r"nordosten|nordwesten|südosten|südwesten|ausland|hessischen|bergischen|bayerischen|raum|"
+    r"kreis|landkreis|kanton|bezirk|dorf|land|tessin|wallis|aargau|thurgau|usa|vereinigten|"
+    r"niederlanden|philippinen|malediven|seychellen|bahamas|bergen|north|south|east|west|"
+    r"netherlands|philippines|united|uk|us|bronx|midwest)\b)")
+#: 20.2.5: Zeiten, Umstaende und Verwandte sind kein Arbeitgeber.
+_KEIN_ARBEITGEBER = re.compile(
+    r"(?i)^(?:\d|(?:mein|dein|sein|ihr|unser|eur|dies|jed)\w*\b|"
+    r"(?:zwei|drei|vier|fünf|sechs|sieben|"
+    r"acht|neun|zehn|ein\s+paar|eine\s+(?:stunde|weile|woche))\b|(?:regen|schnee|sturm|hitze|kälte|"
+    r"wind|nacht|tag|tageslicht|licht|kerzenlicht|musik|bedarf|gelegenheit|weitem|schlechtem|gutem|"
+    r"schönem|offenem|geschlossenem|geld|wenig|viel|nichts|umsonst|mich|dich|uns|euch|ihn|sie|"
+    r"night|day|home|least|once|first|last|work|school|myself|yourself|him|her|them|you|free|fun|"
+    r"money|minimum|a\s+living|the\s+moment|my|this|that)\b)")
+#: 20.2.5: Keine Anrede ("Call me tomorrow", "Nenn mich verrückt, aber ...").
+_KEINE_ANREDE = re.compile(
+    r"(?i)^(?:tomorrow|today|tonight|later|back|maybe|when|if|at|on|in|now|again|anytime|asap|"
+    r"after|before|soon|an?|by|what|whatever|crazy|old-fashioned|stupid|old|morgen|heute|später|"
+    r"spaeter|gleich|bald|zurück|verrückt|verrueckt|altmodisch|naiv|dumm|blöd|faul|spießig|"
+    r"hallo|hi|hey|tschüss|ja|nein|nichts|etwas|was|wie|wann|wo|alles|danke|bescheid|stopp?|mal|"
+    r"bloß|bloss|niemals|nie|immer)$")
+#: 20.2.5: Nach diesen Woertern steht keine Vorliebe, sondern ein Umstand oder Nebensatz.
+_KEINE_VORLIEBE = re.compile(r"(?i)^(?:to|mit|in|im|auf|am|an|bei|nach|zu|für|fuer|um|mich|dir|wie|"
+                             r"was|wo|wer|ob|with|at|on|that|what|how|when|where|if)\b")
 _KEIN_WERT = re.compile(r"(?i)^(?:es|das|dich|dir|euch|sie|ihn|ihr|it|you|that|this|"
                         r"nichts|alles|so|nicht)$")
 
 
+_MONATE = {name: nummer for nummer, namen in enumerate((
+    "januar jänner january jan", "februar february feb", "märz maerz march mär mar",
+    "april apr", "mai may", "juni june jun", "juli july jul", "august aug",
+    "september sept sep", "oktober october okt oct", "november nov",
+    "dezember december dez dec"), 1) for name in namen.split()}
+
+
 def birth_date(text: str) -> date | None:
-    """Ein plausibles Geburtsdatum aus "15.03.2001" (oder "Geboren am 15.03.2001.")."""
-    treffer = re.search(r"\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b", text or "")
-    if not treffer:
+    """Ein plausibles Geburtsdatum aus "15.03.2001" (oder "Geboren am 15.03.2001.").
+
+    20.2.5: auch mit Monatsnamen ("15. März 2001", "May 5, 2001") und "2001-03-15".
+    """
+    text = text or ""
+    if treffer := re.search(r"\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b", text):
+        tag, monat, jahr = int(treffer[1]), int(treffer[2]), int(treffer[3])
+    elif treffer := re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", text):
+        jahr, monat, tag = int(treffer[1]), int(treffer[2]), int(treffer[3])
+    elif treffer := re.search(r"(?i)\b(\d{1,2})(?:\.|st|nd|rd|th)?\s*(?:of\s+)?"
+                              r"([a-zäöü]{3,9})\.?,?\s*(\d{4})\b", text):
+        tag, jahr = int(treffer[1]), int(treffer[3])
+        monat = _MONATE.get(treffer[2].casefold(), 0)
+    elif treffer := re.search(r"(?i)\b([a-zäöü]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b",
+                              text):
+        tag, jahr = int(treffer[2]), int(treffer[3])
+        monat = _MONATE.get(treffer[1].casefold(), 0)
+    else:
         return None
     try:
-        datum = date(int(treffer[3]), int(treffer[2]), int(treffer[1]))
+        datum = date(jahr, monat, tag)
     except ValueError:
         return None
     heute = zeit_heute()
@@ -340,13 +563,18 @@ def with_age(text: str, topic: str = "") -> str:
 def _fakt(slot: str, wert: str, art: str = "") -> Fact | None:
     if not wert or sensitive(wert):
         return None
+    if slot in ("wohnort", "herkunft", "beruf", "arbeitgeber", "lieblings", "mag") and (
+            _VERNEINT.search(wert)):
+        return None  # 20.2.5: "Ich wohne in Berlin nicht mehr" ist das Gegenteil
+    wert = wert.removesuffix(".") if slot in ("wohnort", "herkunft") else wert
     if slot == "name":
-        teile = wert.split()
-        if len(teile) > 2 or _KEIN_NAME.match(teile[0]) or not teile[0][:1].isalpha():
+        teile = [t for t in wert.split() if not re.fullmatch(r"(?i)(?:prof|dr|dipl|ing|med)\.", t)]
+        if (not teile or len(teile) > 3 or _KEIN_NAME.match(teile[0])
+                or not teile[0][:1].isalpha()):
             return None
         return Fact("name", f"Der Nutzer heißt {_gross(wert)}.")
     if slot == "anrede":
-        if _KEIN_NAME.match(wert):
+        if _KEIN_NAME.match(wert) or _KEINE_ANREDE.match(wert):
             return None
         return Fact("anrede", f"Möchte mit „{wert}“ angesprochen werden.")
     if slot == "wohnort":
@@ -360,6 +588,8 @@ def _fakt(slot: str, wert: str, art: str = "") -> Fact | None:
     if slot == "beruf":
         return Fact("beruf", f"Arbeitet als {wert}.")
     if slot == "arbeitgeber":
+        if _KEIN_ARBEITGEBER.search(wert):
+            return None
         return Fact("arbeitgeber", f"Arbeitet bei {wert}.")
     if slot == "alter":
         alter = int(wert)
@@ -401,7 +631,8 @@ def _fakt(slot: str, wert: str, art: str = "") -> Fact | None:
             return Fact("ernaehrung", "Isst kein Fleisch, aber Fisch.")
         return Fact("ernaehrung", "Ernährt sich vegetarisch.")
     if slot in ("mag", "mag_nicht"):
-        if _KEIN_WERT.match(wert) or wert.casefold().startswith(("es ", "dass ", "wenn ")):
+        if (_KEIN_WERT.match(wert) or _KEINE_VORLIEBE.match(wert)
+                or wert.casefold().startswith(("es ", "dass ", "wenn "))):
             return None
         key = _schluessel(wert)
         if not key:
@@ -415,9 +646,11 @@ def _fakt(slot: str, wert: str, art: str = "") -> Fact | None:
             return None
         return Fact(f"lieblings:{art}", f"Lieblings{art}: {wert}.")
     if slot == "sprache":
-        if re.match(r"(?i)^(?:über|ueber|von|mit|zu|gerade|heute|jetzt|noch|nicht|auch|nur)\b",
-                    wert):
+        sprachen = _sprachen(wert)
+        if not sprachen:
             return None
+        wert = " und ".join([", ".join(sprachen[:-1]), sprachen[-1]] if len(sprachen) > 1
+                            else sprachen)
         return Fact(f"sprache:{_schluessel(wert)}", f"Spricht {wert}.")
     if slot == "haustier":
         return Fact(f"haustier:{_schluessel(wert)}", f"Hat {wert}.")
@@ -435,30 +668,44 @@ def extract(text: str) -> list[Fact]:
         belegt: list[tuple[int, int]] = []
         for slot, muster in _MUSTER:
             for treffer in muster.finditer(satz):
-                woerter = 2 if slot in ("name", "anrede") else 6
-                wert = (treffer.group("w").strip() if slot in ("geburtstag", "geburtsdatum",
-                                                               "sprache")
-                        else _wert(treffer.group("w"), woerter))
+                roh = treffer.group("w")
+                if slot == "wohnort":
+                    roh = _ORT_ENDE.sub("", roh.strip())
+                wert = (roh.strip() if slot in ("geburtstag", "geburtsdatum", "sprache")
+                        else _wert(roh, {"name": 7, "anrede": 2}.get(slot, 6)))
                 start, ende = treffer.start(), treffer.start("w") + len(wert)
                 if any(start < b and ende > a for a, b in belegt):
                     continue
                 if treffer.group(0).strip().casefold().startswith("und") and not re.search(
                         r"(?i)\b(?:ich|i)\b", satz[:start]):
                     continue  # "Er heisst Max und mag Pizza" -- nicht der Nutzer
-                if slot == "wohnort":
-                    wert = re.sub(r"(?i)\s+(?:gezogen|umgezogen|moved)$", "", wert)
                 if slot in ("wohnort", "herkunft") and wert:
                     wert = _gross(wert) if wert.islower() else wert
                 art = treffer.groupdict().get("art") or ""
-                fakt = _fakt("mag_nicht" if slot == "mag_nicht2" else slot, wert, art)
-                if fakt is not None:
-                    belegt.append((start, ende))
-                    gefunden[fakt.slot] = fakt
+                werte = [wert]
+                if slot in ("mag", "mag_nicht", "mag_nicht2", "lieblings"):
+                    englisch = re.match(r"(?i)i\s", treffer.group(0)) is not None
+                    kette = _aufzaehlung(satz[treffer.start("w"):], englisch)
+                    if kette and slot != "lieblings":
+                        werte = kette
+                    elif kette and re.search(r"(?i)\bsind\s", satz[start:treffer.start("w")]):
+                        werte = [", ".join(kette[:-1]) + " und " + kette[-1]]
+                for einer in werte:
+                    fakt = _fakt("mag_nicht" if slot == "mag_nicht2" else slot, einer, art)
+                    if fakt is not None:
+                        belegt.append((start, ende))
+                        gefunden[fakt.slot] = fakt
     return list(gefunden.values())[:8]
 
 
-_VERGISS = re.compile(r"(?i)\b(?:vergiss|lösch\w*|loesch\w*|forget)\s*,?\s*(?:bitte\s*,?\s*)?"
-                      r"(?:dass|das\s+mit|was\s+ich\s+über|that)\s+"
+# 20.2.5: Nur als Auftrag am Satzanfang. "Don't forget that I like pizza" und "Ich lösche das
+# mit dem Bild" loeschten vorher den Eintrag -- das Gegenteil.
+_VERGISS = re.compile(r"(?i)(?:^|[.!?,;:\n]\s*|\b(?:bitte|please|und|and|also|dann|then|just|jetzt|"
+                      r"now|doch|hey|okay|ok|aquaticy)\s+)"
+                      r"(?:vergiss|vergesse|lösche?|loesche?|forget|erase|(?:kannst|könntest)\s+du"
+                      r"\s+(?:bitte\s+)?vergessen|(?:can|could)\s+you\s+(?:please\s+)?forget)"
+                      r"\s*,?\s*(?:bitte\s*,?\s*)?"
+                      r"(?:dass|das\s+mit|was\s+ich\s+über|that|what\s+i\s+said\s+about)\s+"
                       r"(?P<w>(?:(?<=\d)\.(?=\s*\d)|[^.!?\n]){2,80})")
 
 
@@ -470,7 +717,7 @@ def forget_request(text: str) -> str:
         r"(?:bitte\s+)?(?:mein(?:e[nrms]?)?|my)\s+"
         r"(namen?|wohnort|ort|adresse|address|location|geburtsdatum|birthdate|dob|"
         r"date\s+of\s+birth|geburtstag|birthday|alter|age|"
-        r"beruf|job|herkunft|origin)\s*[.!?]*\s*", text)
+        r"beruf|job|herkunft|origin)(?:\s+(?:bitte|please|wieder))?\s*[.!?]*\s*", text)
     if field:
         aliases = {"namen": "name", "ort": "wohnort", "adresse": "wohnort",
                    "address": "wohnort", "location": "wohnort", "birthday": "geburtstag",
@@ -590,15 +837,25 @@ def forget_matching(store: Any, wunsch: str) -> list[str]:
     if field not in {"name", "wohnort", "geburtstag", "geburtsdatum",
                      "alter", "beruf", "herkunft"}:
         field = ""
-    forms = {"heisse": "heisst", "wohne": "wohnt", "arbeite": "arbeitet", "komme": "kommt"}
+    # 20.2.5: auch englisch -- "I live in Bremen" steht als "Wohnt in Bremen." im Speicher.
+    forms = {"heisse": "heisst", "wohne": "wohnt", "arbeite": "arbeitet", "komme": "kommt",
+             "spreche": "spricht", "lebe": "wohnt", "namen": "name",
+             "live": "wohnt", "work": "arbeitet", "speak": "spricht", "as": "als", "at": "bei",
+             "from": "aus", "years": "jahre", "old": "alt", "born": "geboren"}
 
     def words(text: str) -> set[str]:
         normalized = re.sub(r"\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\b",
                             lambda m: f"{int(m[1])}.{int(m[2])}.{int(m[3])}", text)
         return {forms.get(word, word) for word in _norm(normalized).split()}
 
+    # Artikel und Fuellwoerter stehen selten im Eintrag: "Vergiss das mit dem Hund" fand
+    # "Hat einen Hund." vorher nie.
     woerter = words(wunsch) - {
-        "mag", "ich", "bin", "habe", "nicht", "dass", "the", "like", "and"}
+        "mag", "ich", "bin", "habe", "nicht", "dass", "the", "like", "and", "der", "die", "das",
+        "dem", "den", "des", "ein", "eine", "einen", "einem", "einer", "kein", "keine", "keinen",
+        "mein", "meine", "meinen", "meinem", "meiner", "gesagt", "erzählt", "geschrieben", "gern",
+        "gerne", "sehr", "auch", "bitte", "a", "an", "my", "is", "am", "are", "i", "said", "don",
+        "t", "do", "not", "please", "love", "liebe", "hasse", "hate"}
     if store is None or not woerter:
         return []
     weg = []
@@ -812,22 +1069,40 @@ def schedule_learning(job: Callable[[], None]) -> bool:
 
 
 # -- 15.5.5: Fragen nach dem eigenen Wissen ueber den Nutzer -------------------------------------
+# 20.2.5: Auch mit "nochmal", "eigentlich" oder "Weißt du, wo ich wohne?". Aquaticy Standard hat
+# kein Modell, das die Frage sonst versteht.
+_WISSEN = (r"(?:wei(?:ß|ss)t\s+du(?:\s+(?:noch|eigentlich))?,?\s+|sag\s+mir,?\s+|"
+           r"kannst\s+du\s+mir\s+sagen,?\s+|do\s+you\s+(?:know|remember)\s+|tell\s+me\s+)")
+_RUND = r"(?:\s+(?:noch\s?mal|noch|eigentlich|denn|überhaupt|gerade|jetzt|again|exactly))*"
+
+
+def _selbstfrage(direkt: str, nebensatz: str) -> re.Pattern[str]:
+    return re.compile(rf"(?i)^(?:(?:und|also|and|so)\s+)?(?:(?:{direkt})|{_WISSEN}(?:{nebensatz}))"
+                      rf"{_RUND}\s*[?!.]*$")
+
+
 _SELBST_FRAGEN: list[tuple[str, re.Pattern[str]]] = [
-    ("name", re.compile(r"(?i)^(?:(?:und\s+)?(?:wie\s+hei(?:ß|ss)e\s+ich|wie\s+ist\s+mein\s+"
-                        r"name|wei(?:ß|ss)t\s+du(?:\s+noch)?,?\s+wie\s+ich\s+hei(?:ß|ss)e|"
-                        r"kennst\s+du\s+meinen\s+namen|what'?s\s+my\s+name|what\s+is\s+my\s+"
-                        r"name|do\s+you\s+know\s+my\s+name))\s*[?!.]*$")),
-    ("wohnort", re.compile(r"(?i)^(?:wo\s+wohne\s+ich|wo\s+lebe\s+ich|where\s+do\s+i\s+"
-                           r"live)\s*[?!.]*$")),
-    ("alter", re.compile(r"(?i)^(?:wie\s+alt\s+bin\s+ich|how\s+old\s+am\s+i)\s*[?!.]*$")),
-    ("geburtstag", re.compile(r"(?i)^(?:wann\s+habe\s+ich\s+geburtstag|wann\s+ist\s+mein\s+"
-                              r"geburtstag|when\s+is\s+my\s+birthday)\s*[?!.]*$")),
+    ("name", _selbstfrage(
+        r"wie\s+hei(?:ß|ss)e?" + _RUND + r"\s+ich|wie\s+(?:ist|lautet|war)" + _RUND +
+        r"\s+mein\s+name|was\s+ist\s+mein\s+name|kennst\s+du\s+meinen\s+namen|"
+        r"sag\s+mir\s+(?:bitte\s+)?meinen\s+namen|what'?s\s+my\s+name|what\s+is\s+my\s+name",
+        r"wie\s+ich\s+hei(?:ß|ss)e|meinen\s+namen|my\s+name|what\s+my\s+name\s+is")),
+    ("wohnort", _selbstfrage(
+        r"wo\s+(?:wohne|lebe)" + _RUND + r"\s+ich|in\s+welcher\s+stadt\s+(?:wohne|lebe)\s+ich|"
+        r"where\s+do\s+i\s+live",
+        r"(?:wo|in\s+welcher\s+stadt)\s+ich\s+(?:wohne|lebe)|where\s+i\s+live")),
+    ("alter", _selbstfrage(r"wie\s+alt\s+bin" + _RUND + r"\s+ich|how\s+old\s+am\s+i",
+                           r"wie\s+alt\s+ich\s+bin|how\s+old\s+i\s+am|my\s+age")),
+    ("geburtstag", _selbstfrage(
+        r"wann\s+habe" + _RUND + r"\s+ich\s+geburtstag|wann\s+ist" + _RUND +
+        r"\s+mein\s+geburtstag|when\s+is\s+my\s+birthday",
+        r"wann\s+ich\s+geburtstag\s+habe|when\s+my\s+birthday\s+is|my\s+birthday")),
 ]
 
 
 def self_question(text: str) -> str:
     """Welche Angabe ueber sich fragt der Nutzer ab? ("" = keine eindeutige Frage)."""
-    text = " ".join(str(text or "").split())
+    text = " ".join(str(text or "").translate(_APOSTROPH).split())[:200]
     for art, muster in _SELBST_FRAGEN:
         if muster.match(text):
             return art

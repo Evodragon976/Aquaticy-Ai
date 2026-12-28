@@ -346,7 +346,8 @@ def pull_model(
         encoding="utf-8",
         errors="replace",
         bufsize=1,
-        env=dict(os.environ, OLLAMA_HOST=base_url),
+        # 20.2.5: ohne "/v1" -- damit fragte Ollama unter /v1/api/pull und fand nichts.
+        env=dict(os.environ, OLLAMA_HOST=native_base(base_url)),
     )
     try:
         assert process.stdout is not None
@@ -1126,21 +1127,27 @@ def verify_vision(model_id: str, api_base: str = DEFAULT_OLLAMA_URL) -> tuple[bo
     )
 
 
+def _mit_anbieter(model: LocalModel | str) -> str:
+    """Die ID mit "ollama_chat/" davor.
+
+    20.2.5: Auch Ollama-Namen haben Schraegstriche ("hf.co/bartowski/...", "nutzer/modell").
+    Vorher blieben sie ohne Anbieter stehen, und kein Aufruf ging mehr.
+    """
+    model_id = model.model_id if isinstance(model, LocalModel) else str(model)
+    if model_id.startswith((f"{MODEL_PREFIX}/", "ollama/")):
+        return model_id
+    return f"{MODEL_PREFIX}/{model_id}"
+
+
 def vision_env_values(model: LocalModel | str) -> dict[str, str]:
     """Der `.env`-Eintrag fuer das Vision-Modell."""
-    model_id = model.model_id if isinstance(model, LocalModel) else str(model)
-    if "/" not in model_id:
-        model_id = f"{MODEL_PREFIX}/{model_id}"
-    return {"AQUATICY_VISION_MODEL": model_id}
+    return {"AQUATICY_VISION_MODEL": _mit_anbieter(model)}
 
 
 def env_values(model: LocalModel | str, base_url: str = DEFAULT_OLLAMA_URL) -> dict[str, str]:
     """Die `.env`-Eintraege fuer ein lokales Modell."""
-    model_id = model.model_id if isinstance(model, LocalModel) else str(model)
-    if "/" not in model_id:
-        model_id = f"{MODEL_PREFIX}/{model_id}"
     return {
-        "AQUATICY_MODEL": model_id,
+        "AQUATICY_MODEL": _mit_anbieter(model),
         "AQUATICY_API_BASE": native_base(base_url),
     }
 

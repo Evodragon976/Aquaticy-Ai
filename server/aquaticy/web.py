@@ -1029,7 +1029,8 @@ def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) ->
     """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt."""
     import inspect
 
-    turns = [(entry.question, entry.answer) for entry in entries]
+    # Ins Gespraech des Modells gehoeren hoechstens die letzten 100 -- angezeigt werden alle.
+    turns = [(entry.question, entry.answer) for entry in entries[-100:]]
     try:
         kennt = "untrusted" in inspect.signature(agent.resume).parameters
     except (TypeError, ValueError):
@@ -3876,7 +3877,6 @@ class Handler(BaseHTTPRequestHandler):
                     "values": current_values(),
                     "key_name": api_key_name_for(settings.model),
                     "search_key_name": SEARCH_BACKEND_KEYS.get(settings.search_backend, ""),
-                    "env_path": str(settings.env_path or DEFAULT_ENV_PATH),
                     "problems": settings.missing_requirements(),
                     "search_key_set": bool(settings.search_api_key),
 

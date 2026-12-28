@@ -596,6 +596,16 @@ def render_image(console: Console, url: str, width: int = 34) -> bool:
         return False
 
 
+def _roh_ausgeben(console: Console, text: str) -> None:
+    """Ein fertig gezeichnetes Bild unveraendert ausgeben (20.2.5).
+
+    Vorher ging es durch ``console.print``: Rich faerbte die Zahlen in den Steuerfolgen und
+    brach sie an der Fensterbreite um. Statt eines Bilds stand Zeichensalat im Terminal.
+    """
+    console.file.write(text if text.endswith("\n") else text + "\n")
+    console.file.flush()
+
+
 def render_image_bytes(console: Console, daten: bytes, width: int = 34) -> bool:
     """19.0.0: Zeigt ein Bild aus dem Speicher im Terminal (Quanten-Grafik, VM-Bild, ...)."""
     backend = image_backend()
@@ -609,7 +619,7 @@ def render_image_bytes(console: Console, daten: bytes, width: int = 34) -> bool:
                 handle.write(daten)
                 handle.flush()
                 image = from_file(handle.name, width=width)
-                console.print(str(image))
+                _roh_ausgeben(console, str(image))
             return True
         if backend == "chafa":
             with tempfile.NamedTemporaryFile(suffix=".img", delete=True) as handle:
@@ -623,7 +633,7 @@ def render_image_bytes(console: Console, daten: bytes, width: int = 34) -> bool:
                     check=False,
                 )
             if output.returncode == 0:
-                console.print(output.stdout)
+                _roh_ausgeben(console, output.stdout)
                 return True
     except Exception:
         return False

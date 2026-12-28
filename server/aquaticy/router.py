@@ -30,8 +30,9 @@ KATEGORIEN: dict[str, str] = {
 
 CODE_WORT_RE = re.compile(
     r"\b(python|javascript|typescript|java|kotlin|swift|c\+\+|c#|rust|golang|go-code|php|ruby|"
-    r"sql|html|css|bash|shell-?skript|powershell|skript|script|funktion|methode|klasse|"
-    r"programm\w*|code|coden|quellcode|bug|fehlermeldung|stacktrace|traceback|exception|"
+    r"sql|html|css|bash|shell-?skript|powershell|"
+    r"programmier\w*|computerprogramm\w*|"
+    r"code|coden|quellcode|bug|fehlermeldung|stacktrace|traceback|exception|"
     r"compiler|kompilier\w*|regex|api|json|yaml|dockerfile|docker|git|refactor\w*|"
     r"unit-?tests?|pytest|algorithmus|datenbank|endpoint|frontend|backend|react|django|flask)\b",
     re.IGNORECASE,
@@ -40,6 +41,20 @@ CODE_VERB_RE = re.compile(
     r"\b(schreib\w*|programmier\w*|implementier\w*|debug\w*|fix\w*|reparier\w*|bau\w*|"
     r"erstell\w*|optimier\w*|erkl[aä]r\w*|umschreib\w*|konvertier\w*|write|build|fix|"
     r"debug|implement|refactor)\b",
+    re.IGNORECASE,
+)
+#: 20.2.5: Diese Woerter meinen nur dann Code, wenn man sie schreiben oder bauen soll: "Schreib
+#: eine Funktion, die ..." -- nicht "Erkläre die Funktion der Leber" oder "eine Nachricht an die
+#: Klasse". Vorher bekam beides das Code-Modell, und im Chat stand "Programmieren".
+CODE_WERK_RE = re.compile(
+    r"\b(?:schreib\w*|programmier\w*|implementier\w*|erstell\w*|bau\w*|optimier\w*|reparier\w*|"
+    r"umschreib\w*|konvertier\w*|write|build|create|fix|debug\w*|refactor\w*)\s+"
+    r"(?:(?:mir|uns|me|us|bitte|please|mal)\s+)*"
+    r"(?:(?:eine?[nrs]?|die|das|den|diese?[nrs]?|meine?[nrs]?|a|an|the|this|my)\s+)?"
+    r"(?:(?!f(?:ü|ue)r\b|an\b|(?:ü|ue)ber\b|zu[mr]?\b|for\b|about\b|to\b)[\w-]+\s+){0,2}"
+    r"(?:[\w]+-)?(?:funktion|methode|klasse|programm|skript|script|function|method|class|program)"
+    r"(?:en|n|e|s|es)?\b(?!\s+(?:der|des|von|vom|zum|zur|f(?:ü|ue)r)\b)"
+    r"|\b\w+-(?:programm|skript|script|funktion|klasse)\b",
     re.IGNORECASE,
 )
 CODE_ZEICHEN_RE = re.compile(
@@ -72,7 +87,10 @@ def kategorie(frage: str, mode: str = "normal") -> str:
     if not text:
         return "recherche"
     code_word = CODE_WORT_RE.search(text) or re.search(r"(?<!\w)(?:c\+\+|c#)(?!\w)", text, re.I)
-    if CODE_ZEICHEN_RE.search(text) or (code_word and CODE_VERB_RE.search(text)):
+    insel = re.search(r"\bjava\b", text, re.I) and re.search(
+        r"\binsel\b|\bisland\b|\bindonesi\w*|\bjakarta\b", text, re.I)
+    if (CODE_ZEICHEN_RE.search(text) or CODE_WERK_RE.search(text)
+            or (code_word and not insel and CODE_VERB_RE.search(text))):
         return "code"
     if SCHNELL_RE.match(text):
         return "schnell"

@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import shutil
 import socket
 import subprocess
@@ -42,6 +43,19 @@ SCOPE = ("enabled", "subnet", "router", "folder")
 WICHTIG, HINWEIS = "wichtig", "hinweis"
 # Kennung im Messenger (14.4.4): so sieht man, dass Secure Pro schreibt.
 SIGNATURE = "[Aquaticy Secure Pro]"
+# 20.2.5: Befunde, die es nur in dieser einen Pruefung gibt. Kommen sie nicht an, bleiben sie
+# offen -- in der naechsten Pruefung waeren sie sonst einfach weg.
+EINMALIG = frozenset({"new_device", "new_port", "mac_change", "arp_spoof", "port_scan",
+                      "brute_force"})
+MAX_OFFEN = 100
+# Zahlen und Ziele, die sich bei einem andauernden Angriff staendig aendern.
+_ANZAHL = re.compile(r"\b\d+(?= (?:Ports|Geräten|Mailservern|Namen|Adressen)\b|-mal\b)|"
+                     r"(?<=ins Internet auf \()[\d.]+(?=\))")
+
+
+def _kern(text: str) -> str:
+    """Ein Befund ohne seine Zahlen: "prüft 35 Ports" und "prüft 812 Ports" sind derselbe."""
+    return _ANZAHL.sub("#", text)
 
 
 def read(directory: Path) -> dict[str, Any]:
@@ -275,6 +289,8 @@ class Watcher:
         self.announced: set[str] = set()
         # 15.5.5: getrennt -- was im Chat steht, kann am Messenger noch fehlen.
         self.messaged: set[str] = set()
+        # 20.2.5: Was auf einem Weg noch aussteht -- Text und ob es ihn nur einmal gab.
+        self._offen: dict[str, dict[str, bool]] = {"Chat": {}, "Messenger": {}}
         self._delivery_progress: dict[str, tuple[str, set[int]]] = {}
         self.wake = threading.Event()
         self.last_findings: list[str] = []
@@ -443,6 +459,7 @@ class Watcher:
                 self._configuration = token
                 self.announced.clear()
                 self.messaged.clear()
+                self._offen = {"Chat": {}, "Messenger": {}}
                 self._delivery_progress.clear()
                 self.last_findings = []
                 self.important = []
@@ -468,6 +485,7 @@ class Watcher:
             self.known = None
             self.announced.clear()
             self.messaged.clear()
+            self._offen = {"Chat": {}, "Messenger": {}}
             self._network = str(network)
         from aquaticy.secure_network import neighbours
 
@@ -495,6 +513,8 @@ class Watcher:
         # Jeder Befund hat eine Stufe: Wichtiges geht in Chat und Messenger, Hinweise
         # stehen nur im Status.
         befunde: dict[str, dict[str, Any]] = {}
+
+        beteiligt: dict[str, list[str]] = {}
 
         def befund(text: str, kind: str, level: str, host: str = "", port: int = 0) -> None:
             alt = befunde.get(text)
@@ -613,6 +633,7 @@ class Watcher:
                            device.address, port)
         for event in packet_events if grant_active(self.directory, config, "packets") else []:
             befund(event["text"], event["kind"], event["level"], event["host"], event["port"])
+            beteiligt[event["text"]] = list(event.get("others", ()))
             if event.get("dns_names"):
                 befunde[event["text"]]["dns_names"] = list(event["dns_names"])
         for event in self._nmap(config, str(network), devices):
@@ -685,17 +706,23 @@ class Watcher:
         alle = sorted(list(befunde.values()) + ereignisse,
                       key=lambda item: not str(item["text"]).startswith("Neues Gerät"))
         # Aufgaben: "Melde dich, wenn ...". Jede passende Beobachtung wird gemeldet.
+        # Einmalig: Diesen Text gibt es nur jetzt (alles aus den Paketen und jedes Ereignis).
+        einmalig = {text for text, item in befunde.items()
+                    if item["kind"] in EINMALIG or text in beteiligt}
         aufgaben: list[str] = []
         gemeldet: set[tuple[str, str, str, int]] = set()
         for task in options(read(self.directory))["tasks"]:
             for event in alle:
                 schluessel = (task["id"], event["kind"], event["host"], int(event["port"]))
-                if schluessel in gemeldet or not secure_tasks.matches(task, event):
+                if schluessel in gemeldet or not secure_tasks.matches(
+                        task, {**event, "others": beteiligt.get(event["text"], [])}):
                     continue
                 gemeldet.add(schluessel)
                 was = event["text"] or (f"{event['host']}: neuer Dienst auf Port "
                                         f"{event['port']}.")
                 aufgaben.append(f"Aufgabe „{task['text']}“: {was}")
+                if event["text"] not in befunde or event["text"] in einmalig:
+                    einmalig.add(aufgaben[-1])
         self.known = current
         self._inventory = inventory
         for address, item in inventory.items():
@@ -703,8 +730,9 @@ class Watcher:
             if not old.get("active") or item.get("active"):
                 self._history_inventory[address] = dict(item)
         wichtig = sorted(text for text, item in befunde.items() if item["level"] == WICHTIG)
-        self.announced.intersection_update(findings | set(aufgaben))
-        self.messaged.intersection_update(findings | set(aufgaben))
+        aktuell = findings | set(aufgaben)
+        self.announced.intersection_update({_kern(text) for text in aktuell})
+        self.messaged.intersection_update({_kern(text) for text in aktuell})
         with self._lock:
             self.last_findings = sorted(findings)[:200]
             self.important = wichtig[:200]
@@ -718,8 +746,8 @@ class Watcher:
                 int(part) for part in item["address"].split(".")))[:256]
         self._remember(befunde, options(read(self.directory)), config=config)
         alle_neu = list(dict.fromkeys(wichtig + aufgaben))
-        new = [text for text in alle_neu if text not in self.announced][:20]
-        fehlt_messenger = [text for text in alle_neu if text not in self.messaged][:20]
+        new = self._faellig("Chat", alle_neu, self.announced, aktuell, einmalig)
+        fehlt_messenger = self._faellig("Messenger", alle_neu, self.messaged, aktuell, einmalig)
         if ((new or fehlt_messenger) and not self.stop_event.is_set()
                 and config_token(read(self.directory)) == token):
             def abwehr(texte: list[str]) -> bool:
@@ -728,11 +756,35 @@ class Watcher:
                     "vulnerability") for text in texte)
 
             if new and self._deliver(new, abwehr(new), self.report, "Chat", config=config):
-                self.announced.update(new)
+                self._erledigt("Chat", new, self.announced, aktuell)
             if fehlt_messenger and self._deliver(fehlt_messenger, abwehr(fehlt_messenger),
                                                  self.notify, "Messenger", config=config):
-                self.messaged.update(fehlt_messenger)
+                self._erledigt("Messenger", fehlt_messenger, self.messaged, aktuell)
         return new
+
+    def _faellig(self, name: str, neu: list[str], schon: set[str], aktuell: set[str],
+                 einmalig: set[str]) -> list[str]:
+        """Was auf diesem Weg noch fehlt: Neues und Einmaliges aus frueheren Pruefungen.
+
+        20.2.5: "Ein neues Gerät ist da" gibt es nur in einer Pruefung. War der Messenger
+        gerade nicht erreichbar, kam die Meldung vorher nie an.
+        """
+        offen = {text: nur_jetzt for text, nur_jetzt in self._offen[name].items()
+                 if nur_jetzt or text in aktuell}
+        kerne = {_kern(text) for text in offen}
+        for text in neu:
+            if _kern(text) not in schon and _kern(text) not in kerne:
+                offen[text] = text in einmalig
+                kerne.add(_kern(text))
+        self._offen[name] = dict(list(offen.items())[-MAX_OFFEN:])
+        return list(self._offen[name])[:20]
+
+    def _erledigt(self, name: str, texte: list[str], schon: set[str],
+                  aktuell: set[str]) -> None:
+        """Zugestellt. Als bekannt gilt nur, was noch gilt -- sonst fehlte es beim naechsten Mal."""
+        for text in texte:
+            self._offen[name].pop(text, None)
+        schon.update(_kern(text) for text in texte if text in aktuell)
 
     def _remember(self, befunde: dict[str, dict[str, Any]], gewaehlt: dict[str, Any], *,
                   config: dict[str, Any] | None = None) -> None:
@@ -750,7 +802,7 @@ class Watcher:
             with self._lock:
                 self.trend = wert - int(vorher[1]) if vorher else 0
                 self.score, self.grade = wert, note
-            neu = [item for text, item in befunde.items() if text not in self._logged]
+            neu = [item for text, item in befunde.items() if _kern(text) not in self._logged]
             if not neu and vorher and vorher[1] == wert and jetzt - float(vorher[0]) < 3600:
                 return
             verlauf["events"].extend({"t": int(jetzt), "level": item["level"],
@@ -762,7 +814,7 @@ class Watcher:
             try:
                 private_json.write(history_path(self.directory), {
                     "events": verlauf["events"][-300:], "scores": verlauf["scores"][-60:]})
-                self._logged = set(befunde)
+                self._logged = {_kern(text) for text in befunde}
             except OSError:
                 LOG.warning("Der Secure-Pro-Verlauf ließ sich nicht speichern.")
 

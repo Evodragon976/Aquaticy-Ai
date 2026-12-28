@@ -9,8 +9,8 @@ from urllib.parse import quote
 
 import pytest
 
+from aquaticy import autoort, secure_pro, web
 from aquaticy import sandbox as werkstatt
-from aquaticy import secure_pro, web
 from tests.test_addons import _sitzung
 from tests.test_v1500 import NETZ, owner  # noqa: F401
 from tests.test_web import encode, port, raw_request, session, web_settings  # noqa: F401
@@ -122,3 +122,99 @@ def test_a_page_with_many_pictures_is_not_looked_up_name_by_name(
     bilder = Fetcher._bild_kandidaten(HTMLParser(seite), "https://c.example/")
     assert gefragt == [] and len(bilder) == 70
     assert all(".example/cam" in b for b in bilder)
+
+
+# -- Standard-Ort: nur echte Orte ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("satz", [
+    "Zeig mir Nachrichten in Kurzform", "Jobs in Teilzeit", "Jobs im Homeoffice",
+    "Suche Jobs im Marketing", "Suche ein Hotel in Strandnähe", "Such Schuhe in Größe 42",
+    "Zeig mir das in Tabellenform", "Gibt es Filme in Originalfassung"])
+def test_these_words_never_become_the_default_place(satz: str, tmp_path: Path) -> None:
+    aktuell = {"lang": "de", "country": "de", "location": ""}
+    for _ in range(4):
+        assert autoort.lernen(tmp_path, satz, aktuell) == []
+
+
+@pytest.mark.parametrize("satz,ort", [
+    ("Wetter in Köln Freitag", "Köln"), ("Finde Hotels in Hamburg Nähe Bahnhof", "Hamburg"),
+    ("Apotheken in Bonn Notdienst", "Bonn")])
+def test_the_place_ends_where_it_ends(satz: str, ort: str) -> None:
+    assert autoort.orte_in(satz) == [ort]
+
+
+@pytest.mark.parametrize("satz,ort", [
+    ("Wetter im Allgäu", "Allgäu"), ("Events in Berlin Mitte", "Berlin Mitte"),
+    ("Wetter in Melsungen", "Melsungen"), ("Hotels in Frankfurt am Main", "Frankfurt am Main"),
+    ("Restaurants in San Francisco", "San Francisco"), ("Pizza in Essen", "Essen")])
+def test_counterpart_real_places_still_count(satz: str, ort: str) -> None:
+    assert autoort.orte_in(satz) == [ort]
+
+
+# -- Zuhause und Lager: nur, was wirklich dort steht ---------------------------------------------
+
+
+@pytest.mark.parametrize("frage", [
+    "Mach mir Vorschläge für eine Lichterkette auf dem Balkon", "Set up a fan page for my band",
+    "Stell mir den Fernseher Samsung QLED vor", "Turn this photo into fan art",
+    "Machst du mir ein Gedicht über eine Lampe", "Mach ein Bild von einer Lampe",
+    "Machen Ventilatoren krank?", "Stellt Bosch Heizungen her?", "Drehen Lampen sich?",
+    "Mein Fernseher hat keinen Ton, was kann ich tun?", "Mein Staubsauger saugt nicht mehr",
+    "Meine Heizung macht Geräusche, was kann das sein?", "My blinds are broken",
+    "Warum geht mein Licht nicht an?", "How can I fix my thermostat?",
+    "Sind in der Lagerung von Wein Fehler möglich?", "Ich war im Lager der Bundeswehr",
+    "Welche Tiere sind im Bestand gefährdet?", "Wie organisiere ich mein Lager besser?",
+    "Wie viele Autos sind im Bestand in Deutschland?", "Gefangene im Lager Guantanamo",
+])
+def test_questions_about_lamps_and_stores_in_general_are_normal(frage: str) -> None:
+    from aquaticy.ownservices import own_sources
+
+    assert own_sources(frage) == ()
+
+
+@pytest.mark.parametrize(("frage", "quelle"), [
+    ("Kannst du das Licht im Flur ausschalten?", "home"), ("Can you turn off the lights?", "home"),
+    ("Könntest du bitte die Heizung anmachen?", "home"), ("Schalten Sie das Licht aus", "home"),
+    ("Machst du mal das Licht an?", "home"), ("Mach das Licht aus, es flackert", "home"),
+    ("Dreh die Heizung auf 21 Grad", "home"), ("Warum ist das Licht im Flur an", "home"),
+    ("Mach bitte mal alle Lichter aus", "home"), ("Temperatur im Keller", "home"),
+    ("Was ist im Lager?", "storage"), ("Ist noch Milch im Vorrat?", "storage"),
+    ("Was ist im Lagerraum?", "storage"), ("Mein Vorrat an Kaffee", "storage"),
+])
+def test_orders_to_the_own_house_and_store_stay_own(frage: str, quelle: str) -> None:
+    from aquaticy.ownservices import own_sources
+
+    assert own_sources(frage) == (quelle,)
+
+
+# -- Satellit: kein leeres Bild ------------------------------------------------------------------
+
+
+def _satellit(**kw: object) -> dict[str, object]:
+    from datetime import date
+
+    from aquaticy import bildquellen
+
+    return bildquellen.satellitenbild(
+        None, 52.5, 13.4, heute=date(2026, 12, 25), **kw)  # type: ignore[arg-type]
+
+
+def test_an_old_day_uses_a_satellite_that_was_flying() -> None:
+    alt = _satellit(datum="2010-05-01")
+    assert "MODIS_Terra" in str(alt["url"]) and "TIME=2010-05-01" in str(alt["url"])
+    assert alt["km"] == 150, "der Ausschnitt passt zum anderen Satelliten"
+    assert "MODIS_Terra" in str(_satellit(datum="2022-05-01", km=200)["url"])
+    assert "HLS_S30" in str(_satellit(datum="2022-05-01")["url"])
+    assert "VIIRS_NOAA21" in str(_satellit(datum="2026-05-01", km=200)["url"])
+
+
+@pytest.mark.parametrize(("quelle", "datum"), [
+    ("sentinel2", "2010-05-01"), ("landsat", "2012-01-01"), ("viirs", "2020-01-01"),
+    ("auto", "2000-01-05"), ("modis", "2000-01-05"),
+])
+def test_a_chosen_satellite_says_since_when_it_has_pictures(quelle: str, datum: str) -> None:
+    from aquaticy.bildquellen import BildquellenFehler
+
+    with pytest.raises(BildquellenFehler, match="erst ab"):
+        _satellit(quelle=quelle, datum=datum)

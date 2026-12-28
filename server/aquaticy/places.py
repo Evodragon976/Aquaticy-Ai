@@ -116,7 +116,78 @@ CATEGORIES: dict[str, str] = {
     "bank": 'nwr[amenity=bank]',
     "tankstelle": 'nwr[amenity=fuel]',
     "werkstatt fahrrad": 'nwr[shop=bicycle]',
+    # 20.2.5: Diese Woerter enden auf ein anderes Kategorienwort. "Tierarzt" fand vorher Aerzte
+    # fuer Menschen, "Fahrschule" Schulen, "Motorrad" Fahrradlaeden und "Freizeitpark" Parks.
+    "tierarzt": 'nwr[amenity=veterinary]',
+    "tierärzte": 'nwr[amenity=veterinary]',
+    "tierklinik": 'nwr[amenity=veterinary]',
+    "fahrschule": 'nwr[amenity=driving_school]',
+    "musikschule": 'nwr[amenity=music_school]',
+    "tanzschule": 'nwr[leisure=dance]',
+    "sprachschule": 'nwr[amenity=language_school]',
+    "hundeschule": 'nwr[amenity=animal_training]',
+    "volkshochschule": 'nwr[name~"volkshochschule|(^| )vhs( |$)",i]',
+    "hochschule": 'nwr[amenity~"^(university|college)$"]',
+    "universität": 'nwr[amenity~"^(university|college)$"]',
+    "baumschule": 'nwr[shop=garden_centre]',
+    "gärtnerei": 'nwr[shop=garden_centre]',
+    "motorrad": 'nwr[shop~"^(motorcycle|motorcycle_repair)$"]',
+    "motorradladen": 'nwr[shop~"^(motorcycle|motorcycle_repair)$"]',
+    "motorradwerkstatt": 'nwr[shop~"^(motorcycle|motorcycle_repair)$"]',
+    "fahrradwerkstatt": 'nwr[shop=bicycle]',
+    "freizeitpark": 'nwr[tourism=theme_park]',
+    "vergnügungspark": 'nwr[tourism=theme_park]',
+    "tierpark": 'nwr[tourism=zoo]',
+    "zoo": 'nwr[tourism=zoo]',
+    "skatepark": 'nwr[sport=skateboard]',
+    "sportgeschäft": 'nwr[shop=sports]',
+    "sportladen": 'nwr[shop=sports]',
+    "sportshop": 'nwr[shop=sports]',
+    # Dafuer gab es keine Kategorie: "Kino" suchte nach dem Namen und fand "CinemaxX" nicht.
+    "kino": 'nwr[amenity=cinema]',
+    "theater": 'nwr[amenity=theatre]',
+    "drogerie": 'nwr[shop=chemist]',
+    "optiker": 'nwr[shop=optician]',
+    "eisdiele": 'nwr[amenity=ice_cream]',
+    "eiscafé": 'nwr[amenity=ice_cream]',
+    "eiscafe": 'nwr[amenity=ice_cream]',
+    "pizzeria": 'nwr[cuisine~"pizza"]',
+    "pizza": 'nwr[cuisine~"pizza"]',
+    "krankenhaus": 'nwr[amenity=hospital]',
+    "klinik": 'nwr[amenity~"^(hospital|clinic)$"]',
+    "parkhaus": 'nwr[amenity=parking]',
+    "parkplatz": 'nwr[amenity=parking]',
+    "ladesäule": 'nwr[amenity=charging_station]',
+    "getränkemarkt": 'nwr[shop=beverages]',
+    "bücherei": 'nwr[amenity=library]',
+    "autohaus": 'nwr[shop=car]',
+    "freibad": 'nwr[~"^(leisure|sport)$"~"^(swimming_pool|water_park|swimming)$"]',
+    "hallenbad": 'nwr[~"^(leisure|sport)$"~"^(swimming_pool|water_park|swimming)$"]',
 }
+
+#: 20.2.5: Englische Suchwoerter. Vorher suchte Aquaticy einen Laden, der "pharmacy" heisst.
+_ENGLISCH = {
+    "bakery": "bäcker", "butcher": "metzger", "pharmacy": "apotheke", "drugstore": "drogerie",
+    "doctor": "arzt", "dentist": "zahnarzt", "vet": "tierarzt", "veterinarian": "tierarzt",
+    "hairdresser": "friseur", "barber": "friseur", "supermarket": "supermarkt",
+    "grocery store": "supermarkt", "coffee shop": "cafe", "coffee": "cafe", "pub": "bar",
+    "bike shop": "fahrrad", "bicycle shop": "fahrrad", "bookshop": "buch", "bookstore": "buch",
+    "library": "bibliothek", "playground": "spielplatz", "swimming pool": "schwimmbad",
+    "school": "schule", "driving school": "fahrschule", "university": "universität",
+    "cinema": "kino", "movie theater": "kino", "theatre": "theater", "gas station": "tankstelle",
+    "petrol station": "tankstelle", "post office": "post", "hardware store": "baumarkt",
+    "florist": "blumen", "hospital": "krankenhaus", "optician": "optiker", "gym": "sport",
+    "ice cream": "eisdiele", "car repair": "werkstatt", "plumber": "sanitaer",
+    "electrician": "elektriker", "carpenter": "schreiner", "car park": "parkhaus",
+    "parking": "parkplatz", "charging station": "ladesäule", "food": "essen",
+}
+
+#: Woerter, die auf ein Kategorienwort enden und doch etwas anderes meinen (20.2.5).
+_KEIN_GRUNDWORT = frozenset({
+    "riesenrad", "zahnrad", "mühlrad", "muehlrad", "lenkrad", "parkbank", "sitzbank", "gartenbank",
+    "blutbank", "datenbank", "samenbank", "werkbank", "gewerbepark", "technologiepark",
+    "industriepark", "businesspark", "windpark", "solarpark", "fuhrpark", "minibar",
+})
 
 
 @dataclass
@@ -227,6 +298,9 @@ def _kategorie(text: str) -> str:
     """
     import re
 
+    for englisch in sorted(_ENGLISCH, key=len, reverse=True):
+        if re.search(rf"(?<!\w){englisch}s?(?!\w)", text):
+            return CATEGORIES[_ENGLISCH[englisch]]
     woerter = re.findall(r"[^\W\d_]+", text)
     irregular = {"ärzte": "arzt", "aerzte": "arzt", "zahnärzte": "zahnarzt",
                  "zahnaerzte": "zahnarzt", "bücher": "buch", "buecher": "buch",
@@ -239,7 +313,8 @@ def _kategorie(text: str) -> str:
             return CATEGORIES[schluessel]
         for wort in woerter:
             if wort == schluessel or any(wort == schluessel + e for e in _ENDUNGEN) or (
-                    len(wort) > len(schluessel) + 2 and wort.endswith(schluessel)):
+                    len(wort) > len(schluessel) + 2 and wort.endswith(schluessel)
+                    and wort not in _KEIN_GRUNDWORT):
                 return CATEGORIES[schluessel]
     return ""
 

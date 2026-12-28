@@ -52,7 +52,16 @@ def normalize_numbers(expression: str) -> str:
     `1.099,99` -> `1099.99`; ein einzelnes `12,5` -> `12.5`. Punkte werden
     nur als Tausendertrenner entfernt, wenn auch ein Komma vorkommt --
     `12.5` allein bleibt englisch gelesen.
+
+    20.2.5: Eindeutig sind auch mehrere Trenner (`1.234.567`, `1,234,567`), das Komma vor dem
+    Punkt (`1,234.56`) und Leerzeichen zwischen Dreiergruppen (`1 000`) -- vorher ein Fehler.
     """
+    expression = re.sub(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)",
+                        lambda m: re.sub(r"\D", "", m.group(0)), expression)
+    expression = re.sub(r"(?<![\d.,])\d{1,3}(?:\.\d{3}){2,}(?![\d.,])",
+                        lambda m: m.group(0).replace(".", ""), expression)
+    expression = re.sub(r"(?<![\d.,])\d{1,3}(?:(?:,\d{3})+\.\d+|(?:,\d{3}){2,})(?![\d.,])",
+                        lambda m: m.group(0).replace(",", ""), expression)
 
     def _one(match: re.Match[str]) -> str:
         token = match.group(0)

@@ -2279,7 +2279,9 @@ class Toolbox:
                 except SearchError as second:
                     self._emit("error", message=str(second))
                     return {"query": label, "results": [], "error": str(second)}
-            if self.cache:
+            # 20.2.5: Eine leere Liste nicht merken: Oft sind nur die Suchmaschinen kurz gesperrt,
+            # und dieselbe Frage fand dann einen Tag lang nichts.
+            if self.cache and results:
                 self.cache.set(
                     key,
                     [result.model_dump() for result in results],

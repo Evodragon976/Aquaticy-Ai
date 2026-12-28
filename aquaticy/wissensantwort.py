@@ -25,8 +25,16 @@ from aquaticy import kontext, schreiber
 Holen = Callable[[str], Any]
 MAX_TEXT = 60_000
 MIN_ARTIKEL = 200
-_MEHRDEUTIG = re.compile(r"(?:steht für|bezeichnet|ist der Name|may refer to|can refer to|"
-                         r"ist der Familienname|folgende)", re.IGNORECASE)
+#: Eine Begriffsklaerung ist eine Liste: "Java steht für:", "Bach ist der Familienname folgender
+#: Personen:". 20.2.5: Vorher reichte das Wort "bezeichnet" -- "Inflation bezeichnet eine Erhöhung
+#: des Preisniveaus" galt als Liste, und Aquaticy wusste keine Antwort.
+_MEHRDEUTIG = re.compile(
+    r"\b(?:steht|stehen)\s+(?:auch\s+)?für\s*(?::|\n)|\bbezeichne(?:t|n)\s*(?::|\n)"
+    r"|\bist\s+(?:der|ein)\s+(?:Name|Familienname|Vorname|Nachname|Ortsname|Titel)\b[^.\n]{0,60}"
+    r"(?:\bfolgend\w*|:)"
+    r"|\bfolgende[nr]?\s+(?:Personen|Orte|Begriffe|Bedeutungen|Dinge|Filme|Werke|Schiffe)\b"
+    r"|\b(?:may|can|could|might)\s+(?:also\s+)?refer\s+to\b|\brefers\s+to\s*(?::|\n)",
+    re.IGNORECASE)
 _FUERWORT = re.compile(
     r"\b(?:er|sie|es|ihn|ihm|ihr|ihre|ihren|ihrem|sein|seine|seinen|seinem|seiner|dort|dazu|"
     r"dafuer|davon|damit|dabei|darin|daran|darauf|dadurch|he|she|it|they|them|its|his|her|their|"

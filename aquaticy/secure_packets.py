@@ -16,7 +16,7 @@ import socket
 import struct
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from aquaticy.lan import parse_subnet
@@ -187,8 +187,11 @@ def random_name(name: str) -> bool:
     return _entropy(teil) >= 3.6 and vokale < 0.3
 
 
-def _event(kind: str, level: str, text: str, host: str = "", port: int = 0) -> dict[str, Any]:
-    return {"kind": kind, "level": level, "text": text, "host": host, "port": port}
+def _event(kind: str, level: str, text: str, host: str = "", port: int = 0,
+           others: Iterable[str] = ()) -> dict[str, Any]:
+    """*others*: weitere beteiligte Adressen (die andere Seite eines Angriffs)."""
+    return {"kind": kind, "level": level, "text": text, "host": host, "port": port,
+            "others": [adresse for adresse in others if adresse != host][:256]}
 
 
 def analyze(records: list[dict[str, Any]], subnet: str, *, router: str = "",
@@ -263,12 +266,16 @@ def analyze(records: list[dict[str, Any]], subnet: str, *, router: str = "",
                         f"{src} baut Windows-Freigaben (SMB, Port 445) ins Internet auf "
                         f"({dst}). So verbreiten sich Würmer wie WannaCry. Prüfe das Gerät.",
                         src, 445))
-        if art in ("tcp", "udp") and (art == "udp" or record.get("syn")):
-            for port, wer, gegen in ((dport, src, dst),
-                                     (int(record.get("sport", 0)), dst, src)):
+        # 20.2.5: Jedes Programm bekommt fuer seine Verbindung einen zufaelligen Port. Traf der
+        # zufaellig 45700, meldete Secure Pro bei einer DNS-Frage oder einer Webseite einen
+        # Mining-Pool -- als wichtigen Malware-Verdacht. Bei TCP zaehlt darum nur der Aufbau
+        # (SYN ohne ACK), bei UDP nur, wenn die andere Seite kein bekannter Dienst ist.
+        if art == "udp" or (art == "tcp" and record.get("syn") and not record.get("ack")):
+            sport = int(record.get("sport", 0))
+            for port, andere, wer, gegen in ((dport, sport, src, dst), (sport, dport, dst, src)):
                 if port not in MALWARE_PORTS or not (lokal(wer) or lokal(gegen)):
                     continue
-                if art == "tcp" and port != dport:
+                if (port != dport) if art == "tcp" else (0 < andere < 1024):
                     continue
                 schluessel = (wer if lokal(wer) else gegen, "port", port)
                 if schluessel in gesehen:
@@ -310,25 +317,26 @@ def analyze(records: list[dict[str, Any]], subnet: str, *, router: str = "",
             events.append(_event(
                 "arp_spoof", "wichtig",
                 f"Ein Gerät ({mac}) gibt sich für {len(adressen)} Adressen aus. Das kann "
-                "ARP-Spoofing sein. Manche Repeater tun das auch.", sorted(adressen)[0]))
+                "ARP-Spoofing sein. Manche Repeater tun das auch.", sorted(adressen)[0],
+                others=sorted(adressen)))
     for (src, dst), ports in sorted(ports_je_ziel.items()):
         if len(ports) >= 20:
             events.append(_event(
                 "port_scan", "wichtig",
                 f"{src} prüft {len(ports)} Ports bei {dst}. Das ist ein Portscan. Wenn du "
-                "das nicht selbst warst, prüfe das Gerät.", src))
+                "das nicht selbst warst, prüfe das Gerät.", src, others=[dst]))
     for (src, port), ziele in sorted(ziele_je_port.items()):
         if len(ziele) >= 12:
             events.append(_event(
                 "port_scan", "wichtig",
                 f"{src} versucht Port {port} bei {len(ziele)} Geräten. So suchen Würmer "
-                "und Botnetze neue Opfer.", src, port))
+                "und Botnetze neue Opfer.", src, port, others=sorted(ziele)))
     for (src, dst, port), anzahl in sorted(versuche.items()):
         if anzahl >= 25:
             events.append(_event(
                 "brute_force", "wichtig",
                 f"{src} verbindet sich {anzahl}-mal mit Port {port} bei {dst}. Das können "
-                "Passwort-Angriffe sein.", dst, port))
+                "Passwort-Angriffe sein.", dst, port, others=[src]))
     for src, ziele in sorted(mail_ziele.items()):
         if len(ziele) >= 10:
             events.append(_event(

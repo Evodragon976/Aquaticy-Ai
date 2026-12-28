@@ -389,3 +389,48 @@ def test_branch_names_follow_git(name: str, gut: bool) -> None:
     from aquaticy import github_write as gw
 
     assert gw.valid_branch(name) is gut
+
+
+# -- Agent: Ruhezeit, Bildadressen, Antwortsprache ------------------------------------------------
+
+
+@pytest.mark.parametrize("minuten,text", [(120, "wird 120 Minuten"), (20, "wird zwanzig Minuten")])
+def test_the_model_knows_the_real_idle_time(settings: Settings, minuten: int, text: str) -> None:
+    from aquaticy.agent import Agent
+
+    settings.vm_idle_minutes = minuten
+    agent = Agent(settings, cache=None, toolbox=_kasten(settings))
+    agent.mode, agent.sandbox, agent._vm_da = "code", True, True
+    assert text in agent._compose_system()
+
+
+@pytest.mark.parametrize("text,adresse", [
+    ("**https://www.foto-webcam.eu/webcam/x/**", "https://www.foto-webcam.eu/webcam/x/"),
+    ("[Bremen](https://de.wikipedia.org/wiki/Bremen_(Stadt))",
+     "https://de.wikipedia.org/wiki/Bremen_(Stadt)"),
+    ("Schau auf _https://a.example/cam_.", "https://a.example/cam"),
+    ("(siehe https://a.example/b)", "https://a.example/b"),
+    ("[a](https://a.example/1),[b](https://b.example/2)", "https://a.example/1")])
+def test_addresses_are_read_whole(text: str, adresse: str) -> None:
+    from aquaticy.agent import answer_urls
+
+    assert answer_urls(text)[0] == adresse
+
+
+@pytest.mark.parametrize("sprache,satz", [
+    ("en", "I could not get an image. I tried: https://a.example/cam."),
+    ("de", "Ein eigenes Bild kam nicht zustande. Versucht habe ich: https://a.example/cam.")])
+def test_the_picture_note_speaks_the_language_of_the_chat(
+        settings: Settings, monkeypatch: pytest.MonkeyPatch, sprache: str, satz: str) -> None:
+    from aquaticy.agent import Agent, AgentResult
+
+    kasten = _kasten(settings)
+    fragen: list[str] = []
+    monkeypatch.setattr(kasten, "call", lambda name, args: (
+        fragen.append(args["question"]) or {"error": "kein Bild"}))
+    agent = Agent(settings, cache=None, toolbox=kasten)
+    agent.visual_sources, agent.answer_language = True, sprache
+    ergebnis = AgentResult(answer="Live: https://a.example/cam")
+    agent._fallback_visual(ergebnis)
+    assert ergebnis.answer.endswith(satz) and "haben keins" not in ergebnis.answer
+    assert fragen[0].startswith("What can" if sprache == "en" else "Was ist")

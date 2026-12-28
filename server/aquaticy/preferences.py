@@ -28,6 +28,7 @@ beim Menschen vor der Oberflaeche.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -217,6 +218,57 @@ def refusal(name: str) -> str:
     return ""
 
 
+#: 20.2.5: Sprache und Land speichert die Suche als Kuerzel. "Englisch" oder "Deutschland" standen
+#: vorher woertlich in der Einstellung, und jede Suche lief mit einer Region, die es nicht gibt.
+_SPRACHEN = {
+    "deutsch": "de", "german": "de", "englisch": "en", "english": "en",
+    "französisch": "fr", "franzoesisch": "fr", "french": "fr", "spanisch": "es",
+    "spanish": "es", "italienisch": "it", "italian": "it", "niederländisch": "nl",
+    "niederlaendisch": "nl", "holländisch": "nl", "dutch": "nl", "polnisch": "pl",
+    "polish": "pl", "türkisch": "tr", "tuerkisch": "tr", "turkish": "tr", "russisch": "ru",
+    "russian": "ru", "ukrainisch": "uk", "ukrainian": "uk", "portugiesisch": "pt",
+    "portuguese": "pt", "dänisch": "da", "daenisch": "da", "danish": "da", "schwedisch": "sv",
+    "swedish": "sv", "norwegisch": "no", "norwegian": "no", "finnisch": "fi", "finnish": "fi",
+    "tschechisch": "cs", "czech": "cs", "slowakisch": "sk", "slowenisch": "sl",
+    "ungarisch": "hu", "hungarian": "hu", "griechisch": "el", "greek": "el", "rumänisch": "ro",
+    "rumaenisch": "ro", "romanian": "ro", "bulgarisch": "bg", "kroatisch": "hr",
+    "croatian": "hr", "serbisch": "sr", "arabisch": "ar", "arabic": "ar", "hebräisch": "he",
+    "hebrew": "he", "japanisch": "ja", "japanese": "ja", "koreanisch": "ko", "korean": "ko",
+    "chinesisch": "zh", "chinese": "zh", "hindi": "hi",
+}
+_LAENDER = {
+    "deutschland": "de", "germany": "de", "österreich": "at", "oesterreich": "at",
+    "austria": "at", "schweiz": "ch", "switzerland": "ch", "liechtenstein": "li",
+    "luxemburg": "lu", "luxembourg": "lu", "usa": "us", "vereinigte staaten": "us",
+    "united states": "us", "amerika": "us", "großbritannien": "gb", "grossbritannien": "gb",
+    "england": "gb", "uk": "gb", "vereinigtes königreich": "gb", "united kingdom": "gb",
+    "irland": "ie", "ireland": "ie", "frankreich": "fr", "france": "fr", "spanien": "es",
+    "spain": "es", "italien": "it", "italy": "it", "portugal": "pt", "niederlande": "nl",
+    "netherlands": "nl", "holland": "nl", "belgien": "be", "belgium": "be", "polen": "pl",
+    "poland": "pl", "tschechien": "cz", "dänemark": "dk", "daenemark": "dk", "denmark": "dk",
+    "schweden": "se", "sweden": "se", "norwegen": "no", "norway": "no", "finnland": "fi",
+    "finland": "fi", "türkei": "tr", "tuerkei": "tr", "turkey": "tr", "griechenland": "gr",
+    "greece": "gr", "ungarn": "hu", "hungary": "hu", "rumänien": "ro", "romania": "ro",
+    "bulgarien": "bg", "kroatien": "hr", "croatia": "hr", "ukraine": "ua", "kanada": "ca",
+    "canada": "ca", "australien": "au", "australia": "au", "japan": "jp", "südkorea": "kr",
+    "china": "cn", "indien": "in", "india": "in", "brasilien": "br", "brazil": "br",
+    "mexiko": "mx", "mexico": "mx",
+}
+_KUERZEL: dict[str, dict[str, str]] = {"sprache": _SPRACHEN, "land": _LAENDER}
+
+
+def _kuerzel(preference: Preference, raw: str) -> str:
+    """"Englisch" -> "en", "Deutschland" -> "de". Ein Kuerzel bleibt, wie es ist."""
+    klein = " ".join(raw.lower().split())
+    if not klein:
+        raise BadValue(f"{preference.label}: dafür braucht es einen Wert.")
+    gefunden = _KUERZEL[preference.name].get(klein, klein)
+    if not re.fullmatch(r"[a-z]{2}", gefunden):
+        beispiel = "en" if preference.name == "sprache" else "at"
+        raise BadValue(f"{preference.label}: ein Kürzel mit zwei Buchstaben, z. B. {beispiel}.")
+    return gefunden
+
+
 def coerce(preference: Preference, value: str) -> str:
     """Macht aus einer Nutzereingabe den Wert, der gespeichert wird.
 
@@ -261,7 +313,16 @@ def coerce(preference: Preference, value: str) -> str:
             return "false"
         raise BadValue(f"{preference.label}: 'an' oder 'aus'.")
 
+    if preference.name in _KUERZEL:
+        return _kuerzel(preference, raw)
+
     if preference.kind == "zahl":
+        # 20.2.5: "8.000" ist achttausend. Vorher wurde daraus 8 -- ein Kontextfenster, in das
+        # kein Satz passt.
+        if re.fullmatch(r"\d{1,3}(?:[.,' \u00a0\u202f]\d{3})+", raw):
+            raw = re.sub(r"\D", "", raw)
+        elif re.fullmatch(r"\d{1,6}\s*(?:k|tsd\.?|tausend)", raw, re.IGNORECASE):
+            raw = re.sub(r"\D", "", raw) + "000"
         try:
             parsed = Decimal(raw)
             if not parsed.is_finite() or parsed != parsed.to_integral_value():

@@ -17,14 +17,33 @@ MAX_TEXT = 200_000
 _FENCE = "```"
 
 
+_ZITAT = re.compile(r"\"[^\"\n]*\"|„[^“”\n]*[“”]|“[^”\n]*”|'[^'\n]{1,40}'")
+
+
+def _am_doppelpunkt(zeile: str) -> tuple[str, str]:
+    """Teilt am ersten Doppelpunkt, der nicht in Anfuehrungszeichen steht (20.2.5).
+
+    'Ersetze ":" durch "-": 10:30' trennte vorher mitten in der Anweisung.
+    """
+    zitate = [m.span() for m in _ZITAT.finditer(zeile)]
+    for stelle, zeichen in enumerate(zeile):
+        if zeichen == ":" and not any(a <= stelle < b for a, b in zitate):
+            return zeile[:stelle], zeile[stelle + 1:]
+    return zeile, ""
+
+
 def _teilen(frage: str) -> tuple[str, str]:
     """(Anweisung, Text): die erste Zeile oder das, was vor dem ersten Doppelpunkt steht."""
     kopf, _, rest = frage.partition("\n")
     if rest.strip():
+        # 20.2.5: "Sortiere: Banane" und darunter der Rest -- vorher fehlte die Banane.
+        vorn, erste = _am_doppelpunkt(kopf)
+        if erste.strip() and vorn.strip():
+            return vorn.strip(), (erste.strip() + "\n" + rest).strip("\n")
         return kopf.strip(), rest.strip("\n")
-    kopf, doppel, rest = frage.partition(":")
-    if doppel and rest.strip():
-        return kopf.strip(), rest.strip()
+    vorn, text = _am_doppelpunkt(frage)
+    if text.strip():
+        return vorn.strip(), text.strip()
     return frage.strip(), ""
 
 
@@ -66,8 +85,12 @@ def _block(zeilen: list[str], komma: bool) -> str:
 
 
 def _zaehlen(text: str, englisch: bool) -> str:
+    from aquaticy import schreiber
+
     woerter = re.findall(r"\b[\w'’-]+\b", text, re.UNICODE)
-    saetze = [s for s in re.split(r"(?<=[.!?…])\s+", text.strip()) if s.strip()]
+    # 20.2.5: "Dr. Müller kommt am 3. Mai." ist ein Satz, nicht drei.
+    saetze = [s for s in schreiber._zusammen(re.split(r"(?<=[.!?…])\s+", text.strip()))
+              if s.strip()]
     zeilen = [z for z in text.splitlines() if z.strip()]
     absaetze = [a for a in re.split(r"\n\s*\n", text) if a.strip()]
     zeichen = len(text)
@@ -152,10 +175,21 @@ def _liste(anweisung: str, text: str, englisch: bool) -> str:
     return f"{kopf}\n\n" + "\n".join(zeilen)
 
 
+_KURZ_STOPP = frozenset("""
+    der die das den dem des ein und ist in im zu zum zur mit auf für fuer von vom an am als bei aus
+    so es er sie wir ihr ihn ihm ich du man war hat bin um ob nur ab wie was wer wo da mir mich dir
+    dich uns sein bis nun
+    the and of to it is on for at by be as or if we he she you my me no do up us our his her its
+    are was not but all can had has how who an
+""".split())  # noqa: SIM905
+
+
 def _haeufig(text: str, englisch: bool) -> str:
     from aquaticy import schreiber
 
-    zaehler = Counter(schreiber.woerter(text))
+    # 20.2.5: auch kurze Woerter -- "Kuh Kuh Kuh Pferd" zaehlte vorher nur das Pferd.
+    zaehler = Counter(w for roh in re.findall(r"[^\W\d_]{2,}", text)
+                      if (w := roh.lower()) not in schreiber._STOPP and w not in _KURZ_STOPP)
     if not zaehler:
         return ""
     zeilen = [f"{i}. {w} – {n}×" for i, (w, n) in enumerate(zaehler.most_common(8), 1)]
@@ -171,7 +205,8 @@ _FINDEN = {
                "Zahlen", "Numbers"),
     # 20.2.3: nur ab Wortanfang -- sonst quadratisch bei langen Woertern ohne "@".
     "mails": (r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "E-Mail-Adressen", "E-mail addresses"),
-    "links": (r"https?://[^\s<>\"')\]]+", "Links", "Links"),
+    # 20.2.5: Eine Klammer, die in der Adresse aufgeht, gehoert dazu ("/wiki/Berlin_(Begriff)").
+    "links": (r"https?://(?:[^\s<>\"'()\]]|\([^\s<>\"'()]*\))+", "Links", "Links"),
     "hashtags": (r"#\w+", "Hashtags", "Hashtags"),
 }
 

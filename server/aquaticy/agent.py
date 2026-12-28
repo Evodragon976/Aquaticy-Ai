@@ -12,6 +12,7 @@ import contextvars
 import copy
 import json
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -467,9 +468,6 @@ TRANSIENT_MARKERS = (
     "temporarily unavailable",
     "service unavailable",
     "internal server error",
-    "502",
-    "503",
-    "504",
     "overloaded",
     "rate limit",
     "too many requests",
@@ -712,13 +710,14 @@ DETAIL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
      "welche Filme oder Stücke laufen, mit Uhrzeiten"),
     (re.compile(r"\b(speisekarte|menü|menue|tageskarte|mittagstisch|gerichte)\b|\bmenu\b",
                 re.I), "die Speisekarte mit Gerichten und Preisen"),
+    # 20.2.5: "auf" nur am Ende ("Wann hat Aldi heute auf?") -- "auf Juist" ist ein Ort.
     (re.compile(r"\b(öffnungszeiten|oeffnungszeiten|geöffnet|geoeffnet|opening hours)\b"
-                r"|\bwann (hat|haben|ist|sind)\b.*\b(offen|auf|geöffnet)", re.I),
+                r"|\bwann (hat|haben|ist|sind)\b.*\b(offen|geöffnet|auf\s*(?=[?.!]|$))", re.I),
      "die Öffnungszeiten"),
     (re.compile(r"\b(fahrplan|abfahrt\w*|nächste[rn]? (bus|zug|bahn|fähre)|departures?)\b",
                 re.I), "die Abfahrtszeiten"),
 
-    (re.compile(r"\b(veranstaltungen|konzerte|line-?up|was ist los)\b", re.I),
+    (re.compile(r"\b(veranstaltungen|konzerte|line-?up|was ist los(?!\s+mit\b))\b", re.I),
      "welche Veranstaltungen wann stattfinden"),
     (re.compile(r"\b(was kostet|wie ?viel kostet|preise?|eintritt\w*|tarife?)\b"
                 r"|\bhow much (does|is|are)\b.*\b(cost|price)", re.I), "die Preise"),
@@ -738,19 +737,28 @@ den Treffern oder in `local_places`). Dann antworte mit der Angabe selbst, mit Q
 Steht sie nirgends lesbar, sag das ehrlich und verlinke die Seite, auf der sie steht."""
 
 
+#: 20.2.5: Ein Menü in einem Programm ist keine Speisekarte ("Wie öffne ich das Menü in Word?").
+_COMPUTER_MENU = re.compile(
+    r"(?i)\b(?:menü|menue|menu)\b(?=.*\b(?:word|excel|outlook|windows|linux|macos|mac|app|programm|"
+    r"software|browser|chrome|firefox|handy|iphone|android|website|webseite|wordpress|photoshop|"
+    r"css|html|javascript|bios|settings|einstellungen)\b)|"
+    r"(?i:\b(?:öffne\w*|klick\w*|finde ich|programmier\w*|erstell\w*|css|html|windows|app)\b"
+    r".*\b(?:menü|menue|menu)\b)")
+
+
 def wanted_detail(question: str) -> str:
     """Welche bestimmte Angabe die Frage will -- "" fuer alles andere."""
-    text = own_words(question)
+    text = _COMPUTER_MENU.sub(" ", own_words(question))
     for muster, angabe in DETAIL_PATTERNS:
         if muster.search(text):
             return angabe
     return ""
 
 
-ANSWER_URL_RE = re.compile(r"https?://[^\s<>\]\)\"'`]{6,}")
+ANSWER_URL_RE = re.compile(r"https?://[^\s<>\"'`]{6,}")
 
 
-URL_TRAILING = ".,;:!?"
+URL_TRAILING = ".,;:!?*"
 
 
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
@@ -786,11 +794,19 @@ def own_words(content: Any) -> str:
 def answer_urls(text: str) -> list[str]:
     """Die Adressen aus *text*, in Reihenfolge und ohne Doppelte."""
     gefunden: list[str] = []
-    for roh in ANSWER_URL_RE.findall(text or ""):
+    for treffer in ANSWER_URL_RE.finditer(text or ""):
+        roh = treffer.group(0)
+        # 20.2.5: Bis zur ersten Klammer, die nicht in der Adresse aufging. Vorher endete
+        # ".../Bremen_(Stadt)" vor der Klammer, und "**https://...**" behielt die Sterne.
+        tiefe = 0
+        for stelle, zeichen in enumerate(roh):
+            tiefe += (zeichen in "([") - (zeichen in ")]")
+            if tiefe < 0:
+                roh = roh[:stelle]
+                break
         adresse = roh.rstrip(URL_TRAILING)
-
-        if adresse.endswith(")") and adresse.count("(") < adresse.count(")"):
-            adresse = adresse[:-1].rstrip(URL_TRAILING)
+        if (text or "")[max(0, treffer.start() - 1):treffer.start()] == "_":
+            adresse = adresse.removesuffix("_")
         if adresse and adresse not in gefunden:
             gefunden.append(adresse)
     return gefunden
@@ -891,7 +907,36 @@ _LOCAL_WORD_RE = re.compile(
     r"\b(?:kino\w*|apotheke\w*|notdienst\w*|öffnungszeiten|oeffnungszeiten|"
     r"veranstaltung\w*|wetter)\b", re.I)
 
-_PLACE_NAMED_RE = re.compile(r"\b(?:in|aus|bei|nach|für|fuer)\s+[A-ZÄÖÜ][\wäöüß.-]+")
+_PLACE_NAMED_RE = re.compile(
+    r"\b(?i:in|im|aus|bei|nach|für|fuer|am|auf|an\s+de[rm]|um|near|around)\s+"
+    r"([A-ZÄÖÜ][\wäöüß.-]+)")
+#: 20.2.5: "Wetter Berlin", "Kino Bremen heute", "wetter sylt" -- der Ort steht gleich dahinter.
+_PLACE_AFTER_RE = re.compile(
+    r"\b(?:(?:kino|apotheke|notdienst|veranstaltung)\w*|wetter)\s+(?:notdienst\w*\s+|"
+    r"programm\s+|heute\s+|morgen\s+)*([\wäöüß.-]+)|"
+    r"\b(?i:öffnungszeiten|oeffnungszeiten)\s+(?-i:[A-ZÄÖÜ])[\wäöüß.-]+\s+"
+    r"((?-i:[A-ZÄÖÜ])[\wäöüß.-]+)", re.I)
+#: Was dahinter stehen kann, ohne ein Ort zu sein.
+_NO_PLACE = frozenset(re.findall(r"\S+", """
+    heute morgen übermorgen uebermorgen gestern jetzt gerade aktuell nachher später tagsüber abend
+    abends nachmittag vormittag mittag nacht nachts früh woche wochenende montag dienstag mittwoch
+    donnerstag freitag samstag sonntag januar februar märz april mai juni juli august september
+    oktober november dezember frühling sommer herbst winter ostern pfingsten weihnachten silvester
+    today tomorrow tonight weekend monday tuesday wednesday thursday friday saturday sunday
+    am im in an auf aus bei für fuer und oder ist sind wird werden war waren hat haben gibt gab
+    zeigt läuft laufen hier dort draußen da offen zu geöffnet geschlossen öffnungszeiten programm
+    notdienst tickets karten preise eintritt bitte jemand man ich du er es sie wir ihr der die das
+    den dem des ein eine einen mit ohne von vom zum zur nur noch nochmal nicht so sehr schlecht gut
+    schön warm kalt heiß vorhersage bericht app karte radar aussichten lage prognose online nähe
+    umgebung gegend was wie wo wann wer welche welches kann muss soll machen möglich notdienste
+    internet
+"""))
+#: Wissensfragen brauchen keinen Ort: "Wie entsteht Wetter?", "Was ist eine Apotheke?"
+_KNOWLEDGE_RE = re.compile(
+    r"\b(?:entsteh\w*|funktionier\w*|erfunden|erfand|bedeute\w*|definition|geschichte|herkunft|"
+    r"unterschied\w*|warum|wieso|weshalb|erklär\w*|erklaer\w*|ausbildung|studium)\b|"
+    r"^was\s+(?:ist|sind)\s+(?:das\s+|die\s+|der\s+)?(?:eine?\s+)?(?:apotheke\w*|kinos?|wetter|"
+    r"notdienste?|veranstaltung(?:en)?)\s*[?!.]*$", re.I)
 
 _PLACE_HINT_RE = re.compile(
     r"\b(?:ort\w*|stadt|wohn\w*|lebe|lebt|gegend|zuhause|zu hause|heimat\w*|where|"
@@ -903,10 +948,19 @@ def needs_place(question: str) -> bool:
     text = " ".join(str(question or "").split())
     if NEEDS_PLACE_RE.search(text):
         return True
-    if not _LOCAL_WORD_RE.search(text):
+    if not _LOCAL_WORD_RE.search(text) or _KNOWLEDGE_RE.search(text):
         return False
-    return not any(not _LOCAL_WORD_RE.fullmatch(treffer.group(0).split()[-1])
-                   for treffer in _PLACE_NAMED_RE.finditer(text))
+    if re.search(r"\b\d{5}\b", text):
+        return False  # eine Postleitzahl
+
+    def ort(wort: str) -> bool:
+        wort = wort.strip(".-").casefold()
+        return (len(wort) > 1 and not wort.isdigit() and wort not in _NO_PLACE
+                and not _LOCAL_WORD_RE.fullmatch(wort))
+
+    return not any(ort(next((g for g in treffer.groups() if g), ""))
+                   for muster in (_PLACE_NAMED_RE, _PLACE_AFTER_RE)
+                   for treffer in muster.finditer(text))
 
 
 PLACE_QUESTION = "In welchem Ort soll ich nachsehen?"
@@ -954,6 +1008,7 @@ PRE_RESEARCH_PREFIX = "Zu deiner Unterstuetzung wurde die Anfrage"
 #: 19.1.3: Code-Pruefer -- im Code-Modus mit Agenten pruefen Helfer laengeren Code, bevor die
 #: Antwort fertig ist. Ab so vielen Codezeilen; hoechstens so viele Pruefer.
 CODE_PRUEF_ZEILEN = 15
+CODE_PRUEF_ZEICHEN = 10_000
 CODE_PRUEFER = 2
 CODE_PRUEF_WINKEL = (
     "Suche echte Fehler: Logik, Randfaelle, falsche oder erfundene APIs, fehlende Importe.",
@@ -1069,6 +1124,32 @@ def eingedampft(content: str) -> str:
 
 TOOL_SHARE = 0.35
 
+#: 20.2.5: Steht am Ende einer Werkzeug-Ausgabe, die nicht ganz hineinpasst. Ohne den Satz hielt
+#: das Modell die halbe Liste (Termine, Mails, Treffer) fuer die ganze.
+AUSGABE_GEKUERZT = (" …[gekürzt: Die Ausgabe war länger, hier fehlt der Rest. Sag das oder frag "
+                    "gezielter nach.]")
+
+
+def _aufruf_zeichen(message: dict[str, Any]) -> int:
+    """Wie viele Zeichen die Argumente der Werkzeugaufrufe einer Nachricht belegen."""
+    return sum(len(str((call.get("function") or {}).get("arguments") or ""))
+               for call in message.get("tool_calls") or [] if isinstance(call, dict))
+
+
+def _kurze_argumente(roh: str) -> str:
+    """Lange Texte in alten Argumenten eindampfen -- es bleibt gueltiges JSON."""
+    try:
+        werte = bounded_json(roh)
+    except (ValueError, RecursionError):
+        return "{}"
+    if not isinstance(werte, dict):
+        return "{}"
+    kurz: dict[str, Any] = {}
+    for name, wert in werte.items():
+        text = wert if isinstance(wert, str) else json.dumps(wert, ensure_ascii=False)
+        kurz[name] = text[:SHRUNK_LENGTH].rstrip() + " […]" if len(text) > SHRUNK_LENGTH else wert
+    return json.dumps(kurz, ensure_ascii=False)
+
 
 TRACE_CHARS = 1200
 
@@ -1170,7 +1251,11 @@ def _in_call_order(suchen: list[str], ab: int, tool_calls: list[dict[str, Any]])
     suchen[ab:] = geordnet + neu
 
 
-PERMANENT_MARKERS = ("jsondecodeerror", "extra data", "expecting value", "invalid api key")
+PERMANENT_MARKERS = ("jsondecodeerror", "extra data", "expecting value", "invalid api key",
+                     # 20.2.5: Zu langer Verlauf -- ein zweiter Versuch hilft nicht.
+                     "context length", "contextwindowexceeded", "context_length_exceeded")
+#: 20.2.5: als ganze Zahl. "5021 tokens" enthielt "502" und galt als Stoerung.
+_GATEWAY_CODES = re.compile(r"(?<![\w.])50[234](?![\w.]*\d)")
 
 
 def is_transient(detail: str) -> bool:
@@ -1178,7 +1263,8 @@ def is_transient(detail: str) -> bool:
     lowered = detail.lower()
     if any(marker in lowered for marker in PERMANENT_MARKERS):
         return False
-    return any(marker in lowered for marker in TRANSIENT_MARKERS)
+    return bool(_GATEWAY_CODES.search(lowered)) or any(
+        marker in lowered for marker in TRANSIENT_MARKERS)
 
 
 def model_error_hint(exc: BaseException, model: str) -> str:
@@ -1261,7 +1347,11 @@ class _Nachtraege:
         return offen
 
     def dazu(self, text: str) -> bool:
-        text = " ".join(str(text or "").split())[: self.MAX_ZEICHEN]
+        # 20.2.5: Zeilen bleiben Zeilen (Code!). Was zu lang ist, wird nicht still gekuerzt:
+        # False -- die Oberflaeche schickt es danach ganz, als neue Nachricht.
+        text = "\n".join(zeile.rstrip() for zeile in str(text or "").strip().splitlines())
+        if len(text) > self.MAX_ZEICHEN:
+            return False
         with self._lock:
             if not self._auf or not text or len(self._offen) >= self.MAX:
                 return False
@@ -1577,7 +1667,10 @@ class Agent:
             return True
         if any(_PLACE_HINT_RE.search(frage) for frage, _ in getattr(self, "clarified", [])):
             return True
-        return bool(_PLACE_HINT_RE.search(self._person_prompt()))
+        # 20.2.5: nur in den Angaben selbst. Im festen Vorspann steht "Anrede, Vorlieben, Ort" --
+        # sobald irgendetwas gemerkt war, galt der Ort als bekannt.
+        return any(zeile.startswith("- ") and _PLACE_HINT_RE.search(zeile)
+                   for zeile in self._person_prompt().splitlines())
 
     def _place_missing(self, question: str) -> bool:
         """Braucht die Frage einen Ort, den noch niemand genannt hat?"""
@@ -2666,9 +2759,14 @@ class Agent:
         from aquaticy.subagents import Task
 
         anzahl = max(1, min(CODE_PRUEFER, self.agent_limit, len(CODE_PRUEF_WINKEL)))
+        if len(code) > CODE_PRUEF_ZEICHEN:
+            # 20.2.5: an einer Zeile schneiden und es sagen -- sonst meldeten die Pruefer den
+            # Schnitt als Fehler ("Code bricht mitten in der Funktion ab").
+            code = code[:CODE_PRUEF_ZEICHEN].rsplit("\n", 1)[0] + (
+                "\n\n[Hier endet der Auszug. Der Code geht weiter -- das ist kein Fehler.]")
         auftraege = [Task(text=CODE_PRUEF_AUFTRAG % {
             "winkel": CODE_PRUEF_WINKEL[i], "frage": own_words(frage)[:2000],
-            "code": code[:10_000]}, art="pruefung") for i in range(anzahl)]
+            "code": code}, art="pruefung") for i in range(anzahl)]
         self._emit("code_check", helpers=anzahl)
         ergebnisse = self._run_subagents(auftraege)
         befunde = []
@@ -4310,6 +4408,8 @@ class Agent:
                 self._trim_history()
                 try:
                     message = self._completion_with_retry(self.messages, stream=stream)
+                except Abgebrochen:
+                    return  # 20.2.5: "Stopp" ist kein Fehler
                 except Exception as exc:
                     self._emit("error", message=f"Gegenprüfung: {exc}")
                     return
@@ -4386,7 +4486,10 @@ class Agent:
         return self._stop.is_set()
 
     def _history_chars(self) -> int:
-        return sum(len(str(message.get("content") or "")) for message in self.messages)
+        # 20.2.5: samt den Argumenten der Werkzeugaufrufe. Code, den das Modell mit vm_write
+        # schrieb, zaehlte vorher nicht -- das Fenster lief ueber, ohne dass etwas gekuerzt wurde.
+        return sum(len(str(message.get("content") or "")) + _aufruf_zeichen(message)
+                   for message in self.messages)
 
     def blob_limit(self) -> int:
         """Wie viele Zeichen ein einzelner Brocken belegen darf.
@@ -4468,6 +4571,15 @@ class Agent:
             return
 
         last = max(1, len(self.messages) - 1)
+        for message in self.messages[1:last]:
+            if _aufruf_zeichen(message) <= SHRUNK_LENGTH:
+                continue
+            for call in message.get("tool_calls") or []:
+                funktion = call.get("function") or {}
+                if len(str(funktion.get("arguments") or "")) > SHRUNK_LENGTH:
+                    funktion["arguments"] = _kurze_argumente(str(funktion["arguments"]))
+            if self._history_chars() <= budget:
+                return
         for role in ("tool", "assistant", "user"):
             if self._shrink_role(role, last, budget):
                 return
@@ -4642,7 +4754,9 @@ class Agent:
                 payload = bound(payload, self.blob_limit())
             except GitHubError as exc:
                 payload = {"error": str(exc)}
-        blob = json.dumps(payload, ensure_ascii=False)[: self.blob_limit()]
+        blob, grenze = json.dumps(payload, ensure_ascii=False), self.blob_limit()
+        if len(blob) > grenze:
+            blob = blob[: grenze - len(AUSGABE_GEKUERZT)] + AUSGABE_GEKUERZT
         self._emit("action_done", tool=name, result=blob[:TRACE_CHARS])
         return {
             "role": "tool",
@@ -4693,7 +4807,7 @@ class Agent:
             return ""
         zahlen: tuple[int, int] | None = None
         if not stream:
-            text = response.choices[0].message.content or ""
+            text = ohne_surrogate(str(response.choices[0].message.content or ""))
             zahlen = metering.usage_of(getattr(response, "usage", None))
             if text:
                 self._emit("answer_chunk", text=text)
@@ -4711,6 +4825,9 @@ class Agent:
                         continue
                     piece = getattr(choices[0].delta, "content", None)
                     if piece:
+                        # 20.2.5: wie in _consume_stream -- ein halbes Emoji brach sonst den
+                        # Ereignisstrom zum Browser ab.
+                        piece = ohne_surrogate(str(piece))
                         parts.append(piece)
                         self._emit("answer_chunk", text=piece)
             except Exception as exc:
@@ -4899,7 +5016,8 @@ class Agent:
                     meta=meta,
                     mode=str(getattr(self, "mode", "") or ""),
                 )
-            except OSError as exc:
+            except (OSError, sqlite3.Error) as exc:
+                # 20.2.5: auch "database is locked" -- vorher ging die fertige Antwort verloren.
                 self._emit("error", message=f"Nicht im Verlauf gespeichert: {exc}")
 
         self._auto_pick = ""

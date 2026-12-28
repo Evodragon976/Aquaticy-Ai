@@ -194,7 +194,10 @@ def run(subnet: str, targets: list[str], mode: str = "schwachstellen", *,
     """Fuehrt nmap aus. Raises NmapError oder ValueError."""
     ziele = targets_in(subnet, targets)
     args = command(ziele, mode)
-    zeit = 120 + 200 * len(ziele) if mode == "schwachstellen" else 600
+    # 20.2.5: Ein ganzes Netz prueft immer nur Dienste. Vorher bekam es im Modus
+    # "schwachstellen" die Zeit fuer ein einziges Geraet und brach oft ab.
+    effective = "dienste" if any("/" in target for target in ziele) else mode
+    zeit = 120 + 200 * len(ziele) if effective == "schwachstellen" else 600
     try:
         if allowed is not None and not allowed():
             raise NmapError("Die Netzfreigabe ist nicht mehr gültig.")
@@ -204,7 +207,6 @@ def run(subnet: str, targets: list[str], mode: str = "schwachstellen", *,
     network = parse_subnet(subnet)
     hosts = [h for h in parse(xml) if ipaddress.IPv4Address(h["address"]) in network
              and (str(network) in ziele or h["address"] in ziele)]
-    effective = "dienste" if any("/" in target for target in ziele) else mode
     limits = (" Im ganzen Netz wurden nur Dienste geprüft, keine Schwachstellen-Skripte."
               if effective != mode else "")
     return {"mode": effective, "requested_mode": mode, "targets": ziele, "hosts": hosts,

@@ -82,7 +82,7 @@ _LAENDER: tuple[tuple[tuple[str, ...], str, str, str, str], ...] = (
     (("Argentinien",), "Buenos Aires", "Argentinischer Peso", "Spanisch", "Südamerika"),
     (("Chile",), "Santiago de Chile", "Chilenischer Peso", "Spanisch", "Südamerika"),
     (("Kolumbien",), "Bogotá", "Kolumbianischer Peso", "Spanisch", "Südamerika"),
-    (("Peru",), "Lima", "Sol", "Spanisch", "Südamerika"),
+    (("Peru",), "Lima", "Sol", "Spanisch, Quechua und Aymara", "Südamerika"),
     (("Australien",), "Canberra", "Australischer Dollar", "Englisch", "Australien/Ozeanien"),
     (("Neuseeland",), "Wellington", "Neuseeland-Dollar", "Englisch und Māori",
      "Australien/Ozeanien"),
@@ -95,7 +95,7 @@ _LAENDER: tuple[tuple[tuple[str, ...], str, str, str, str], ...] = (
     (("Indonesien",), "Jakarta", "Rupiah", "Indonesisch", "Asien"),
     (("Saudi-Arabien",), "Riad", "Saudi-Riyal", "Arabisch", "Asien"),
     (("Ägypten",), "Kairo", "Ägyptisches Pfund", "Arabisch", "Afrika"),
-    (("Marokko",), "Rabat", "Dirham", "Arabisch", "Afrika"),
+    (("Marokko",), "Rabat", "Dirham", "Arabisch und Tamazight (Berberisch)", "Afrika"),
     (("Nigeria",), "Abuja", "Naira", "Englisch", "Afrika"),
     (("Kenia",), "Nairobi", "Kenia-Schilling", "Swahili und Englisch", "Afrika"),
 )
@@ -144,6 +144,36 @@ _WAEHRUNG_DIE = ("Krone", "Lira", "Hrywnja", "Rupie", "Rupiah")
 _MEHRZAHL_LAND = frozenset({"Niederlande", "USA"})
 
 
+#: 20.2.5: Nur wer genau danach fragt, bekommt die feste Angabe. "Wie viele Einwohner hat die
+#: Hauptstadt von Japan?", "Welche Währung hatte Italien vor dem Euro?" und "Wer hat die
+#: Hauptstadt von Brasilien geplant?" bekamen vorher auch nur "Tokio", "Euro" und "Brasília".
+_FRAGE_WORTE_TEXT = (
+    "was wie welche welcher welches welchem welchen ist sind heisst heissen lautet lauten nenne "
+     "nenn nennst sag sage mir kennst weisst du mal bitte die der das den dem des in im von vom "
+     "fuer auf zu eigentlich denn und so ein eine einem einer land landes staat staates name "
+     "heute aktuell aktuelle derzeit genau offiziell offizielle offiziellen man es gibt hat "
+     "haben wird werden dort da jetzt eigentliche kannst sagen nennen gehoert")
+_FRAGE_WORTE = frozenset(_FRAGE_WORTE_TEXT.split())
+_FRAGE_ZU_TEXT = {
+    "hauptstadt": "hauptstadt hauptstaedte stadt capital",
+    "waehrung": "waehrung waehrungen geld bezahlt zahlt bezahlen zahlen mit womit nutzt benutzt "
+                "gilt landeswaehrung currency zahlungsmittel wo",
+    "sprache": "sprache sprachen spricht sprechen gesprochen amtssprache amtssprachen "
+               "landessprache landessprachen leute menschen wo",
+    "kontinent": "kontinent liegt liegen welchem erdteil wo befindet sich",
+}
+_FRAGE_ZU = {art: frozenset(text.split()) for art, text in _FRAGE_ZU_TEXT.items()}
+
+
+def _nur_danach(kern: str, art: str, namen: tuple[str, ...]) -> bool:
+    erlaubt = _FRAGE_WORTE | _FRAGE_ZU[art] | {w for n in namen for w in _falten(n).split()}
+    if re.match(r"ist\s", kern) and art == "hauptstadt":
+        # "Ist Zürich die Hauptstadt der Schweiz?" -- ein Name darf dabeistehen.
+        fremd = [w for w in re.findall(r"[a-z\-]+", kern) if w not in erlaubt]
+        return len(fremd) <= 3 and not set(fremd) & {"noch", "schon", "immer", "gross", "schoen"}
+    return all(w in erlaubt for w in re.findall(r"[a-z\-]+", kern))
+
+
 def _mit_waehrung(waehrung: str) -> str:
     """"Dänische Krone" -> "der **Dänischen Krone**", "Euro" -> "dem **Euro**" (20.2.4)."""
     artikel = "der" if waehrung.endswith(_WAEHRUNG_DIE) else "dem"
@@ -161,15 +191,15 @@ def laenderwissen(frage: str, kern: str, englisch: bool) -> str:
     namen, hauptstadt, waehrung, sprachen, kontinent = land
     name = namen[0]
     dativ, nominativ = _ARTIKEL.get(name, (name, name))
-    if _RE_HAUPTSTADT.search(kern):
+    if _RE_HAUPTSTADT.search(kern) and _nur_danach(kern, "hauptstadt", namen):
         return f"Die Hauptstadt von {dativ} ist **{hauptstadt}**."
-    if _RE_WAEHRUNG.search(kern):
+    if _RE_WAEHRUNG.search(kern) and _nur_danach(kern, "waehrung", namen):
         return f"In {dativ} bezahlt man mit {_mit_waehrung(waehrung)}."
-    if _RE_SPRACHE.search(kern):
+    if _RE_SPRACHE.search(kern) and _nur_danach(kern, "sprache", namen):
         if " und " in sprachen or ", " in sprachen:
             return f"In {dativ} sind die Amtssprachen **{sprachen}**."
         return f"In {dativ} ist die Amtssprache **{sprachen}**."
-    if _RE_KONTINENT.search(kern):
+    if _RE_KONTINENT.search(kern) and _nur_danach(kern, "kontinent", namen):
         verb = "liegen" if name in _MEHRZAHL_LAND else "liegt"
         return f"{nominativ} {verb} in **{kontinent}**."
     return ""
@@ -189,6 +219,16 @@ _ELEMENTE: dict[str, tuple[str, int]] = {
     "zinn": ("Sn", 50), "iod": ("I", 53), "gold": ("Au", 79), "quecksilber": ("Hg", 80),
     "blei": ("Pb", 82), "uran": ("U", 92)}
 
+#: 20.2.5: Hier passt der feste Satz nicht: "Warum ist die Lichtgeschwindigkeit konstant?", "Wie
+#: tief ist der größte Ozean?", "Schallgeschwindigkeit in Wasser", "Knochen bei der Geburt".
+_KEINE_KONSTANTE = re.compile(
+    r"^(?:warum|wieso|weshalb|wozu|wer|wem|wen|wessen|wo|woher|wodurch|womit|seit|why|who|where)\b|"
+    r"\bseit\s+wann\b|\b(?:entdeck|erfund|erfand|gemessen|misst|messen|berechn|bewies|beweis)\w*|"
+    r"\bwie\s+(?:tief|gross|schwer|lang|warm|kalt|weit|viele)\b.*\b(?:groesste|kleinste)|"
+    r"\b(?:in|im|unter)\s+(?:wasser|glas|eis|eisen|stahl|metall|holz|beton|diamant|helium|blei|"
+    r"aluminium|kupfer|beton|fluessigkeiten|festkoerpern|vakuum\s+chamber)\b|"
+    r"\b(?:geburt|baby|babys|kind|kinder|neugeboren\w*|saeugling\w*|\d+\s+jahren?)\b|"
+    r"\b(?:everest|gebirge|berg|bergen|hoehe|fahrenheit|kelvin)\b")
 #: (Muster, Antwort) -- gesicherte Konstanten und Zahlen, bewusst gerundet.
 _KONSTANTEN: tuple[tuple[str, str], ...] = (
     (r"\blichtgeschwindigkeit\b|\bspeed\s+of\s+light\b|"
@@ -199,9 +239,12 @@ _KONSTANTEN: tuple[tuple[str, str], ...] = (
      "Der Schall breitet sich in Luft bei 20 °C mit etwa **343 Metern pro Sekunde** aus "
      "(rund 1.235 km/h)."),
     # 20.2.4: "wassers", aber nicht "wasserstoff" (der siedet bei -253 °C).
-    (r"\bsiedepunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+kocht\s+wasser\b",
+    (r"\bsiedepunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+(?:kocht|siedet)\s+wasser\b|"
+     # 20.2.5: "Bei wie viel Grad kocht Wasser?" fragte vorher nach dem Ort fuers Wetter.
+     r"\bbei\s+(?:wie\s*viel\s+grad|welcher\s+temperatur)\s+(?:kocht|siedet)\s+wasser\b",
      "Wasser siedet bei normalem Luftdruck bei **100 °C**."),
-    (r"\bgefrierpunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+gefriert\s+wasser\b",
+    (r"\bgefrierpunkt\s+(?:von\s+|des\s+)?wassers?\b|\bwann\s+gefriert\s+wasser\b|"
+     r"\bbei\s+(?:wie\s*viel\s+grad|welcher\s+temperatur)\s+gefriert\s+wasser\b",
      "Wasser gefriert bei normalem Luftdruck bei **0 °C**."),
     (r"\bwie\s+viele\s+knochen\s+(?:hat|besitzt)\s+(?:der|ein|jeder)\s+(?:erwachsene\w*\s+)?"
      r"mensch\w*\b", "Ein erwachsener Mensch hat **206 Knochen**."),
@@ -226,7 +269,9 @@ _KONSTANTEN: tuple[tuple[str, str], ...] = (
     (r"\b(?:erdumfang|umfang\s+der\s+erde)\b",
      "Der Umfang der Erde beträgt am Äquator rund **40.075 Kilometer**."),
     (r"\b(?:abstand|entfernung)\s+(?:zwischen\s+)?(?:der\s+)?erde\s+(?:und\s+|zur\s+)"
-     r"(?:der\s+)?sonne\b",
+     r"(?:der\s+)?sonne\b|"
+     # 20.2.5: "Wie weit ist die Sonne entfernt?" fragte vorher nach dem Ort fuers Wetter.
+     r"^wie\s+weit\s+(?:ist|weg\s+ist)\s+die\s+sonne(?:\s+von\s+der\s+erde)?\s+(?:weg|entfernt)$",
      "Die Erde ist im Mittel rund **149,6 Millionen Kilometer** von der Sonne entfernt."),
 )
 
@@ -253,9 +298,11 @@ def grundwissen(frage: str, kern: str, englisch: bool) -> str:
     if re.search(r"\b(?:reihenfolge|namen)\s+der\s+planeten\b|\bplaneten\s+(?:im|des)\s+"
                  r"sonnensystem", kern):
         return "Von der Sonne aus gezählt: " + ", ".join(_PLANETEN) + "."
-    if re.search(r"\bgroesste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+groessten\b", kern):
+    if _KEINE_KONSTANTE.search(kern):
+        pass
+    elif re.search(r"\bgroesste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+groessten\b", kern):
         return "Der größte Planet ist **Jupiter**."
-    if re.search(r"\bkleinste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+kleinsten\b", kern):
+    elif re.search(r"\bkleinste[nr]?\s+planet\b|\bplanet\s+ist\s+am\s+kleinsten\b", kern):
         return "Der kleinste Planet ist **Merkur**."
     treffer = re.search(r"\b(?:symbol|zeichen|kuerzel)\s+(?:fuer|von|hat)\s+([a-z]+)\b|"
                         r"\bordnungszahl\s+(?:von|fuer|vom)\s+([a-z]+)\b|"
@@ -267,9 +314,10 @@ def grundwissen(frage: str, kern: str, englisch: bool) -> str:
             name = wort[:1].upper() + wort[1:]
             return (f"**{name}** hat das Symbol **{eintrag[0]}** und die Ordnungszahl "
                     f"**{eintrag[1]}**.")
-    for muster, text in _KONSTANTEN:
-        if re.search(muster, kern):
-            return text
+    if not _KEINE_KONSTANTE.search(kern):
+        for muster, text in _KONSTANTEN:
+            if re.search(muster, kern):
+                return text
     treffer = re.search(r"\bhauptstadt\s+(?:von|vom|des|der)\s+([a-z\- ]+)$", kern)
     if treffer:
         land = _BUNDESLAENDER.get(treffer.group(1).strip())
@@ -306,6 +354,10 @@ def kalorien(frage: str, kern: str, englisch: bool) -> str:
     """Richtwerte fuer Kalorien -- nur aus der festen Liste."""
     if englisch or len(kern) > 80 or not _RE_KALORIEN.search(kern):
         return ""
+    # 20.2.5: "Wie viele Kalorien hat ein Kilo Äpfel?" bekam vorher "Kilo ist ein Gewicht,
+    # Kalorien ist eine Energie".
+    kern = re.sub(r"\bein(?:em|en)?\s+(?=(?:kilo|kilogramm|liter)\b)", "1 ", kern)
+    kern = re.sub(r"\baepfel\b", "apfel", kern)
     # 20.2.4: "200 g Reis", "3 Eier" -- vorher fiel die Menge ohne Hinweis weg.
     menge = re.search(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,5}(?:[.,]\d{1,2})?)\s*"
                       r"(kg|kilo|kilogramm|gramm|gr|g|liter|l|ml)\b", kern)
@@ -328,7 +380,8 @@ def kalorien(frage: str, kern: str, englisch: bool) -> str:
                         je = _zahl(menge.group(1)) or 0.0
                         zusatz = basis.group(2).lstrip(", ")
                         return (f"**{menge.group(0)} {name}**{f' ({zusatz})' if zusatz else ''} "
-                                f"haben etwa **{_z(je * faktor * wert / 100, 0)} kcal** ({wert} "
+                                f"{'hat' if menge.group(1) == '1' else 'haben'} etwa "
+                                f"**{_z(je * faktor * wert / 100, 0)} kcal** ({wert} "
                                 f"kcal je 100 {art}). Das ist ein Richtwert – je nach Sorte und "
                                 "Zubereitung weicht es ab.")
                 return (f"**{name}** {verb} etwa **{wert} kcal** ({einheit}). Das ist ein "
@@ -339,7 +392,7 @@ def kalorien(frage: str, kern: str, englisch: bool) -> str:
 def frage_name(frage: str, wort: str) -> str:
     """Das Wort so, wie der Nutzer es schrieb (mit Umlauten und Grossschreibung)."""
     for roh in re.findall(r"[A-Za-zÄÖÜäöüß]+", frage):
-        if _falten(roh) == wort:
+        if _falten(roh) == wort or (wort == "apfel" and _falten(roh) == "aepfel"):
             return roh[:1].upper() + roh[1:]
     return wort[:1].upper() + wort[1:]
 
@@ -486,10 +539,35 @@ def geometrie(frage: str, kern: str, englisch: bool) -> str:
                 return f"Das Volumen ist a³ = **{_z(a ** 3)}**."
             if "oberflaeche" in kern or "flaeche" in kern:
                 return f"Die Oberfläche ist 6 · a² = **{_z(6 * a * a)}**."
-    if "dreieck" in kern and zwei and ("flaeche" in kern or "inhalt" in kern):
-        g, h = _zahl(zwei.group(1)), _zahl(zwei.group(2))
-        if g is not None and h is not None:
-            return f"Die Fläche ist Grundseite · Höhe / 2 = **{_z(g * h / 2)}**."
+    if "dreieck" in kern:
+        return _dreieck(kern, zwei)
+    return ""
+
+
+def _dreieck(kern: str, zwei: re.Match[str] | None) -> str:
+    """20.2.5: Mit drei Seiten gilt Heron -- "Seiten 3, 4 und 5" rechnete vorher 4 · 5 / 2."""
+    flaeche = "flaeche" in kern or "inhalt" in kern
+    zahlen = [z for z in (_zahl(t) for t in re.findall(_ZAHL, kern)) if z is not None]
+    if "gleichseitig" in kern and len(zahlen) == 1:
+        zahlen = zahlen * 3
+    if len(zahlen) == 3 and (flaeche or "umfang" in kern) and "hoehe" not in kern:
+        a, b, c = sorted(zahlen)
+        if a <= 0 or a + b <= c:
+            return "Ein Dreieck mit diesen drei Seiten gibt es nicht: Zwei Seiten müssen " \
+                   "zusammen länger sein als die dritte."
+        if not flaeche:
+            return f"Der Umfang ist a + b + c = **{_z(a + b + c)}**."
+        s = (a + b + c) / 2
+        return ("Die Fläche ist √(s · (s−a) · (s−b) · (s−c)) = "
+                f"**{_z(math.sqrt(s * (s - a) * (s - b) * (s - c)))}** (s = halber Umfang = "
+                f"{_z(s)}).")
+    if not flaeche or len(zahlen) != 2:
+        return ""
+    if "seiten" in kern and "rechtwinklig" not in kern:
+        return ("Mit zwei Seiten allein geht das nicht. Nenn mir noch die dritte Seite oder die "
+                "Höhe.")
+    if zwei or "hoehe" in kern or "rechtwinklig" in kern:
+        return f"Die Fläche ist Grundseite · Höhe / 2 = **{_z(zahlen[0] * zahlen[1] / 2)}**."
     return ""
 
 
@@ -589,7 +667,8 @@ _HILFE: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
      r"\b(?:loesche|leere|loeschen|leeren)\s+(?:ich\s+)?(?:meinen\s+|den\s+|die\s+)?"
      r"(?:cache|cookies?|browserverlauf)\b", "Browser-Cache leeren",
      ("Drück im Browser Strg + Umschalt + Entf (am Mac: Befehl + Umschalt + Entf).",
-      "Wähle „Bilder und Dateien im Cache“ und, wenn du willst, „Cookies“.",
+      # 20.2.5: Wer den Verlauf loeschen will, braucht auch das Haekchen dafuer.
+      "Wähle „Bilder und Dateien im Cache“ und, wenn du willst, „Browserverlauf“ und „Cookies“.",
       "Wähle einen Zeitraum, zum Beispiel „Gesamte Zeit“.",
       "Bestätige mit „Daten löschen“ und lade die Seite neu."),
      "Danach musst du dich auf manchen Seiten neu anmelden."),

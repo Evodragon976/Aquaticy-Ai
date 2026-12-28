@@ -28,12 +28,35 @@ ZEIT_SEITE = 8.0
 _SATZ_ENDE = re.compile(r"(?<=[.!?…])\s+(?=[A-ZÄÖÜ„\"'(0-9])")
 _WORT = re.compile(r"[a-zäöüß]{4,}", re.IGNORECASE)
 #: Bausteine von Webseiten, die kein Inhalt sind -- solche Saetze zaehlen nicht.
+#: 20.2.5: Das Wort allein reicht nicht mehr. "Die Bewerbung ist gescheitert" (Werbung), "Die
+#: Polizei registrierte 300 Einbrüche", das "Datenschutzgesetz" und "Um 20:15 Uhr brach ein Feuer
+#: aus" sind Inhalt -- vorher fehlten solche Saetze in jeder Zusammenfassung.
 _LAERM = re.compile(
-    r"cookie|newsletter|\babo\b|abonnier|jetzt lesen|anmelden|registrier|©|alle rechte|"
-    r"datenschutz|impressum|werbung|anzeige|teilen auf|mehr zum thema|lesen sie auch|"
-    r"weiterlesen|zum seitenanfang|subscribe|sign up|advertisement|all rights reserved|"
-    r"javascript|bitte aktivieren|kommentar(?:e)? (?:lesen|schreiben)|"
+    r"\bcookies?\b.{0,80}(?:akzept|zustimm|einstellung|verwend|nutz|\buse|accept|consent|setting|"
+    r"ablehn|reject)|(?:akzept|zustimm|verwend|nutz|\buse|accept|consent|ablehn|reject)\w*.{0,60}"
+    r"\bcookies?\b|"
+    r"\bnewsletter\b.{0,80}(?:abonn|anmeld|bestell|kostenlos|sign|subscri|erhalt|get)|"
+    r"(?:abonn|anmeld|bestell|sign|subscri|erhalt|get)\w*.{0,60}\bnewsletter\b|"
+    r"\b(?:im|mit|per|probe|jetzt|zum|unser)-?\s?abo\b|\babo\s+(?:abschlie|testen|k(?:ü|ue)ndigen|"
+    r"kaufen|bestellen)|\bjetzt\s+(?:\w+\s+){0,2}(?:lesen|anmelden|registrieren|abonnieren|testen|"
+    r"kaufen|bestellen)\b|\b(?:anmelden|registrieren|einloggen)\s+(?:oder|und|sie)\b|"
+    r"\b(?:melden|registrieren|abonnieren)\s+sie\b|\babonniere\w*\b|"
+    r"©|\balle rechte (?:vorbehalten|liegen)|teilen auf|mehr zum thema|lesen sie auch|"
+    r"weiterlesen|zum seitenanfang|\bsubscribe\b|\bsign up\b|advertisement|all rights reserved|"
+    r"javascript.{0,60}(?:aktivier|deaktivier|enable|disable)|"
+    r"(?:aktivier|deaktivier|enable|disable)\w*.{0,60}javascript|bitte aktivieren|"
+    r"kommentar(?:e)? (?:lesen|schreiben)|"
+    r"^\W*(?:anzeige|werbung|impressum|datenschutz|datenschutzerkl\w+|registrieren|anmelden)\b|"
+    r"\b(?:stand|aktualisiert|ver(?:ö|oe)ffentlicht|zuletzt|updated|published)\b.{0,40}"
+    r"\d{1,2}:\d{2}|^\W*\d{1,2}:\d{2}\s*(?:uhr\b|[-–|])|"
+    r"^\W*(?:\w+,?\s+){0,2}\d{1,2}\.\s?(?:\d{1,2}\.|\w+)\s?\d{4}.{0,12}\d{1,2}:\d{2}",
+    re.IGNORECASE)
+#: Diese Woerter machen nur eine kurze Zeile zu Seitenmuell ("Impressum und Datenschutz").
+_LAERM_KURZ = re.compile(
+    r"\bcookies?\b|\bnewsletter\b|\babo\b|\babonnier\w*|\banmelden\b|\bregistrieren\b|"
+    r"\bdatenschutz\b|\bdatenschutzerkl\w+|\bimpressum\b|\bwerbung\b|\banzeige\b|\bjavascript\b|"
     r"\b\d{1,2}:\d{2}\s*uhr\b", re.IGNORECASE)
+LAERM_KURZ_ZEICHEN = 60
 #: Zusammengeklebte Woerter aus Seitenresten: "DezemberHat", "MerzUS-Praesident".
 _KLEBT = re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]{3,}[A-ZÄÖÜ]")
 #: "bezeichnet?Eine": Satzzeichen direkt vor dem naechsten Satz.
@@ -58,17 +81,29 @@ _MONAT = ("januar|februar|maerz|märz|april|mai|juni|juli|august|september|oktob
 #: Ein Punkt, der keinen Satz beendet: "21. Juli", "Dr. Meier", "z. B. ein Hund", "Nr. 5".
 _KEIN_ENDE = re.compile(
     r"(?:\b\d{1,2}\.|\b(?:Dr|Prof|Nr|St|bzw|ca|usw|etc|vgl|inkl|ggf|Mio|Mrd|Hr|Fr|Mr|Mrs|Ms"
+    r"|Dipl|Ing|Mag|bspw|sog|evtl|geb|engl|lat|frz|griech|ital|span"
     r"|Jr|Sr|vs|approx|e\.g|i\.e|z\.\s?B|u\.\s?a|d\.\s?h|o\.\s?ä|s\.\s?o)\.|\b[A-ZÄÖÜa-zäöü]\.)$")
+
+
+#: 20.2.5: Diese Kuerzel beenden nur vor einer Zahl keinen Satz: "Nach Art. 5 Abs. 1 GG", "am
+#: 3. Feb. 1970" -- aber "Das ist eine besondere Art. Sie lebt im Wald."
+_VOR_ZAHL = re.compile(
+    r"\b(?:Art|Abs|Kap|Bd|Abb|Ziff|Tab|Anm|Aufl|Vol|No|Jan|Feb|M(?:ä|ae)r|Mar|Apr|Jun|Jul|Aug|"
+    r"Sept?|Okt|Oct|Nov|Dez|Dec|Tel|Hausnr|gest|geb|S|pp|§)\.$")
 
 
 def _zusammen(stuecke: list[str]) -> list[str]:
     """Fuegt Stuecke wieder zusammen, die an einem Punkt ohne Satzende getrennt wurden."""
     ergebnis: list[str] = []
     for stueck in stuecke:
+        if ergebnis and stueck[:1].isdigit() and _VOR_ZAHL.search(ergebnis[-1].rstrip()):
+            ergebnis[-1] = ergebnis[-1].rstrip() + " " + stueck
+            continue
         if ergebnis and _KEIN_ENDE.search(ergebnis[-1].rstrip()):
             davor = ergebnis[-1].rstrip()
             ordinal = re.search(r"\b\d{1,2}\.$", davor)
-            if not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck) or stueck[:1].islower():
+            if (not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck) or stueck[:1].islower()
+                    or _VOR_ZAHL.match(stueck[:5].split(" ")[0])):
                 ergebnis[-1] = davor + " " + stueck
                 continue
         ergebnis.append(stueck)
@@ -83,7 +118,8 @@ def saetze(text: str, *, kurz: int = 35, lang: int = 420) -> list[str]:
         absatz = _OHNE_LUECKE.sub(r"\1 \2", absatz)
         for satz in _zusammen(_SATZ_ENDE.split(absatz.strip())):
             satz = " ".join(satz.lstrip("-–•· ").split())
-            if len(satz) < kurz or len(satz) > lang or _LAERM.search(satz):
+            if len(satz) < kurz or len(satz) > lang or _LAERM.search(satz) or (
+                    len(satz) < LAERM_KURZ_ZEICHEN and _LAERM_KURZ.search(satz)):
                 continue
             if len(_KLEBT.findall(satz)) >= 2:
                 continue

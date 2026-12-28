@@ -258,6 +258,19 @@ def sprache_von(text: str) -> str:
             beste = ""
         if not beste and max(deutsch, englisch) >= 3:
             beste = "de" if deutsch >= englisch else "en"
+    if not beste and art == "latin" and not _funktion(gefaltet, "de") and not _funktion(
+            gefaltet, "en"):
+        # 20.2.5: "¿Quién inventó el teléfono?" und "Kto wynalazł telefon?" bekamen eine deutsche
+        # Absage. Ein ganzer Satz ohne deutsches oder englisches Wort und mit eigenen Buchstaben
+        # verraet die Sprache -- ein einzelnes Wort ("Crêpes") weiter nicht.
+        if re.search("[¿¡]", str(text)):
+            return "es"
+        if len(gefaltet.split()) >= 3:
+            zahlen = sorted(((sum(gefaltet.count(z) for z in s.listen["zeichen"]), -i, s.code)
+                             for i, s in enumerate(SPRACHEN.values()) if "latin" in s.schriften),
+                            reverse=True)
+            if zahlen[0][0] and zahlen[0][0] > zahlen[1][0]:
+                return zahlen[0][2]
     if not beste and art != "latin":
         # Kein Stichwort: Buchstaben, die nur wenige Sprachen haben ("ے" Urdu, "ї" Ukrainisch,
         # "ә" Kasachisch), sagen mehr als die Schrift allein. In lateinischer Schrift nicht --
@@ -269,6 +282,31 @@ def sprache_von(text: str) -> str:
                 if zahl > zahl_beste:
                     beste, zahl_beste = sprache.code, zahl
     return beste or SCHRIFT_SPRACHE.get(art, "")
+
+
+#: 20.2.5: "tiempo", "temps", "tempo" und "времени" heissen auch Zeit. "¿Cuánto tiempo dura un
+#: partido?" suchte vorher das Wetter in "Cuánto dura un partido", "À quelle heure ouvre le musée ?"
+#: die Uhrzeit in "ouvre musée". Muster -> Sprache; Italienisch vor Portugiesisch ("quanto tempo").
+_WEDER_WETTER_NOCH_UHR = tuple((code, re.compile(muster)) for code, muster in (
+    ("es", r"\b(?:cu[aá]nto|mucho|poco|tanto|m[aá]s|sin|tengo|tienes|tiene|tenemos|hay|perder|"
+           r"mismo)\s+tiempo\b|\btiempo\s+(?:libre|completo|parcial|real)\b"),
+    ("fr", r"\bcombien\s+de\s+temps\b|"
+           r"\b(?:pas|plus|assez|peu|trop|beaucoup|même)\s+(?:le\s+|de\s+)?temps\b|"
+           r"\ble\s+temps\s+(?:passe|de)\b|\b(?:à|de|vers)\s+quelle\s+heure\b"),
+    ("it", r"\bquanto\s+tempo\b(?=.*\b(?:una|il|di|ci|vuole|vivi|della|del|qui|è|gli|lo)\b)|"
+           r"\b(?:ho|hai|abbiamo|molto|stesso)\s+tempo\b"),
+    ("pt", r"\b(?:quanto|muito|pouco|tenho|tens|temos|mesmo|perder)\s+tempo\b"),
+    ("ca", r"\bquant(?:\s+de)?\s+temps\b|\b(?:tinc|molt|poc)\s+temps\b"),
+    ("nl", r"\bhoe\s+laat\s+(?!is\b)\w+"),
+    ("tr", r"\bsaat\s+kaçta\b"),
+    ("ru", r"\bсколько\s+времени\s+(?:длится|идёт|идет|занимает|нужно|потребуется|осталось)\b|"
+           r"\b(?:нет|много|мало)\s+времени\b")))
+
+
+def zeitdauer_sprache(text: str) -> str:
+    """Die Sprache einer Frage nach Dauer oder Oeffnungszeit, die nach Wetter klingt -- oder ""."""
+    gefaltet = norm(text)
+    return next((code for code, muster in _WEDER_WETTER_NOCH_UHR if muster.search(gefaltet)), "")
 
 
 def krise_sprache(text: str) -> str:
@@ -366,6 +404,10 @@ def _abdecken(text: str, saetze: list[str]) -> str:
     return "".join(teile)
 
 
+#: Hier steht vor der Endung eines Namens ein Apostroph ("Berlin'de hava nasıl?").
+_APOSTROPH_ENDUNG = frozenset({"tr", "az", "ku"})
+
+
 def ort_aus(text: str, sprache: Sprache, listen: tuple[str, ...] = ("wetter",)) -> str:
     """Der Ort einer Frage: alles, was nach Wetter- (oder Uhrzeit-), Tages- und Fuellwoertern
     uebrig ist."""
@@ -389,8 +431,12 @@ def ort_aus(text: str, sprache: Sprache, listen: tuple[str, ...] = ("wetter",)) 
     worte = []
     for roh in unicodedata.normalize("NFKC", str(text or "")).split():
         stueck = roh.strip("?!.,;:¿¡«»“”\"()[]،؟。、")
-        if "'" in stueck.replace("’", "'") and stueck[:1].isupper():
-            stueck = stueck.replace("’", "'").split("'")[0]
+        # 20.2.5: nur Endungen abschneiden ("Berlin'de", "London's") -- "Xi'an", "N'Djamena" und
+        # "L'Aquila" wurden vorher zu "Xi", "N" und "L".
+        name, _, hinten = stueck.replace("’", "'").rpartition("'")
+        if name and stueck[:1].isupper() and (hinten == "s" or (
+                sprache.code in _APOSTROPH_ENDUNG and hinten[:1].islower())):
+            stueck = name
         if stueck:
             worte.append(stueck)
 

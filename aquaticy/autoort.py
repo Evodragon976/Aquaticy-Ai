@@ -230,15 +230,49 @@ foto fotos video videos artikel buch film serie spiel netz heimnetz wlan cloud s
 schwarz weiß weiss blau rot grün gruen gelb grau braun lila rosa orange pink gold silber
 größe groesse farbe englisch-version deutsch-version downloads dokumentation hilfe fehler
 """
-KEIN_ORT_WOERTER = frozenset(_KEIN_ORT_TEXT.split()) | frozenset(_KEIN_ORT_DINGE.split())
+#: 20.2.5: Womit niemand einen Ort benennt ("Jobs in Teilzeit", "Nachrichten in Kurzform").
+_KEIN_ORT_ARBEIT = """
+homeoffice home-office office marketing vertrieb handel einzelhandel großhandel handwerk
+gastronomie pflege verwaltung management controlling einkauf logistik lager praktikum nebenjob
+minijob ausbildung studium schicht prozent grad euro class short detail stock business remote
+"""
+_KEIN_ORT_ENDE = re.compile(
+    r"(?:zeit|form|fassung|nähe|optik|größe|groesse|buchstaben|stichpunkten|stichworten|sätzen|"
+    r"punkten|format|version|qualität|auflösung|reihenfolge|sprache|schrift|branche|bereich|"
+    r"richtung|office|heit|keit|schaft)$", re.IGNORECASE)
+#: Nach "im" stehen Gegenden, keine Staedte -- nur diese zaehlen.
+_GEGEND = frozenset(re.findall(r"\S+", """
+allgäu harz ruhrgebiet ruhrpott schwarzwald erzgebirge sauerland siegerland emsland münsterland
+rheinland vogtland odenwald spessart taunus westerwald hunsrück saarland burgenland elsass tessin
+wallis aargau thurgau salzkammergut zillertal pitztal ötztal stubaital montafon pinzgau pongau
+weserbergland wendland spreewald fichtelgebirge weinviertel waldviertel mühlviertel engadin
+baltikum breisgau markgräflerland berchtesgadener bergischen bayerischen teutoburger hochsauerland
+"""))
+KEIN_ORT_WOERTER = frozenset(wort.casefold() for wort in (
+    _KEIN_ORT_TEXT + _KEIN_ORT_DINGE + _KEIN_ORT_ARBEIT).split())
+#: Was hinter dem Ort steht und nicht dazugehoert ("Köln Freitag", "Bonn Notdienst").
+_NACH_DEM_ORT = KEIN_ORT_WOERTER | frozenset(re.findall(r"\S+", """
+notdienst bis ab um mit für von nähe naehe nahe öffnungszeiten preise heute abend mittag nacht
+wochenende innen außen plz kostenlos günstig gratis und oder
+"""))
 #: Stadtstaaten und gleichnamige Hauptstaedte -- als ganzer Name trotzdem ein Ort.
 _STADT_UND_LAND = frozenset({"luxemburg", "singapur", "singapore", "monaco", "san marino"})
 KEIN_ORT = KEIN_ORT_WOERTER | (frozenset(LAENDER) - _STADT_UND_LAND)
 
 
 def _sauber(name: str) -> str:
-    name = re.sub(r"\s+", " ", name).strip(" .,-'’")
-    return name
+    worte = re.sub(r"\s+", " ", name).strip(" .,-'’").split(" ")
+    # 20.2.5: "Hamburg Nähe Bahnhof" ist Hamburg, "Köln Freitag" ist Köln.
+    for stelle in range(1, len(worte)):
+        if worte[stelle].casefold() in _NACH_DEM_ORT:
+            worte = worte[:stelle]
+            break
+    return " ".join(worte)
+
+
+def _im(text: str, stelle: int) -> bool:
+    """Steht direkt vor *stelle* das Wort "im"?"""
+    return re.search(r"(?i)\bim\s+$", text[max(0, stelle - 8):stelle]) is not None
 
 
 def orte_in(text: str) -> list[str]:
@@ -252,6 +286,8 @@ def orte_in(text: str) -> list[str]:
             # 19.0.1: Das erste Wort darf ein Land sein ("Mexico City") -- nur der ganze Name
             # nicht. Vorher fiel jede solche Stadt durch.
             if (len(name) < 3 or name.casefold() in KEIN_ORT or erste in KEIN_ORT_WOERTER
+                    or _KEIN_ORT_ENDE.search(name)
+                    or (_im(text, treffer.start("ort")) and erste not in _GEGEND)
                     or name.casefold() in (g.casefold() for g in gefunden)):
                 continue
             gefunden.append(name)

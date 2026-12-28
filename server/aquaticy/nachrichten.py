@@ -419,8 +419,9 @@ _SCHWER_HOCH = re.compile(
     r"flutkatastrophe|explosion\w*|amok\w*|geisel\w*|massaker|raketen\w*|invasion|"
     r"bombardier\w*|giftgas|atomwaffen\w*|pandemie|notstand|katastrophe\w*|einsturz|"
     r"flugzeugabsturz|evakuier\w*|massenpanik|völkermord|genozid|kriegsverbrech\w*|"
-    r"killed|dead|death toll|earthquake|missile\w*|hostage\w*|massacre|airstrike\w*|"
-    r"attack\w*|bombing)\b", _FLAGS)
+    # 20.2.5: "Skilled workers" zaehlte als "killed".
+    r"attentat\w*|ermordet|(?<!s)killed|dead|death toll|earthquake|missile\w*|hostage\w*|massacre|"
+    r"airstrike\w*|attack\w*|bombing)\b", _FLAGS)
 #: 20.2.4: nur in englischen Meldungen. Auf Deutsch ist "war" die Vergangenheit von "sein":
 #: "So war das Finale" stand sonst so weit oben wie ein Krieg.
 _KRIEG_EN = re.compile(r"\bwars?\b", _FLAGS)
@@ -437,13 +438,22 @@ _SCHWER_MITTEL = re.compile(
 _GUT = re.compile(
     r"\b\w*(?:heilmittel|heilung|geheilt|durchbruch|impfstoff\w*|gerettet|rettung\w*|befreit|"
     r"freigelassen|waffenstillstand|waffenruhe|frieden\w*|einigung|entwarnung|genesen|besiegt|"
-    r"nobelpreis\w*|fortschritt\w*|hoffnung\w*|wirksam\w*|zugelassen|zulassung|"
-    r"cure[sd]?|breakthrough|rescued|released|ceasefire|truce|peace|vaccine\w*|agreement)\b",
+    r"nobelpreis\w*|fortschritt\w*|hoffnung(?!slos)\w*|(?<!un)wirksam\w*|zugelassen|zulassung|"
+    r"(?<!se)(?<!pro)(?<!ob)cure[sd]?|breakthrough|rescued|released|ceasefire|truce|peace|"
+    r"vaccine\w*|(?<!dis)agreement)\b",
     _FLAGS)
+#: 20.2.5: Das Gegenteil ist keine gute Nachricht: "Keine Einigung", "Friedensgespräche
+#: gescheitert", "Hoffnung schwindet", "Unzufriedenheit wächst".
+_DOCH_NICHT = re.compile(
+    r"\b(?:kein\w*|nicht|nie|ohne|gescheiter\w*|scheiter\w*|platz(?:t|en)|geplatzt|schwinde\w*|"
+    r"abgebrochen|abgelehnt|verworfen|bruch|gebrochen|un\w*frieden\w*|zufrieden\w*|no|not|without|"
+    r"fail\w*|collapse\w*|break(?:s|ing)?\s+down|reject\w*|unlikely|fades?|fading)\b", _FLAGS)
 #: Sport, Promis, Unterhaltung: kommen weiter hinten, wenn es Wichtigeres gibt.
 _LEICHT = re.compile(
     r"\b\w*(?:olympi\w*|fußball|fussball|bundesliga|champions league|dfb|pokal|spieltag|"
-    r"transfer\w*|formel 1|tennis|handball|basketball|eishockey|skispringen|biathlon|golf|"
+    # 20.2.5: der Golf von Mexiko und der Persische Golf sind kein Sport.
+    r"transfer\w*|formel 1|tennis|handball|basketball|eishockey|skispringen|biathlon|"
+    r"(?<!persischer )(?<!persischen )(?<!arabischen )golf(?!\s+(?:von|region|staat))|"
     r"(?<!tran)(?<!pas)sport\w*|promi\w*|stars?|serie|film\w*|kino|musik\w*|konzert\w*|"
     r"horoskop\w*|"
     r"rezept\w*|gewinnspiel|rätsel|kolumne|quiz|podcast|lifestyle|royals?|dschungelcamp|netflix|"
@@ -488,7 +498,7 @@ def _stufe(text: str, sprache: str) -> float:
         wert += 5.0
     elif _SCHWER_MITTEL.search(text):
         wert += 2.5
-    if _GUT.search(text):
+    if _GUT.search(text) and not _DOCH_NICHT.search(text):
         wert += 3.2
     if _LEICHT.search(text) or _SHOW["en" if sprache == "en" else "de"].search(text):
         wert -= 2.0

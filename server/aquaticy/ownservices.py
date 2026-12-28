@@ -75,6 +75,77 @@ _KALENDER = re.compile(
     re.IGNORECASE,
 )
 
+#: 20.2.5: Hilfe und Anleitungen stehen im Netz, nicht im eigenen Postfach: "Wie sichere ich
+#: meine Mails?", "Meine Mails kommen nicht an, was kann ich tun?". Vorher hiess es nur "nicht
+#: verbunden, im Internet suche ich dafür nicht".
+_HILFE = re.compile(
+    r"\bwas\s+(?:kann|soll|muss|k(?:ö|oe)nnte)\s+(?:ich|man|wir|das)\b|\bwas\s+(?:tun|hilft)\b"
+    r"|\bworan\s+(?:liegt|kann)\b"
+    r"|\b(?:warum|wieso|weshalb|why)\b.*\b(?:nicht|kein\w*|so|immer|st(?:ä|ae)ndig|dauernd|not|"
+    r"always|keeps?|\w+n't)\b"
+    r"|\bwie\s+(?!viele?\b|hab)\w+e\s+ich\b"
+    r"|\bwie\s+(?:kann|muss|soll|k(?:ö|oe)nnte)\s+(?:ich|man)\b"
+    r"|\bwie\s+(?:ich|man)\b|\bhow\s+(?:do|can|could|should|would|to)\b"
+    r"|\b(?:geh(?:t|en)|funktionier(?:t|en)|l(?:ä|ae)uft|laufen|reagier(?:t|en)|start(?:et|en)|"
+    r"saug(?:t|en)|komm(?:t|en)|heiz(?:t|en)|leucht(?:et|en))\s+(?:\w+\s+){0,2}nicht\b"
+    r"|\b(?:kaputt|defekt\w*|flacker\w*|ger(?:ä|ae)usche?|tropft|brummt|fehler(?:code|meldung)?|"
+    r"broken|repair\w*|reparier\w*|troubleshoot\w*)\b"
+    r"|\bkeinen?\s+(?:ton|bild|strom|empfang|signal|verbindung)\b"
+    r"|\bno\s+(?:sound|picture|signal|power)\b"
+    r"|\b(?:not|isn't|aren't|won't|doesn't|don't)\s+(?:work|turn|open|start|respond|sync|arriv)\w*",
+    re.IGNORECASE)
+#: Ein Befehl bleibt ein Befehl ("Mach das Licht aus, es flackert").
+_BEFEHL = re.compile(
+    r"^\s*(?:bitte\s+|please\s+|hey\s+aquaticy,?\s+)?(?:schalte?|mache?|dimme?|stelle?|drehe?|"
+    r"turn|switch|dim|set|lies|lese|zeige?|check|checke|show|open|read|(?:ö|oe)ffne|sende?|"
+    r"schicke?|gib|give|fasse?|trage?|add|liste?|list)\b", re.IGNORECASE)
+_ANLEITUNG = re.compile(r"\bwie\s+(?:ich|man)\b|\bhow\s+(?:to|do|can)\b", re.IGNORECASE)
+
+#: 20.2.5: "Korrigiere meine Mail: Hallo Herr Müller ..." ist Arbeit an einem Text -- er steht in
+#: der Nachricht, nicht im Postfach. Mit "letzte", "von Anna" usw. ist das Postfach gemeint.
+_TEXTARBEIT = re.compile(
+    r"\b(?:korrigier\w*|verbesser\w*|(?:um)?formulier\w*|(?:ü|ue)bersetz\w*|(?:um)?schreib\w*|"
+    r"verfass\w*|(?:ü|ue)berarbeit\w*|k(?:ü|ue)rz\w*|translat\w*|rewrit\w*|rephras\w*|"
+    r"proofread\w*|correct\w*|improv\w*|writ(?:e|ing)|draft\w*|shorten\w*)\b", re.IGNORECASE)
+_AUS_DEM_POSTFACH = re.compile(
+    r"\b(?:letzte\w*|neue\w*|neueste\w*|ungelesen\w*|heutige\w*|gestrige\w*|erste\w*|zweite\w*|"
+    r"last|latest|newest|new|unread|today's|postfach|posteingang|inbox|gmail|e-?mails|mails|alle|"
+    r"(?:von|from)\s+(?!(?:deutsch|englisch|franz\w+|spanisch|italienisch|german|english|french|"
+    r"spanish|italian)\b)[\w'-]+)\b", re.IGNORECASE)
+
+_ZEITRAUM = (r"(?:(?:der|den|dem|die|das|the)\s+)?(?:heute|gestern|(?:ü|ue)bermorgen|today|"
+             r"tomorrow|yesterday|(?:n(?:ä|ae)chst|kommend|folgend|letzt|dies|aktuell|laufend|"
+             r"ganz)\w*|next|this|last|coming|woche\w*|monat\w*|tag\w*|jahr\w*|week\w*|"
+             r"month\w*|day\w*|year\w*|"
+             r"ostern|weihnachten|advent|ferien|urlaub|sommer|winter|herbst|fr(?:ü|ue)hling|"
+             r"januar|februar|m(?:ä|ae)rz|april|mai|juni|juli|august|september|oktober|november|"
+             r"dezember|january|february|march|may|june|july|october|december)")
+_EIGENES = r"(?:mich|mir|me|uns|us|mein\w*|my|unser\w*|our)\b"
+#: 20.2.5: "Zeig mir die Termine der Bundesliga" und "Show me events in London" fragen nach
+#: fremden Terminen, nicht nach dem eigenen Kalender.
+_FREMDE_TERMINE = re.compile(
+    rf"\b{_TERMIN_WORT}\s+(?:der|des|von|vom|of|in|f(?:ü|ue)r|for|beim|bei|zum|zur|um|around)\s+"
+    rf"(?!{_ZEIT}|{_ZEITRAUM}|{_EIGENES}|(?:the\s+)?(?:calendar|kalender))"
+    rf"|\bevents?\b.*\b(?:near|nahe|around)\s+\w+"
+    rf"|\bevents?\b.*\bin\s+(?!{_ZEIT}|{_ZEITRAUM}|{_EIGENES}|the\s+(?:morning|afternoon|"
+    rf"evening|calendar)|(?:the\s+)?(?:calendar|kalender))\w+", re.IGNORECASE)
+_EIGENE_TERMINE = re.compile(
+    rf"\b{_BESITZ}\s+{_LUECKE}{_TERMIN_WORT}|\b{_BESITZ}\s+(?:calendar|schedule|agenda)\b"
+    r"|\bhab(?:e)?\s+ich\b|\bdo\s+i\s+have\b|\bf(?:ü|ue)r\s+mich\b|\bbei\s+mir\b",
+    re.IGNORECASE)
+
+
+def _fremd(quelle: str, roh: str) -> bool:
+    """Meint *roh* trotz passender Woerter etwas anderes als den eigenen Dienst? (20.2.5)"""
+    if _HILFE.search(roh) and (not _BEFEHL.search(roh) or _ANLEITUNG.search(roh)):
+        return True
+    if quelle == "mail":
+        return bool(_TEXTARBEIT.search(roh) and not _AUS_DEM_POSTFACH.search(roh))
+    if quelle == "calendar":
+        return bool(_FREMDE_TERMINE.search(roh) and not _EIGENE_TERMINE.search(roh))
+    return False
+
+
 # "Bitte sende mir den ganzen Text von der Email xy" (13.0.1 Luna): Ein Befehl, der eine Mail
 # zeigen, vorlesen oder schicken soll -- mit Bitte davor und etwas mehr Platz bis zum Mail-Wort.
 _MAIL_BEFEHL = re.compile(
@@ -140,6 +211,8 @@ def own_sources(text: str) -> tuple[str, ...]:
         if not _MUSTER[quelle].search(roh) and not (
                 quelle == "mail" and (_MAIL_BEFEHL.search(roh) or _MAIL_BITTE.search(roh))):
             continue
+        if _fremd(quelle, roh):
+            continue
         treffer.append(quelle)
     return tuple(treffer)
 
@@ -164,8 +237,58 @@ _MONATE = ("januar", "februar", "märz", "april", "mai", "juni", "juli", "august
            "oktober", "november", "dezember")
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august",
            "september", "october", "november", "december")
-_ZAHLWORT = {"zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "two": 2, "three": 3, "four": 4,
-             "five": 5}
+_ZAHLWORT = {"ein": 1, "eine": 1, "einem": 1, "einer": 1, "a": 1, "an": 1, "one": 1, "zwei": 2,
+             "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
+             "zehn": 10, "vierzehn": 14, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+             "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_WOCHENTAGE = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_FESTTAGE = {"heiligabend": (12, 24), "weihnachten": (12, 26), "christmas": (12, 26),
+             "silvester": (12, 31), "new year's eve": (12, 31), "neujahr": (1, 1),
+             "new year": (1, 1)}
+_DATUM = re.compile(
+    r"\b(?P<iso>\d{4})-(?P<im>\d{1,2})-(?P<it>\d{1,2})\b"
+    r"|(?<![\d.])(?P<t>\d{1,2})\.\s?(?P<m>\d{1,2})\.(?:\s?(?P<j>\d{4}|\d{2})\b)?(?!\d)"
+    r"|\b(?P<t2>\d{1,2})(?:\.|st|nd|rd|th)?\s+(?:of\s+)?(?P<mn>" + "|".join(_MONATE + _MONTHS)
+    + r")\b(?:\s+(?P<j2>\d{4}))?"
+    r"|\b(?P<mn3>" + "|".join(_MONTHS)
+    + r")\s+(?P<t3>\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(?P<j3>\d{4}))?")
+
+
+def _monatszahl(name: str) -> int:
+    return (_MONATE.index(name) if name in _MONATE else _MONTHS.index(name)) + 1
+
+
+def _letztes_datum(klein: str, heute: date) -> date | None:
+    """Das spaeteste Datum im Text ("am 15. Januar", "3.2.", "January 15") -- sonst None."""
+    spaetestes: date | None = None
+    for treffer in _DATUM.finditer(klein):
+        g = treffer.groupdict()
+        try:
+            if g["iso"]:
+                tag = date(int(g["iso"]), int(g["im"]), int(g["it"]))
+            else:
+                zahl = int(g["t"] or g["t2"] or g["t3"])
+                monat = int(g["m"]) if g["m"] else _monatszahl(g["mn"] or g["mn3"])
+                jahr = g["j"] or g["j2"] or g["j3"]
+                if jahr:
+                    tag = date(int(jahr) + (2000 if len(jahr) == 2 else 0), monat, zahl)
+                else:
+                    tag = date(heute.year, monat, zahl)
+                    if tag < heute:
+                        tag = date(heute.year + 1, monat, zahl)
+        except ValueError:
+            continue
+        if tag >= heute and (spaetestes is None or tag > spaetestes):
+            spaetestes = tag
+    return spaetestes
+
+
+def _bis_monatsende(heute: date, weiter: int = 0) -> int:
+    """Tage bis zum Ende des Monats, der *weiter* Monate nach diesem liegt."""
+    nummer = heute.month - 1 + weiter + 1
+    ende = date(heute.year + nummer // 12, nummer % 12 + 1, 1)
+    return max(1, min((ende - heute).days, 365))
 
 
 def calendar_days(text: str, heute: date | None = None) -> int:
@@ -179,22 +302,55 @@ def calendar_days(text: str, heute: date | None = None) -> int:
         from aquaticy import zeit
 
         heute = zeit.jetzt().date()
-    monat = re.search(r"\b(?:im|in|for|during)\s+(" + "|".join(_MONATE + _MONTHS) + r")\b", klein)
+    # 20.2.5: "am 15. Januar", "am 3.2.", "Ende Januar", "nächsten Monat", "übernächste Woche",
+    # "in 3 Monaten", "dieses Jahr", "the day after tomorrow" -- vorher gab es dafuer sieben Tage
+    # (oder zwei), und die gesuchten Termine fehlten.
+    tag = _letztes_datum(klein, heute)
+    if tag is not None:
+        return max(1, min((tag - heute).days + 1, 365))
+    for name, (m, t) in _FESTTAGE.items():
+        if re.search(rf"\b{re.escape(name)}\b", klein):
+            fest = date(heute.year, m, t)
+            fest = fest if fest >= heute else date(heute.year + 1, m, t)
+            return max(1, min((fest - heute).days + 1, 365))
+    monat = re.search(r"\b(?:im|in|for|during|until|bis|ende|anfang|mitte|end\s+of|early|late|"
+                      r"mid)\s+(?:ende\s+|anfang\s+|mitte\s+)?("
+                      + "|".join(_MONATE + _MONTHS) + r")\b", klein)
     if monat:
-        nummer = ((_MONATE.index(monat.group(1)) if monat.group(1) in _MONATE
-                   else _MONTHS.index(monat.group(1))) + 1)
+        nummer = _monatszahl(monat.group(1))
         jahr = heute.year if nummer >= heute.month else heute.year + 1
         ende = date(jahr + (nummer == 12), nummer % 12 + 1, 1)
         return max(1, min((ende - heute).days, 365))
-    menge = re.search(r"\b(?:in|innerhalb|n(?:ä|ae)chsten|next|within)\s+(?:den\s+|der\s+)?"
-                      r"(\d{1,3}|zwei|drei|vier|fünf|two|three|four|five)\s+"
-                      r"(tag(?:e|en)?|days?|woche(?:n)?|weeks?)\b", klein)
+    menge = re.search(r"\b(?:in|innerhalb|n(?:ä|ae)chsten|next|within)\s+(?:den\s+|der\s+|the\s+)?"
+                      r"(?:n(?:ä|ae)chsten\s+|next\s+)?"
+                      r"(\d{1,3}|" + "|".join(sorted(_ZAHLWORT, key=len, reverse=True)) + r")\s+"
+                      r"(tag(?:e|en)?|days?|woche(?:n)?|weeks?|monat(?:e|en)?|months?)\b", klein)
     if menge:
         n = _ZAHLWORT.get(menge.group(1)) or int(menge.group(1))
-        tage = n + 1 if menge.group(2).startswith(("tag", "day")) else n * 7 + 7
+        einheit = menge.group(2)
+        if einheit.startswith("mon"):
+            return _bis_monatsende(heute, min(n, 12))
+        tage = n + 1 if einheit.startswith(("tag", "day")) else n * 7 + 7
         return max(1, min(tage, 365))
+    if re.search(r"\b(?:n(?:ä|ae)chste[ns]?|kommende[ns]?)\s+jahr\b|\bnext\s+year\b", klein):
+        return 365
+    if re.search(r"\b(?:diese[sm]?|laufende[ns]?|this)\s+(?:jahr|year)\b|\bjahresende\b", klein):
+        return max(1, (date(heute.year, 12, 31) - heute).days + 1)
+    if re.search(r"\b(?:n(?:ä|ae)chste[nrs]?|kommende[nrs]?)\s+monats?\b|\bnext\s+month\b", klein):
+        return _bis_monatsende(heute, 1)
     if re.search(r"\b(?:monat|month)\b", klein):
         return 31
+    if re.search(r"\b(?:ü|ue)bern(?:ä|ae)chste\w*\s+woche\b|\bweek\s+after\s+next\b", klein):
+        return 21 - heute.weekday()
+    if re.search(r"\bday\s+after\s+tomorrow\b", klein):
+        return 3
+    naechster = re.search(r"\b(?:n(?:ä|ae)chsten?|kommenden|next)\s+(" + "|".join(
+        _WOCHENTAGE + _WEEKDAYS) + r")\b", klein)
+    if naechster:
+        name = naechster.group(1)
+        ziel = _WOCHENTAGE.index(name) if name in _WOCHENTAGE else _WEEKDAYS.index(name)
+        # "naechsten Freitag" meint mal diesen, mal den Freitag danach -- beide sind dabei.
+        return ((ziel - heute.weekday()) % 7 or 7) + 8
     if re.search(r"\b(?:n(?:ä|ae)chste|kommende)\s+woche\b|\bnext\s+week\b", klein):
         return 14 - heute.weekday()
     if re.search(r"\b(?:wochenende|weekend)\b", klein):

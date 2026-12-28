@@ -160,6 +160,30 @@ def port_info(port: int) -> dict[str, str]:
     return {}
 
 
+# 20.2.5: Woerter, die in jeder Frage stehen. "Ist Port 443 gefährlich?" traf vorher auf "ist"
+# und lieferte Hintertueren und Botnetze -- fuer einen Port, zu dem hier nichts steht.
+_FUELLWORTE = frozenset(re.findall(r"\w+", """
+    was wer wie wo warum wieso weshalb wann welche welcher welches ist sind war waren sein bin
+    bist wird werden wurde hat habe haben hatte kann kannst können muss soll sollte darf macht
+    machen mach tun tut gibt geht heißt bedeutet der die das den dem des ein eine einen einem
+    einer eines mein meine meinen meinem meiner dein deine und oder aber für von vom mit ohne auf
+    aus bei beim zum zur nach über unter vor durch gegen als auch nur noch schon sehr mehr nicht
+    kein keine ich mir mich dir dich man sich hier dort dann wenn dass ob bitte danke port ports
+    dienst dienste gerät geräte geräten offen offene offener offenen gefährlich schlimm sicher
+    normal erkläre erklär sag zeig netz netzwerk heimnetz problem frage
+    the what who how why when which are was were has have had can could should does did and or but
+    for from with without into about this that these those there its your you open dangerous safe
+    bad normal service services device devices network please tell show explain
+"""))
+
+
+def _trifft(wort: str, inhalt: str) -> bool:
+    """Kurze Woerter nur am Wortanfang: "RAT" steckt sonst auch in "Stratum"."""
+    if len(wort) >= 5:
+        return wort in inhalt
+    return re.search(rf"(?<![\wäöüß]){re.escape(wort)}", inhalt) is not None
+
+
 def lookup(query: str, limit: int = 8) -> dict[str, Any]:
     """Sucht im festen Wissen: Portnummer, Dienst, Malware-Name oder Stichwort."""
     text = " ".join(str(query or "").split())[:120]
@@ -170,21 +194,22 @@ def lookup(query: str, limit: int = 8) -> dict[str, Any]:
         info = port_info(int(nummer))
         if info:
             treffer.append(info)
-    worte = [w for w in re.findall(r"[\wäöüß-]{3,}", text.casefold())]
+    worte = [w for w in re.findall(r"[\wäöüß-]{3,}", text.casefold())
+             if w not in _FUELLWORTE and not w.isdigit()]
     if worte:
-        for port in sorted(set(MALWARE_PORTS) | set(RISK_SERVICES)):
-            info = port_info(port)
-            inhalt = (info["name"] + " " + info["text"]).casefold()
-            if info not in treffer and any(w in inhalt for w in worte):
-                treffer.append(info)
-        for familie in MALWARE_FAMILIES:
-            inhalt = " ".join(familie.values()).casefold()
-            if any(w in inhalt for w in worte):
-                treffer.append({"art": "malware", **familie})
-        for schwaeche in WEAKNESSES:
-            inhalt = " ".join(schwaeche.values()).casefold()
-            if any(w in inhalt for w in worte):
-                treffer.append({"art": "schwachstelle", **schwaeche})
+        eintraege: list[dict[str, Any]] = [
+            port_info(port) for port in sorted(set(MALWARE_PORTS) | set(RISK_SERVICES))]
+        eintraege += [{"art": "malware", **familie} for familie in MALWARE_FAMILIES]
+        eintraege += [{"art": "schwachstelle", **schwaeche} for schwaeche in WEAKNESSES]
+        passend: list[tuple[bool, dict[str, Any]]] = []
+        for eintrag in eintraege:
+            name = str(eintrag["name"]).casefold()
+            inhalt = " ".join(str(wert) for schluessel, wert in eintrag.items()
+                              if schluessel not in ("art", "port", "hint")).casefold()
+            if eintrag not in treffer and any(_trifft(w, inhalt) for w in worte):
+                passend.append((not any(_trifft(w, name) for w in worte), eintrag))
+        # Steht das Wort im Namen, kommt der Eintrag zuerst (sonst schnitt die Grenze ihn ab).
+        treffer += [eintrag for _, eintrag in sorted(passend, key=lambda paar: paar[0])]
     return {"query": text, "results": treffer[:max(1, min(limit, 20))],
             "note": "Festes Wissen ohne Netz. Ein Treffer ist ein Verdacht, kein Beweis. "
                     "Für aktuelle Lücken nutze secure_advisories."}

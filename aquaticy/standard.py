@@ -872,6 +872,8 @@ def einheiten(text: str) -> str:
         return (f"{schoen(wert)} {zeichen[TEMPERATUR[von]]} {'ist' if wert == 1 else 'sind'} "
                 f"**{schoen(ziel)} {zeichen[TEMPERATUR[nach]]}**.")
     if von in EINHEITEN and nach in EINHEITEN and EINHEITEN[von][0] != EINHEITEN[nach][0]:
+        if gefaltet[treffer.end():].strip(" ?!."):
+            return ""  # 20.2.5: "Wie viele Kalorien hat ein Kilo Körperfett?"
         # 17.1.1: Verschiedene Groessen ("Wattstunden in Watt") -- vorher kam eine falsche Zahl.
         arten = {"laenge": "eine Länge", "gewicht": "ein Gewicht", "volumen": "ein Volumen",
                  "flaeche": "eine Fläche", "tempo": "eine Geschwindigkeit", "zeit": "eine Zeit",
@@ -1641,6 +1643,15 @@ def anlass(text: str, heute: date) -> str:
         jahr_um = jahr_aus(kern)
         ende = bool(re.search(r"\b(?:end\w*|vorbei|hoert)\b", kern))
         anfang = bool(re.search(r"\b(?:beginn\w*|startet|faengt|kommt)\b", kern))
+        if re.search(r"\b(?:letzte[nrs]?|vorige[nrs]?|war|wurden?)\b", kern) and not jahr_um:
+            # 20.2.5: "Wann war die letzte Zeitumstellung?" nannte vorher die naechste.
+            vorbei = [t for j in (heute.year - 1, heute.year) for t in (
+                _sonntag_am_oder_vor(date(j, 3, 31)), _sonntag_am_oder_vor(date(j, 10, 31)))
+                if t < heute]
+            tage_her = (heute - vorbei[-1]).days
+            return (f"Die letzte Zeitumstellung war am **Sonntag, {vorbei[-1]:%d.%m.%Y}** – vor "
+                    f"{schoen(tage_her)} {'Tag' if tage_her == 1 else 'Tagen'}. Seitdem gilt die "
+                    f"{'Sommerzeit' if vorbei[-1].month == 3 else 'Winterzeit'}.")
         herbst = ("winterzeit" in kern and not ende) or ("sommerzeit" in kern and ende)
         fruehjahr = ("sommerzeit" in kern and anfang) or ("winterzeit" in kern and ende)
         for jahr in (jahr_um,) if jahr_um else (heute.year, heute.year + 1):
@@ -1718,13 +1729,28 @@ NICHT_WAHL = re.compile(
     r"brauche|braucht|muss|darf|soll|sollte)\b|\d")
 
 
+#: 20.2.5: Fragen nach der richtigen Schreibweise -- "Seid oder seit?", "der oder das Laptop?" bekam
+#: vorher eine geloste Antwort, als waere es Geschmackssache.
+_SCHREIBWEISE = re.compile(
+    r"\b(?:heisst\s+es|sagt\s+man|schreibt\s+man|richtig|grammatik|rechtschreibung|artikel)\b|"
+    r"^(?:der|die|das|dem|den)\b(?:\s*,?\s*(?:der|die|das|dem|den))*,?\s+oder\s+(?:der|die|das|dem|"
+    r"den)\b|^(?:seid\s+oder\s+seit|seit\s+oder\s+seid|dass?\s+oder\s+dass?|wie\s+oder\s+als|als\s+"
+    r"oder\s+wie|tod\s+oder\s+tot|tot\s+oder\s+tod|wieder\s+oder\s+wider|wider\s+oder\s+wieder|"
+    r"war\s+oder\s+wahr|wahr\s+oder\s+war|den\s+oder\s+denn|denn\s+oder\s+den|"
+    r"wenn\s+oder\s+wen|wen\s+oder\s+wenn|scheinbar\s+oder\s+anscheinend|"
+    r"anscheinend\s+oder\s+scheinbar|gross\s+oder\s+klein|klein\s+oder\s+gross)$")
+
+
 def zufall(text: str, wuerfel: random.Random | None = None) -> str:
     rnd = wuerfel or random.SystemRandom()
     kern = falten(text)
     # 17.1.1: Fragen *ueber* Wuerfel oder Muenzen ("Was ist ein Würfel?", "Wie schwer ist eine
     # 2-Euro-Münze?") sind kein Auftrag -- vorher kam ein Wurf.
     nur_frage = bool(re.match(r"(?:was|wie|wer|wo|warum|wieso|weshalb|welche[rsmn]?|wann|ist|"
-                              r"sind|hat|haben|gibt|ich|mein|meine)\b", kern)) and not re.search(
+                              r"sind|hat|haben|gibt|ich|mein|meine)\b", kern)
+                     # 20.2.5: "Erzähl mir etwas über Würfel" wuerfelte vorher.
+                     or re.search(r"\b(?:ueber|erklaer\w*)\s+(?:\w+\s+)?(?:wuerfel|muenze)", kern)
+                     ) and not re.search(
         r"\b(?:wuerfle|wuerfeln|wirf|werfen|kopf\s+oder\s+zahl)\b", kern)
     zahlwort = {"zwei": 2, "drei": 3, "vier": 4, "fuenf": 5}
     mal_ = re.search(r"\b(zwei|drei|vier|fuenf|[2-9]|10)\s*(?:mal|x)\b", kern)
@@ -1753,6 +1779,8 @@ def zufall(text: str, wuerfel: random.Random | None = None) -> str:
         n = (zahlwort.get(viele.group(1)) or int(viele.group(1))) if viele else 1
         muenz_seiten = [rnd.choice(("Kopf", "Zahl")) for _ in range(n)]
         return "🪙 " + ", ".join(f"**{w}**" for w in muenz_seiten)
+    if _SCHREIBWEISE.search(kern):
+        return ""
     # 16.4.5: "Nenn mir eine Zahl zwischen 10 und 5" kannte Standard vorher nicht.
     treffer = re.search(r"zufallszahl(?:\s+zwischen)?\s+(-?\d+)\s+(?:und|bis|-)\s+(-?\d+)|"
                         r"^(?:(?:nenn|gib|sag|zieh|waehl)\w*\s+(?:mir\s+)?)?(?:eine\s+)?zahl\s+"
@@ -1795,7 +1823,8 @@ def zufall(text: str, wuerfel: random.Random | None = None) -> str:
         if falten(treffer.group(1)) == "ja" and falten(treffer.group(2)) == "nein":
             return f"Meine Antwort: **{rnd.choice(('Ja', 'Nein'))}**."
         return f"Ich würde sagen: **{rnd.choice((treffer.group(1), treffer.group(2)))}**."
-    if re.search(r"\b(witz|erzaehl\s+(mir\s+)?was\s+lustiges)\b", kern):
+    if not _UEBER_SPASS.search(kern) and re.search(
+            r"\b(witz|erzaehl\s+(mir\s+)?was\s+lustiges)\b", kern):
         return rnd.choice(WITZE)
     return ""
 
@@ -1865,43 +1894,49 @@ SONNE_WORT = re.compile(r"\b(sonnenaufgang|sonnenuntergang|sonne\s+(?:auf|unter)
                         r"\bwann\b.*\bsonne\b(?:\s+\S+){0,4}?\s+(?:auf|unter)\b|"
                         # "Wann wird es in Berlin dunkel?" (16.4.5)
                         r"\bwann\s+wird\s+es\b(?:\s+\S+){0,5}?\s+(?:hell|dunkel)\b")
-# 16.4.5: "was fuer" ist keine Ortsangabe ("Was für Wetter ist in Berlin?" suchte vorher
-# den Ort "ist in berlin").
-ORT_NACH = re.compile(r"\b(?<!was\s)(?:in|fuer|bei|um|im)\s+([a-z][a-z\s.\-]{1,60}?)"
-                      r"(?:\s+(?:heute|morgen|uebermorgen|am\s+wochenende|diese\s+woche|"
-                      r"die\s+naechsten\s+tage|am\s+\w+tag|am\s+mittwoch|am\s+samstag|"
-                      r"am\s+sonntag|an|aus|anziehen|mitnehmen))?$")
-#: 16.3.0: Der Ort ohne "in" -- "Wetter Hamburg", "Hamburg Wetter".
-_KEIN_ORTSWORT = (r"(?!.*\b(?:wie|wird|ist|sind|war|das|der|die|was|es|gibt|ein|eine|kein|so|"
-                  r"gut|gutes|schlecht|schlechtes|schoen|schoenes|mies|mieses|toll|tolles|super|"
-                  r"bitte|ich|du|mir|dir|fuer|heute|morgen|uebermorgen|aktuell|gerade)\b)")
-#: 16.4.5: auch "Regen Berlin", "Nebel Hamburg" -- vorher kam die Rueckfrage nach dem Ort,
-#: obwohl er dastand. Nicht hinten: "leichter Regen" ist kein Ort "leichter".
-_WETTER_NOMEN = r"(?:regen|schnee|nebel|hagel|sturm|frost|gewitter|glatteis|wind)"
-ORT_OHNE = re.compile(r"^(?:wie\s+ist\s+)?(?:das\s+)?(?:wetter|wetterbericht|wettervorhersage|"
-                      r"vorhersage|weather|forecast|temperature|temperatur|"
-                      + _WETTER_NOMEN[3:-1] + r")\s+"
-                      + _KEIN_ORTSWORT + r"([a-z][a-z\s.\-]{1,40}?)$|^" + _KEIN_ORTSWORT
-                      + r"([a-z][a-z\s.\-]{1,40}?)\s+(?:wetter|weather)$")
-ZEIT_WORTE = (r"\b(?:am\s+)?(?:wochenende|montag|dienstag|mittwoch|donnerstag|freitag|samstag|"
-              r"sonntag)\b|\b(?:heute|morgen|uebermorgen)(?:\s+(?:frueh|abend|nacht|mittag))?\b|"
-              r"\b(?:die\s+)?(?:naechsten|kommenden)\s+tage\b|"
-              r"\b(?:diese|naechste|kommende|ganze|die)\s+woche\b")
-#: Fuellwoerter im Ortsteil einer Frage -- ohne "am", damit "Frankfurt am Main" ganz bleibt.
-ORT_FUELL = (r"\b(wetter|das|die|der|den|regnen|regnet|schneien|schneit|sonnig|warm|kalt|werden|"
-             # 17.1.1: "Ist es in Dubai gerade heiß?" suchte den Ort "dubai heiss".
-             r"heiss|windig|neblig|stuermisch|"
-             r"wird|es|sein|geben|anziehen|mitnehmen|soll|ich|einen|schirm|regenschirm|jacke|"
-             r"brauche|draussen|gerade|jetzt|aktuell|bitte|denn|eigentlich|so|joggen|laufen|"
-             r"gehen|radfahren|fahren|grillen|baden|schwimmen|spazieren|wandern|kann|man|ein|"
-             r"schoenes|gutes|tolles|herrliches|schlechtes|mieses|"
-             # Reste aus Anziehen-, Schirm- und Sonnenfragen ("Berlin eine Mütze", "Berlin
-             # die Sonne auf") gingen vorher mit in die Ortssuche (16.4.5).
-             r"eine|einer|muetze|hose|kurze|pulli|pullover|mantel|handschuhe|schal|"
-             r"sonnenbrille|sonnencreme|sonne|nass|dunkel|hell|zieh|ziehe|"
-             # "Kann man am Wochenende in Hamburg Fahrrad fahren?" suchte "Hamburg Fahrrad".
-             r"fahrrad|rad|ski|skifahren|schlitten|eislaufen|segeln|surfen|neblig|friert|"
-             r"regenwahrscheinlichkeit|niederschlag)\b")
+#: 20.2.5: Diese Woerter gehoeren nie zu einem Ortsnamen, der klein geschrieben ist -- und grosse
+#: Woerter wie "Schnee" oder "Fahrrad" auch nicht.
+_KEIN_ORTSTEIL_TEXT = (
+    "wetter wetterbericht wettervorhersage vorhersage weather forecast temperature temperatur "
+    "das die der den dem des ein eine einen einem einer the regnen regnet schneien schneit "
+    "sonnig warm warmes kalt kaltes heiss windig neblig stuermisch bewoelkt trocken nass dunkel "
+    "hell glatt frostig werden wird worden wurde es sein ist sind war waren waere geben gibt "
+    "anziehen mitnehmen soll sollte sollen ich einen schirm regenschirm jacke brauche brauchen "
+    "draussen gerade jetzt aktuell bitte denn eigentlich so joggen laufen gehen radfahren fahren "
+    "grillen baden schwimmen spazieren wandern kann kannst koennte man wir du mir dir uns mich "
+    "schoen schoenes schoener gut gutes besser schlecht schlechtes mies mieses toll tolles super "
+    "herrliches muetze hose kurze pulli pullover mantel handschuhe schal sonnenbrille sonnencreme "
+    "sonne zieh ziehe fahrrad rad ski skifahren schlitten eislaufen segeln surfen friert "
+    "regenwahrscheinlichkeit niederschlag regenrisiko luftfeuchtigkeit uv-index schnee gewitter "
+    "nebel frost sturm wind hagel glatteis an aus auf unter und oder sowie nicht kein keine keinen "
+    "doch eher nur auch noch schon mal wohl als wie was wer wann warum ob wo welche welcher "
+    "welches will wissen weiss sagen sag zeigen zeig anzeigen nennen waermer kaelter heisser "
+    "nasser trockener windiger sonniger ziemlich sehr zu viel viele wenig etwa ungefaehr rund "
+    "genau hat haben hast bin bist dort da hier danke today tomorrow tonight now please like is "
+    "will be do need should uhr grad for in im bei fuer nach vor seit von vom bis ab dass weil "
+    "wenn falls damit dann heute morgen uebermorgen")
+_KEIN_ORTSTEIL = frozenset(_KEIN_ORTSTEIL_TEXT.split())
+#: Danach kann ein Ort stehen.
+_ORT_VORN = frozenset({"in", "im", "fuer", "bei", "um", "auf", "am", "an", "nach", "for", "near"})
+_ORT_ARTIKEL_WORT = frozenset({"der", "die", "das", "den", "dem", "the"})
+#: Mit "eine", "meinen" ... beginnt kein Ort ("fuer eine Radtour in Koeln").
+_ORT_UNBESTIMMT = frozenset({"ein", "eine", "einen", "einem", "einer", "mein", "meine", "meinen",
+                             "meinem", "meiner", "unser", "unsere", "unseren", "unserem", "a",
+                             "an", "my", "our"})
+#: Mitten im Namen: "Frankfurt am Main", "Rothenburg ob der Tauber", "Rio de Janeiro".
+_ORT_BINDE = frozenset({"am", "an", "ob", "bei", "vor", "im", "in", "auf", "unter", "zu", "zur",
+                        "de", "di", "da", "do", "dos", "del", "della", "la", "las", "los", "el",
+                        "le", "les", "du", "of", "on", "upon", "sur", "van", "aan", "y"})
+#: "im Raum Köln", "in der Stadt Bonn", "in der Nähe von Aachen": Der Name kommt danach.
+_ORT_GEGEND = frozenset({"stadt", "raum", "grossraum", "region", "gemeinde", "kreis", "landkreis",
+                         "naehe", "umgebung", "gegend", "ort", "dorf", "city", "hauptstadt"})
+_ORT_MIT_UND = (("trinidad", "tobago"), ("bosnien", "herzegowina"), ("antigua", "barbuda"))
+_WETTER_VORN = frozenset({"wetter", "wetterbericht", "wettervorhersage", "vorhersage", "weather",
+                          "forecast", "temperature", "temperatur", "regen", "schnee", "nebel",
+                          "hagel", "sturm", "frost", "gewitter", "glatteis", "wind"})
+_VOR_DEM_WETTER = frozenset({"wie", "ist", "wird", "das", "the", "aktuelles", "aktuelle",
+                             "heutiges", "current", "zeig", "zeige", "sag", "gib", "mir", "mal",
+                             "bitte", "und"})
 #: Nach "in/im/für/bei" steht nicht immer ein Ort.
 NICHT_ORT = frozenset({
     "mir", "uns", "dir", "mich", "hier", "hause", "zuhause", "moment", "augenblick", "urlaub",
@@ -1911,7 +1946,10 @@ NICHT_ORT = frozenset({
     "naehe", "gegend", "region", "umgebung", "stadt", "dorf", "land", "ausland", "norden",
     "sueden", "osten", "westen", "regen", "schnee", "sonne", "wind", "sturm", "januar",
     "februar", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober",
-    "november", "dezember"})
+    "november", "dezember", "besten", "liebsten", "meisten", "fall", "ende", "anfang", "strand",
+    "weg", "tag", "tage", "tagen", "woche", "wochen", "zeit", "wochenende", "balkon", "terrasse",
+    "auto", "zug", "bus", "wetter", "nachmittag", "vormittag", "mittag", "interview", "wedding",
+    "funeral", "work", "school", "office", "beerdigung", "vorstellungsgespraech"})
 DAHEIM = re.compile(r"\b(bei\s+(?:mir|uns)|hier|zu\s*hause|daheim|vor\s+der\s+tuer)\b")
 KEIN_ORT = re.compile(r"^(keine\s+ahnung|k\.?\s?a\.?|weiss\s+(?:ich\s+)?(?:es\s+)?nicht|"
                       r"ich\s+weiss\s+(?:es\s+)?nicht|egal|nichts|nirgends|nirgendwo|"
@@ -1935,35 +1973,132 @@ def waehle(optionen: tuple[str, ...], schluessel: str) -> str:
     return optionen[nummer % len(optionen)]
 
 
+# 20.2.5: Welcher Tag gemeint ist. Vorher zeigte alles Unbekannte still das Wetter von heute:
+# "gestern", "am 24. Dezember", "in zwei Wochen", "Samstagabend".
+#: Der Tag ist vorbei -- die Vorhersage kennt ihn nicht.
+VORBEI = -1
+#: Der Tag liegt hinter der Vorhersage ("im Sommer", "nächstes Jahr").
+WEIT_WEG = 999
+VORBEI_TEXT = ("Vergangenes Wetter kenne ich leider nicht – nur das von heute und den nächsten "
+               "sechs Tagen.")
+VORBEI_TEXT_EN = "I don't know past weather – only today and the next six days."
+_ZAHL_WORT = {"ein": 1, "eine": 1, "einem": 1, "einer": 1, "zwei": 2, "drei": 3, "vier": 4,
+              "fuenf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11,
+              "zwoelf": 12, "vierzehn": 14}
+_ANZAHL = r"(\d{1,3}|" + "|".join(sorted(_ZAHL_WORT, key=len, reverse=True)) + ")"
+_TAG_ODER = "|".join(WOCHENTAG_WORT)
+_TEIL_ODER = "morgen|frueh|vormittag|mittag|nachmittag|abend|nacht"
+_SPANNE_ODER = ("tag|tage|tagen|woche|wochen|monat|monate|monaten|jahr|jahre|jahren|wochenende|"
+                "nacht|sommer|winter|fruehling|fruehjahr|herbst|" + _TAG_ODER)
+_MONAT_ODER = "|".join(MONATE)
+_VERGANGEN = re.compile(
+    r"\b(?:vor)?gestern\b|\b(?:letzte|vorige|vergangene)[nrsm]?\s+"
+    rf"(?:{_SPANNE_ODER}|{_MONAT_ODER})\b|"
+    rf"\bvor\s+{_ANZAHL}\s+(?:tag|woche|monat|jahr)(?:en|e|n)?\b")
+_TAGWORT = re.compile(
+    rf"\bheute(?:\s+(?:{_TEIL_ODER}))?\b|\buebermorgen\b|"
+    rf"\b(?:((?:ueber)?naechste|kommende)[nrsm]?\s+)?({_TAG_ODER})s?(?:\s*(?:{_TEIL_ODER}))?\b|"
+    r"\bmorgen\b|\btomorrow\b")
+
+
+def _genannte_tage(kern: str, heute: date) -> list[int]:
+    """"heute und morgen", "von Freitag bis Sonntag", "Samstagabend" -- der Reihe nach."""
+    tage: list[int] = []
+    for treffer in _TAGWORT.finditer(kern):
+        wort = treffer.group(0)
+        if treffer.group(2):
+            tag = (WOCHENTAG_WORT.index(treffer.group(2)) - heute.weekday()) % 7
+            davor = treffer.group(1) or ""
+            if davor and not tag:
+                tag = 7
+            tage.append(tag + (7 if davor.startswith("ueber") else 0))
+        else:
+            tage.append(0 if wort.startswith("heute") else 2 if wort == "uebermorgen" else 1)
+    if not tage:
+        return []
+    if re.search(rf"\bbis\s+(?:zum\s+|naechsten\s+)?(?:{_TAG_ODER}|heute|morgen|uebermorgen)\b",
+                 kern):
+        ende = tage[-1]
+        start = tage[0] if len(tage) > 1 else 0
+        return list(range(start, (ende if ende >= start else ende + 7) + 1))
+    if re.search(rf"\bab\s+(?:{_TAG_ODER}|heute|morgen|uebermorgen)\b", kern):
+        return list(range(tage[0], max(7, tage[0] + 1)))
+    return sorted(set(tage))
+
+
+def _tag_im_kalender(kern: str, heute: date) -> int | None:
+    """Ein Datum, ein Fest oder ein Monat in einer Wetterfrage -- als Abstand zu heute."""
+    mit_punkt = re.sub(r"(?<![\d.])(\d{1,2}\.\d{1,2})(?=\s)", r"\1.", kern)
+    datum = datum_aus(mit_punkt, heute)
+    if datum:
+        abstand = (datum - heute).days
+        ohne_jahr = datum.year == heute.year and str(heute.year) not in kern
+        # Ohne Jahr meint "am 3.2." den naechsten -- es sei denn, der Tag war erst neulich.
+        return abstand if abstand >= 0 else WEIT_WEG if ohne_jahr and abstand < -60 else VORBEI
+    if re.search(rf"(?<![\d.])\d{{1,2}}\.(?:\d{{1,2}}\.|\s*(?:{_MONAT_ODER})\b)", mit_punkt):
+        return WEIT_WEG  # ein Datum, das es nicht gibt ("31.11.")
+    nur_tag = re.search(r"\bam\s+(\d{1,2})(?:\.(?!\d)|$)", kern)
+    if nur_tag and 1 <= int(nur_tag.group(1)) <= 31:
+        for i in range(62):
+            if (heute + timedelta(days=i)).day == int(nur_tag.group(1)):
+                return i
+    if re.search(r"\bweihnachten\b", kern) and heute.month == 12 and heute.day in (25, 26):
+        return 0
+    fest = _benannter_tag(kern, heute)
+    if fest:
+        return (fest[1] - heute).days if fest[1] >= heute else VORBEI
+    jahr = jahr_aus(kern)
+    if jahr and jahr != heute.year:
+        return VORBEI if jahr < heute.year else WEIT_WEG
+    monat = re.search(rf"\bim\s+({_MONAT_ODER})\b", kern)
+    if monat and MONATE.index(monat.group(1)) + 1 != heute.month:
+        return WEIT_WEG
+    if re.search(r"\bim\s+(?:sommer|winter|herbst|fruehling|fruehjahr)\b|"
+                 r"\b(?:naechste|kommende)[nrsm]?\s+(?:monat|jahr|sommer|winter|herbst|fruehling|"
+                 r"fruehjahr)\b", kern):
+        return WEIT_WEG
+    return None
+
+
 def tage_aus(kern: str, heute: date) -> list[int]:
-    """Welche Tage gemeint sind: [0] heute, [1] morgen, Wochenende, Wochentag, naechste Tage."""
+    """Welche Tage gemeint sind: [0] heute, [1] morgen, Wochenende, Wochentag, naechste Tage.
+
+    VORBEI heisst: ein vergangener Tag. Tage ab 7 liegen hinter der Vorhersage.
+    """
+    zurueck = _VERGANGEN.search(kern)
+    if zurueck and (zurueck.group(0).startswith("vor ") or not re.search(
+            r"\b(?:heute|morgen|uebermorgen|naechste\w?|kommende\w?)\b", kern)):
+        return [VORBEI]
+    if re.search(r"\buebernaechste[nrs]?\s+woche\b", kern):
+        return list(range(14 - heute.weekday(), 21 - heute.weekday()))
     if re.search(r"\b(?:naechste|kommende)\s+woche\b", kern):
         # 16.4.5: "nächste Woche" zeigte vorher ab heute -- jetzt ab dem nächsten Montag.
         montag = 7 - heute.weekday()
         return list(range(montag, 7)) if montag < 7 else list(range(0, 7))
-    if re.search(r"\b(naechsten\s+tage|diese\s+woche|ganze\s+woche|woche|7\s+tage)\b", kern):
-        return list(range(0, 7))
     # "Wetter in 10 Tagen" zeigte vorher stillschweigend heute (16.4.5).
-    in_tagen = re.search(r"\bin\s+(\d{1,3}|zwei|drei|vier|fuenf|sechs|sieben|acht|neun|zehn)"
-                         r"\s+tagen\b", kern)
-    if in_tagen:
-        woerter = {"zwei": 2, "drei": 3, "vier": 4, "fuenf": 5, "sechs": 6, "sieben": 7,
-                   "acht": 8, "neun": 9, "zehn": 10}
-        return [woerter.get(in_tagen.group(1)) or int(in_tagen.group(1))]
+    spaeter = re.search(rf"\bin\s+{_ANZAHL}\s+(tag|woche|monat|jahr)(?:en|e|n)?\b", kern)
+    if spaeter:
+        anzahl = _ZAHL_WORT.get(spaeter.group(1)) or int(spaeter.group(1))
+        return [anzahl * {"tag": 1, "woche": 7, "monat": 30, "jahr": 365}[spaeter.group(2)]]
+    reihe = re.search(rf"\b(?:naechsten|kommenden)\s+{_ANZAHL}\s+(tage|woche)n?\b", kern)
+    if reihe:
+        anzahl = _ZAHL_WORT.get(reihe.group(1)) or int(reihe.group(1))
+        return list(range(0, min(7, max(1, anzahl)) if reihe.group(2) == "tage" else 7))
+    if re.search(r"\b(naechsten\s+tagen?|diese\s+woche|ganze\s+woche|woche|7\s+tage)\b", kern):
+        return list(range(0, 7))
     if "wochenende" in kern:
-        if heute.weekday() == 6 and not re.search(r"\b(?:naechste|kommende)s?\s+wochenende", kern):
+        naechstes = re.search(r"\b(ueber)?(?:naechste|kommende)[ns]?\s+wochenende", kern)
+        if heute.weekday() == 6 and not naechstes:
             # 16.4.5: Am Sonntag ist noch Wochenende -- vorher kam der Samstag der neuen Woche.
             return [0]
         sa = (5 - heute.weekday()) % 7
-        return [sa, sa + 1] if sa + 1 < 7 else [sa]
-    if "uebermorgen" in kern:
-        return [2]
-    if re.search(r"\b(?:morgen|tomorrow)\b", kern):
-        return [1]
-    for nummer, name in enumerate(WOCHENTAG_WORT):
-        if re.search(rf"\b(am\s+)?{name}\b", kern):
-            return [(nummer - heute.weekday()) % 7]
-    return [0]
+        if naechstes and (not sa or naechstes.group(1)):
+            sa += 7  # am Samstag ist "nächstes Wochenende" das der neuen Woche
+        return [sa, sa + 1] if sa + 1 != 7 else [sa]
+    abstand = _tag_im_kalender(kern, heute)
+    if abstand is not None:
+        return [abstand]
+    return _genannte_tage(kern, heute) or [0]
 
 
 def original(frage: str, gefaltet: str) -> str:
@@ -1982,30 +2117,191 @@ def original(frage: str, gefaltet: str) -> str:
     return gefaltet
 
 
+#: 20.2.5: Zeitangaben gehoeren nicht zum Ort -- "in Köln am 24. Dezember um 15 Uhr".
+_FESTE_ODER = ("weihnachten|heiligabend|silvester|neujahr|ostern|pfingsten|karfreitag|halloween|"
+               "nikolaus|christi himmelfahrt|muttertag|rosenmontag")
+_ZEIT_IM_ORT = re.compile(
+    r"\b\d{4}-\d{1,2}-\d{1,2}\b|"
+    r"\b(?:(?:am|vom|zum|bis|ab|den|der|dem|fuer|um|gegen)\s+)*"
+    r"(?:\d{1,2}\.\d{1,2}(?:\.\d{2,4})?|"
+    rf"\d{{1,2}}\s+(?:{_MONAT_ODER})(?:\s+\d{{4}})?|\d{{1,2}}(?:[:.]\d\d)?\s+uhr)\b|"
+    r"\bam\s+\d{1,2}\b(?!\s*\S*\d)|"
+    rf"\b(?:in|vor)\s+{_ANZAHL}\s+(?:tag|woche|monat|jahr|stunde)(?:en|e|n)?\b|"
+    rf"\b(?:(?:in|fuer|von|an|am|bis|ab|zum|zu|ueber|im|die|den|der)\s+)*"
+    rf"(?:(?:ueber)?naechste|kommende|letzte|vorige|vergangene|diese|ganze)[nrsm]?\s+"
+    rf"(?:{_ANZAHL}\s+)?(?:{_SPANNE_ODER}|{_MONAT_ODER})\b|"
+    rf"\b(?:(?:fuer|an|zu|ueber|von|bis|ab|zum|am)\s+)*(?:{_FESTE_ODER})\b|"
+    rf"\b(?:(?:fuer|von|bis|ab|seit)\s+)*(?:vorgestern|gestern|heute|uebermorgen)"
+    rf"(?:\s+(?:{_TEIL_ODER}))?\b|"
+    rf"\b(?:(?:fuer|von|bis|ab|zum)\s+)*morgen(?:\s+(?:{_TEIL_ODER}))?\b|"
+    rf"\b(?:(?:fuer|am|von|bis|ab|zum|den)\s+)*(?:wochenende|(?:{_TAG_ODER})s?"
+    rf"(?:\s*(?:{_TEIL_ODER}))?)\b|"
+    rf"\bim\s+(?:{_MONAT_ODER}|sommer|winter|herbst|fruehling|fruehjahr|moment|augenblick)\b|"
+    r"\b(?:zur\s+zeit|zurzeit|momentan|die\s+woche)\b")
+_ORT_TOKEN = re.compile(r"\d[\d.:\-]*\d|\d|[^\W\d_](?:[^\W\d_]|[.'’\-](?=[^\W\d_]))*\.?|"
+                        r"[(),;:?!/&]")
+
+
+class _Satz:
+    """Die Woerter einer Frage: wie geschrieben, gefaltet und ob sie eine Zeitangabe sind."""
+
+    def __init__(self, frage: str) -> None:
+        self.worte = _ORT_TOKEN.findall(frage)
+        self.kern = [falten(w) for w in self.worte]
+        stellen, text = [], ""
+        for wort in self.kern:
+            stellen.append(len(text))
+            text += wort + " "
+        self.zeit = [False] * len(self.worte)
+        for treffer in _ZEIT_IM_ORT.finditer(text):
+            for i, stelle in enumerate(stellen):
+                if treffer.start() <= stelle < treffer.end():
+                    self.zeit[i] = True
+
+    def wort(self, i: int) -> str:
+        return self.kern[i] if 0 <= i < len(self.kern) and not self.zeit[i] else ""
+
+    def gross(self, i: int) -> bool:
+        wort = self.worte[i]
+        return wort[0].isupper() or (len(wort) > 2 and wort[1] in "'’" and wort[2].isupper())
+
+    def satzende(self, i: int) -> bool:
+        """"Köln." endet, "St." nicht."""
+        return self.worte[i].endswith(".") and len(self.worte[i]) > 4
+
+    def teil(self, i: int, gross: bool, vorn: bool) -> bool:
+        """Kann das Wort *i* zu einem Ortsnamen gehoeren?"""
+        kern = self.wort(i)
+        if not kern or not re.match(r"[a-z]|[^\W\d_]", kern):
+            return False
+        if vorn and self.gross(i) and kern not in NICHT_ORT and kern not in _WETTER_VORN:
+            return True  # "in Laufen", "in Baden bei Wien"
+        if kern in _KEIN_ORTSTEIL:
+            return False
+        return self.gross(i) or not gross
+
+
+def _ort_lesen(satz: _Satz, i: int, *, vorn: bool = False) -> tuple[str, int]:
+    """(Ortsname ab Wort *i*, Stelle dahinter) -- "" heisst: hier steht keiner."""
+    if not satz.wort(i) or satz.wort(i) in NICHT_ORT or not satz.teil(i, False, vorn):
+        return "", i
+    gross = satz.gross(i)
+    ende = i + 1
+    while ende < len(satz.worte) and ende - i < 8 and not satz.satzende(ende - 1):
+        kern = satz.wort(ende)
+        if satz.worte[ende] == "(" and ende + 2 < len(satz.worte) and (
+                satz.worte[ende + 2] == ")") and satz.teil(ende + 1, gross, True):
+            ende += 3
+            break
+        if kern in _ORT_BINDE:
+            naechstes = ende + 1
+            while satz.wort(naechstes) in _ORT_ARTIKEL_WORT:
+                naechstes += 1
+            # "Frankfurt an der Oder": Hinter "an der" ist auch ein Fuellwort ein Name.
+            if (naechstes < len(satz.worte) and satz.teil(naechstes, gross, True)
+                    and satz.wort(naechstes) not in NICHT_ORT):
+                ende = naechstes + 1
+                continue
+            break
+        if not satz.teil(ende, gross, False) or kern in NICHT_ORT:
+            break
+        ende += 1
+    name = " ".join(satz.worte[i:ende]).replace("( ", "(").replace(" )", ")")
+    # "Washington D.C." behaelt den Punkt, "in Köln." nicht.
+    return (name if "." in satz.worte[ende - 1][:-1] else name.rstrip(".")), ende
+
+
+def _weitere_orte(satz: _Satz, orte: list[str], i: int) -> int:
+    """", Berlin und Hamburg", "und in Köln" hinter einem Ort."""
+    while i < len(satz.worte) and len(orte) < 4 and (
+            satz.worte[i] == "," or satz.wort(i) in ("und", "oder", "sowie")):
+        k = i + 1
+        while k < len(satz.worte) and (satz.zeit[k] or satz.wort(k) in (
+                "und", "oder", "sowie", "in", "im", "fuer", "auf", "an", "am")):
+            k += 1
+        if satz.wort(k) in _ORT_ARTIKEL_WORT:
+            k += 1
+        if k < len(satz.worte) and satz.gross(k) != orte[0][0].isupper():
+            break  # "in Köln oder nicht"
+        name, ende = _ort_lesen(satz, k)
+        if not name:
+            break
+        if (falten(orte[-1]), falten(name)) in _ORT_MIT_UND:
+            orte[-1] = f"{orte[-1]} und {name}"
+        elif name not in orte:
+            orte.append(name)
+        i = ende
+    return i
+
+
 def orte_aus(frage: str) -> list[str]:
-    """Die Orte einer Frage: "in Erkelenz und in Köln" -> ["Erkelenz", "Köln"] (hoechstens 3)."""
-    kern = re.sub(r"\b(?:im\s+moment|im\s+augenblick|zur\s+zeit|zurzeit|momentan)\b", " ",
-                  falten(frage))
-    kern = re.sub(r"\s+", " ", kern).strip()
-    # "Wetter Berlin morgen", "Berlin Wetter am Montag": ohne "in" stoerte der Tag (16.4.5).
-    ohne_zeit = re.sub(r"\s+", " ", re.sub(ZEIT_WORTE, " ", kern)).strip()
-    treffer = ORT_NACH.search(kern) or ORT_OHNE.search(kern) or ORT_OHNE.search(ohne_zeit)
-    if not treffer:
-        return []
-    rest = re.sub(ZEIT_WORTE, " ", next(g for g in treffer.groups() if g))
-    orte: list[str] = []
-    for teil in re.split(r"\s+(?:und|oder|sowie)\s+|\s*,\s*", rest):
-        teil = re.sub(r"^\s*(?:in|im|fuer|bei|um)\s+", "", teil)
-        # 16.4.5: "für eine Radtour in Köln" -- der Ort steht hinter dem zweiten "in".
-        teil = re.sub(r"^(?:eine?[nmr]?|den|die|das|der)\s+[a-z]+\s+(?:in|bei)\s+", "", teil)
-        teil = re.sub(r"\s+", " ", re.sub(ORT_FUELL, " ", teil)).strip(" .-")
-        teil = re.sub(r"^(?:am|und|in)\s+|\s+(?:am|und|in|an|auf|unter)$", "", teil).strip(" .-")
-        if not teil or teil in NICHT_ORT or teil.split()[-1] in NICHT_ORT:
+    """Die Orte einer Frage: "in Erkelenz und in Köln" -> ["Erkelenz", "Köln"] (hoechstens 3).
+
+    20.2.5: Wort fuer Wort gelesen. Vorher wurde aus "Rothenburg ob der Tauber" ein Ort
+    "rothenburg ob tauber", aus "auf Mallorca" "auf Mallorca" und aus "in Köln zeigen" "Köln
+    zeigen"; mit Komma, Klammer oder Datum dahinter ("in Halle (Saale)", "in Köln am 24.12.")
+    kam die Rueckfrage nach dem Ort, obwohl er dastand.
+    """
+    satz = _Satz(frage[:600])
+    gefunden: list[tuple[int, list[str]]] = []
+    i = 0
+    while i < len(satz.worte):
+        kern = satz.wort(i)
+        von_gegend = kern in ("von", "um") and satz.wort(i - 1) in _ORT_GEGEND
+        if not (kern in _ORT_VORN or von_gegend) or (kern == "fuer" and satz.wort(i - 1) == "was"):
+            i += 1
             continue
-        ort = original(frage, teil)
-        if ort not in orte:
-            orte.append(ort)
-    return orte[:3]
+        k = i + 1
+        artikel = False
+        if satz.wort(k) in _ORT_UNBESTIMMT:
+            i += 1
+            continue
+        while satz.wort(k) in _ORT_ARTIKEL_WORT and not (
+                satz.gross(k) and k + 1 < len(satz.worte) and satz.gross(k + 1)):
+            artikel, k = True, k + 1
+        if k + 1 < len(satz.worte) and satz.gross(k + 1) and (
+                satz.wort(k) in _ORT_GEGEND or re.fullmatch(r"\d{4,5}", satz.wort(k))):
+            k += 1  # "im Raum Köln", "in 50667 Köln"
+        orte: list[str] = []
+        name, ende = _ort_lesen(satz, k, vorn=kern in ("in", "for", "near") or von_gegend)
+        if not name:
+            i += 1
+            continue
+        orte.append(name)
+        ende = _weitere_orte(satz, orte, ende)
+        # Am sichersten ist "in" ohne Artikel; "für die Radtour in Köln" meint Köln.
+        rang = (0 if kern == "in" or von_gegend else 2) + (1 if artikel else 0)
+        gefunden.append((rang, orte))
+        i = i + 1 if artikel else max(ende, i + 1)
+    if gefunden:
+        return min(gefunden, key=lambda g: g[0])[1][:3]
+    return _ort_ohne_vorn(satz)
+
+
+def _ort_ohne_vorn(satz: _Satz) -> list[str]:
+    """16.3.0: Der Ort ohne "in" -- "Wetter Hamburg", "Hamburg Wetter", "Regen Berlin"."""
+    stellen = [i for i in range(len(satz.worte)) if satz.wort(i) and re.match(r"\w", satz.wort(i))]
+    for n, i in enumerate(stellen[:5]):
+        if satz.wort(i) in _WETTER_VORN:
+            stellen = stellen[n:]  # "Wie ist das Wetter Hamburg?", "aktuelles Wetter Bonn"
+            break
+        if satz.wort(i) not in _VOR_DEM_WETTER:
+            break
+    if len(stellen) < 2:
+        return []
+    if satz.wort(stellen[0]) in _WETTER_VORN:
+        start, letzte = stellen[1], stellen[-1]
+    elif satz.wort(stellen[-1]) in ("wetter", "weather"):
+        start, letzte = stellen[0], stellen[-2]
+    else:
+        return []
+    name, ende = _ort_lesen(satz, start)
+    if not name:
+        return []
+    orte = [name]
+    ende = _weitere_orte(satz, orte, ende)
+    rest = [satz.wort(i) for i in stellen if ende <= i <= letzte]
+    return orte[:3] if all(w in _KEIN_ORTSTEIL for w in rest) else []
 
 
 def ort_aus(frage: str) -> str:
@@ -2231,9 +2527,19 @@ def _tageszeile(d: dict[str, Any], i: int) -> str:
     return zeile
 
 
+def _heute_dort(daten: dict[str, Any], heute: date) -> date:
+    """20.2.5: Der erste Tag der Vorhersage ist heute *am Ort*. Ist es dort schon morgen (Sydney am
+
+    Nachmittag), zeigte "am Samstag" vorher den Sonntag.
+    """
+    datum = daten["tage"][0]["datum"]
+    return datum if datum else heute
+
+
 def wetter_mehrere(orte: list[str], kern: str, holen: Holen, heute: date) -> str:
     """Mehrere Orte nebeneinander: "Wetter in Erkelenz und in Köln"."""
-    tag = tage_aus(kern, heute)[0]
+    if tage_aus(kern, heute)[0] == VORBEI:
+        return VORBEI_TEXT
     zeilen: list[str] = []
     waermster: tuple[float, str] | None = None
     for ort in orte:
@@ -2243,14 +2549,18 @@ def wetter_mehrere(orte: list[str], kern: str, holen: Holen, heute: date) -> str
                 return daten
             zeilen.append(f"- {daten}")
             continue
-        if tag >= len(daten["tage"]):
+        # 20.2.5: alle gefragten Tage -- "am Wochenende in Köln und Berlin" zeigte vorher nur
+        # den Samstag, "diese Woche" nur heute.
+        tage = [i for i in tage_aus(kern, _heute_dort(daten, heute)) if i < len(daten["tage"])]
+        if not tage:
             return "So weit kann ich leider nicht vorausschauen – nur sieben Tage."
-        zeilen.append("- " + _tageszeile(daten, tag))
-        hoch = daten["tage"][tag].get("hoch")
-        if hoch is not None and (waermster is None or float(hoch) > waermster[0]):
-            waermster = (float(hoch), str(daten["name"]))
+        zeilen.extend("- " + _tageszeile(daten, i) for i in tage)
+        hoch = max((float(daten["tage"][i]["hoch"]) for i in tage
+                    if daten["tage"][i].get("hoch") is not None), default=None)
+        if hoch is not None and (waermster is None or hoch > waermster[0]):
+            waermster = (hoch, str(daten["name"]))
     schluss = ""
-    if waermster and sum(1 for z in zeilen if z.startswith("- **")) > 1:
+    if waermster and len(orte) > 1 and sum(1 for z in zeilen if z.startswith("- **")) > 1:
         schluss = f"\n\nAm wärmsten wird es in **{waermster[1]}**."
     return "Gern, hier ist der Vergleich:\n\n" + "\n".join(zeilen) + schluss + QUELLE_WETTER
 
@@ -2259,7 +2569,7 @@ def wetter_text(d: dict[str, Any], tage: list[int], frage: str = "") -> str:
     name = d["name"]
     verfuegbar = [i for i in tage if i < len(d["tage"])]
     if not verfuegbar:
-        return f"So weit kann ich für {name} leider nicht vorausschauen – nur sieben Tage."
+        return _zu_weit(name)
     if len(verfuegbar) == 1:
         i = verfuegbar[0]
         t = d["tage"][i]
@@ -2319,10 +2629,15 @@ def wetter_text(d: dict[str, Any], tage: list[int], frage: str = "") -> str:
     return "\n".join(zeilen) + QUELLE_WETTER
 
 
+def _zu_weit(name: str) -> str:
+    return f"So weit kann ich für {name} leider nicht vorausschauen – nur sieben Tage."
+
+
 def anziehen_text(d: dict[str, Any], tag: int) -> str:
     """Was man anzieht -- aus Temperatur (gefuehlt), Regen, Wind und Sonne."""
     if tag >= len(d["tage"]):
-        tag = 0
+        # 20.2.5: "Brauche ich in zehn Tagen einen Schirm?" bekam vorher den Rat fuer heute.
+        return _zu_weit(d["name"])
     t = d["tage"][tag]
     hoch = t.get("gefuehlt_hoch") if t.get("gefuehlt_hoch") is not None else t.get("hoch")
     tief = t.get("gefuehlt_tief") if t.get("gefuehlt_tief") is not None else t.get("tief")
@@ -2371,7 +2686,8 @@ def anziehen_text(d: dict[str, Any], tag: int) -> str:
 
 def schirm_text(d: dict[str, Any], tag: int) -> str:
     if tag >= len(d["tage"]):
-        tag = 0
+        # 20.2.5: "Brauche ich in zehn Tagen einen Schirm?" bekam vorher den Rat fuer heute.
+        return _zu_weit(d["name"])
     t = d["tage"][tag]
     regen = t.get("regen")
     wann = ("heute", "morgen", "übermorgen")[tag] if tag < 3 else _tagesname(tag, t["datum"])
@@ -2397,7 +2713,8 @@ def schirm_text(d: dict[str, Any], tag: int) -> str:
 
 def sonne_text(d: dict[str, Any], tag: int) -> str:
     if tag >= len(d["tage"]):
-        tag = 0
+        # 20.2.5: "Brauche ich in zehn Tagen einen Schirm?" bekam vorher den Rat fuer heute.
+        return _zu_weit(d["name"])
     t = d["tage"][tag]
     auf, unter = str(t.get("auf") or ""), str(t.get("unter") or "")
     if len(auf) < 16 or len(unter) < 16:
@@ -2424,16 +2741,65 @@ WAEHRUNGEN = {"euro": "EUR", "eur": "EUR", "€": "EUR", "dollar": "USD", "usd":
               "cny": "CNY", "lira": "TRY", "try": "TRY", "aud": "AUD", "cad": "CAD",
               # 16.4.5: englische und zusammengesetzte Namen
               "dollars": "USD", "pound": "GBP", "pounds": "GBP", "francs": "CHF",
-              "franc": "CHF", "kronor": "SEK", "zlotys": "PLN", "euros": "EUR"}
-#: "Schweizer Franken", "US-Dollar", "britische Pfund" -- vor der Suche zusammengefasst.
-WAEHRUNG_NAMEN = ((r"\bschweizer\s+franken\b", "franken"), (r"\bus-?\s?dollars?\b", "dollar"),
-                  (r"\bbritische[n]?\s+pfund\b", "pfund"), (r"\bswiss\s+francs?\b", "franken"),
-                  (r"\bbritish\s+pounds?\b", "pfund"), (r"\bjapanische[n]?\s+yen\b", "yen"),
-                  (r"\bschwedische[n]?\s+kronen?\b", "kronen"),
-                  # 19.0.1: daenische und norwegische Kronen -- vorher immer SEK oder nichts.
-                  (r"\bdaenische[n]?\s+kronen?\b|\bdanish\s+kron(?:e|er)\b", "dkk"),
-                  (r"\bnorwegische[n]?\s+kronen?\b|\bnorwegian\s+kron(?:e|er)\b", "nok"),
-                  (r"\bpolnische[n]?\s+zloty\b", "zloty"))
+              "franc": "CHF", "kronor": "SEK", "zlotys": "PLN", "euros": "EUR",
+              # 20.2.5: alle Waehrungen, fuer die die Quelle einen Kurs hat.
+              "nzd": "NZD", "sgd": "SGD", "hkd": "HKD", "czk": "CZK", "isk": "ISK", "huf": "HUF",
+              "forint": "HUF", "krw": "KRW", "won": "KRW", "thb": "THB", "baht": "THB",
+              "inr": "INR", "rupien": "INR", "rupie": "INR", "rupees": "INR", "rupee": "INR",
+              "idr": "IDR", "rupiah": "IDR", "brl": "BRL", "real": "BRL", "reais": "BRL",
+              "zar": "ZAR", "rand": "ZAR", "ils": "ILS", "schekel": "ILS", "ron": "RON",
+              "leu": "RON", "lei": "RON", "myr": "MYR", "ringgit": "MYR", "mxn": "MXN",
+              "peso": "MXN", "pesos": "MXN", "php": "PHP"}
+#: Diese Woerter bedeuten meist etwas anderes -- als Waehrung zaehlen sie nur in "100 Rand in Euro".
+_WAEHRUNG_UNKLAR = frozenset({"try", "real", "rand", "won", "leu", "lei", "ron"})
+_WAEHRUNG_GATTUNG = (r"(dollars?|kronen?|kroner|kronor|krona|pfund|pounds?|franken|francs?|lira|"
+                     r"rupien?|rupees?|pesos?|won|yen|yuan|zlotys?|forint|rand|reais|real|baht|"
+                     r"schekel|lei|leu|ringgit|dinar|dirham|rubel|shilling|schilling)")
+#: 20.2.5: Welches Land dazugehoert. "100 kanadische Dollar" rechnete vorher mit einem US-Dollar,
+#: tschechische Kronen mit schwedischen, "100 türkische Lira" mit einer Lira.
+_WAEHRUNG_LAND = {
+    "dollar": {"us": "usd", "amerikanisch": "usd", "american": "usd", "kanadisch": "cad",
+               "canadian": "cad", "australisch": "aud", "australian": "aud",
+               "neuseelaendisch": "nzd", "neuseeland": "nzd", "zealand": "nzd",
+               "singapur": "sgd", "singapore": "sgd", "singapurisch": "sgd", "hongkong": "hkd",
+               "kong": "hkd"},
+    "kron": {"schwedisch": "sek", "swedish": "sek", "daenisch": "dkk", "danish": "dkk",
+             "norwegisch": "nok", "norwegian": "nok", "tschechisch": "czk", "czech": "czk",
+             "islaendisch": "isk", "icelandic": "isk"},
+    "pfund": {"britisch": "gbp", "british": "gbp", "englisch": "gbp", "english": "gbp"},
+    "pound": {"british": "gbp", "english": "gbp"},
+    "fran": {"schweiz": "chf", "swiss": "chf"}, "lira": {"tuerkisch": "try", "turkish": "try"},
+    "rup": {"indisch": "inr", "indian": "inr"},
+    "peso": {"mexikanisch": "mxn", "mexican": "mxn", "philippinisch": "php", "philippine": "php"},
+    "won": {"suedkoreanisch": "krw", "koreanisch": "krw", "korean": "krw"},
+    "yen": {"japanisch": "jpy", "japanese": "jpy"}, "yuan": {"chinesisch": "cny", "chinese": "cny"},
+    "zloty": {"polnisch": "pln", "polish": "pln"}, "forint": {"ungarisch": "huf"},
+    "rand": {"suedafrikanisch": "zar"}, "real": {"brasilianisch": "brl"},
+    "reais": {"brasilianisch": "brl"}, "baht": {"thailaendisch": "thb", "thai": "thb"},
+    "schekel": {"israelisch": "ils"}, "leu": {"rumaenisch": "ron"}, "lei": {"rumaenisch": "ron"},
+    "ringgit": {"malaysisch": "myr"}}
+_WAEHRUNG_MIT_LAND = re.compile(
+    r"\b(?:(?:new|hong|south)\s+)?([a-z]+?)(isch|ish|ian)?(?:e[nrsm]?)?[\s\-]+" + _WAEHRUNG_GATTUNG
+    + r"\b")
+
+
+def _waehrung_mit_land(kern: str) -> tuple[str, str]:
+    """(Text mit Kuerzel statt "kanadische Dollar", eine Waehrung ohne Kurs oder "")."""
+    fremd: list[str] = []
+
+    def ersetzen(treffer: re.Match[str]) -> str:
+        stamm, endung, gattung = treffer.group(1), treffer.group(2) or "", treffer.group(3)
+        laender = next((v for k, v in _WAEHRUNG_LAND.items() if gattung.startswith(k)), {})
+        kuerzel = laender.get(stamm + endung) or laender.get(stamm)
+        if kuerzel:
+            return kuerzel
+        if endung and gattung not in ("yen",):
+            fremd.append(treffer.group(0))
+        return treffer.group(0)
+
+    return _WAEHRUNG_MIT_LAND.sub(ersetzen, kern), fremd[0] if fremd else ""
+
+
 #: "1,5 Mio Euro": Mio, Millionen, Mrd, Tausend hinter der Zahl.
 WAEHRUNG_MAL = {"tsd": 1e3, "tausend": 1e3, "k": 1e3, "mio": 1e6, "million": 1e6,
                 "millionen": 1e6, "mrd": 1e9, "milliarde": 1e9, "milliarden": 1e9}
@@ -2441,9 +2807,7 @@ WAEHRUNG_SATZ = re.compile(rf"{ZAHL}?\s*([a-z€$]+)\s+(?:in|nach|zu|to)\s+([a-z
 
 
 def waehrung(text: str, holen: Holen) -> str:
-    kern = falten(text).replace("€", " € ").replace("$", " $ ")
-    for muster, name in WAEHRUNG_NAMEN:
-        kern = re.sub(muster, name, kern)
+    kern, ohne_kurs = _waehrung_mit_land(falten(text).replace("€", " € ").replace("$", " $ "))
     # "1,5 Mio Euro" rechnete vorher mit einem Euro (16.4.5).
     mal = re.search(rf"{ZAHL}\s*({'|'.join(WAEHRUNG_MAL)})\b", kern)
     faktor = 1.0
@@ -2473,19 +2837,25 @@ def waehrung(text: str, holen: Holen) -> str:
         betrag = zahl(vorn.group(1))
     elif treffer:
         von, nach = WAEHRUNGEN.get(treffer.group(2)), WAEHRUNGEN.get(treffer.group(3))
-        betrag = zahl(treffer.group(1)) if treffer.group(1) else 1.0
+        # 20.2.5: Steht noch ein Wort dazwischen ("100 alte Dollar"), zaehlt die Zahl trotzdem.
+        davor = re.findall(ZAHL, kern[:treffer.start(2)])
+        betrag = zahl(treffer.group(1) or davor[-1]) if treffer.group(1) or davor else 1.0
     betrag *= faktor
     kurs_frage = re.search(r"\b(kurs|wechselkurs)\b|\bwie\s+steht\s+(?:der|die|das)\b", kern)
     if (not von or not nach) and kurs_frage:
         # 16.3.0: Ohne "in": die genannten Waehrungen der Reihe nach, eine allein gegen Euro.
         genannt = list(dict.fromkeys(WAEHRUNGEN[w] for w in re.findall(r"[a-z€$]+", kern)
-                                     if w in WAEHRUNGEN and w != "try"))
+                                     if w in WAEHRUNGEN and w not in _WAEHRUNG_UNKLAR))
         if len(genannt) == 1:
             genannt = ["EUR", "USD"] if genannt[0] == "EUR" else ["EUR", genannt[0]]
         if len(genannt) >= 2:
             von, nach = genannt[0], genannt[1]
             betrag_text = re.search(r"-?\d[\d.,]*", kern)
             betrag = (zahl(betrag_text.group(0)) if betrag_text else 1.0) * faktor
+    if ohne_kurs and (von or nach or kurs_frage):
+        # 20.2.5: "100 ägyptische Pfund" wurde vorher mit britischen Pfund gerechnet.
+        return (f"Für „{original(text, ohne_kurs)}“ habe ich leider keinen Kurs. Meine Quelle "
+                "(die Europäische Zentralbank) nennt nur rund 30 Währungen.")
     if not von or not nach or von == nach:
         return ""
     daten = holen(f"https://api.frankfurter.app/latest?from={von}&to={nach}")
@@ -2536,12 +2906,13 @@ _THEMA_WORT = {
            "gesundheit": "health", "china": "China"},
 }
 _NEWS_THEMA = re.compile(
-    r"(?:nachrichten|news|meldungen|schlagzeilen|neuigkeiten|neues|aktuelles|infos?|lage)\s+"
+    # 20.2.5: "\b" -- sonst steckte "Lage zu" in "Beilage zu Lachs" und "Anlage zur Steuer".
+    r"\b(?:nachrichten|news|meldungen|schlagzeilen|neuigkeiten|neues|aktuelles|infos?|lage)\s+"
     r"(?:zu|zum|zur|ueber|von|aus|in|rund\s+um|bei)\s+(?:dem\s+|der\s+|den\s+|die\s+|das\s+)?"
     r"(.+)$"
-    r"|was\s+ist\s+(?:heute\s+|gerade\s+|aktuell\s+|eigentlich\s+)?(?:in|bei|mit|um)\s+"
+    r"|\bwas\s+ist\s+(?:heute\s+|gerade\s+|aktuell\s+|eigentlich\s+)?(?:in|bei|mit|um)\s+"
     r"(?:dem\s+|der\s+|den\s+|die\s+|das\s+)?(.+?)\s+passiert$"
-    r"|(?:latest\s+)?(?:news|headlines)\s+(?:about|on|from|in|for)\s+(?:the\s+)?(.+)$"
+    r"|\b(?:latest\s+)?(?:news|headlines)\s+(?:about|on|from|in|for)\s+(?:the\s+)?(.+)$"
     r"|what'?s\s+(?:the\s+)?(?:latest|new|news)\s+(?:about|on|in|with)\s+(?:the\s+)?(.+)$")
 _NEWS_ALLGEMEIN = frozenset({"welt", "der welt", "heute", "aktuell", "jetzt", "gerade",
                              "dieser woche", "the world", "today", "now"})
@@ -2559,7 +2930,21 @@ _KEINE_NEWS = re.compile(
     r"^wann\s+(?:laeuft|laufen|kommt|kommen|beginnt|beginnen|faengt)\b|^wer\s+(?:liest|spricht|"
     r"moderiert|macht)\b|^wie\s+lange\s+(?:dauert|geht|laeuft)\b|"
     r"^(?:was|wer)\s+(?:ist|sind|bedeutet)\s+(?:die|eine|der)?\s*(?:tagesschau|nachricht|"
-    r"schlagzeilen?)$")
+    r"schlagzeilen?)$|"
+    # 20.2.5: "Was sind Fake News?", "Wem gehört Fox News?", "What is news?" bekamen vorher den
+    # Ueberblick ueber die Nachrichten.
+    r"\bfake[\s-]*news\b|\bfox\s+news\b|"
+    r"^(?:wem|wen|warum|wieso|weshalb|woher|wozu|who|why)\b|"
+    r"^(?:was|what)\s+(?:ist|sind|macht|bedeutet|bedeuten|is|are|makes)\s+(?:gute\s+|schlechte\s+|"
+    r"good\s+|a\s+|an\s+)?(?:nachrichten?|neuigkeiten|news|headlines?)$|"
+    r"^(?:ist|sind|is|are)\s+(?!there\b).*\b(?:serioes|vertrauenswuerdig|reliable|biased|echt|real|"
+    r"wichtig|important)\b")
+#: Nachrichten von frueher hat keine der Quellen.
+_NEWS_FRUEHER = re.compile(
+    r"\bvorgestern\b|\b(?:letzte[nsrm]?|vorige[nsrm]?|vergangene[nsrm]?)\s+(?:monat\w*|jahr\w*|"
+    r"sommer|winter|fruehling|herbst|" + "|".join(MONATE) + r")\b|"
+    r"\bvor\s+\S+\s+(?:monat|jahr)\w*\b|\blast\s+(?:month|year|summer|winter)\b|"
+    r"\b\w+\s+(?:months?|years?)\s+ago\b")
 
 
 def nachrichten_thema(kern: str) -> str:
@@ -2599,8 +2984,11 @@ def _passt_zum_thema(meldung: dict[str, Any], thema: str) -> bool:
     """Jedes Wort des Themas kommt (als Wortanfang) in Titel oder Anriss vor."""
     text = " " + falten(f"{meldung.get('titel', '')} {meldung.get('anriss', '')}") + " "
     woerter = [w for w in falten(thema).split() if len(w) >= 3 and w not in _FRAGEWOERTER]
-    return bool(woerter) and all(f" {w[:6]}" in text or f"-{w[:6]}" in text or w[:6] in text
-                                 for w in woerter)
+    # 20.2.5: Kurze Woerter nur als Wortanfang -- "USA" passte vorher auf "zusammen", "Rom" auf
+    # "Strompreise" und "Iran" auf "Tirana".
+    return bool(woerter) and all(re.search(
+        ("(?<![a-z])" if len(w) <= 5 else "") + re.escape(w[:6]) + (
+            "(?![a-z])" if len(w) <= 3 else ""), text) for w in woerter)
 
 
 def _meldungszeile(m: dict[str, Any], jetzt: datetime, englisch: bool, nummer: int = 0) -> str:
@@ -3183,6 +3571,10 @@ def feiertag(text: str, heute: date) -> str:
     kern = re.sub(r"\bmaria?e?\s+himmelfahrt\b", "mariae-hf", kern)
     if "feiertag" not in kern and not any(_feiertag_genannt(k, kern) for k in FEIERTAG_NAMEN):
         return ""
+    if re.match(r"(?:warum|wieso|weshalb|wozu|woher|seit\s+wann|wer|wie\s+(?:lange|alt|kam))\b",
+                kern):
+        # 20.2.5: "Warum ist der 3. Oktober ein Feiertag?" bekam vorher nur "Ja, der 03.10. ...".
+        return ""
     if re.search(r"\b(welche[rs]?\s+(?:wochen)?tag\s+(?:ist|war|wird|faellt)|auf\s+welchen\s+"
                  r"(?:wochen)?tag)\b", kern) and not jahr_aus(kern):
         # 16.4.6: "Welcher Wochentag ist Pfingstmontag?" bekam vorher die Liste der naechsten
@@ -3377,7 +3769,16 @@ def alter(text: str, heute: date) -> str:
     kern = falten(text)
     if not re.search(r"\b(wie\s+alt|alter|geboren|geburtstag)\b", kern):
         return ""
+    if re.match(r"(?:wer|wessen|wem|welche[rsn]?\s+(?!wochentag|tag))\b", kern):
+        # 20.2.5: "Wer hat am 24. Dezember Geburtstag?" bekam "Bis zu deinem Geburtstag ...".
+        return ""
     geburt = datum_aus(kern, heute)
+    if geburt is not None and re.search(r"\b(?:wochentag|(?:welcher|was\s+fuer\s+ein)\s+tag)\b",
+                                        kern):
+        # 20.2.5: "Welcher Wochentag war mein Geburtstag am 12.4.1985?" nannte nur das Alter.
+        zeitform = "war" if geburt < heute else "ist"
+        return (f"Der {geburt:%d.%m.%Y} {zeitform} ein "
+                f"**{WOCHENTAGE[geburt.weekday()]}**.")
     mit_jahr = re.search(r"\d{1,2}\.\d{1,2}\.\d{2,4}|\b(?:" + "|".join(MONATE) + r")\s+\d{4}\b|"
                          r"\b\d{4}-\d{1,2}-\d{1,2}\b", kern)
     if geburt is not None and not mit_jahr:
@@ -3387,6 +3788,10 @@ def alter(text: str, heute: date) -> str:
         if naechster < heute:
             naechster = im_jahr(geburt, heute.year + 1)
         bis = (naechster - heute).days
+        if not re.search(r"\b(?:ich|mein\w*|mir|mich)\b|^(?:der\s+)?geburtstag\b", kern):
+            # 20.2.5: "Tom hat am 5. März Geburtstag" meint nicht den eigenen.
+            return (f"Der {naechster:%d.%m.} ist {'heute' if bis == 0 else in_tagen(bis)} – ein "
+                    f"**{WOCHENTAGE[naechster.weekday()]}**.")
         if bis == 0:
             return "Heute ist dein Geburtstag – herzlichen Glückwunsch! 🎉"
         if bis == 1:
@@ -3833,7 +4238,10 @@ def zahlenkram(text: str, heute: date) -> str:
         if ist:
             return f"Ja, **{jahr}** ist ein Schaltjahr – der Februar hat 29 Tage."
         return f"Nein, {jahr} ist kein Schaltjahr. Das nächste ist **{naechstes}**."
-    treffer = re.search(r"(?<![-\d.,])\b(\d{1,4})\s+(?:(?:in|als)\s+)?roemisch\w*", kern)
+    # 20.2.5: nur das Zahlensystem -- "Nenne 5 römische Götter" bekam vorher "5 schreibt man
+    # römisch V", "die 3 Hexen in Macbeth" war "hexadezimal 3".
+    treffer = re.search(r"(?<![-\d.,])\b(\d{1,4})\s+(?:(?:in|als|auf)\s+)?(?:roemisch\b|"
+                        r"roemische[rn]?\s+(?:zahl|ziffer|schreib|darstell)\w*)", kern)
     if treffer:
         n = int(treffer.group(1))
         if 1 <= n <= 3999:
@@ -3863,7 +4271,9 @@ def zahlenkram(text: str, heute: date) -> str:
         # 16.4.5: "Was ist 0xFF?", "0b1010 in dezimal"
         wert = int(treffer.group(1), 16) if treffer.group(1) else int(treffer.group(2), 2)
         return f"{treffer.group(0)} ist dezimal **{schoen(wert)}**."
-    systeme = r"(binaer\w*|dual\w*|hex\w*|oktal\w*)"
+    art_ = r"(?:zahl(?:en)?|system|code|darstellung|schreibweise)?\b"
+    systeme = (r"((?:binaer|dual|hexadezimal|hex|oktal)" + art_ + r"|(?:binaere|duale|hexadezimale|"
+               r"oktale)[nrsm]?\s+(?:zahl|system|darstellung|schreibweise)\w*)")
     zurueck = re.search(r"\b([0-9a-f]{1,16})\s+(?:von\s+|aus\s+)?" + systeme
                         + r"\s+(?:in|als|nach|zu)\s+(?:dezimal\w*|zehner\w*|zahl)\b", kern)
     vorn = re.search(r"\b" + systeme + r"\s+([0-9a-f]{1,16})\s+(?:in|als|nach|zu)\s+"
@@ -3879,8 +4289,7 @@ def zahlenkram(text: str, heute: date) -> str:
         except ValueError:
             return f"„{ziffern.upper()}“ ist keine gültige Zahl im System {name}."
     # 18.2.2: "-5 in binaer" -- vorher fiel das Minus still weg ("5 ist binaer 101").
-    treffer = re.search(r"(?<![\w-])(-?\d{1,15})\s+(?:(?:in|als)\s+)?(binaer\w*|dual\w*|hex\w*|"
-                        r"oktal\w*)", kern)
+    treffer = re.search(r"(?<![\w-])(-?\d{1,15})\s+(?:(?:in|als)\s+)?" + systeme, kern)
     if treffer:
         n, art = int(treffer.group(1)), treffer.group(2)
         if art.startswith(("binaer", "dual")):
@@ -3910,7 +4319,11 @@ def zahlenkram(text: str, heute: date) -> str:
             name = next(n for (monat, bis), n in STERNZEICHEN
                         if (tag.month, tag.day) <= (monat, bis))
             return f"Wer am {tag:%d.%m.} Geburtstag hat, ist **{name}**."
-        return ("Sag mir das Datum dazu, zum Beispiel: „Welches Sternzeichen ist der 3. Mai?“")
+        # 20.2.5: "Was sind Sternzeichen?" und "Welches Sternzeichen hat Angela Merkel?" fragten
+        # vorher nach einem Datum -- das passt nur zum eigenen.
+        if re.search(r"\b(?:ich|mein\w*|man|jemand)\b|^(?:welches\s+)?sternzeichen$", kern):
+            return ("Sag mir das Datum dazu, zum Beispiel: „Welches Sternzeichen ist der 3. "
+                    "Mai?“")
     return ""
 
 
@@ -3920,6 +4333,14 @@ def textkram(text: str) -> str:
 
     def inhalt(stueck: str) -> str:
         return stueck.strip().strip("?!.").strip().strip("\"'„“”‚‘»«:").strip()
+
+    def gemeint_ist(stueck: str) -> str:
+        """20.2.5: "Schreibe das Wort Hallo rückwärts" drehte vorher auch "das Wort" um."""
+        return inhalt(re.sub(
+            r"^(?:(?:bitte|mir|mal|doch|kurz|einfach|jetzt)\s+)*"
+            r"(?:(?:das\s+wort|den\s+(?:satz|text|namen)|die\s+w(?:ö|oe)rter|"
+            r"folgende[ns]?(?:\s+(?:wort|satz|text))?)\s*:?\s+)?"
+            r"(?:bitte\s+)?", "", stueck.strip(), count=1, flags=re.I))
 
     treffer = re.search(r"wie\s*viele\s+(buchstaben|zeichen|w(?:ö|oe)rter)\s+"
                         r"(?:hat|haben|sind\s+in|stecken\s+in|enth(?:ä|ae)lt)\s+"
@@ -3950,15 +4371,18 @@ def textkram(text: str) -> str:
             return f"„{stueck}“ hat **{len(stueck)} Zeichen** (mit Leerzeichen)."
         anzahl = len(stueck.split())
         return "Das ist **1 Wort**." if anzahl == 1 else f"Das sind **{anzahl} Wörter**."
-    treffer = re.search(r"schreib\w*\s+(.+?)\s+(klein|gro(?:ß|ss))(?:\s+geschrieben)?$",
+    # 20.2.5: nur der Auftrag -- "Schreibt man Haus groß?" bekam vorher "MAN HAUS".
+    treffer = re.search(r"^(?:(?:bitte|kannst\s+du|k(?:ö|oe)nntest\s+du)\s+)*schreib(?:e|en)?\s+"
+                        r"(.+?)\s+(klein|gro(?:ß|ss))(?:\s+geschrieben)?$",
                         roh.strip(" ?!."), re.I)
-    if treffer and inhalt(treffer.group(1)):
-        stueck = inhalt(treffer.group(1))
+    if treffer and gemeint_ist(treffer.group(1)) and not re.search(
+            r"\b(?:oder|man)\b", treffer.group(1), re.I):
+        stueck = gemeint_ist(treffer.group(1))
         return stueck.lower() if treffer.group(2).lower() == "klein" else stueck.upper()
     treffer = re.search(r"(?:schreib\w*|dreh\w*|sag\w*)\s+(.+?)\s+r(?:ü|ue)ckw(?:ä|ae)rts",
                         roh, re.I)
-    if treffer and inhalt(treffer.group(1)):
-        stueck = inhalt(treffer.group(1))
+    if treffer and gemeint_ist(treffer.group(1)):
+        stueck = gemeint_ist(treffer.group(1))
         return f"„{stueck}“ rückwärts ist **{stueck[::-1]}**."
     # 16.4.5: "Dreh das Wort Lagerregal um", "Ist Otto ein Palindrom?", "Sortiere 5, 3, 9, 1"
     treffer = re.fullmatch(r"(?:dreh|kehr)\w*\s+(?:(?:das\s+wort|den\s+satz)\s+(.+?)|"
@@ -3994,13 +4418,20 @@ def textkram(text: str) -> str:
         menge = stueck.casefold().count(zeichen.casefold())
         return f"„{zeichen}“ kommt in „{stueck}“ **{menge}-mal** vor."
     # 17.1.1: auch "Sortiere: Banane, Apfel" (mit Doppelpunkt)
+    # 20.2.5: "Sortiere absteigend: 3, 1, 2" ergab vorher "1, 2, absteigend: 3".
+    vorn_ = re.match(r"(sortier\w*)\s+(?:bitte\s+)?(auf|ab)steigend\s*:?\s+", roh, re.I)
+    sortieren = (f"{vorn_.group(1)} {roh[vorn_.end():].strip(' ?!.')} {vorn_.group(2)}steigend"
+                 if vorn_ else roh.strip(" ?!."))
     treffer = re.fullmatch(r"sortier\w*\s*:?\s+(?:mir\s+)?(?:die\s+(?:zahlen|w(?:ö|oe)rter|liste)"
                            r"\s*:?\s*)?(.+?)(?:\s+(auf|ab)steigend|\s+alphabetisch)?",
-                           roh.strip(" ?!."), re.I)
+                           sortieren, re.I)
     if treffer:
         teile = [t.strip(" „“\"'") for t in re.split(r"\s*[,;]\s*|\s+und\s+", treffer.group(1))]
         teile = [t for t in teile if t]
-        if len(teile) >= 2:
+        # Eine Liste hat Kommas oder einzelne Woerter: "Sortiere die Dateien nach Datum und
+        # Größe" ist keine.
+        if len(teile) >= 2 and (re.search(r"[,;]", treffer.group(1)) or all(
+                len(t.split()) == 1 for t in teile)):
             try:
                 sortiert = [schoen(w, 4) for w in sorted(zahl(t) for t in teile)]
             except ValueError:
@@ -4011,14 +4442,14 @@ def textkram(text: str) -> str:
     # 17.1.1: "Wie buchstabiert man Aquaticy?" ergab vorher "M – A – N – A – Q – …".
     treffer = re.search(r"buchstabier\w*\s+(?:man\s+|ich\s+|du\s+|mir\s+)?(?:das\s+wort\s+)?"
                         r"(.+)", roh, re.I)
-    if treffer and inhalt(treffer.group(1)):
-        stueck = inhalt(treffer.group(1))[:40]
+    if treffer and gemeint_ist(treffer.group(1)):
+        stueck = gemeint_ist(treffer.group(1))[:40]
         # "ß".upper() ist "SS": Das ist beim Buchstabieren falsch (16.4.5).
         return " – ".join(c if c == "ß" else c.upper() for c in stueck if not c.isspace())
     treffer = re.search(r"(?:schreib\w*\s+)?(.+?)\s+in\s+(gro(?:ß|ss)buchstaben|kleinbuchstaben)",
                         roh, re.I)
-    if treffer and inhalt(treffer.group(1)):
-        stueck = inhalt(treffer.group(1))
+    if treffer and gemeint_ist(treffer.group(1)):
+        stueck = gemeint_ist(treffer.group(1))
         return stueck.upper() if treffer.group(2).lower().startswith("gro") else stueck.lower()
     return ""
 
@@ -4145,9 +4576,23 @@ def krise(text: str) -> str:
     return KRISE_TEXT_EN if KRISE_EN.search(kern) else ""
 
 
+#: 20.2.5: Fragen *ueber* Zitate, Raetsel und Witze sind kein Wunsch danach. "Zitat von Goethe"
+#: bekam vorher eins von Seneca, "Was ist das Rätsel der Sphinx?" ein beliebiges Raetsel.
+_UEBER_SPASS = re.compile(
+    r"^(?:was\s+(?:ist|sind|war|bedeutet|heisst)|wer|wem|wen|wessen|warum|wieso|weshalb|woher|wann|"
+    r"wo|wie|welche\w*)\b|"
+    r"\b(?:zitate?|spr(?:uch|ueche)|weisheit|raetsel|witze?|fakt|fun\s*fact|zungenbrecher|"
+    r"kompliment)\s+(?!des\s+tages\b|of\s+the\s+day\b)(?:von|vom|ueber|zum|zur|fuer|der|des|aus|"
+    r"mit|about|by|from|of)\b")
+
+
 def gespraech(text: str, rnd: random.Random) -> str:
     kern = falten(text)
+    ueber_spass = bool(_UEBER_SPASS.search(kern))
     treffer = SCHLECHT.search(kern)
+    if treffer and treffer.group(1).startswith("motivier") and not re.search(
+            r"\b(?:mich|uns)\b", kern):
+        treffer = None  # "Wie motiviert man Mitarbeiter?"
     if treffer and re.match(r"motivier|mut|munter|aufmunter|hab\w?\s+keine|schaff",
                             treffer.group(1)):
         return (rnd.choice(MUT) + "\n\nWenn es dir länger schlecht geht, rede mit jemandem, dem du "
@@ -4180,19 +4625,21 @@ def gespraech(text: str, rnd: random.Random) -> str:
         ideen = rnd.sample(ESSEN, 3)
         return ("Da fällt mir etwas ein:\n" + "\n".join(f"- {i}" for i in ideen)
                 + "\n\nGuten Appetit!")
-    if re.search(r"\b(zitat|spruch|weisheit|lebensweisheit)\b", kern):
+    if not ueber_spass and re.search(r"\b(zitat|spruch|weisheit|lebensweisheit)\b", kern):
         return rnd.choice(ZITATE)
-    if re.search(r"\b(kompliment|sag\s+(?:mir\s+)?(?:was|etwas)\s+nettes)\b", kern):
+    if not ueber_spass and re.search(
+            r"\b(kompliment|sag\s+(?:mir\s+)?(?:was|etwas)\s+nettes)\b", kern):
         return rnd.choice(KOMPLIMENTE)
-    if re.search(r"\b(raetsel|scherzfrage)\b", kern):
+    if not ueber_spass and re.search(r"\b(raetsel|scherzfrage)\b", kern):
         frage, loesung = rnd.choice(RAETSEL)
         return f"{frage}\n\n*Lösung: {loesung}*"
-    if re.search(r"\bzungenbrecher\b", kern):
+    if not ueber_spass and re.search(r"\bzungenbrecher\b", kern):
         return "Versuch den mal dreimal schnell hintereinander:\n\n" + rnd.choice(ZUNGENBRECHER)
     # "Mir ist nicht langweilig" bekam vorher Ideen gegen Langeweile (16.4.5).
     # 17.1.1: "was kann ich tun" allein -- nach einer Schilderung ("Mein Chef hat mich beleidigt,
     # was kann ich tun?") kamen vorher Ideen wie "Räum eine Schublade auf".
-    if re.search(r"\b(langweilig|langeweile|bored)\b|^(?:und\s+|also\s+)?was\s+(?:soll|kann)\s+"
+    if (not re.match(r"(?:warum|wieso|weshalb|was\s+ist|wer|why)\b", kern)) and re.search(
+                 r"\b(langweilig|langeweile)\b|^(?:und\s+|also\s+)?was\s+(?:soll|kann)\s+"
                  r"ich\s+"
                  r"(?:heute\s+|jetzt\s+)?(?:machen|tun|unternehmen)$", kern) and not re.search(
                      r"\b(?:nicht|nie|keine)\s+(?:so\s+|mehr\s+)?(?:langweilig|langeweile)|no"
@@ -4202,13 +4649,15 @@ def gespraech(text: str, rnd: random.Random) -> str:
         return ("Ich hab ein paar Ideen für dich:\n" + "\n".join(f"- {i}" for i in ideen)
                 + "\n\nUnd wenn das Wetter mitspielt: Frag mich einfach, wie es draußen wird.")
     # "Erzähl mir einen Fakt" kannte Standard vorher nicht (16.4.5).
-    if re.search(r"\b(fun\s*fact|erzaehl\s+(?:mir\s+)?(?:was|etwas)\s+(?:interessantes|spannendes)|"
+    if not ueber_spass and re.search(
+                 r"\b(fun\s*fact|erzaehl\s+(?:mir\s+)?(?:was|etwas)\s+(?:interessantes|spannendes)|"
                  r"(?:erzaehl|nenn|sag|gib)\w*\s+(?:mir\s+)?(?:einen|ein|nen|noch\s+einen)\s+"
                  r"(?:fakt|zufaelligen\s+fakt|interessanten\s+fakt)|fakt\s+des\s+tages|"
-                 r"wusstest\s+du|interessante\s+tatsache)\b", kern):
+                 r"wusstest\s+du(?:\s+schon)?$|interessante\s+tatsache)\b", kern):
         return "Wusstest du schon? " + rnd.choice(FAKTEN)
-    if re.search(r"^(?:was\s+kannst\s+du|hilfe|help|was\s+(?:kann|koennte)\s+ich\s+dich\s+fragen|"
-                 r"wie\s+funktionierst\s+du)\b", kern):
+    # 20.2.5: "Hilfe" allein -- "Hilfe, mein Hund ist weg" bekam die Liste der Faehigkeiten.
+    if re.search(r"^(?:was\s+kannst\s+du|(?:hilfe|help)(?:\s+(?:bitte|please))?$|"
+                 r"was\s+(?:kann|koennte)\s+ich\s+dich\s+fragen|wie\s+funktionierst\s+du)\b", kern):
         return HILFE
     return ""
 
@@ -4397,13 +4846,16 @@ WETTER_THEMEN = frozenset({"wetter", "weather", "temperatur", "temperature", "vo
 #: "Wie warm ist die Sonne?", "Wer hat den Regenschirm erfunden?" fragten vorher nach dem Ort.
 _KEIN_WETTER = re.compile(
     r"\b(?:kreis|dreieck|viereck|quadrat|winkel|sonne|mond|mars|merkur|venus|jupiter|saturn|uranus|"
-    r"neptun|pluto|weltall|weltraum|erdkern|lava|magma|koerper\w*|fieber|bad|badewasser|ofen|"
+    r"neptun|pluto|weltall|weltraum|erdkern|erdinner\w*|all|lava|magma|koerper\w*|fieber|bad|"
+    r"badewasser|ofen|kocht|space|outer\s+space|"
     r"backofen|kuehlschrank|gefrierschrank|stickstoff|sauna|kaffee|tee|bier|wein|motor|kerze|feuer|"
     r"eisen|gold|kupfer|blei|stahl|glas|schmilzt|schmelzpunkt|siedet|siedepunkt|gefriert|"
     r"gefrierpunkt|sun|moon|oven|fridge|freezer|circle|triangle|angle|fever|bastille)\b")
 _GRAD_FRAGE = re.compile(r"\b(?:wie\s+(?:warm|heiss|kalt|kuehl)|"
                          r"(?:wie\s*viel|bei\s+wie\s*viel)\s+grad|"
-                         r"temperatur|how\s+(?:warm|hot|cold)|temperature|sturm)\b")
+                         r"temperatur|how\s+(?:warm|hot|cold)|temperature|sturm|"
+                         # 20.2.5: "Ist es kalt auf dem Mars?", "Is it cold in space?"
+                         r"ist\s+es\s+(?:warm|heiss|kalt)|is\s+it\s+(?:warm|hot|cold))\b")
 _SACHE_STATT_WETTER = re.compile(
     r"\b(?:erfunden|erfand|erfinder|entdeckt|invented|kaufen?|kostet|kosten|preis|reparier\w*|"
     r"bastel\w*|malen?|zeichn\w*|marke|buy|cost|price)\b|"
@@ -4413,11 +4865,28 @@ _WETTER_JETZT = re.compile(r"\b(?:heute|morgen|uebermorgen|wochenende|jetzt|gera
                            r"tonight|now|outside|weekend)\b")
 
 
+#: 20.2.5: "Wer singt Sonne?", "Wie wasche ich eine Jacke?", "Was passiert bei einem Gewitter?",
+#: "What causes wind?" fragten vorher nach dem Ort.
+_WISSEN_STATT_WETTER = re.compile(
+    r"^(?:wer|wem|wen|wessen|warum|wieso|weshalb|woher|wozu|wodurch|womit|who|whose|why)\b|"
+    r"^wie\s+(?:lange\s+(?:braucht|dauert|lebt|haelt)|weit|gross|alt|schwer|schnell|"
+    r"viele\s+(?!grad)|(?:wasche|waescht|naehe|stricke|reinige|repariere|putze|pflege|entferne|"
+    r"falte|lagere|"
+    r"schreibt|heisst|nennt|entsteht|entstehen|funktioniert|bildet|macht|baut)\b|"
+    r"wird\s+es\s+(?:mit|weiter|dazu|um)\b)|"
+    r"^was\s+(?:passiert|verursacht|macht|bedeutet|heisst|kostet|hilft)\b|"
+    r"^what\s+(?:causes?|does|do|makes?|happens)\b|"
+    r"^how\s+(?:do(?:es)?\s+(?:i|you|we|a|the)?\s*\w+|long|far|big|old|many|much|heavy|fast)\b")
+
+
 def kein_wetter(frage: str, kern: str) -> bool:
     """Klingt nach Wetter, fragt aber nach einer Sache -- ohne Ort und ohne Tag."""
     if _WETTER_JETZT.search(kern):
         return False
     if _GRAD_FRAGE.search(kern) and _KEIN_WETTER.search(kern):
+        return True
+    if not re.search(r"\b(?:wetter\w*|weather|forecast|vorhersage)\b", kern) and (
+            _WISSEN_STATT_WETTER.search(kern) and not orte_aus(frage)):
         return True
     return bool(_SACHE_STATT_WETTER.search(kern)) and not orte_aus(frage)
 
@@ -4463,10 +4932,12 @@ def sieht_aus_wie_ort(text: str) -> bool:
 
 def mit_ort(art: str, ort: str, kern: str, holen: Holen, heute: date) -> str:
     """Antwortet auf eine Frage, die einen Ort braucht."""
+    if tage_aus(kern, heute)[0] == VORBEI:
+        return VORBEI_TEXT
     daten = wetterdaten(ort, holen, heute)
     if isinstance(daten, str):
         return daten
-    tage = tage_aus(kern, heute)
+    tage = tage_aus(kern, _heute_dort(daten, heute))
     if art == "anziehen":
         return anziehen_text(daten, tage[0])
     if art == "schirm":
@@ -4476,11 +4947,23 @@ def mit_ort(art: str, ort: str, kern: str, holen: Holen, heute: date) -> str:
     return wetter_text(daten, tage, kern)
 
 
+_TAGE_EN = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_MONATE_EN = ("january|february|march|april|may|june|july|august|september|october|november|"
+              "december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec")
 _EN_ZEIT = re.compile(
     r"\b(?:today|tomorrow|tonight|now|right\s+now|currently|this\s+(?:weekend|week|morning|"
     r"afternoon|evening)|(?:over\s+)?the\s+weekend|next\s+(?:week|weekend|\d+\s+days|seven\s+days)|"
     r"for\s+the\s+next\s+(?:\d+|seven)\s+days|the\s+day\s+after\s+tomorrow|in\s+\d+\s+days|"
-    r"on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|"
+    # 20.2.5: Diese Zeitangaben blieben im Ort haengen ("London yesterday").
+    r"(?:the\s+day\s+before\s+)?yesterday|the\s+week\s+after\s+next|"
+    r"last\s+(?:night|week|weekend|month|year|summer|winter|spring|autumn|fall|" + _TAGE_EN
+    + r")|(?:next|this)\s+(?:month|year|summer|winter|spring|autumn|fall|" + _TAGE_EN + r")|"
+    r"in\s+(?:a|an|one|two|three|four|five|six|seven|\d+)\s+(?:days?|weeks?|months?|years?)|"
+    r"(?:a|an|one|two|three|four|five|six|seven|\d+)\s+(?:days?|weeks?|months?|years?)\s+ago|"
+    r"(?:at|on|over)\s+(?:christmas(?:\s+eve)?|easter|new\s+year'?s?(?:\s+(?:eve|day))?)|"
+    r"(?:on\s+)?(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:" + _MONATE_EN + r")|(?:"
+    + _MONATE_EN + r")\s+\d{1,2}(?:st|nd|rd|th)?)(?:,?\s+\d{4})?|\d{4}-\d\d-\d\d|"
+    r"(?:on|until|from|by)\s+(?:" + _TAGE_EN + r"))\b|"
     r"\b(?:forecast|weather|what\s+should\s+i\s+wear|what\s+to\s+wear|do\s+i\s+need|"
     r"an?\s+umbrella|will\s+it|is\s+it|how\s+(?:hot|cold|windy|warm)|be|rain|snow(?:ing)?)\b",
     re.IGNORECASE)
@@ -4500,8 +4983,37 @@ def _ohne_en_zeit(frage: str) -> str:
 
 def _tage_en(kern: str, heute: date) -> list[int]:
     """17.1.1: Englische Tage fuer tage_aus(): today, tomorrow, weekend, next 7 days, Saturday."""
+    # 20.2.5: "on November 22", "yesterday" und "in two weeks" zeigten vorher heute.
+    lang = re.sub(rf"\b({_MONATE_EN})\b", lambda t: next(
+        m for m in MONTHS if m.startswith(str(t.group(1))[:3])), kern)
+    datum = _en_datum(lang, heute)
+    if datum:
+        abstand = (datum - heute).days
+        if abstand < -60 and str(datum.year) not in kern:
+            return [WEIT_WEG]
+        return [abstand if abstand >= 0 else VORBEI]
     deutsch = kern
     for alt, neu in ((r"\bthe\s+day\s+after\s+tomorrow\b", "uebermorgen"),
+                     (r"\b(?:the\s+day\s+before\s+)?yesterday\b|\blast\s+(?:night|week|weekend|"
+                      r"month|year|summer|winter|spring|autumn|fall|" + _TAGE_EN + r")\b|"
+                      r"\b\w+\s+(?:days?|weeks?|months?|years?)\s+ago\b", "gestern"),
+                     (r"\bthe\s+week\s+after\s+next\b", "uebernaechste woche"),
+                     (r"\bchristmas(?:\s+eve)?\b", "weihnachten"), (r"\beaster\b", "ostern"),
+                     (r"\bnew\s+year'?s\s+eve\b", "silvester"),
+                     (r"\bnew\s+year(?:'?s)?(?:\s+day)?\b", "neujahr"),
+                     (r"\bnext\s+(?:month|year|summer|winter|spring|autumn|fall)\b",
+                      "naechstes jahr"),
+                     (r"\bin\s+(?:the\s+)?(?:summer|winter|spring|autumn|fall)\b", "im sommer"),
+                     (r"\bin\s+(?:a|an|one)\s+week\b", "in 1 woche"),
+                     (r"\bin\s+(?:a|an|one)\s+month\b", "in 1 monat"),
+                     (r"\b(?:for\s+)?the\s+next\s+([3-6]|three|four|five|six)\s+days\b",
+                      lambda t: f"naechsten {_ZAHLWOERTER_EN.get(t.group(1), t.group(1))} tage"),
+                     (r"\bin\s+(\d{1,3}|two|three|four|five|six|seven)\s+(day|week|month|year)s\b",
+                      lambda t: f"in {_ZAHLWOERTER_EN.get(t.group(1), t.group(1))} "
+                      + {"day": "tagen", "week": "wochen", "month": "monaten",
+                         "year": "jahren"}[t.group(2)]),
+                     (r"\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b", "heute"),
+                     (r"\band\b", "und"), (r"\b(?:until|till|to)\b", "bis"),
                      (r"\btomorrow\b", "morgen"), (r"\bnext\s+week\b", "naechste woche"),
                      (r"\b(?:this|over\s+the|the|next)\s+weekend\b|\bweekend\b", "wochenende"),
                      (r"\b(?:this\s+week|(?:for\s+)?the\s+next\s+(?:7|seven)\s+days|next\s+(?:7|"
@@ -4510,7 +5022,8 @@ def _tage_en(kern: str, heute: date) -> list[int]:
         deutsch = re.sub(alt, neu, deutsch)
     for nummer, name in enumerate(("monday", "tuesday", "wednesday", "thursday", "friday",
                                    "saturday", "sunday")):
-        deutsch = re.sub(rf"\b(?:on\s+|this\s+|next\s+)?{name}\b", WOCHENTAG_WORT[nummer], deutsch)
+        deutsch = re.sub(rf"\bnext\s+{name}\b", f"naechster {WOCHENTAG_WORT[nummer]}", deutsch)
+        deutsch = re.sub(rf"\b(?:on\s+|this\s+)?{name}\b", WOCHENTAG_WORT[nummer], deutsch)
     return tage_aus(deutsch, heute)
 
 
@@ -4537,6 +5050,9 @@ def _kurz_en(name: str, wort: str, t: dict[str, Any]) -> str:
 
 def mit_ort_en(art: str, ort: str, kern: str, holen: Holen, heute: date) -> str:
     """17.1.1: Wetter, Anziehen, Schirm und Sonne auf Englisch."""
+    ohne_ort = re.sub(re.escape(falten(ort)), " ", kern)
+    if _tage_en(ohne_ort, heute)[0] == VORBEI:
+        return VORBEI_TEXT_EN
     daten = wetterdaten(ort, holen, heute)
     if isinstance(daten, str):
         if daten == NICHT_ERREICHBAR:
@@ -4544,8 +5060,7 @@ def mit_ort_en(art: str, ort: str, kern: str, holen: Holen, heute: date) -> str:
         return (f"I can't find a place called “{ort}”. Try another spelling, maybe with the "
                 "country.")
     # 17.1.1: Der Ort zaehlt nicht als Tag -- "Weather in Sunday Island" ist heute.
-    ohne_ort = re.sub(re.escape(falten(ort)), " ", kern)
-    tage = [i for i in _tage_en(ohne_ort, heute) if i < len(daten["tage"])]
+    tage = [i for i in _tage_en(ohne_ort, _heute_dort(daten, heute)) if i < len(daten["tage"])]
     if not tage:
         return "I can only look seven days ahead."
     name = daten["name"]
@@ -4915,6 +5430,15 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         if wochentext:
             return wochentext
     news_thema = nachrichten_thema(kern)
+    news_jahr = jahr_aus(kern)
+    if not _KEINE_NEWS.search(kern) and re.search(
+            r"\b(?:nachrichten|news|schlagzeilen|neuigkeiten|headlines)\b", kern) and (
+            _NEWS_FRUEHER.search(kern) or (news_jahr and news_jahr < heute.year)):
+        # 20.2.5: "Schlagzeilen von 1989" zeigte vorher die Meldungen von heute.
+        return ("I only have current news – my sources don't offer older reports."
+                if sprache == "en" else
+                "Ältere Nachrichten habe ich leider nicht – meine Quellen zeigen nur aktuelle "
+                "Meldungen.")
     if not _KEINE_NEWS.search(kern) and (news_thema or re.search(
             r"\b(nachrichten|news|schlagzeilen|neuigkeiten|tagesschau|headlines|"
             r"what'?s\s+new(?:\s+today)?|"
@@ -5003,6 +5527,9 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             quelle = QUELLE_WETTER_EN if any(QUELLE_WETTER_EN in t for t in teile) else ""
             return "\n\n".join(t.replace(QUELLE_WETTER_EN, "") for t in teile) + quelle
         return mit_ort_en(art, ort, kern, holen, heute)
+    if art and tage_aus(kern, heute)[0] == VORBEI:
+        # 20.2.5: "Wie war das Wetter gestern?" zeigte vorher heute.
+        return VORBEI_TEXT
     if art:
         orte = orte_aus(frage)
         if len(orte) > 1 and art == "wetter":
@@ -5571,6 +6098,9 @@ def englisch_alltag(frage: str, kern: str, heute: date, jetzt: datetime) -> str:
         return f"My answer: **{rnd.choice(('Yes', 'No'))}**."
     treffer = (re.fullmatch(r"(?:choose|pick|decide)\s+between\s+(.+?)\s+(?:and|or)\s+(.+)", kern)
                or re.fullmatch(r"should\s+i\s+(?:\w+\s+)?(.+?)\s+or\s+(.+)", kern))
+    if treffer and treffer.group(2) in ("not", "no"):
+        # 20.2.5: "Should I text him or not?" bekam vorher "I'd say: him".
+        return f"I'd say: **{rnd.choice(('Yes', 'No'))}**."
     if treffer:
         return f"I'd say: **{rnd.choice((treffer.group(1), treffer.group(2))).strip()}**."
     if re.fullmatch(r"how\s+(?:long|many\s+(?:hours|minutes))\s+(?:is\s+it\s+)?(?:still\s+)?"
@@ -5652,8 +6182,10 @@ def englisch_alltag(frage: str, kern: str, heute: date, jetzt: datetime) -> str:
         steuer = netto * satz / 100
         return _englisch(f"{schoen(satz)} % VAT on {schoen(netto)}{e} is **{schoen(steuer)}{e}** "
                          f"(gross {schoen(netto + steuer)}{e}).")
-    if re.search(r"\b(?:fun\s*fact|tell\s+me\s+(?:a|an|some)\s+(?:interesting\s+|random\s+)?fact|"
-                 r"random\s+fact|did\s+you\s+know)\b", kern):
+    ueber = re.search(r"^(?:what|who|how|why)\b|\bfacts?\s+(?:about|by|from|of)\b", kern)
+    if not ueber and re.search(
+            r"\b(?:fun\s*fact|tell\s+me\s+(?:a|an|some)\s+(?:interesting\s+|random\s+)?fact|"
+            r"random\s+fact|did\s+you\s+know$)\b", kern):
         return "Did you know? " + rnd.choice(_FAKTEN_EN)
     return ""
 
@@ -5754,8 +6286,9 @@ def englisch_mehr(frage: str, kern: str, holen: Holen, jetzt: datetime) -> str:
     if treffer:
         a, b = sorted((int(treffer.group(1)), int(treffer.group(2))))
         return f"Your random number between {a} and {b}: **{rnd.randint(a, b)}**"
-    if re.search(r"\b(?:tell|give)\s+me\s+(?:a\s+)?(?:joke|funny\s+joke)|\ba\s+joke\b|^joke$",
-                 kern):
+    ueber = re.search(r"^(?:what|who|how|why)\b|\bjoke\s+(?:about|by|from|of)\b", kern)
+    if not ueber and re.search(
+            r"\b(?:tell|give)\s+me\s+(?:a\s+)?(?:joke|funny\s+joke)|\ba\s+joke\b|^joke$", kern):
         return rnd.choice(_WITZE_EN)
     if re.search(r"\b(?:give|tell)\s+me\s+(?:a\s+)?(?:quote|saying)|\bquote\s+of\s+the\s+day\b",
                  kern):
@@ -5763,7 +6296,11 @@ def englisch_mehr(frage: str, kern: str, holen: Holen, jetzt: datetime) -> str:
     if re.search(r"\b(?:generate|create|make|give\s+me|suggest|new|random|strong|secure)\b.*"
                  r"\bpassword\b|\bpassword\s+(?:generator|with\s+\d)", kern):
         return passwort(frage, englisch=True) or passwort("neues passwort " + frage, englisch=True)
-    if re.search(r"\b(?:moon\s+phase|phase\s+of\s+the\s+moon|full\s+moon|new\s+moon)\b", kern):
+    if re.search(r"\b(?:moon\s+phase|phase\s+of\s+the\s+moon|full\s+moon|new\s+moon)\b", kern) and (
+            # 20.2.5: "Is a full moon dangerous?" ist keine Frage nach dem Datum.
+            not re.match(r"(?:why|who|how\s+(?!many|long)|what\s+(?:is|does|causes)\s+(?:a|the)\s+"
+                         r"(?:full|new)\s+moon$|does|do|can)\b", kern)
+            and not re.match(r"is\s+(?!it\b|there\b|today\b|tonight\b)", kern)):
         synodisch = 29.530588853
         alter_ = (heute - date(2000, 1, 6)).days % synodisch
         phase = _MONDPHASEN_EN[int((alter_ / synodisch) * 8 + 0.5) % 8]
@@ -6024,6 +6561,9 @@ def welt_sprache(frage: str, verlauf: list[dict[str, Any]] | None = None) -> str
     """Die Sprache der Frage -- nach "Für welchen Ort?" in einer Sprache auch die Antwort darauf."""
     from aquaticy import weltsprachen
 
+    dauer = weltsprachen.zeitdauer_sprache(frage)
+    if dauer:
+        return dauer
     letzte = _letzte_antwort(verlauf)
     if letzte and len(frage.split()) <= 5:
         for sprache in weltsprachen.SPRACHEN.values():
@@ -6171,6 +6711,8 @@ def welt_antwort(frage: str, code: str, holen: Holen, jetzt: datetime, wohnort: 
     if sprache is None or not sprache.antworten:
         return ""
     a = sprache.antworten
+    if weltsprachen.zeitdauer_sprache(frage) == code:
+        return a["rueckfall"]  # "¿Cuánto tiempo dura un partido?" ist keine Wetterfrage
     # Reihenfolge = Vorrang bei gleich langen Wendungen; sonst gewinnt die laengste:
     # "субҳ ба хайр" (guten Morgen) ist ein Gruss, auch wenn "хайр" allein Tschuess heisst.
     plaudern = ("wiegehts", "info", "danke", "tschuess", "hallo")

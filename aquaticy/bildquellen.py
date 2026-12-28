@@ -51,21 +51,25 @@ class Satellit:
     tage_verzug: int
     quelle: str
     format: str = "image/jpeg"
+    #: 20.2.5: Ab diesem Tag gibt es sicher Bilder. Davor flog der Satellit nicht (oder die Karte
+    #: von NASA GIBS hat seine Bilder nicht) -- das Bild waere leer.
+    ab: date = date(2000, 2, 24)
 
 
 SATELLITEN: dict[str, Satellit] = {
     "viirs": Satellit("VIIRS (NOAA-21), Echtfarben, täglich",
                       "VIIRS_NOAA21_CorrectedReflectance_TrueColor", 150, 20, 2000, 1,
-                      "NASA GIBS / Worldview (VIIRS NOAA-21)"),
+                      "NASA GIBS / Worldview (VIIRS NOAA-21)", ab=date(2024, 2, 1)),
     "modis": Satellit("MODIS (Terra), Echtfarben, täglich",
                       "MODIS_Terra_CorrectedReflectance_TrueColor", 150, 20, 2000, 1,
                       "NASA GIBS / Worldview (MODIS Terra)"),
     "sentinel2": Satellit("Sentinel-2 (HLS S30), 30 m, alle paar Tage",
                           "HLS_S30_Nadir_BRDF_Adjusted_Reflectance", 12, 2, 100, 3,
-                          "NASA GIBS (HLS S30, Copernicus Sentinel-2)", "image/png"),
+                          "NASA GIBS (HLS S30, Copernicus Sentinel-2)", "image/png",
+                          date(2015, 11, 28)),
     "landsat": Satellit("Landsat 8/9 (HLS L30), 30 m, alle paar Tage",
                         "HLS_L30_Nadir_BRDF_Adjusted_Reflectance", 12, 2, 100, 3,
-                        "NASA GIBS (HLS L30, USGS Landsat)", "image/png"),
+                        "NASA GIBS (HLS L30, USGS Landsat)", "image/png", date(2013, 4, 11)),
     "esri": Satellit("Esri World Imagery, sehr scharf, ohne Datum (oft Monate bis Jahre alt)",
                      "", 2, 0.2, 20, 0,
                      "Esri, Maxar, Earthstar Geographics und GIS User Community"),
@@ -278,9 +282,16 @@ def satellitenbild(client: httpx.Client, lat: float, lon: float, *, quelle: str 
     except (TypeError, ValueError):
         km_wunsch = None
     sat = satellit_waehlen(quelle, km_wunsch)
-    kante = ausschnitt_km(sat, km)
     heute = heute or datetime.now(UTC).date()
     tag = tag_pruefen(datum, heute)
+    if tag is not None and sat.layer and tag < sat.ab:
+        gewuenscht = str(quelle or "auto").strip().lower() not in ("", "auto")
+        if gewuenscht or tag < SATELLITEN["modis"].ab:
+            raise BildquellenFehler(
+                f"{sat.name.split(',')[0]} hat erst ab {sat.ab:%d.%m.%Y} Bilder. Für ältere Tage "
+                "(ab 24.02.2000) nimm quelle=modis.")
+        sat = SATELLITEN["modis"]
+    kante = ausschnitt_km(sat, km)
     hinweis = ""
     if not sat.layer:
         return {"url": esri_url(breite, laenge, kante), "quelle": sat.name,

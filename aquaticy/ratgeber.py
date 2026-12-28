@@ -648,8 +648,23 @@ _RE_WISSEN = re.compile(
     r"how\s+(?:many|much|long|does|do\s+(?!i\b)))(?!.*\b(?:tipps?|tips?|ideen|ratschl\w*)\b)")
 
 
+#: 20.2.5: Die Tipps gelten dem, der fragt. "Wie schlafen Delfine?", "Wie beruhige ich ein Baby?"
+#: und "Wie ist die Konzentration von Salz im Meer?" bekamen vorher Tipps fuer den Alltag.
+_NICHT_FUER_MICH = re.compile(
+    r"^wie\s+(?:heiss\w*|hiess\w*|nenn\w*|ist|sind|war|waren|laeuft|laufen|funktionier\w*|"
+    r"\w*ig\s+ist|\w+t\s+sind)\b|"
+    r"^wie\s+(?:schlafen|lernen|lernt|schlaeft|entspannen|trainieren)\s+"
+    r"(?!ich\b|wir\b|man\b|sie\s+sich)|"
+    r"\b(?:baby\w*|babies|saeugling\w*|kind|kindern?|kids?|child\w*|toddler\w*|hund\w*|welpe\w*|"
+    r"katze\w*|kater|pferd\w*|tiere?n?|fische?n?|delfin\w*|voegel\w*|vogel|dogs?|cats?|puppy|"
+    r"horses?|fish|dolphins?|pets?|mitarbeiter\w*|angestellte\w*|employees?|ki|roboter\w*|robots?|"
+    r"computer\w*|"
+    r"maschinen?|salz\w*|meer|weltall|kamera|camera|movie|film\w*|latein|lied|song|chemie|physik|"
+    r"abroad|schwimmen|swim|tanzen|dance|reiten|autofahren|fahrradfahren|skifahren|segeln)\b")
+
+
 def _tipp(kern: str, englisch: bool) -> str:
-    if _RE_WISSEN.search(kern):
+    if _RE_WISSEN.search(kern) or _NICHT_FUER_MICH.search(kern):
         return ""
     fragend = bool(re.search(rf"\b{_FRAGE}\b", kern)
                    or re.search(r"\b(?:besser|bessere[rn]?|better)\b", kern))
@@ -687,6 +702,20 @@ def _checkliste(kern: str, englisch: bool) -> str:
     return ""
 
 
+#: 20.2.5: "Pizza ohne Hefe" bekam das Rezept mit Hefe, "vegane Pfannkuchen" das mit Eiern.
+_ANDERES_REZEPT = re.compile(
+    r"\b(?:ohne|statt|vegan\w*|glutenfrei\w*|laktosefrei\w*|zuckerfrei\w*|low[\s-]*carb|without|"
+    r"gluten[\s-]*free|dairy[\s-]*free|sugar[\s-]*free|eggless)\b")
+_NUDEL_WORTE_TEXT = (
+    "rezept rezepte rezeptidee fuer ein eine einen einem das die der den mit und in von wie koche "
+    "kocht mache macht ich man mir bitte einfach einfache einfaches schnell schnelle schnelles "
+    "lecker leckere leckeres klassisch klassische zubereitung zubereiten zutaten einkaufsliste "
+    "einkaufszettel personen person kinder heute abend mittag zeig gib spaghetti nudeln pasta "
+    "tomatensauce tomatensosse tomaten tomate sauce sosse pomodoro al recipe for how do i to cook "
+    "make a an the with tomato tomatoes simple easy quick please shopping list ingredients")
+_NUDEL_WORTE = frozenset(_NUDEL_WORTE_TEXT.split())
+
+
 def _rezept(kern: str, englisch: bool) -> str:
     einkauf = bool(re.search(r"\b(?:einkaufsliste|einkaufszettel|shopping\s+list|zutaten)\b", kern))
     wunsch = einkauf or bool(re.search(
@@ -696,8 +725,12 @@ def _rezept(kern: str, englisch: bool) -> str:
     if not wunsch or re.search(r"\b(?:warm|aufwaerm\w*|haltbar|aufbewahr\w*|einfrier\w*|auftau\w*|"
                                r"lager\w*|reheat|store|freeze|defrost)\b", kern):
         return ""
-    for _, muster, titel_de, titel_en, zut_de, zut_en, sch_de, sch_en in REZEPTE:
+    if _ANDERES_REZEPT.search(kern):
+        return ""
+    for name, muster, titel_de, titel_en, zut_de, zut_en, sch_de, sch_en in REZEPTE:
         if re.search(muster, kern):
+            if name == "pomodoro" and set(re.findall(r"[a-z]+", kern)) - _NUDEL_WORTE:
+                return ""  # 20.2.5: "Rezept für Spaghetti Carbonara" bekam Tomatensauce
             titel = titel_en if englisch else titel_de
             if einkauf:
                 kopf = (f"**Shopping list: {titel}**" if englisch
@@ -735,12 +768,16 @@ def _namen(kern: str, englisch: bool) -> str:
 
 _KREATIV = re.compile(
     r"^(?:schreib\w*|verfass\w*|dicht\w*|erfind\w*|erzaehl\w*|denk\w*\s+dir|write|compose|"
-    r"invent|tell\s+me)\s+(?:mir\s+)?(?:ein|eine|einen|me\s+)?(?:\w+\s+)?"
+    r"invent|tell\s+me)\s+"
+    r"(?!(?:mir\s+)?(?:die\s+geschichte|the\s+story)\s+(?:von|vom|der|des|of)\b)"
+    r"(?:mir\s+)?(?:ein|eine|einen|me\s+)?(?:\w+\s+)?"
     r"(?:gedicht|lied|song|geschichte|maerchen|aufsatz|essay|referat|rede|code|programm|skript|"
     r"script|story|poem|rap|limerick|haiku|roman|drehbuch|slogan|werbetext)\b|"
-    r"^(?:korrigier\w*|verbesser\w*|ueberarbeit\w*|lektorier\w*|paraphrasier\w*|"
-    r"umformulier\w*|proofread|rewrite|paraphrase|correct)\b|"
-    r"^(?:programmier\w*|code\s+schreib\w*|debugg?\w*)\b|"
+    # 20.2.5: nur der Auftrag -- "Programmiersprachen im Vergleich" und "Verbesserungen im neuen
+    # iPhone" bekamen vorher die Absage fuer freie Schreibaufgaben.
+    r"^(?:korrigier(?:e|en|st)?|verbesser(?:e|n|st)?|ueberarbeite\w*|lektorier(?:e|en)?|"
+    r"paraphrasier(?:e|en)?|umformulier(?:e|en)|proofread|rewrite|paraphrase|correct)\b|"
+    r"^(?:programmier(?:e|en|st)?|code\s+schreib\w*|debugg?(?:e|en)?)\b|"
     r"^(?:uebersetze|translate)\s+(?:diesen|den|das|this|the)\s+(?:text|satz|absatz|sentence|"
     r"paragraph)\b")
 

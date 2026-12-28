@@ -203,7 +203,7 @@ def test_home_assistant_address(eingabe: str, erwartet: str) -> None:
 
 @pytest.mark.parametrize(("wort", "teil"), [
     ("Zahnarzt", "dentist"), ("Radiologie", "name~"), ("Barbier", "name~"),
-    ("Parkhaus", "name~"), ("Sanitär", "plumber"), ("Kinderarzt", "doctors"),
+    ("Parkhaus", "amenity=parking"), ("Sanitär", "plumber"), ("Kinderarzt", "doctors"),
 ])
 def test_place_categories(wort: str, teil: str) -> None:
     from aquaticy.places import _filter_for
