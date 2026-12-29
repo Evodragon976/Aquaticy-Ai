@@ -1,4 +1,4 @@
-# Aquaticy AI 20.2.5 Server
+# Aquaticy AI 20.3.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -88,6 +88,9 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Auto-Scroll beim Schreiben an oder aus.
 - **Spracheingabe:** 🎤 neben dem Senden-Knopf. Sprechen, und das Gesagte geht als Frage los.
 - **Sprache:** Deutsch oder Englisch.
+- **Dateien im Chat** (seit 20.3.0): „Schreib eine Kündigung als PDF“ oder „Mach daraus eine
+  Word-Datei“. Auch Excel, Python und jede andere Textdatei. Siehe
+  [Dateien im Chat](#dateien-im-chat).
 - Chats durchsuchen, umbenennen und exportieren (HTML, Markdown, CSV).
 
 **Extras**
@@ -121,7 +124,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 20.2.5 Server
+aquaticy --version            # 20.3.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -535,6 +538,39 @@ Farben. Dazu Schriftgröße, **Auto-Scroll** (an: der Chat läuft beim Schreiben
 bleibt stehen, wo du liest) und Sprache. Das gilt auf jedem Gerät.
 
 **Merkzettel:** was Aquaticy über dich weiß. Jede Zeile lässt sich löschen.
+
+### Dateien im Chat
+
+Aquaticy legt dir Dateien direkt in den Chat (seit 20.3.0). Unter der Antwort steht dann eine
+Karte mit Name und Größe. Dort lädst du die Datei herunter oder siehst sie dir an.
+
+- **Erstellen:** „Schreib eine Kündigung als PDF“, „Schreib mir einen Taschenrechner als
+  Python-Datei“, „Gib mir die Tabelle als Excel“. Das geht mit PDF, Word, Excel, CSV und allem,
+  was Text ist, und mit jedem Modell.
+- **Umwandeln:** Häng eine Datei an und schreib „Mach daraus eine PDF“. Das geht sofort, ohne
+  Modell. Übernommen wird der Text, ohne Bilder und Layout. Hängt nichts an, wird die letzte
+  Antwort zur Datei.
+- **Jede Antwort speichern:** Unter jeder Antwort steht „Als Datei“: PDF, Word, Excel (bei einer
+  Tabelle), Text oder Markdown.
+- **Anhängen:** Text, Code, PDF, Word, Excel, PowerPoint, OpenOffice, E-Books, RTF, E-Mails und
+  Bilder, bis 25 MB je Datei und bis zu fünf auf einmal.
+- **Aquaticy Standard und Max** lesen angehängte Dateien auch ohne Sprachmodell: „Fasse sie
+  zusammen“, „Wie hoch ist die Miete?“, „Wie viele Wörter?“. Der Inhalt einer Datei geht dabei
+  nie ins Netz.
+- **Im Terminal** landen die Dateien im Ordner `exports`. Vorhandene überschreibt Aquaticy nie.
+
+**Aufbewahrt** werden die Dateien verschlüsselt bei deinem Chat. Löschst du den Chat, sind sie
+weg. Eine Datei darf höchstens 5 MB groß sein. Ab 300 Dateien oder bei vollem Speicher weichen
+die ältesten.
+
+**Sicher:** Dein Browser lädt jede Datei nur herunter und öffnet sie nie als Webseite. Der
+Ai-guard prüft Programme, bevor sie entstehen, und am Ende auch den Inhalt der Dateien. Stand
+fremder Text im Chat, etwa von einer Webseite, fragt Aquaticy vor Dateien, die Windows beim
+Doppelklick startet.
+
+PDFs gehen in allen Sprachen mit lateinischer, griechischer oder kyrillischer Schrift. Für
+andere Schriften nimm Word. Die Schriften in den PDFs sind frei, ihre Lizenzen stehen in
+[`aquaticy/schriften/LIZENZEN.txt`](aquaticy/schriften/LIZENZEN.txt).
 
 ---
 

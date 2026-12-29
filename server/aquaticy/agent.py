@@ -502,6 +502,8 @@ def smalltalk_fuer(agent: Any, question: str) -> str:
     art = smalltalk.art_von(question, frage_offen=bool(frage()) if callable(frage) else False)
     if art is None or (art.name == "faehigkeiten" and agent._standard_model()):
         return ""
+    if art.name == "dateien" and not getattr(agent.toolbox, "files_allowed", False):
+        return ""  # 20.3.0: Im Messenger gibt es keinen Chat, in dem eine Datei liegen koennte.
     from aquaticy import weltsprachen
 
     sprache = weltsprachen.sprache_von(question)
@@ -532,7 +534,11 @@ def smalltalk_fuer(agent: Any, question: str) -> str:
 SMALLTALK_EN = {"danke": "You're welcome!", "abschied": "Goodbye! See you soon.",
                 "wie_gehts": "I'm fine, thanks! How can I help you?",
                 "gute_nacht": "Good night! Sleep well.", "begruessung": "Hi! How can I help you?",
-                "morgen": "Good morning! How can I help you?"}
+                "morgen": "Good morning! How can I help you?",
+                "dateien": "Yes! I can put files right into the chat: PDF, Word, Excel, CSV, "
+                           "Python and any other kind of text. Try “Write a cover letter as a "
+                           "PDF” or “Make that a Word file”. With “Attach” you can send me a "
+                           "file yourself."}
 
 
 STANDARD_TYPING_SECONDS = 0.018
@@ -761,8 +767,15 @@ ANSWER_URL_RE = re.compile(r"https?://[^\s<>\"'`]{6,}")
 URL_TRAILING = ".,;:!?*"
 
 
+#: 20.3.0: Eine Absage ist kein Inhalt fuer eine Datei.
+_KEINE_DATEI = re.compile(
+    r"\bdas kann ich nicht\b|\brichtiges sprachmodell\b|\breal language model\b|\bmodell-auswahl\b|"
+    r"\bmodel picker\b|\bkann (?:leider )?keine (?:dateien|pdfs?|datei)\b|"
+    r"\bcan(?:not|['’]t) (?:create|generate|make) (?:files|pdfs?|a file)\b", re.IGNORECASE)
+
+
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
-              "\n\n[Rückfrage vor der Recherche:")
+              "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.")
 
 
 def own_words(content: Any) -> str:
@@ -1417,6 +1430,8 @@ class AgentResult:
     skipped: dict[str, str] = field(default_factory=dict)
     products: list[Product] = field(default_factory=list)
     visuals: list[dict[str, str]] = field(default_factory=list)
+    #: 20.3.0: Dateien, die in dieser Antwort entstanden sind (aquaticy/dateien.py).
+    files: list[dict[str, Any]] = field(default_factory=list)
     hit_limit: bool = False
 
     stopped: bool = False
@@ -1435,6 +1450,7 @@ class AgentResult:
             "products": [product.model_dump(exclude_none=True) for product in self.products],
             "visuals": self.visuals,
             "hit_limit": self.hit_limit,
+            **({"files": self.files} if self.files else {}),
         }
 
 
@@ -1523,6 +1539,8 @@ class Agent:
         self.last_result: AgentResult | None = None
 
         self._planned_tasks: list[Any] | None = None
+        #: 20.3.0: "als PDF" in dieser Nachricht (dateien.Wunsch) oder None.
+        self._datei_wunsch: Any = None
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -1586,6 +1604,15 @@ class Agent:
             extra.append(SCREENSHOT_SCHEMA)
 
         extra.append(SETTING_SCHEMA)
+        if getattr(self.toolbox, "files_allowed", False):
+            from aquaticy.tools import CREATE_FILE_SCHEMA, READ_CHAT_FILE_SCHEMA
+
+            extra.append(CREATE_FILE_SCHEMA)
+            if self.toolbox.chat_files:
+                namen = ", ".join(list(self.toolbox.chat_files)[-20:])
+                lesen = READ_CHAT_FILE_SCHEMA["function"]
+                extra.append({"type": "function", "function": {
+                    **lesen, "description": f"{lesen['description']} Vorhanden: {namen}."}})
 
         if self.toolbox.ask_handler is not None:
             extra.append(ASK_SCHEMA)
@@ -2245,6 +2272,9 @@ class Agent:
         self._eigene_davor: tuple[str, ...] = ()
         # 19.0.1: ... und ohne Quanten-Werkzeuge aus dem vorigen Chat.
         self._quanten_an = False
+        self._datei_wunsch = None
+        if isinstance(getattr(self.toolbox, "chat_files", None), dict):
+            self.toolbox.chat_files.clear()
         if new_chat:
             self.session_id = new_session_id()
 
@@ -3104,6 +3134,156 @@ class Agent:
         self._type_out(antwort, stream)
         return self._finish(AgentResult(answer=antwort), question)
 
+    def _ohne_dateiwunsch(self, question: str) -> str:
+        """ "Schreib eine Kündigung als PDF" -> "Schreib eine Kündigung" (fuer Standard und Max)."""
+        wunsch = getattr(self, "_datei_wunsch", None)
+        if wunsch is None or wunsch.davor or not wunsch.rest:
+            return question
+        eigene = str(getattr(self, "_memory_words", "") or "")
+        return question.replace(eigene, wunsch.rest, 1) if eigene in question else wunsch.rest
+
+    def _datei_ablegen(self, wunsch: Any, text: str, frage: str = "") -> str:
+        """Macht aus einer Antwort die gewuenschte Datei. Returns: ihr Name oder leer.
+
+        Raises:
+            ValueError, OSError: Es geht nicht -- mit einem Satz, warum.
+        """
+        from aquaticy import dateien
+
+        ende, inhalt = dateien.aus_antwort(text, wunsch)
+        if not inhalt.strip():
+            return ""
+        fertig = dateien.erstellen(
+            dateien.name_fuer(wunsch, ende, inhalt, frage), inhalt,
+            sprache="en" if str(getattr(self, "answer_language", "")).startswith("en") else "de")
+        return str(self.toolbox.put_file(fertig.name, fertig.daten)["name"])
+
+    def _datei_aus_anhang(self, question: str, stream: bool) -> AgentResult | None:
+        """20.3.0: Datei angehaengt und "Mach daraus eine PDF" -- sofort, ohne Modell.
+
+        None: Es soll mehr passieren als umwandeln, oder es haengt nichts Lesbares daran.
+        """
+        from aquaticy import anhang, dateien
+
+        wunsch = self._datei_wunsch
+        if wunsch is None or not anhang.nur_umwandeln(wunsch.rest):
+            return None
+        angehaengt = anhang.trennen(question)[1]
+        if not angehaengt and not wunsch.davor:  # "Mach aus der Datei eine PDF"
+            angehaengt = anhang.frueher(self.messages)[0]
+        lesbar = [d for d in angehaengt if d.text.strip()]
+        if not lesbar or (len(lesbar) > 1 and not self._standard_model()):
+            return None
+        englisch = str(getattr(self, "answer_language", "")).startswith("en")
+        ende = wunsch.ende or "pdf"
+        self.toolbox.stats.reset()
+        saetze: list[str] = []
+        for datei in lesbar[:dateien.JE_ANTWORT]:
+            if datei.endung == ende:
+                saetze.append(f"**{datei.name}** already has this format." if englisch else
+                              f"**{datei.name}** hat dieses Format schon.")
+                continue
+            try:
+                inhalt = anhang.umgewandelt(datei, ende)
+                if not inhalt.strip():
+                    raise dateien.DateiFehler(
+                        f"In **{datei.name}** steht keine Tabelle.",
+                        f"There is no table in **{datei.name}**.")
+                fertig = dateien.erstellen(
+                    wunsch.name if wunsch.name and len(lesbar) == 1 else
+                    f"{datei.name.rpartition('.')[0] or datei.name}.{ende}", inhalt,
+                    sprache="en" if englisch else "de")
+                name = str(self.toolbox.put_file(fertig.name, fertig.daten)["name"])
+            except (OSError, ValueError) as exc:
+                saetze.append(dateien.warum(exc, englisch))
+                continue
+            satz = (f"Done. **{name}** is below, ready to download." if englisch else
+                    f"Fertig. **{name}** liegt unten zum Herunterladen.")
+            if datei.gekuerzt:
+                satz += (" It only holds the first part, I couldn't read more." if englisch else
+                         " Darin steht nur der erste Teil, mehr konnte ich nicht lesen.")
+            elif datei.endung in ("pdf", "docx", "odt", "rtf", "epub", "pptx", "odp"):
+                satz += (" It has the text, without pictures and layout." if englisch else
+                         " Übernommen ist der Text, ohne Bilder und Layout.")
+            saetze.append(satz)
+        return self._datei_antwort_fertig(question, "\n\n".join(saetze), stream)
+
+    def _datei_antwort_fertig(self, question: str, antwort: str, stream: bool) -> AgentResult:
+        self._system_dirty = True
+        self._datei_wunsch = None
+        self._emit("triage", decision="chat", source="standardantwort")
+        self.messages.append({"role": "user", "content": question})
+        self.messages.append({"role": "assistant", "content": antwort})
+        self._type_out(antwort, stream)
+        return self._finish(AgentResult(answer=antwort), question)
+
+    def _datei_aus_antwort(self, question: str, stream: bool) -> AgentResult | None:
+        """20.3.0: "Mach daraus eine PDF" -- die letzte Antwort wird zur Datei, sofort.
+
+        None: Es gibt keine Antwort davor, oder daraus wird keine solche Datei (etwa Python aus
+        einem Text ohne Code). Dann antwortet Aquaticy wie sonst auch.
+        """
+        englisch = str(getattr(self, "answer_language", "")).startswith("en")
+        davor = [(m.get("role"), str(m.get("content") or "")) for m in self.messages]
+        nr = next((n for n in range(len(davor) - 1, -1, -1)
+                   if davor[n][0] == "assistant" and davor[n][1].strip()), -1)
+        if nr < 0:
+            if not self._standard_model():
+                return None
+            antwort = ("Yes. Tell me what should be in the file, for example: Write a cover letter "
+                       "as a PDF." if englisch else "Ja. Sag mir, was in die Datei soll. Zum "
+                       "Beispiel: Schreib eine Kündigung als PDF.")
+        else:
+            frage = next((own_words(t) for r, t in reversed(davor[:nr]) if r == "user"), "")
+            self.toolbox.stats.reset()
+            try:
+                name = self._datei_ablegen(self._datei_wunsch, davor[nr][1], frage)
+            except (OSError, ValueError) as exc:
+                from aquaticy.dateien import warum
+
+                name, antwort = "", warum(exc, englisch)
+            else:
+                if not name and not self._standard_model():
+                    return None
+                antwort = (f"Done. **{name}** is below, ready to download." if englisch else
+                           f"Fertig. **{name}** liegt unten zum Herunterladen.") if name else (
+                    "There is nothing in my last answer for such a file." if englisch else
+                    "In meiner letzten Antwort steht nichts, was in so eine Datei passt.")
+        return self._datei_antwort_fertig(question, antwort, stream)
+
+    def _datei_nachholen(self, result: AgentResult, question: str = "") -> None:
+        """Wollte der Nutzer eine Datei, und es gibt noch keine, wird die Antwort dazu.
+
+        So geht "als PDF" auch mit Modellen ohne Werkzeuge und mit Aquaticy Standard und Max.
+        """
+        wunsch, self._datei_wunsch = getattr(self, "_datei_wunsch", None), None
+        text = result.answer.strip()
+        if (wunsch is None or wunsch.davor or getattr(self.toolbox.stats, "files", None)
+                or result.error or result.stopped or result.guarded or len(text) < 40
+                or (text.endswith("?") and len(text) < 600)
+                or (len(text) < 1500 and _KEINE_DATEI.search(text[:500]))):
+            return
+        try:
+            from aquaticy import anhang
+
+            daran = anhang.trennen(question)[1]
+            if daran and not wunsch.name:  # "Zusammenfassung Mietvertrag.pdf"
+                stamm = daran[0].name.rpartition(".")[0] or daran[0].name
+                kurz = re.search(r"zusammen|summar|kurz|short", wunsch.rest, re.IGNORECASE)
+                englisch = str(getattr(self, "answer_language", "") or "").startswith("en")
+                wort = "Summary" if englisch else "Zusammenfassung"
+                wunsch = replace(wunsch, rest=f"{wort} {stamm}" if kurz else stamm)
+            name = self._datei_ablegen(wunsch, text)
+        except (OSError, ValueError) as exc:
+            from aquaticy.dateien import warum
+
+            self._emit("note", text=f"Die Datei ging nicht: {exc}",
+                       text_en=f"The file didn't work: {warum(exc, True)}")
+            return
+        if name:
+            self._emit("note", text=f"{name} liegt unter der Antwort.",
+                       text_en=f"{name} is below the answer.")
+
     def _standard_answer(self, question: str) -> str:
         """Die Antwort von Aquaticy Standard -- mit dem, was das Gedaechtnis weiss."""
 
@@ -3131,7 +3311,8 @@ class Agent:
         erlaubt = None if pruefung is None else (
             lambda name_, args: pruefung(name_, dict(args)) is None)
         return max_antwort.antwort(question, self.messages, name=name, secure=self.secure_pro,
-                                   wohnort=wohnort, gemerkt=gemerkt, erlaubt=erlaubt)
+                                   wohnort=wohnort, gemerkt=gemerkt, erlaubt=erlaubt,
+                                   sprache=str(getattr(self, "answer_language", "") or ""))
 
     def _memory_answer(self, question: str) -> str:
         """"Wie heisse ich?" -> "Du heißt Louis." -- sofort aus dem Gedaechtnis (15.5.5).
@@ -4023,9 +4204,24 @@ class Agent:
             # Strukturieren bleibt, wie es ist: sonst liefen gar keine Agenten (18.0.0).
             self.effort, self.recheck = "low", False
 
+        self._datei_wunsch = None
+        if (getattr(self.toolbox, "files_allowed", False) and not self._plugin_turn
+                and not self.secure_pro):
+            from aquaticy.dateien import gewuenscht as _datei_gewuenscht
+
+            self._datei_wunsch = _datei_gewuenscht(self._memory_words)
+
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
             standard = self._memory_answer(question)
+        if standard:
+            self._datei_wunsch = None
+        if not standard and self._datei_wunsch is not None:
+            fertig = self._datei_aus_anhang(question, stream)
+            if fertig is None and self._datei_wunsch.davor:
+                fertig = self._datei_aus_antwort(question, stream)
+            if fertig is not None:
+                return fertig
         if not standard and self._standard_model() and not self.secure_pro:
             gerechnet = self._standard_quanten(question, stream)
             if gerechnet is not None:
@@ -4034,7 +4230,8 @@ class Agent:
             try:
                 # 20.2.5: Auch Standard und Max lesen Seiten und suchen im Netz -- "Stopp" gilt
                 # sofort. Vorher lief die Suche zu Ende, und die ganze Antwort erschien doch.
-                standard = self._abbrechbar(lambda: self._standard_answer(question))
+                standard = self._abbrechbar(lambda: self._standard_answer(
+                    self._ohne_dateiwunsch(question)))
             except Abgebrochen:
                 return self._finish(AgentResult(answer="", stopped=True), question)
         if standard:
@@ -4952,14 +5149,16 @@ class Agent:
         stattdessen ein Satz, dass Aquaticy dabei nicht helfen kann; was schon
         gestreamt wurde, wird per ``answer_reset`` wieder weggenommen.
         """
-        if not self._answer_check_enabled() or not result.answer:
+        if not self._answer_check_enabled() or result.error or self.stopped:
             return
-        if result.error or self.stopped:
+        inhalt = self._dateien_text()
+        if not (result.answer or inhalt):
             return
         from aquaticy.aiguard import answer_problem, answer_refusal
 
         try:
-            art = answer_problem(result.answer, self.settings, context=question)
+            art = answer_problem("\n\n".join(t for t in (result.answer, inhalt) if t),
+                                 self.settings, context=question)
         except Exception:
             return
         if not art or self.stopped or not self._answer_check_enabled():
@@ -4972,11 +5171,39 @@ class Agent:
                    text_en="Ai-guard withdrew the answer"
                            + (" (insult)." if art == "Beleidigung" else "."))
         result.answer = ersatz
+        self._dateien_weg()
 
         for nachricht in reversed(self.messages):
             if nachricht.get("role") == "assistant" and not nachricht.get("tool_calls"):
                 nachricht["content"] = ersatz
                 break
+
+    def _dateien_text(self) -> str:
+        """Was in den Dateien dieser Antwort steht (20.3.0) -- sonst ginge "als PDF" an der
+        Schlusspruefung vorbei."""
+        eintraege = getattr(self.toolbox.stats, "files", None)
+        if not eintraege:
+            return ""
+        from aquaticy import dateien
+
+        teile = []
+        for eintrag in eintraege:
+            datei = dateien.laden(self.settings.data_dir, eintrag.get("id"))
+            text = dateien.als_text(*datei) if datei else ""
+            if text:
+                teile.append(f"[Datei {eintrag.get('name')}]\n{text[:100_000]}")
+        return "\n\n".join(teile)
+
+    def _dateien_weg(self) -> None:
+        """Eine zurueckgezogene Antwort nimmt ihre Dateien mit."""
+        from aquaticy import dateien
+
+        for eintrag in getattr(self.toolbox.stats, "files", None) or ():
+            dateien.loeschen(self.settings.data_dir, eintrag.get("id"))
+            self.toolbox.chat_files.pop(str(eintrag.get("name") or ""), None)
+        if getattr(self.toolbox.stats, "files", None):
+            self.toolbox.stats.files.clear()
+        self._datei_wunsch = None  # Sonst wuerde die Absage zur gewuenschten Datei.
 
     def _finish(self, result: AgentResult, question: str = "") -> AgentResult:
         result.stopped = result.stopped or self.stopped
@@ -4988,6 +5215,7 @@ class Agent:
             # er zurueck ins Eingabefeld (vorher verschwand er still).
             self._emit("btw_rest", texts=rest, zurueck=bool(result.stopped))
         self._check_answer(result, question)
+        self._datei_nachholen(result, question)
         stats = self.toolbox.stats
         result.tool_calls = stats.tool_calls
         result.searches = list(stats.searches)
@@ -4995,6 +5223,7 @@ class Agent:
         result.skipped = dict(stats.skipped)
         result.products = list(stats.products)
         result.visuals = list(stats.visuals)
+        result.files = list(getattr(stats, "files", ()))
         self.last_result = result
         self._memory_learn_later(str(getattr(self, "_memory_words", "") or ""), result)
         self._emit(
@@ -5003,6 +5232,7 @@ class Agent:
             hit_limit=result.hit_limit,
             products=[product.model_dump(exclude_none=True) for product in result.products],
             visuals=result.visuals,
+            **({"files": result.files} if result.files else {}),
         )
         if self.cache and result.answer:
             meta = result.meta()
@@ -5029,6 +5259,9 @@ class Agent:
         """Haengt den aktiven Ortsfilter an die Nutzerfrage."""
         if getattr(self, "_plugin_turn", ""):
             question = self._plugin_turn
+        if getattr(self, "_datei_wunsch", None) is not None and not self._model_can_use_tools():
+            question = (f"{question}\n\n[Der Nutzer will eine Datei. Schreib den fertigen Inhalt "
+                        "in die Antwort, ohne Vorrede. Aquaticy macht daraus selbst die Datei.]")
         geklaert = self._clarified_note()
         if geklaert:
             question = f"{question}\n\n{geklaert}"

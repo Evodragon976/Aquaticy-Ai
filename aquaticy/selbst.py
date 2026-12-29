@@ -17,17 +17,18 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from aquaticy import kontext
+from aquaticy import kontext, smalltalk
 
 Holen = Callable[[str], Any]
 
 # Smalltalk-Arten, deren Antwort sich als "KI" ausgibt: Standard und Max antworten selbst.
 SMALLTALK_ARTEN = frozenset({"identitaet", "mensch", "fremde_ki", "schoepfer", "sprachen",
-                             "gefuehle", "mag_mich", "alter", "herkunft"})
+                             "gefuehle", "mag_mich", "alter", "herkunft", "dateien"})
 
 _DU = r"(?:du|dich|dir|deine?[mnrs]?)"
 # -- Muster (auf dem gefalteten Text: klein, ae/oe/ue, ohne Satzzeichen) ----------------------
 _MUSTER: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("dateien", smalltalk.DATEIEN_FRAGE),
     ("unterschied", re.compile(
         r"\bunterschied\s+zwischen\s+(?:aquaticy\s+)?(?:standard|max)\b|"
         r"^(?:und\s+)?(?:was|wer)\s+(?:ist|war)\s+(?:aquaticy\s+)?(?:max|standard)"
@@ -163,6 +164,10 @@ def _texte(thema: str, name: str, englisch: bool) -> str:
     wann = "Max" if ist_max else "Standard"
     if englisch:
         t: dict[str, str] = {
+            "dateien": "Yes, in the browser: I put PDF, Word, Excel, CSV and text files right "
+                       "into the chat. Try “Write a cover letter as a PDF” or “Make that a Word "
+                       "file”. With “Attach” you send me a file: I can summarise it, search it "
+                       "and turn it into another format. I can't write program code.",
             "wer": kopf + " I answer with fixed rules and open sources like Wikipedia, the web, "
                    "weather services and the news feeds. I pick sentences that already "
                    "exist; I don't write freely and I don't make things up." + zusatz,
@@ -223,6 +228,10 @@ def _texte(thema: str, name: str, englisch: bool) -> str:
         }
         return t.get(thema, "")
     t = {
+        "dateien": "Ja, im Browser: Ich lege PDF, Word, Excel, CSV und Text direkt in den Chat. "
+                   "Sag zum Beispiel „Schreib eine Kündigung als PDF“ oder „Mach daraus eine "
+                   "Word-Datei“. Mit „Anhängen“ schickst du mir eine Datei: Ich kann sie "
+                   "zusammenfassen, durchsuchen und umwandeln. Programmcode schreibe ich nicht.",
         "wer": kopf + " Ich antworte mit festen Regeln und offenen Quellen wie Wikipedia, "
                "dem Netz, Wetterdiensten und Nachrichten. Ich wähle Sätze aus, die es schon "
                "gibt – ich schreibe nicht frei und erfinde nichts." + zusatz,

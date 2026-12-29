@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aquaticy import (
+    anhang,
     kontext,
     ratgeber,
     schreiber,
@@ -229,6 +230,145 @@ def _text_auftrag(frage: str, kern: str, englisch: bool) -> str:
         return ("**Shortened:**\n\n" if englisch else "**Gekürzt:**\n\n") + kurz + _fuss(englisch)
     kurz = schreiber.zusammenfassung(text, 3)
     return ("**Summary:**\n\n" if englisch else "**Zusammenfassung:**\n\n") + kurz + _fuss(englisch)
+
+
+# -- Angehaengte Dateien -------------------------------------------------------------
+
+#: Was mit einer Datei nur ein Sprachmodell kann.
+_BRAUCHT_MODELL = re.compile(
+    r"\b(?:uebersetz|korrigier|verbesser|umschreib|schreib\s+\w+\s+um|formulier|erklaer|pruef|"
+    r"bewert|debug|fix\b|beheb|fehler|translat|correct|proofread|improv|rewrit|explain|check|"
+    r"review)\w*")
+
+
+def _aus_datei(text: str) -> str:
+    """Text aus einer Datei fuer die Antwort: Klammern bleiben, aber kein Link wird daraus."""
+    return " ".join(text.split()).replace("](", "] (")
+
+
+def _datei_hilfe(englisch: bool, gesucht: bool = False) -> str:
+    """Was mit einer Datei geht. *gesucht*: Es war eine Frage, und nirgends stand etwas dazu."""
+    if englisch:
+        kopf = ("I find nothing about this, neither in the file nor on the web." if gesucht else
+                "I can't do that with a file, because I'm not a language model. Another model "
+                "from the model picker can.")
+        return kopf + ("\n\nThis works with a file: “Summarize it”, “Key points”, “What does it "
+                       "say about rent?”, “How many words?” and “Make that a PDF”.")
+    kopf = ("Dazu finde ich nichts, weder in der Datei noch im Netz." if gesucht else
+            "Das kann ich mit einer Datei nicht, denn ich bin kein Sprachmodell. Ein anderes "
+            "Modell aus der Modell-Auswahl kann es.")
+    return kopf + ("\n\nDas geht mit einer Datei: „Fasse sie zusammen“, „Stichpunkte“, „Was steht "
+                   "darin zur Miete?“, „Wie viele Wörter?“ und „Mach daraus eine PDF“.")
+
+
+def _datei_unlesbar(datei: anhang.Datei, englisch: bool) -> str:
+    grund = datei.hinweis.rstrip(". ")
+    if englisch:
+        return f"I can't read **{_md(datei.name)}**. There is no text in it that I can use."
+    return f"**{_md(datei.name)}** kann ich nicht lesen" + (f": {_md(grund)}." if grund else ".")
+
+
+def _datei_zeigen(datei: anhang.Datei, englisch: bool) -> str:
+    """Was in einer Datei steht: kurze ganz, lange als Kurzfassung, Tabellen von oben."""
+    name = _md(datei.name)
+    if anhang.zeilenweise(datei):
+        from aquaticy.dokumente import mal
+
+        zeilen = datei.text.strip("\n").splitlines()
+        rest = len(zeilen) - 15
+        if englisch:
+            kopf = f"**{name}** has {len(zeilen):,} line{'s' * (len(zeilen) != 1)}:"
+            mehr = f"\n\n… and {rest:,} more." if rest > 0 else ""
+        else:
+            kopf = f"**{name}** hat {mal(len(zeilen), 'Zeile', 'Zeilen')}:"
+            mehr = f"\n\n… und {mal(rest, 'weitere', 'weitere')}." if rest > 0 else ""
+        return f"{kopf}\n\n{anhang.zaun(chr(10).join(z[:300] for z in zeilen[:15]))}{mehr}"
+    text = anhang.fliesstext(datei).strip()
+    kurz = schreiber.zusammenfassung(text, 4) if len(text) > 700 else ""
+    if not kurz:
+        absaetze = [_aus_datei(z) for z in text[:3000].splitlines() if z.strip()]
+        kopf = f"**{name} says:**" if englisch else f"**Das steht in {name}:**"
+        return kopf + "\n\n" + "\n\n".join(absaetze) + (" …" if len(text) > 3000 else "")
+    woerter = ", ".join(schreiber.schluesselwoerter(text, 6))
+    kopf = f"**{name} in short:**" if englisch else f"**Kurz gesagt steht in {name}:**"
+    return (f"{kopf}\n\n{_aus_datei(kurz)}\n\n"
+            + (f"**Keywords:** {woerter}" if englisch else f"**Schlüsselwörter:** {woerter}")
+            + _fuss(englisch))
+
+
+def _datei_auftrag(zeile: str, datei: anhang.Datei, englisch: bool) -> str:
+    """"Fasse zusammen", "Wie viele Wörter?", "Sortiere" -- angewandt auf eine Datei."""
+    text = anhang.fliesstext(datei)
+    ergebnis = texttools.bearbeiten(f"{zeile}\n{text}", standard.falten(zeile), englisch)
+    if ergebnis:
+        return ergebnis if "```" in ergebnis else ergebnis.replace("](", "] (")
+    if not any(muster.search(standard.falten(zeile)) for _, muster in _TEXT_ART):
+        return ""
+    if anhang.zeilenweise(datei) or len(schreiber.saetze(text, kurz=20)) < 2:
+        return _datei_zeigen(datei, englisch)
+    auftrag = f"{zeile}\n{text.replace('](', '] (')}"
+    return _text_auftrag(auftrag, "", englisch) or _datei_zeigen(datei, englisch)
+
+
+def _datei_stellen(datei: anhang.Datei, stellen: list[str], englisch: bool) -> str:
+    kopf = (f"**{_md(datei.name)} says about this:**" if englisch else
+            f"**Dazu steht in {_md(datei.name)}:**")
+    if anhang.zeilenweise(datei):
+        erste = datei.text.strip("\n").splitlines()[0]
+        if datei.endung in ("csv", "tsv", "xlsx", "xlsm", "ods") and erste not in stellen:
+            stellen = [erste, *stellen]
+        return f"{kopf}\n\n{anhang.zaun(chr(10).join(z[:300] for z in stellen))}"
+    return kopf + "\n" + "\n".join(
+        f"- {_aus_datei(schreiber.kuerzen(s, 420))}" for s in stellen)
+
+
+def _datei_antwort(frage: str, dateien: list[anhang.Datei], neu: bool, englisch: bool) -> str:
+    """Eine Antwort aus angehaengten Dateien (20.3.0) -- nichts davon geht ins Netz.
+
+    Args:
+        neu: Die Dateien haengen an dieser Nachricht. Sonst stammen sie aus einer frueheren.
+    """
+    zeile = " ".join(frage.split())
+    kern = standard.falten(zeile)
+    meint = anhang.meint_datei(zeile, neu) or (
+        neu and (not zeile or selbst.ohne_bezug(zeile, kern)))
+    lesbar = [d for d in dateien if d.text.strip()][:5]
+    if not lesbar:
+        return "\n\n".join(_datei_unlesbar(d, englisch) for d in dateien[:5]) if (
+            neu or meint) else ""
+
+    def je_datei(teile: list[tuple[anhang.Datei, str]]) -> str:
+        teile = [(d, t) for d, t in teile if t]
+        gekuerzt = any(d.gekuerzt for d, _ in teile)
+        text = teile[0][1] if len(lesbar) == 1 else "\n\n".join(
+            t if _md(d.name) in t.split("\n", 1)[0] else f"**{_md(d.name)}**\n\n{t}"
+            for d, t in teile)
+        return text + ("" if not gekuerzt else "\n\nI only read the first part." if englisch
+                       else "\n\nIch habe nur den ersten Teil gelesen.")
+
+    if (neu or meint) and len(zeile) <= 160:
+        teile = [(d, _datei_auftrag(zeile, d, englisch) if zeile else "") for d in lesbar]
+        if any(t for _, t in teile):
+            return je_datei(teile)
+    worte = anhang.suchworte(zeile, neu)
+    if worte and not (neu and _BRAUCHT_MODELL.search(kern)):
+        # Ohne "in der Datei" muss mehr passen: Sonst galt jede neue Frage der alten Datei.
+        noetig = 1 if meint else (len(worte) + 1) // 2 if neu else len(worte)
+        gefunden = [(d, anhang.suchen(d, worte, mindestens=noetig,
+                                      zahl=schreiber.ist_zahlfrage(zeile))) for d in lesbar]
+        if any(s for _, s in gefunden):
+            return je_datei([(d, _datei_stellen(d, s, englisch) if s else "")
+                             for d, s in gefunden])
+    if (neu or meint) and _BRAUCHT_MODELL.search(kern):
+        return _datei_hilfe(englisch)
+    if (meint or neu) and not worte:
+        return je_datei([(d, _datei_zeigen(d, englisch)) for d in lesbar])
+    if meint:
+        gesucht = " ".join([w for w in re.findall(r"[^\W_]+", zeile)
+                            if standard.falten(w) in worte][:6])
+        return (f"I find nothing about “{_md(gesucht)}” in the file." if englisch else
+                f"Zu „{_md(gesucht)}“ finde ich in der Datei nichts.")
+    return ""
 
 
 # -- Webseite ------------------------------------------------------------------------
@@ -1002,6 +1142,8 @@ def faehigkeiten(englisch: bool) -> str:
                 "“Pros and cons of home office”.\n"
                 "- **Templates:** cover letters, resignation, complaint, time-off request, "
                 "meeting notes, weekly plan and more.\n"
+                "- **Files:** “Write a cover letter as a PDF”, “Make that a Word file”. In the "
+                "browser, the file is then in the chat.\n"
                 "- **Tips, checklists, recipes, phrases:** sleep, studying, moving, pancakes, "
                 "“How do you say thank you in Spanish?”\n"
                 "- **Compare:** “Compare Python and Rust”.\n"
@@ -1025,6 +1167,8 @@ def faehigkeiten(englisch: bool) -> str:
                 "Quellen; „Pro und Contra von Homeoffice“.\n"
                 "- **Vorlagen:** Bewerbung, Kündigung, Beschwerde, Urlaubsantrag, Protokoll, "
                 "Wochenplan und mehr.\n"
+                "- **Dateien:** „Schreib eine Kündigung als PDF“, „Mach daraus eine Word-Datei“. "
+                "Im Browser liegt die Datei dann im Chat.\n"
                 "- **Tipps, Checklisten, Rezepte, Vokabeln:** Schlafen, Lernen, Umzug, "
                 "Pfannkuchen, „Was heißt Danke auf Spanisch?“\n"
                 "- **Vergleichen:** „Vergleiche Python und Rust“.\n"
@@ -1149,7 +1293,7 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             wuerfel: Any = None, wohnort: str = "", gemerkt: list[str] | None = None,
             meldungen: Callable[[str], dict[str, Any]] | None = None,
             seite: Seite | None = None, suche: Suche | None = None,
-            erlaubt: Erlaubt | None = None) -> str:
+            erlaubt: Erlaubt | None = None, sprache: str = "") -> str:
     """Die Antwort von Aquaticy Max -- nie leer und nie eine Ausnahme.
 
     Reihenfolge: Erst was nur Max kann (Textwerkzeuge, Seite, Recherche, Vorlagen ...), dann
@@ -1158,7 +1302,18 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
     Max es ehrlich -- mit seinem Hinweis, dass es kein Sprachmodell ist.
     """
     frage = re.sub("[\ud800-\udfff]", "�", str(frage or ""))
-    englisch = _englisch(frage)
+    # 20.3.0: Dateien sind privat. Vorher stand ihr Inhalt mit in der Frage: Woerter daraus gingen
+    # an Wikipedia und an Suchmaschinen, und "Fasse die Datei zusammen" fand nichts.
+    frage, dateien = anhang.trennen(frage)
+    neu, her = bool(dateien), 0
+    if not neu:
+        dateien, her = anhang.frueher(verlauf)
+    verlauf = anhang.ohne_inhalt(verlauf)
+    englisch = _englisch(frage) if frage.strip() else sprache.startswith("en")
+    if dateien and (neu or her < 3 or anhang.meint_datei(frage)):
+        text = _versucht("einer Datei", "", _datei_antwort, frage, dateien, neu, englisch)
+        if text:
+            return text
     if not secure and frage.strip():
         try:
             eigene = _max(frage, holen=holen, jetzt=jetzt, suche=suche, seite=seite,
@@ -1192,6 +1347,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         netz = ""
     if netz:
         return netz
+    if neu:
+        return _datei_hilfe(englisch, gesucht=True)
     if _name() != "Max":
         return _nichts_gefunden(englisch) + (standard.KEY_HINT_EN if englisch
                                               else standard.KEY_HINT)

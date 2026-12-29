@@ -58,7 +58,8 @@ Installation entscheidet, wo sie läuft und welche optionalen Dienste eingeschal
     Schriftgröße, damit es auf jedem deiner Geräte gleich aussieht.</li>
 </ul>
 <h2>Verschlüsselung</h2>
-<p>Chats (Fragen, Antworten, Chatnamen, Notizen), hochgeladene Dateien und Fotos, Bilder,
+<p>Chats (Fragen, Antworten, Chatnamen, Notizen), hochgeladene Dateien und Fotos, Dateien, die
+Aquaticy für dich erstellt, Bilder,
 IP-Adressen, Geräte- und Browserangaben sowie die E-Mail-Adresse liegen verschlüsselt
 (AES-256-GCM). Jedes Konto hat einen eigenen Schlüssel; was jemand in ein anderes Konto
 kopiert, lässt sich dort nicht öffnen. Passwörter werden mit Argon2id, einem eigenen Salz und

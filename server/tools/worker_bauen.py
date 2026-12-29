@@ -63,6 +63,7 @@ def daten() -> dict[str, Any]:
             {"name": art.name, "muster": art.muster.pattern, "antworten": list(art.antworten),
              "nicht_bei_offener_frage": art.nicht_bei_offener_frage}
             for art in smalltalk.ARTEN
+            if art.name != "dateien"  # 20.3.0: Der Worker kann keine Dateien anlegen.
         ],
         "anrede": smalltalk._ANREDE.pattern,
         # 16.4.5: Worte einer Krise -- dieselben Muster und Texte wie Aquaticy Standard.

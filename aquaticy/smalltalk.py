@@ -46,7 +46,47 @@ def _m(ausdruck: str) -> re.Pattern[str]:
 
 _DU = r"(?:du|ihr)"
 
+_DATEI = (r"(?:(?:pdf|word|excel|csv|python|text|html|json|markdown)[\s-]*)?dateien|pdfs|"
+          r"word[\s-]?dokumente")
+_ANFANG = (r"(?:kannst|könntest|koenntest|can|could)\s+(?:du|you)\s+(?:(?:mir|uns|auch|denn|"
+           r"eigentlich|schon|direkt|hier|selbst|also|even)\s+)*")
+#: 20.3.0: "Kannst du Dateien in den Chat hochladen?" -- mit und ohne Sprachmodell. Eine einzelne
+#: Datei ("Kannst du mir eine PDF machen?") ist dagegen ein Auftrag.
+DATEIEN_FRAGE = re.compile(
+    rf"(?:{_ANFANG}(?:{_DATEI})(?:\s+(?:oder|und)\s+(?:{_DATEI}))*(?:\s+(?:in\s+den\s+chat|"
+    r"im\s+chat|hier|direkt|auch|zum\s+herunterladen))*\s+(?:erstellen|machen|schicken|senden|"
+    r"hochladen|legen|stellen|laden|anhängen|anhaengen|erzeugen|generieren|geben|schreiben|"
+    r"ausgeben|speichern|exportieren)"
+    rf"|{_ANFANG}(?:eine\s+)?(?:(?:pdf|word|excel|python)[\s-]*)?(?:datei(?:en)?|pdf)\s+"
+    r"(?:in\s+den\s+chat\s+)?(?:hochladen|anhängen|anhaengen)"
+    rf"|{_ANFANG}(?:eine\s+)?(?:(?:pdf|word|excel|python)[\s-]*)?(?:datei(?:en)?|pdf)\s+in\s+"
+    r"den\s+chat\s+(?:legen|schicken|stellen|laden|senden)"
+    r"|welche\s+(?:dateien|dateiarten|dateiformate|formate)\s+kannst\s+du\s+(?:erstellen|machen|"
+    r"lesen|schreiben|öffnen|oeffnen)"
+    r"|kann\s+ich\s+(?:(?:dir|hier|auch)\s+)*(?:eine\s+|meine\s+)?(?:(?:pdf|word|excel)[\s-]*)?"
+    r"(?:datei(?:en)?|pdfs?)\s+(?:hochladen|schicken|anhängen|anhaengen|senden|geben)"
+    rf"|{_ANFANG}(?:create|make|send|upload|generate|attach|write)\s+(?:me\s+)?(?:(?:pdf|word|"
+    r"excel|python|csv)\s+)?(?:files|pdfs|documents)(?:\s+(?:in|to|into)\s+(?:the|this)\s+chat)?"
+    r"|(?:which|what)\s+(?:kinds?\s+of\s+|types?\s+of\s+)?(?:files|formats|file\s+types)\s+"
+    r"can\s+you\s+(?:create|make|read|write|open)"
+    r"|can\s+i\s+(?:upload|send|attach)\s+(?:you\s+)?(?:a\s+|my\s+)?(?:files?|pdfs?|documents?)"
+    r"(?:\s+here)?)"
+    r"(?:\s*,?\s*(?:z\s*\.?\s*b|zum\s+beispiel|etwa|for\s+example|e\s*\.?\s*g|like)\b.{0,50})?",
+    re.IGNORECASE)
+
 ARTEN: tuple[Art, ...] = (
+    Art(
+        "dateien",
+        DATEIEN_FRAGE,
+        (
+            "Ja! Ich lege dir Dateien direkt in den Chat: PDF, Word, Excel, CSV, Python und "
+            "jede andere Textdatei. Sag zum Beispiel „Schreib eine Kündigung als PDF“ oder "
+            "„Mach daraus eine Word-Datei“. Mit „Anhängen“ schickst du mir selbst eine Datei.",
+            "Ja, das geht: PDF, Word, Excel, CSV, Python und alles, was Text ist. Sag mir "
+            "einfach, was in die Datei soll, zum Beispiel „Schreib mir einen Taschenrechner als "
+            "Python-Datei“. Unter jeder Antwort steht auch „Als Datei“.",
+        ),
+    ),
     Art(
         "schoepfer",
         _m(

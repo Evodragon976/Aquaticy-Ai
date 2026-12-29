@@ -525,6 +525,48 @@ QUANTUM_ATOM_SCHEMA: dict[str, Any] = {
     },
 }
 
+CREATE_FILE_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "create_file",
+        "description": (
+            "Legt eine Datei in den Chat, die der Nutzer herunterladen kann: Python und anderer "
+            "Code, Text, Markdown, CSV, JSON, HTML, PDF (.pdf), Word (.docx) und Excel (.xlsx). "
+            "Nimm es immer, wenn der Nutzer eine Datei will ('als PDF', 'eine Python-Datei', 'zum "
+            "Herunterladen'). Schreib den ganzen, fertigen Inhalt in content, ohne Vorrede. Fuer "
+            "PDF und Word: Markdown (Ueberschriften, Listen, Tabellen, **fett**). Fuer Excel: "
+            "eine Markdown-Tabelle oder CSV, Formeln wie =SUM(B2:B5) gehen. Dieselbe Datei noch "
+            "einmal ersetzt die alte. Wiederhole den Inhalt danach nicht, sag nur kurz, was in "
+            "der Datei steht."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "filename": {"type": "string",
+                             "description": "Dateiname mit Endung, zum Beispiel rechner.py oder "
+                                            "Kündigung.pdf."},
+                "content": {"type": "string", "description": "Der ganze Inhalt der Datei."},
+            },
+            "required": ["filename", "content"],
+        },
+    },
+}
+READ_CHAT_FILE_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "read_chat_file",
+        "description": (
+            "Liest eine Datei, die Aquaticy in diesem Chat erstellt hat -- etwa um sie zu "
+            "aendern. Danach create_file mit demselben Namen."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"filename": {"type": "string", "description": "Name der Datei."}},
+            "required": ["filename"],
+        },
+    },
+}
+
 SCREENSHOT_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -1203,6 +1245,23 @@ VM_IMAGE_SCHEMA: dict[str, Any] = {
     },
 }
 
+VM_SEND_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "vm_send_file",
+        "description": (
+            "Legt eine Datei aus der virtual machine (unter /work) in den Chat, damit der Nutzer "
+            "sie herunterladen kann: etwa eine PDF, Excel-Datei, ein Bild oder ZIP, das dein "
+            "Programm erzeugt hat. Hoechstens 25 MB. Fuer reinen Text nimm create_file."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "Datei unter /work."}},
+            "required": ["path"],
+        },
+    },
+}
+
 VM_FILES_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
@@ -1284,6 +1343,7 @@ WORK_TOOLS: dict[str, str] = {
     "holidays": "suche",
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
     "vm_write": "datei", "vm_read": "datei", "vm_files": "datei", "vm_show_image": "datei",
+    "vm_send_file": "datei",
     "screenshot_page": "seite",
     "desktop_look": "desktop", "desktop_click": "desktop", "desktop_type": "desktop",
     "desktop_key": "desktop", "desktop_open": "desktop", "desktop_scroll": "desktop",
@@ -1318,6 +1378,8 @@ CONFIRM_AFTER_UNTRUSTED: dict[str, str] = {
 
     "lan_scan": "das Heimnetz durchsuchen",
     "lan_check": "ein Gerät im Heimnetz abfragen",
+    "create_file": "eine Datei in den Chat legen, die Windows beim Doppelklick startet",
+    "vm_send_file": "eine Datei in den Chat legen, die Windows beim Doppelklick startet",
 }
 CONFIRM_ENGLISCH: dict[str, str] = {
     "ha_call": "switch something in your home",
@@ -1330,6 +1392,8 @@ CONFIRM_ENGLISCH: dict[str, str] = {
     "messenger_send": "send you a message on WhatsApp or Signal",
     "lan_scan": "search the home network",
     "lan_check": "check a device in the home network",
+    "create_file": "put a file into the chat that Windows runs on a double-click",
+    "vm_send_file": "put a file into the chat that Windows runs on a double-click",
 }
 
 SSH_SCHEMA: dict[str, Any] = {
@@ -1969,6 +2033,8 @@ class ToolStats:
 
     vm_calls: int = 0
     addon_calls: int = 0
+    #: 20.3.0: Dateien dieser Antwort (dateien.ablegen).
+    files: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def tool_calls(self) -> int:
@@ -1990,6 +2056,7 @@ class ToolStats:
             + self.settings_changed
             + self.vm_calls
             + self.addon_calls
+            + len(self.files)
         )
 
     def reset(self) -> None:
@@ -1999,6 +2066,7 @@ class ToolStats:
         self.skipped.clear()
         self.products.clear()
         self.visuals.clear()
+        self.files.clear()
         self.sources.clear()
         self.learning_pages.clear()
         self.research_pages.clear()
@@ -2058,6 +2126,9 @@ class Toolbox:
 
     #: 19.0.1: die Antwortsprache ("de"/"en") -- der Agent setzt sie (set_answer_language).
     answer_language = ""
+    #: 20.3.0: Darf dieses Gespraech Dateien erstellen? Nur, wo sie auch jemand sieht (Oberflaeche
+    #: und Terminal) -- nicht im Messenger, bei Coworkern und in Subagenten.
+    files_allowed = False
 
     def __init__(
         self,
@@ -2113,6 +2184,8 @@ class Toolbox:
         self.rueckfragen = STANDARD
         self.sicher_fragen = False
         self._gemerkt = Gemerkt()
+        #: 20.3.0: Dateien, die Aquaticy in diesem Chat erstellt hat: Name -> Kennung.
+        self.chat_files: dict[str, str] = {}
 
         self._memory_store: Any = None
         # 15.5.5: "schreib mir das auf WhatsApp" -- setzt der Server fuer den Besitzer.
@@ -3782,6 +3855,14 @@ class Toolbox:
         was = CONFIRM_AFTER_UNTRUSTED.get(name)
         if not was or not getattr(self, "untrusted_seen", False):
             return None
+        if name in ("create_file", "vm_send_file"):
+            from aquaticy import dateien
+
+            # 20.3.0: Eine PDF oder Tabelle tut nichts von selbst. Eine .bat schon.
+            if dateien.endung(dateien.name_sauber(
+                    arguments.get("filename") or arguments.get("path"))) not in (
+                    dateien.NUR_MIT_JA):
+                return None
         if name == "ha_call":
             approval = getattr(self, "coworker_ha_approval", None)
             if approval is not None and approval(arguments):
@@ -3949,6 +4030,12 @@ class Toolbox:
         if name == "vm_show_image":
             return self.vm_show_image(str(arguments.get("path") or ""),
                                       str(arguments.get("title") or ""))
+        if name == "create_file":
+            return self.create_file(arguments)
+        if name == "vm_send_file":
+            return self.vm_send_file(str(arguments.get("path") or ""))
+        if name == "read_chat_file":
+            return self.read_chat_file(str(arguments.get("filename") or ""))
         if name == "remember":
             return self.remember(text=str(arguments.get("text", "")))
         if name == "save_memory":
@@ -4494,6 +4581,90 @@ class Toolbox:
                    media_id=media_id)
         return {"shown": voll or "Bildschirm", "width": breite, "height": hoehe,
                 "grafik": "wird im Chat angezeigt"}
+
+    def create_file(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """20.3.0: Legt eine Datei in den Chat, die der Nutzer herunterladen kann."""
+        from aquaticy import dateien
+
+        if not self.files_allowed:
+            return {"error": "Dateien gibt es nur im Chat. Schreib den Inhalt in die Antwort."}
+        inhalt = arguments.get("content")
+        try:
+            fertig = dateien.erstellen(
+                arguments.get("filename"), arguments.get("text") if inhalt is None else inhalt,
+                sprache="en" if str(self.answer_language).startswith("en") else "de")
+            eintrag = self.put_file(fertig.name, fertig.daten)
+        except (OSError, ValueError) as exc:  # auch DateiFehler und StorageFull
+            return {"error": str(exc)}
+        antwort = {"filename": eintrag["name"], "bytes": eintrag["bytes"],
+                   "chat": "Die Datei liegt als Karte im Chat. Wiederhole den Inhalt nicht."}
+        if fertig.hinweis:
+            antwort["hinweis"] = fertig.hinweis
+        return antwort
+
+    def put_file(self, name: str, daten: bytes) -> dict[str, Any]:
+        """Legt fertige Bytes als Karte in den Chat. Gleicher Name in einer Antwort ersetzt.
+
+        Raises:
+            ValueError: zu viele, leer oder zu gross.
+            OSError: Der Speicher ist voll.
+        """
+        from aquaticy import dateien
+
+        gleiche = [f for f in self.stats.files if f["name"] == name]
+        if len(self.stats.files) - len(gleiche) >= dateien.JE_ANTWORT:
+            raise dateien.DateiFehler(f"Mehr als {dateien.JE_ANTWORT} Dateien je Antwort gehen "
+                                      "nicht.")
+        eintrag = dateien.ablegen(self.settings.data_dir, name, daten)
+        if self.untrusted_seen and dateien.endung(name) in dateien.STARTET:
+            eintrag["fremd"] = True
+        for alt in gleiche:
+            self.stats.files.remove(alt)
+            dateien.loeschen(self.settings.data_dir, alt["id"])
+        self.stats.files.append(eintrag)
+        self.chat_files[name] = eintrag["id"]
+        self._emit("file", name=name, bytes=eintrag["bytes"], art=eintrag["art"])
+        return eintrag
+
+    def read_chat_file(self, name: str) -> dict[str, Any]:
+        """Der Text einer Datei, die Aquaticy in diesem Chat erstellt hat."""
+        from aquaticy import dateien
+
+        gesucht = name.strip().casefold()
+        kennung = next((i for n, i in reversed(list(self.chat_files.items()))
+                        if n.casefold() == gesucht), "")
+        datei = dateien.laden(self.settings.data_dir, kennung) if kennung else None
+        if datei is None:
+            return {"error": "Diese Datei gibt es in diesem Chat nicht (mehr).",
+                    "files": list(self.chat_files)[-20:]}
+        text = dateien.als_text(*datei)
+        if text is None:
+            return {"error": "Aus dieser Datei lässt sich kein Text lesen.", "filename": datei[0]}
+        grenze = 60_000
+        return {"filename": datei[0], "text": text[:grenze],
+                **({"hinweis": f"Nur die ersten {grenze} Zeichen von {len(text)}."}
+                   if len(text) > grenze else {})}
+
+    def vm_send_file(self, path: str) -> dict[str, Any]:
+        """20.3.0: Eine Datei aus der virtual machine als Karte im Chat."""
+        from aquaticy import dateien
+        from aquaticy.sandbox import SandboxUnavailable, safe_path
+
+        if not self.files_allowed:
+            return {"error": "Dateien gibt es nur im Chat."}
+        if not path.strip():
+            return {"error": "Gib eine Datei unter /work an."}
+        try:
+            voll = safe_path(path)
+            daten = self._sandbox().get_bytes(voll, dateien.hoechstens())
+            eintrag = self.put_file(dateien.name_sauber(voll), daten)
+        except (SandboxUnavailable, FileNotFoundError, ValueError, OSError) as exc:
+            return {"error": str(exc)}
+        except subprocess.TimeoutExpired:
+            return {"error": "Die virtual machine hat nicht rechtzeitig geantwortet."}
+        self.stats.vm_calls += 1
+        return {"sent": voll, "filename": eintrag["name"], "bytes": eintrag["bytes"],
+                "chat": "Die Datei liegt als Karte im Chat."}
 
     def quantum(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """19.0.0: Quantenrechnen ganz lokal (aquaticy/quanten.py) -- die Grafik geht in den Chat.

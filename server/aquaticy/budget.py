@@ -14,7 +14,8 @@ Ersetzbaren zum Eigenen:
    naechsten Abruf wieder),
 2. Momentaufnahmen aus Recherchen (die aeltesten zuerst),
 3. hochgeladene Dateien (die aeltesten zuerst),
-4. KI-Bilder (die aeltesten zuerst).
+4. KI-Bilder (die aeltesten zuerst),
+5. Dateien, die Aquaticy erstellt hat (die aeltesten zuerst, 20.3.0).
 
 Notizen, Verlauf und die Bilder von Auftraegen loescht niemand still. Reicht
 das Aufraeumen nicht, wird NICHTS Neues mehr angelegt (``StorageFull``) --
@@ -197,6 +198,7 @@ def make_room(data_dir: Path | str) -> int:
                          lambda n: KEEP_MARK not in n and AI_MARK not in n),
         _aelteste_zuerst(ordner / "uploads", lambda n: True),
         _aelteste_zuerst(ordner / "media", lambda n: AI_MARK in n),
+        _aelteste_zuerst(ordner / "dateien", lambda n: True),
     )
 
     entfernbar = 0

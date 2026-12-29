@@ -3,6 +3,43 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.3.0 Server:** Aquaticy legt Dateien direkt in den Chat: PDF, Word, Excel, Python und
+jede andere Textdatei. Und es schließt eine Lücke beim Datenschutz: Angehängte Dateien bleiben
+bei Aquaticy Standard und Max jetzt wirklich privat.
+
+*Sicherheit*
+
+- **Angehängte Dateien:** Hing bei Aquaticy Standard oder Max eine Datei an der Nachricht,
+  gingen Wörter aus der Datei an Wikipedia und an Suchmaschinen. Jetzt geht nur noch deine
+  eigene Frage hinaus. Das gilt auch für Dateien aus früheren Nachrichten.
+- **Ai-guard** prüft Programme, bevor sie in den Chat kommen, und am Ende auch den Inhalt der
+  Dateien. Zieht er eine Antwort zurück, verschwinden ihre Dateien mit.
+- **Tabellen:** Zellen, die Excel als Befehl verstehen würde, bleiben Text.
+
+*Dateien im Chat*
+
+- **Erstellen:** „Schreib eine Kündigung als PDF“ oder „Schreib mir einen Taschenrechner als
+  Python-Datei“. Unter der Antwort liegt eine Karte zum Herunterladen und Ansehen. Das geht mit
+  jedem Modell, auch mit Aquaticy Standard und Max und mit Modellen ohne Werkzeuge.
+- **Umwandeln:** Datei anhängen und „Mach daraus eine PDF“ schreiben. Das geht sofort und ohne
+  Modell. Hängt nichts an, wird die letzte Antwort zur Datei.
+- **„Als Datei“** unter jeder Antwort kann jetzt PDF, Word, Excel und Text, nicht nur Markdown.
+- **Excel** bekommt echte Zahlen, Euro-Beträge und Formeln mit fertigem Ergebnis. **PDFs** haben
+  Überschriften, Tabellen, Code und anklickbare Links.
+- **Im Terminal** landen die Dateien im Ordner `exports`.
+- **Aufbewahrt** werden sie verschlüsselt bei deinem Chat und mit ihm gelöscht. Grenzen: 5 MB je
+  Datei, zehn je Antwort, 300 je Konto.
+
+*Dateien anhängen*
+
+- **Mehr Formate:** Word, Excel, PowerPoint, OpenOffice, E-Books, RTF und E-Mails.
+- **Handy:** Im Auswahlfenster waren viele Dateien grau, zum Beispiel Python und Word. Jetzt
+  kannst du jede wählen.
+- **Standard und Max** antworten jetzt aus der Datei: „Fasse sie zusammen“, „Wie hoch ist die
+  Miete?“, „Wo wohnt Ada?“. Vorher sagten sie „Dazu finde ich nichts“.
+- **„Kannst du Dateien erstellen?“** beantwortet Aquaticy sofort und richtig, mit jedem Modell.
+- Sätze wie „Die Wohnung liegt im 2. Stock“ werden nicht mehr in der Mitte getrennt.
+
 **Neu in 20.2.5 Server:** Aquaticy, Aquaticy-Server, Aquaticy News und Aquaticy Drive wurden noch
 einmal auf Fehler und Sicherheitslücken durchsucht: zusammen 400 Funde, 288 davon steckten auch
 hier. Jeder Fund hat einen Test, der mit dem alten Code fehlschlägt. Eine Ursache zählt einmal, auch

@@ -469,6 +469,9 @@ class ChatRenderer:
         self.console.print(Text.assemble(("  [Messenger] ", "bold yellow"),
                                          (f"Nachricht über {name} gesendet", "white")))
 
+    def _on_file(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Datei]", str(payload.get("name") or ""))  # 20.3.0
+
     def _on_image(self, payload: dict[str, Any]) -> None:
         self._flush_reading()
         self.console.print(Text.assemble(("  [Bild] ", "bold cyan"),

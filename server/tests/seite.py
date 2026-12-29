@@ -60,7 +60,8 @@ def browser() -> Iterator[Any]:
 @contextlib.contextmanager
 def seite(offen: Any, antworten: dict[str, Any] | None = None, *,
           zustand: dict[str, Any] | None = None, vorher: str = "",
-          adresse: str = "http://aquaticy.test/", tuer: str = "") -> Iterator[Any]:
+          adresse: str = "http://aquaticy.test/", tuer: str = "",
+          breite: int = 1280) -> Iterator[Any]:
     """Eine geladene Seite. ``pg.log`` nennt jede Anfrage: (Weg, Inhalt, Kopfzeilen).
 
     Fuer den Browser ist die Leitung nicht sicher (http); ``http://localhost/`` gilt als sicher.
@@ -70,7 +71,7 @@ def seite(offen: Any, antworten: dict[str, Any] | None = None, *,
                   + json.dumps(zustand or {}) + ";" + vorher + "</script><script>",
                   HTML.read_text(encoding="utf-8"), count=1)
     tabelle = {**GRUND, **(antworten or {})}
-    kontext = offen.new_context(viewport={"width": 1280, "height": 800}, locale="de-DE")
+    kontext = offen.new_context(viewport={"width": breite, "height": 800}, locale="de-DE")
     pg = kontext.new_page()
     pg.set_default_timeout(10_000)
     pg.log, pg.tabelle, pg.fehler = [], tabelle, []

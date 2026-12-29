@@ -1881,11 +1881,39 @@ def _do_export(turns: list, fmt: str, settings: Settings) -> None:
     console.print(f"[green]Gespeichert:[/green] {_roh(path)}")
 
 
+def _dateien_ablegen(agent: Any, result: Any) -> None:
+    """20.3.0: Dateien aus der Antwort landen im Terminal in ``./exports``, nie ueber andere."""
+    from aquaticy import dateien
+
+    for eintrag in getattr(result, "files", None) or ():
+        datei = dateien.laden(agent.settings.data_dir, eintrag.get("id"))
+        if datei is None:
+            continue
+        name, daten = datei
+        ordner, stamm, punkt = Path("exports"), Path(name).stem, Path(name).suffix
+        try:
+            ordner.mkdir(exist_ok=True)
+            for nummer in range(1, 1000):
+                ziel = ordner / (name if nummer == 1 else f"{stamm}-{nummer}{punkt}")
+                try:
+                    with ziel.open("xb") as neu:
+                        neu.write(daten)
+                    break
+                except FileExistsError:
+                    continue
+        except OSError as exc:
+            console.print(f"[yellow]Nicht gespeichert. {_schreibfehler(exc)}[/yellow]")
+            continue
+        console.print(f"[green]Datei:[/green] {_roh(ziel)}")
+
+
 def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
               **optionen: object) -> object:
     """Eine Frage durchlaufen lassen und die Ausgabe erzeugen."""
     renderer.reset()
     console.print()
+    if getattr(agent, "toolbox", None) is not None:
+        agent.toolbox.files_allowed = True  # 20.3.0
     result = agent.ask(question, stream=stream, **optionen)
     if not stream:
         renderer.print_answer(result.answer)
@@ -1905,6 +1933,7 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
 
         print_visuals(console, result.visuals,
                       getattr(getattr(agent, "settings", None), "data_dir", None))
+    _dateien_ablegen(agent, result)
     console.print()
     return result
 

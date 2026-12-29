@@ -65,6 +65,14 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     Simulator; nie ein Konto). `aead.py` ruhende Daten mit AES-256-GCM.
   - `zeichensatz.py` macht aus fremden Bytes Text (Seiten, Feeds, Mails, Anhänge). Nie
     `bytes.decode` mit einem Namen aus der Quelle: Manche Zeichensätze halten Python an.
+  - Dateien im Chat (seit 20.3.0): `dateien.py` (Namen, Ablage, „als PDF“ erkennen),
+    `bloecke.py` (Markdown zerlegen), `pdf_schreiben.py`, `office_schreiben.py` (Word, Excel),
+    `schriften/` (für PDFs, mit Lizenzen). Alles ohne fremde Pakete. Der Server gibt sie nur als
+    Anhang aus (`web._anhang`), nie zum Anzeigen. `Toolbox.files_allowed` ist nur im Browser und
+    im Terminal an.
+  - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
+    von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
+    `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.
   - Sicherheit: `netguard.py` (nur öffentliche Ziele), `injection.py`
     (Prompt-Injection), `aiguard.py` (Missbrauch), `guardrails.py` (Recht),
     `auth.py` (Konten), `privacy.py`/`keyvault.py` (Verschlüsselung),

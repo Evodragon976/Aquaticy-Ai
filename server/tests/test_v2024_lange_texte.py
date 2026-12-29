@@ -293,7 +293,8 @@ def test_text_files_from_windows_are_read(settings, zeichensatz: str) -> None:
 
 def test_binary_files_are_still_refused(settings) -> None:
     assert "kein Text" in _lies(settings, "a.bin", bytes(range(256)))
-    assert "kein Text" in _lies(settings, "a.zip", b"PK\x03\x04\x14\x00\x00\x00\xff\xfe\x81")
+    # 20.3.0: Archive und Office-Dateien werden gelesen. Ein kaputtes sagt, dass es kaputt ist.
+    assert "beschädigt" in _lies(settings, "a.zip", b"PK\x03\x04\x14\x00\x00\x00\xff\xfe\x81")
 
 
 def test_a_shortened_text_file_says_so(settings) -> None:

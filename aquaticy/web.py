@@ -38,7 +38,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from aquaticy import (
     INTERNAL,
@@ -73,6 +73,7 @@ from aquaticy.config import (
     suggest_model,
     write_env_file,
 )
+from aquaticy.dateien import anhang_kopf
 from aquaticy.guardrails import rules_overview
 from aquaticy.legal import LEARNING_VERSION, LEGAL_ROUTES, LEGAL_VERSION, legal_page
 from aquaticy.sandbox import VM_SIZES
@@ -1125,6 +1126,14 @@ def _chat_untrusted(entries: list[Any]) -> bool:
     return False
 
 
+def _files_of(entry: Any) -> list[dict[str, Any]]:
+    """Die Dateien einer Antwort, wie sie im Verlauf stehen (aquaticy/dateien.py)."""
+    liste = (getattr(entry, "meta", None) or {}).get("files")
+    return [{k: f[k] for k in ("id", "name", "bytes", "art", "fremd") if k in f}
+            for f in (liste if isinstance(liste, list) else ())
+            if isinstance(f, dict) and f.get("id") and f.get("name")]
+
+
 def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) -> None:
     """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt."""
     import inspect
@@ -1143,6 +1152,12 @@ def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) ->
         if toolbox is not None and untrusted:
             with contextlib.suppress(Exception):
                 toolbox.untrusted_seen = True
+
+    # 20.3.0: Dateien aus diesem Chat kann Aquaticy wieder lesen und aendern.
+    vorhanden = getattr(getattr(agent, "toolbox", None), "chat_files", None)
+    if isinstance(vorhanden, dict):
+        for entry in entries:
+            vorhanden.update({str(f["name"]): str(f["id"]) for f in _files_of(entry)})
 
     merken = getattr(agent, "remember_clarified", None)
     if callable(merken):
@@ -1500,7 +1515,7 @@ class ChatSession:
                     entries[-1].question == run.question and entries[-1].created_at >= run.started):
                 entries = entries[:-1]
             return selected, {"turns": [
-                {"question": e.question, "answer": e.answer,
+                {"question": e.question, "answer": e.answer, "files": _files_of(e),
                  "products": e.meta.get("products", []), "visuals": [
                      {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
                      if isinstance(v, dict) and v.get("captured_at") else v
@@ -1555,6 +1570,7 @@ class ChatSession:
                 # Auftraege im Chat koennen Coworker werden (15.0.0) -- fuer genau dieses Konto.
                 werkzeuge = getattr(agent, "toolbox", None)
                 if werkzeuge is not None:
+                    werkzeuge.files_allowed = True  # 20.3.0: Dateien im Chat
                     werkzeuge.coworker_creator = lambda nutzlast: coworker_action(
                         {**nutzlast, "action": "create"}, getattr(self, "account", None),
                         session=self)[0]
@@ -1607,6 +1623,7 @@ class ChatSession:
                 {
                     "question": entry.question,
                     "answer": entry.answer,
+                    "files": _files_of(entry),
                     "products": entry.meta.get("products", []),
                     "visuals": [
                         {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
@@ -2078,6 +2095,19 @@ class ChatSession:
             if pdf.gelesen < pdf.seiten:
                 head += f", gelesen sind nur die ersten {pdf.gelesen} von {pdf.seiten} Seiten"
             return f"{head}{_gekuerzt(pdf.text, limit)}]\n{pdf.text[:limit]}"
+
+        # 20.3.0: Word, Excel, PowerPoint, OpenOffice, EPUB, RTF und E-Mails.
+        from aquaticy import dokumente
+
+        if dokumente.lesbar(name, data):
+            try:
+                dok = dokumente.oeffnen(name, data)
+            except dokumente.NichtLesbar as exc:
+                return f"[Anhang {name}: {exc}]"
+            fakten = "\n".join(f"{k}: {w}" for k, w in dok.fakten[:8])
+            inhalt = f"{fakten}\n\n{dok.text}".strip()
+            rest = " (nur der Anfang)" if dok.gekuerzt else ""
+            return f"[{dok.was} {name}{rest}{_gekuerzt(inhalt, limit)}]\n{inhalt[:limit]}"
 
         text = datei_text(data)
         if text is None:
@@ -5094,17 +5124,6 @@ def safe_name(name: str) -> str:
     return cleaned[:80].rstrip(". ") or "datei"
 
 
-def anhang_kopf(name: str) -> str:
-    """Content-Disposition fuer jeden Dateinamen (RFC 6266).
-
-    20.2.5: Kopfzeilen koennen nur Latin-1. Ein Name auf Kyrillisch oder Chinesisch brach den
-    Download aus der virtual machine ab, bevor das erste Byte kam.
-    """
-    schlicht = "".join(z if z.isascii() and z not in '"\\' else "_" for z in name)
-    kopf = f'attachment; filename="{schlicht}"'
-    return kopf if schlicht == name else f"{kopf}; filename*=UTF-8''{quote(name, safe='')}"
-
-
 def same_secret(candidate: str, secret: str) -> bool:
     """Zeitkonstanter Vergleich zweier Zugangswoerter.
 
@@ -5640,6 +5659,51 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self._inhalt(body)
 
+    def _anhang(self, name: str, daten: bytes) -> None:
+        """Reicht eine Datei heraus -- immer als Anhang, nie zum Anzeigen im Browser."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", anhang_kopf(name))
+        self.send_header("Content-Length", str(len(daten)))
+        self.send_header("Cache-Control", "no-store")
+        self._flush_headers()
+        self.end_headers()
+        self._inhalt(daten)
+
+    def _chat_file(self, kennung: str) -> None:
+        """20.3.0: Eine Datei, die Aquaticy in den Chat gelegt hat (aquaticy/dateien.py)."""
+        from aquaticy import dateien
+
+        datei = dateien.laden(SESSION.settings().data_dir, kennung)
+        if datei is None:
+            self._json({"error": "Diese Datei gibt es nicht mehr."}, 404)
+            return
+        self._anhang(*datei)
+
+    def _answer_file(self, payload: dict[str, Any]) -> None:
+        """20.3.0: Eine Antwort als PDF, Word, Text oder Tabelle -- wird nirgends gespeichert."""
+        from aquaticy import dateien
+
+        ende, text = str(payload.get("format") or ""), str(payload.get("text") or "")
+        if ende not in ("pdf", "docx", "xlsx", "txt", "md"):
+            self._json({"error": "Dieses Format gibt es nicht."}, 400)
+            return
+        if len(text) > 300_000:
+            self._json({"error": "Der Text ist zu lang."}, 413)
+            return
+        wunsch = dateien.Wunsch(ende, str(payload.get("question") or "")[:300])
+        try:
+            inhalt = text if ende == "md" else dateien.aus_antwort(text, wunsch)[1]
+            if ende == "xlsx" and not inhalt:
+                raise dateien.DateiFehler("In dieser Antwort steht keine Tabelle.",
+                                          "There is no table in this answer.")
+            fertig = dateien.erstellen(dateien.name_fuer(wunsch, ende, inhalt), inhalt,
+                                       sprache="en" if payload.get("lang") == "en" else "de")
+        except ValueError as exc:
+            self._json({"error": dateien.warum(exc, payload.get("lang") == "en")}, 400)
+            return
+        self._anhang(fertig.name, fertig.daten)
+
     def _json(self, payload: dict[str, Any], status: int = 200) -> None:
         if isinstance(payload, dict) and isinstance(payload.get("error"), str):
             allgemein = status >= 500 and not isinstance(payload["error"], Hinweis)
@@ -6084,6 +6148,8 @@ class Handler(BaseHTTPRequestHandler):
             from aquaticy.learning import Learning
 
             self._json(Learning(SESSION.settings().data_dir).status())
+        elif route == "/api/files":
+            self._chat_file((parse_qs(urlsplit(self.path).query).get("id") or [""])[0])
         elif route == "/api/media":
             query = parse_qs(urlsplit(self.path).query)
             media_id = (query.get("id") or [""])[0].strip()
@@ -6593,6 +6659,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, **state})
         elif route == "/api/chat":
             self._chat()
+        elif route == "/api/files":
+            self._answer_file(self._read_json(limit=2_000_000))
         elif route == "/api/features":
             payload = self._read_json(limit=AUTH_BODY_BYTES)
             if payload.get("action") == "open":

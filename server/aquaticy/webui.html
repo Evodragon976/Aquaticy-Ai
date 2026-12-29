@@ -356,6 +356,28 @@ body:not(.start) .hint{display:none}
   padding:5px 12px;font-weight:600;text-decoration:none;margin-right:8px}
 @media (hover:hover){.result-card .holen:hover{filter:brightness(1.08)}}
 .result-card .holen:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+.result-files{display:grid;gap:8px;margin-top:12px;max-width:34rem}
+.file-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 12px;
+  border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:10px 13px}
+.file-card .art{grid-row:1 / 3;min-width:44px;text-align:center;padding:8px 7px;border-radius:9px;
+  background:var(--accent-soft);color:var(--accent-text);font-weight:700;
+  font-size:calc(11.5px * var(--fs))}
+.file-card .name{font-weight:600;color:var(--text);overflow-wrap:anywhere;line-height:1.35}
+.file-card .groesse{grid-column:2;color:var(--text-3);font-size:calc(12px * var(--fs))}
+.file-card .tun{grid-column:3;grid-row:1 / 3;display:flex;gap:7px;flex-wrap:wrap;justify-content:end}
+.file-card .tun > *{border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer;
+  font-size:calc(12.5px * var(--fs));text-decoration:none;border:1px solid var(--line-2);
+  background:transparent;color:var(--text)}
+.file-card .tun .holen{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+@media (hover:hover){.file-card .tun .holen:hover{filter:brightness(1.08)}
+  .file-card .tun button:hover{border-color:var(--accent);color:var(--accent-text)}}
+.file-card .tun > *:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+.file-card .warnung{grid-column:1 / -1;color:var(--text-2);font-size:calc(12.5px * var(--fs))}
+.file-card pre{grid-column:1 / -1;margin:6px 0 0;max-height:340px;overflow:auto;padding:11px 13px;
+  border-radius:9px;background:var(--surface-2);color:var(--text);tab-size:4;
+  font-size:calc(12.5px * var(--fs));white-space:pre}
+@media (max-width:560px){.file-card{grid-template-columns:auto 1fr}
+  .file-card .tun{grid-column:1 / -1;grid-row:auto;justify-content:start;margin-top:5px}}
 
 .steps.ablauf{gap:2px}
 .phase{display:flex;flex-direction:column;align-items:flex-start}
@@ -1628,8 +1650,7 @@ html.vv,html.vv body{height:var(--app-h)}
       <div class="input-wrap"><textarea id="input" rows="1" placeholder="Frag etwas …"
         aria-autocomplete="list" aria-controls="slash-liste" aria-haspopup="listbox"></textarea>
         <div class="input-mirror" id="input-mirror" aria-hidden="true"></div></div>
-      <input type="file" id="picker" multiple hidden aria-label="Dateien anhängen"
-             accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.yaml,.yml">
+      <input type="file" id="picker" multiple hidden aria-label="Dateien anhängen">
       <div class="crow">
         <button class="tool" id="clip" title="Bild oder PDF anhängen" aria-label="Bild oder PDF anhängen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -2266,7 +2287,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.2.5 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.3.0 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3291,17 +3312,109 @@ function answerTools(bubble, text, question){
   const box = document.createElement("div");
   box.className = "answer-tools";
   box.innerHTML = '<button type="button" data-do="copy">Kopieren</button>'
-    + '<button type="button" data-do="save">Als Datei</button>';
+    + '<button type="button" data-do="save" aria-expanded="false">Als Datei</button>';
   box.querySelector('[data-do="copy"]').addEventListener("click", async (e) => {
     const ok = await copyText(text);
     e.target.textContent = ok ? "Kopiert" : "Ging nicht";
     setTimeout(() => { e.target.textContent = "Kopieren"; }, 1400);
   });
-  box.querySelector('[data-do="save"]').addEventListener("click", () => {
-    const kopf = question ? `# ${question.replace(/\s+/g, " ").trim()}\n\n` : "";
-    downloadText(dateiname(question || "antwort") + ".md", kopf + text);
+  // 20.3.0: PDF, Word, Excel und Text macht der Server, Markdown die Seite selbst.
+  const speichern = box.querySelector('[data-do="save"]');
+  speichern.addEventListener("click", () => {
+    const offen = box.querySelectorAll(".format");
+    speichern.setAttribute("aria-expanded", String(!offen.length));
+    if (offen.length){ offen.forEach((knopf) => knopf.remove()); return; }
+    const arten = [["pdf", "PDF"], ["docx", "Word"], ["txt", "Text"], ["md", "Markdown"]];
+    if (/^\s*\|?.*\|.*\n\s*\|?\s*:?-+/m.test(text)) arten.splice(2, 0, ["xlsx", "Excel"]);
+    arten.forEach(([art, name]) => {
+      const knopf = document.createElement("button");
+      knopf.type = "button"; knopf.className = "format"; knopf.textContent = name;
+      knopf.addEventListener("click", () => antwortSpeichern(knopf, art, text, question));
+      box.appendChild(knopf);
+    });
+    box.querySelector(".format").focus();
   });
   bubble.parentNode.appendChild(box);
+}
+
+async function antwortSpeichern(knopf, art, text, question){
+  if (art === "md"){
+    const kopf = question ? `# ${question.replace(/\s+/g, " ").trim()}\n\n` : "";
+    downloadText(dateiname(question || "antwort") + ".md", kopf + text);
+    return;
+  }
+  knopf.disabled = true;
+  try {
+    const antwort = await api("/api/files", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format: art, text, question, lang: sp("de", "en") }) });
+    if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).error || "");
+    const kopf = antwort.headers.get("Content-Disposition") || "";
+    const name = decodeURIComponent((kopf.match(/filename\*=UTF-8''([^;]+)/)
+      || kopf.match(/filename="([^"]+)"/) || [])[1] || "aquaticy." + art);
+    downloadText(name, await antwort.blob(), "application/octet-stream");
+  } catch (fehler) {
+    hinweis(nutzerFehler(fehler.message) || "Die Datei ließ sich nicht erstellen.");
+  } finally { knopf.disabled = false; }
+}
+
+// 20.3.0: Dateien, die Aquaticy in den Chat gelegt hat. Namen und Inhalt nur als Text.
+const LESBAR = /^(?:txt|md|markdown|csv|tsv|json|jsonl|py|pyw|js|mjs|ts|jsx|tsx|css|html?|xml|svg|ya?ml|toml|ini|cfg|conf|sql|sh|bat|cmd|ps1|c|h|cpp|hpp|cs|java|go|rs|rb|php|kt|swift|lua|r|pl|tex|log|ics|vcf|srt|vtt|dockerfile|makefile|gitignore)$/i;
+function renderFiles(bubble, files = []){
+  if (!bubble?.parentNode) return;
+  bubble.parentNode.querySelector(".result-files")?.remove();
+  const liste = document.createElement("div"); liste.className = "result-files";
+  (Array.isArray(files) ? files : []).slice(0, 20).forEach((datei) => {
+    const id = String(datei?.id || ""), name = String(datei?.name || "");
+    if (!/^[0-9]{13}-[0-9a-f]{24}$/.test(id) || !name) return;
+    const karte = document.createElement("article"); karte.className = "file-card";
+    const teil = (tag, klasse, text) => {
+      const el = document.createElement(tag); el.className = klasse; el.textContent = text;
+      karte.appendChild(el); return el;
+    };
+    teil("span", "art", String(datei.art || "Datei"));
+    teil("span", "name", name);
+    teil("span", "groesse", prettySize(Number(datei.bytes) || 0));
+    const tun = teil("span", "tun", "");
+    const adresse = "/api/files?id=" + encodeURIComponent(id);
+    if (LESBAR.test(name.split(".").pop()) && Number(datei.bytes) < 2000000){
+      const ansehen = document.createElement("button");
+      ansehen.type = "button"; ansehen.textContent = sp("Ansehen", "View");
+      ansehen.setAttribute("aria-expanded", "false");
+      ansehen.addEventListener("click", () => dateiAnsehen(karte, ansehen, adresse));
+      tun.appendChild(ansehen);
+    }
+    const holen = document.createElement("a");
+    holen.className = "holen"; holen.href = adresse; holen.download = name;
+    holen.textContent = sp("Herunterladen", "Download");
+    holen.setAttribute("aria-label", sp(`${name} herunterladen`, `Download ${name}`));
+    tun.appendChild(holen);
+    if (datei.fremd) teil("span", "warnung", sp(
+      "In diesem Chat stehen fremde Inhalte. Prüfe die Datei, bevor du sie startest.",
+      "This chat contains outside content. Check the file before you run it."));
+    liste.appendChild(karte);
+  });
+  if (liste.children.length) bubble.parentNode.insertBefore(liste, bubble.nextSibling);
+}
+
+async function dateiAnsehen(karte, knopf, adresse){
+  const offen = karte.querySelector("pre");
+  if (offen){
+    offen.remove(); knopf.textContent = sp("Ansehen", "View");
+    knopf.setAttribute("aria-expanded", "false"); return;
+  }
+  knopf.disabled = true;
+  try {
+    const antwort = await api(adresse);
+    if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).error || "");
+    const text = (await antwort.text()).replace(/^\ufeff/, "");
+    const feld = document.createElement("pre"); feld.tabIndex = 0;
+    feld.textContent = text.length > 200000 ? text.slice(0, 200000) + "\n…" : text;
+    karte.appendChild(feld);
+    knopf.textContent = sp("Schließen", "Close"); knopf.setAttribute("aria-expanded", "true");
+  } catch (fehler) {
+    hinweis(nutzerFehler(fehler.message) || "Die Datei ließ sich nicht öffnen.");
+  } finally { knopf.disabled = false; }
 }
 
 function safeHttpUrl(raw){
@@ -4408,7 +4521,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
              ev.task + (ev.error ? sp("  (fehlgeschlagen)", "  (failed)") : ""),
              ev.error ? "warn" : ""); break;
       case "waiting": step(steps, "[Warte]", sp(ev.reason, ev.reason_en || ev.reason)); break;
-      case "upload": step(steps, "[Datei]", `${ev.name} (${prettySize(ev.bytes)})`); break;
+      case "upload": case "file":
+        step(steps, "[Datei]", `${ev.name} (${prettySize(ev.bytes)})`); break;
       case "ask": openAsk(bubble, ev.question, ev.options || [], ev.index, ev.total); break;
 
 
@@ -4538,6 +4652,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         renderer.flush();
         completed = true;
         renderResultMedia(bubble, ev.products, ev.visuals);
+        renderFiles(bubble, ev.files);
         answerTools(bubble, answer, text);
         scroll(); loadRecents(); break;
     }
@@ -5957,6 +6072,14 @@ const EN = {
 "Einrichtungscode": "Setup code",
 "Leg dein Konto an. Es ist das einzige hier und hat alle Rechte. Den Einrichtungscode findest du im Terminal, in dem Aquaticy läuft.": "Create your account. It is the only one here and has all rights. You find the setup code in the terminal where Aquaticy runs.",
 "Als Datei": "As file",
+"Dieses Format gibt es nicht.": "This format does not exist.",
+"Bild": "Image",
+"Die Datei ließ sich nicht erstellen.": "The file couldn't be created.",
+"Die Datei ließ sich nicht öffnen.": "The file couldn't be opened.",
+"Diese Datei gibt es nicht mehr.": "This file is gone.",
+"In dieser Antwort steht keine Tabelle.": "There is no table in this answer.",
+"Diese Schrift kann ich nicht als PDF schreiben. Als Word-Datei geht es.": "I can't write this script as a PDF. A Word file works.",
+"Der Text ist zu lang.": "The text is too long.",
 "Ging nicht": "Didn't work",
 "KI-Bild": "AI image",
 "Bildschirm der virtual machine": "Screen of the virtual machine",
@@ -6917,6 +7040,7 @@ async function openChat(sessionId, {force = false} = {}){
     steps.remove();
     bubble.innerHTML = md(turn.answer || "");
     renderResultMedia(bubble, turn.products, turn.visuals);
+    renderFiles(bubble, turn.files);
     answerTools(bubble, turn.answer || "", turn.question);
   });
   offeneFragen = (data.turns || []).map((turn) => String(turn.question || ""));

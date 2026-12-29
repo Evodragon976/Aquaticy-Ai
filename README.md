@@ -1,4 +1,4 @@
-# Aquaticy AI 20.2.5
+# Aquaticy AI 20.3.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -90,6 +90,9 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Auto-Scroll beim Schreiben an oder aus.
 - **Spracheingabe:** 🎤 neben dem Senden-Knopf. Sprechen, und das Gesagte geht als Frage los.
 - **Sprache:** Deutsch oder Englisch.
+- **Dateien im Chat** (seit 20.3.0): „Schreib eine Kündigung als PDF“ oder „Mach daraus eine
+  Word-Datei“. Auch Excel, Python und jede andere Textdatei. Siehe
+  [Dateien im Chat](#dateien-im-chat).
 - Chats durchsuchen, umbenennen und exportieren (HTML, Markdown, CSV).
 
 **Extras**
@@ -136,7 +139,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 20.2.5
+aquaticy --version            # 20.3.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -538,6 +541,29 @@ bleibt stehen, wo du liest) und Sprache. Das gilt auf jedem Gerät.
 
 **Merkzettel:** was Aquaticy über dich weiß. Jede Zeile lässt sich löschen.
 
+### Dateien im Chat
+
+Aquaticy legt dir Dateien direkt in den Chat (seit 20.3.0). Unter der Antwort steht dann eine
+Karte zum Herunterladen und Ansehen.
+
+- **Erstellen:** „Schreib eine Kündigung als PDF“ oder „Gib mir die Tabelle als Excel“. Das geht
+  mit PDF, Word, Excel, CSV, Python und allem, was Text ist, und mit jedem Modell.
+- **Umwandeln:** Häng eine Datei an und schreib „Mach daraus eine PDF“. Das geht sofort, ohne
+  Modell. Übernommen wird der Text, ohne Bilder und Layout. Hängt nichts an, wird die letzte
+  Antwort zur Datei. Unter jeder Antwort steht außerdem „Als Datei“.
+- **Anhängen:** Text, Code, PDF, Word, Excel, PowerPoint, OpenOffice, E-Books, RTF, E-Mails und
+  Bilder, bis 25 MB je Datei, fünf auf einmal. Standard und Max lesen sie auch ohne
+  Sprachmodell. Der Inhalt einer Datei geht dabei nie ins Netz.
+- **Aus der virtual machine:** Was dein Programm unter `/work` schreibt, legt Aquaticy auf
+  Wunsch in den Chat. Im Terminal landen Dateien im Ordner `exports`.
+- **Aufbewahrt** werden sie verschlüsselt bei deinem Chat und mit ihm gelöscht. Grenzen: 25 MB
+  je Datei, zehn je Antwort, 300 je Konto. Dann weichen die ältesten.
+- **Sicher:** Der Browser lädt Dateien nur herunter, er öffnet sie nie als Webseite. Der
+  Ai-guard prüft Programme vorher und am Ende auch den Inhalt der Dateien. Stand fremder Text im
+  Chat, fragt Aquaticy vor Dateien, die Windows beim Doppelklick startet.
+- **Schrift:** PDFs können Lateinisch, Griechisch und Kyrillisch. Für andere Schriften nimm Word.
+  Die Lizenzen stehen in [`LIZENZEN.txt`](aquaticy/schriften/LIZENZEN.txt).
+
 ---
 
 ## Eigene Website mit Domain
@@ -759,32 +785,16 @@ Add-on „Lesen und schreiben“, ein Vision-Modell. Dann schaltest du unter dem
 Aquaticy schreiben** ein. Schreib erst, wenn „Bereit“ dasteht: Beim ersten Blick merkt sich
 Aquaticy nur, was schon im Chat steht.
 
-Seit **12.8.9 Terra** prüft Aquaticy die Messenger-Freigabe direkt vor dem Versand erneut.
-Bei geänderten Freigaben oder einer Kontosperre verwirft es die laufende Antwort.
-Auch Fehlermeldungen zählen zur Antwortgrenze. Abgelehnte Befehle fremder Kontakte
-verdrängen keine Modelleinstellungen anderer Chats.
+Direkt vor dem Senden prüft Aquaticy die Freigabe noch einmal, auch bei `/export`. Hat sich
+etwas geändert oder ist dein Konto gesperrt, verwirft es die Antwort. Auch Fehlermeldungen
+zählen zur Grenze je Stunde.
 
-Seit **12.8.9 So** prüft auch `/export` die aktuellen Rechte und die Ablaufzeit des Verlaufs.
-Die Desktop-Brücke berücksichtigt Gruppenbeschränkungen auch direkt vor dem Versand.
-Der Zahlungsdatenfilter prüft vollständige Coworker-Meldungen,
-einschließlich Titel und aufbereiteter Texte.
-Der PDF-Leser wurde gegen bekannte Endlosschleifen und übermäßigen Speicherverbrauch aktualisiert.
-
-Seit **12.9.9 Luna** verlangen deutsche Antworten ausdrücklich echte Umlaute und ß.
-Namen, Zitate, URLs und Code behalten ihre Schreibweise.
-
-Im Setup kannst du den Hintergrundbetrieb der Weboberfläche wählen.
-Wenn du zustimmst, startet die Weboberfläche nach der Einrichtung direkt.
-Mit `aquaticy web --background` schaltest du ihn auch für einen einzelnen Start ein.
-Der Hintergrundbetrieb nutzt automatisch Heimnetz und Tailscale wie `aquaticy web --lan`.
-Beim Start werden die lokale IP-Adresse und die verfügbare Tailscale-Adresse angezeigt.
-Tailscale muss dafür verbunden sein.
-Mit `--host 127.0.0.1` beschränkst du den Zugriff auf diesen Rechner.
-Strg+C schließt dann die Terminalanzeige. Aquaticy läuft als eigener Prozess weiter.
-Die Prozessnummer und das private Protokoll werden beim Start angezeigt.
-Beende diesen Prozess im Betriebssystem, um Aquaticy vollständig anzuhalten.
-Nach dem Herunterfahren musst du Aquaticy selbst wieder starten.
-`aquaticy web --foreground` startet ausdrücklich im Vordergrund.
+**Im Hintergrund:** `aquaticy web --background` läuft weiter, auch wenn du das Terminal
+schließt. Das Setup fragt, ob du das immer willst; `--foreground` startet im Vordergrund. Im
+Hintergrund ist Aquaticy im Heimnetz und über Tailscale erreichbar wie mit `--lan`, mit
+`--host 127.0.0.1` nur auf diesem Rechner. Beim Start stehen die Adressen, die Prozessnummer
+und das private Protokoll da. Zum Anhalten beendest du diesen Prozess. Nach einem Neustart des
+Rechners startest du Aquaticy selbst wieder.
 
 Beim Start von Chat oder Weboberfläche prüft Aquaticy den Projekt-Branch auf Updates.
 Eine neue Version wird nur nach deinem Ja installiert (Standard: nein). Ohne Terminal, etwa im

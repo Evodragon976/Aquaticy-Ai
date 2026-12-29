@@ -102,7 +102,10 @@ def _zusammen(stuecke: list[str]) -> list[str]:
         if ergebnis and _KEIN_ENDE.search(ergebnis[-1].rstrip()):
             davor = ergebnis[-1].rstrip()
             ordinal = re.search(r"\b\d{1,2}\.$", davor)
+            # 20.3.0: "im 2. Stock", "der 3. Platz" -- nach so einem Wort kommt eine Ordnungszahl.
             if (not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck) or stueck[:1].islower()
+                    or re.search(r"\b(?:i[mn]|am|de[rmns]|d(?:ie|as)|zu[mr]|beim|vom|ins)\s+"
+                                 r"\d{1,2}\.$", davor, re.IGNORECASE)
                     or _VOR_ZAHL.match(stueck[:5].split(" ")[0])):
                 ergebnis[-1] = davor + " " + stueck
                 continue

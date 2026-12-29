@@ -57,6 +57,7 @@ from aquaticy.config import (
     suggest_model,
     write_env_file,
 )
+from aquaticy.dateien import anhang_kopf
 from aquaticy.guardrails import rules_overview
 from aquaticy.legal import LEGAL_ROUTES, LEGAL_VERSION, legal_page
 
@@ -1025,6 +1026,14 @@ def _chat_untrusted(entries: list[Any]) -> bool:
     return False
 
 
+def _files_of(entry: Any) -> list[dict[str, Any]]:
+    """Die Dateien einer Antwort, wie sie im Verlauf stehen (aquaticy/dateien.py)."""
+    liste = (getattr(entry, "meta", None) or {}).get("files")
+    return [{k: f[k] for k in ("id", "name", "bytes", "art", "fremd") if k in f}
+            for f in (liste if isinstance(liste, list) else ())
+            if isinstance(f, dict) and f.get("id") and f.get("name")]
+
+
 def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) -> None:
     """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt."""
     import inspect
@@ -1043,6 +1052,12 @@ def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) ->
         if toolbox is not None and untrusted:
             with contextlib.suppress(Exception):
                 toolbox.untrusted_seen = True
+
+    # 20.3.0: Dateien aus diesem Chat kann Aquaticy wieder lesen und aendern.
+    vorhanden = getattr(getattr(agent, "toolbox", None), "chat_files", None)
+    if isinstance(vorhanden, dict):
+        for entry in entries:
+            vorhanden.update({str(f["name"]): str(f["id"]) for f in _files_of(entry)})
 
     merken = getattr(agent, "remember_clarified", None)
     if callable(merken):
@@ -1348,7 +1363,7 @@ class ChatSession:
                     entries[-1].question == run.question and entries[-1].created_at >= run.started):
                 entries = entries[:-1]
             return selected, {"turns": [
-                {"question": e.question, "answer": e.answer,
+                {"question": e.question, "answer": e.answer, "files": _files_of(e),
                  "products": e.meta.get("products", []), "visuals": [
                      {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
                      if isinstance(v, dict) and v.get("captured_at") else v
@@ -1387,6 +1402,8 @@ class ChatSession:
                 settings = self.settings()
                 cache = Cache(settings.db_path, settings.cache_ttl_hours)
                 agent = Agent(settings, cache=cache)
+                if getattr(agent, "toolbox", None) is not None:
+                    agent.toolbox.files_allowed = True  # 20.3.0: Dateien im Chat
 
                 if self._carry_over:
                     weiter, self._carry_over = self._carry_over, ""
@@ -1436,6 +1453,7 @@ class ChatSession:
                 {
                     "question": entry.question,
                     "answer": entry.answer,
+                    "files": _files_of(entry),
                     "products": entry.meta.get("products", []),
                     "visuals": [
                         {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
@@ -1795,6 +1813,19 @@ class ChatSession:
             if pdf.gelesen < pdf.seiten:
                 head += f", gelesen sind nur die ersten {pdf.gelesen} von {pdf.seiten} Seiten"
             return f"{head}{_gekuerzt(pdf.text, limit)}]\n{pdf.text[:limit]}"
+
+        # 20.3.0: Word, Excel, PowerPoint, OpenOffice, EPUB, RTF und E-Mails.
+        from aquaticy import dokumente
+
+        if dokumente.lesbar(name, data):
+            try:
+                dok = dokumente.oeffnen(name, data)
+            except dokumente.NichtLesbar as exc:
+                return f"[Anhang {name}: {exc}]"
+            fakten = "\n".join(f"{k}: {w}" for k, w in dok.fakten[:8])
+            inhalt = f"{fakten}\n\n{dok.text}".strip()
+            rest = " (nur der Anfang)" if dok.gekuerzt else ""
+            return f"[{dok.was} {name}{rest}{_gekuerzt(inhalt, limit)}]\n{inhalt[:limit]}"
 
         text = datei_text(data)
         if text is None:
@@ -3488,6 +3519,51 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self._inhalt(body)
 
+    def _anhang(self, name: str, daten: bytes) -> None:
+        """Reicht eine Datei heraus -- immer als Anhang, nie zum Anzeigen im Browser."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", anhang_kopf(name))
+        self.send_header("Content-Length", str(len(daten)))
+        self.send_header("Cache-Control", "no-store")
+        self._flush_headers()
+        self.end_headers()
+        self._inhalt(daten)
+
+    def _chat_file(self, kennung: str) -> None:
+        """20.3.0: Eine Datei, die Aquaticy in den Chat gelegt hat (aquaticy/dateien.py)."""
+        from aquaticy import dateien
+
+        datei = dateien.laden(SESSION.settings().data_dir, kennung)
+        if datei is None:
+            self._json({"error": "Diese Datei gibt es nicht mehr."}, 404)
+            return
+        self._anhang(*datei)
+
+    def _answer_file(self, payload: dict[str, Any]) -> None:
+        """20.3.0: Eine Antwort als PDF, Word, Text oder Tabelle -- wird nirgends gespeichert."""
+        from aquaticy import dateien
+
+        ende, text = str(payload.get("format") or ""), str(payload.get("text") or "")
+        if ende not in ("pdf", "docx", "xlsx", "txt", "md"):
+            self._json({"error": "Dieses Format gibt es nicht."}, 400)
+            return
+        if len(text) > 300_000:
+            self._json({"error": "Der Text ist zu lang."}, 413)
+            return
+        wunsch = dateien.Wunsch(ende, str(payload.get("question") or "")[:300])
+        try:
+            inhalt = text if ende == "md" else dateien.aus_antwort(text, wunsch)[1]
+            if ende == "xlsx" and not inhalt:
+                raise dateien.DateiFehler("In dieser Antwort steht keine Tabelle.",
+                                          "There is no table in this answer.")
+            fertig = dateien.erstellen(dateien.name_fuer(wunsch, ende, inhalt), inhalt,
+                                       sprache="en" if payload.get("lang") == "en" else "de")
+        except ValueError as exc:
+            self._json({"error": dateien.warum(exc, payload.get("lang") == "en")}, 400)
+            return
+        self._anhang(fertig.name, fertig.daten)
+
     def _json(self, payload: dict[str, Any], status: int = 200) -> None:
         if isinstance(payload, dict) and isinstance(payload.get("error"), str):
             allgemein = status >= 500 and not isinstance(payload["error"], Hinweis)
@@ -3790,6 +3866,8 @@ class Handler(BaseHTTPRequestHandler):
             gaeste_aufraeumen()
         elif route == "/api/auth/challenge":
             self._json(botguard.issue("visit"))
+        elif route == "/api/files":
+            self._chat_file((parse_qs(urlsplit(self.path).query).get("id") or [""])[0])
         elif route == "/api/media":
             query = parse_qs(urlsplit(self.path).query)
             media_id = (query.get("id") or [""])[0].strip()
@@ -4198,6 +4276,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(antwort, status)
         elif route == "/api/chat":
             self._chat()
+        elif route == "/api/files":
+            self._answer_file(self._read_json(limit=2_000_000))
         elif route == "/api/key-hint":
             self._json({"ok": True, "show": key_hint_due(SESSION.settings().data_dir)})
         elif route == "/api/features":

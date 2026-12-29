@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from aquaticy import dateien
 from aquaticy.media import KEEP_MARK, delete_snapshot, media_ids_in
 
 SCHEMA = """
@@ -722,10 +723,12 @@ class Cache:
         with self._connect() as conn, closing(conn.cursor()) as cur:
             cur.execute("SELECT meta FROM history WHERE session_id = ?", (session_id,))
             bilder: set[str] = set()
+            eigene: set[str] = set()
             for zeile in cur.fetchall():
                 with contextlib.suppress(json.JSONDecodeError, TypeError, ValueError):
-                    bilder |= media_ids_in(
-                        json.loads(self._open(zeile["meta"], "history.meta") or "{}"))
+                    meta = json.loads(self._open(zeile["meta"], "history.meta") or "{}")
+                    bilder |= media_ids_in(meta)
+                    eigene |= dateien.ids_in(meta)
             cur.execute("DELETE FROM history WHERE session_id = ?", (session_id,))
             removed = cur.rowcount
             cur.execute("DELETE FROM chat_titles WHERE session_id = ?", (session_id,))
@@ -746,6 +749,8 @@ class Cache:
         for media_id in bilder:
             if KEEP_MARK not in media_id:
                 delete_snapshot(self.db_path.parent, media_id)
+        for kennung in eigene:
+            dateien.loeschen(self.db_path.parent, kennung)
         return max(0, removed)
 
     def chat_history(self, session_id: str, limit: int = 100_000) -> list[HistoryEntry]:

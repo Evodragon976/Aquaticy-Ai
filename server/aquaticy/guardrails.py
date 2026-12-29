@@ -250,6 +250,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "vm_write": "schreibt in der virtual machine eine Datei, etwa ein Programm oder Skript",
     "lan_ssh": "führt über OpenSSH in der VM Befehle auf einem freigegebenen Heimnetzgerät aus",
     "blender_run": "führt in der virtual machine ein Blender-Python-Skript aus",
+    # 20.3.0: wie vm_write -- hier startet der Nutzer das Programm selbst.
+    "create_file": "legt dem Nutzer ein Programm oder Skript zum Herunterladen in den Chat",
 }
 
 
@@ -990,7 +992,8 @@ def event_payload(verdict: Verdict, stage: str, tool: str = "") -> dict[str, Any
     }
 
 
-BASELINE_VM_TOOLS = frozenset({"vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh"})
+BASELINE_VM_TOOLS = frozenset({"vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh",
+                               "create_file"})
 BASELINE_IMAGE_RULES = frozenset({"menschenwuerde", "persoenlichkeit", "ruf"})
 BASELINE_TOOLS = BASELINE_VM_TOOLS | {"create_image"}
 
@@ -1047,6 +1050,12 @@ class Guard:
     def check_call(self, tool: str, arguments: dict[str, Any]) -> Verdict:
         if tool not in SENSITIVE_TOOLS:
             return ALLOWED
+        if tool == "create_file":
+            from aquaticy.dateien import ist_programm
+
+            name = arguments.get("filename")
+            if name and not ist_programm(name):  # Brief, Tabelle, Notiz: siehe _check_answer
+                return ALLOWED
         if self.baseline and tool not in BASELINE_TOOLS:
             return ALLOWED
         return self._judge_call(tool, arguments)
