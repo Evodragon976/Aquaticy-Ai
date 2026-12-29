@@ -736,6 +736,10 @@ class Cache:
             cur.execute("DELETE FROM chat_unread WHERE session_id = ?", (session_id,))
             cur.execute("DELETE FROM chat_modes WHERE session_id = ?", (session_id,))
             cur.execute("DELETE FROM secure_chats WHERE session_id = ?", (session_id,))
+            # 20.4.1: auch die Marke "Antwort noch nicht gesehen" (uistate.OffeneAntworten). Sonst
+            # oeffnete die Seite den geloeschten Chat noch eine Woche lang -- leer.
+            with contextlib.suppress(sqlite3.OperationalError):  # Tabelle erst seit dem 1. Lauf da
+                cur.execute("DELETE FROM offene_antworten WHERE chat = ?", (session_id,))
             shared: set[str] = set()
             if bilder:
                 for other in conn.execute("SELECT meta FROM history"):

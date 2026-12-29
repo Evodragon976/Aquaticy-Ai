@@ -12,9 +12,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 import zipfile
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -214,7 +216,7 @@ def _word_listen(anfaenge: list[int]) -> str:
 
 def word_aus(text: str, titel: str = "", *, sprache: str = "de",
              jetzt: datetime | None = None) -> bytes:
-    """Macht aus Markdown ein Word-Dokument (.docx)."""
+    """Macht aus Markdown ein Word-Dokument (.docx). *titel*: wenn der Text keinen hat."""
     bloecke = zerlegen(text)
     if not bloecke:
         raise OfficeFehler("Ohne Text gibt es keine Word-Datei.",
@@ -222,8 +224,8 @@ def word_aus(text: str, titel: str = "", *, sprache: str = "de",
     links: list[str] = []
     koerper: list[str] = []
     anfaenge: list[int] = []
-    #: Ebene -> laufende nummerierte Liste (Kennung).
-    offen: dict[int, int] = {}
+    #: Ebene -> laufende nummerierte Liste (Kennung, letzte Nummer).
+    offen: dict[int, tuple[int, int]] = {}
     for block in bloecke:
         if block.art != "punkt" and not (block.art == "code" and block.tiefe):
             offen.clear()
@@ -234,10 +236,11 @@ def word_aus(text: str, titel: str = "", *, sprache: str = "de",
             offen = {e: k for e, k in offen.items() if e <= block.tiefe}
             if block.marke[0].isdigit():
                 zahl = int(block.marke.rstrip(".")[:9])
-                if block.tiefe not in offen:
+                kennung, letzte = offen.get(block.tiefe, (0, zahl - 1))
+                if not kennung or zahl != letzte + 1:  # Word zaehlt selbst, "7." nach "2." nicht.
                     anfaenge.append(zahl)
-                    offen[block.tiefe] = len(anfaenge) + 1
-                kennung = offen[block.tiefe]
+                    kennung = len(anfaenge) + 1
+                offen[block.tiefe] = kennung, zahl
             else:
                 kennung = 1
                 offen.pop(block.tiefe, None)
@@ -273,7 +276,8 @@ def word_aus(text: str, titel: str = "", *, sprache: str = "de",
             f'{_KOPF}<Relationships xmlns="{_P}/relationships"><Relationship Id="rId1" '
             f'Type="{_R}/styles" Target="styles.xml"/><Relationship Id="rId2" '
             f'Type="{_R}/numbering" Target="numbering.xml"/>{verweise}</Relationships>'),
-    }, "word/document.xml", "Dokument", titel or erster_titel(bloecke), jetzt))
+    }, "word/document.xml", "Document" if sprache == "en" else "Dokument",
+        erster_titel(bloecke) or titel, jetzt))
 
 
 # -- Tabellen -------------------------------------------------------------------------------------
@@ -310,10 +314,14 @@ class _Formel:
         if not roh.startswith("=") or len(roh) > 500:
             raise ValueError
         # Deutsche Schreibweise: Komma in der Zahl, Semikolon zwischen den Angaben.
-        roh = roh[1:].rstrip()
-        aussen = re.sub(r"\(.*\)", "", roh, flags=re.DOTALL)
-        if ";" in roh or re.search(r"\d,\d", aussen):
-            roh = re.sub(r"(?<=\d),(?=\d)", ".", roh).replace(";", ",")
+        # 20.4.1: Text in Anfuehrungszeichen bleibt ("1,5 kg; klein").
+        stuecke = re.split(r'("[^"]*")', roh[1:].rstrip())
+        nackt = '""'.join(stuecke[::2])
+        aussen = re.sub(r"\(.*\)", "", nackt, flags=re.DOTALL)
+        if ";" in nackt or re.search(r"\d,\d", aussen):
+            stuecke[::2] = [re.sub(r"(?<=\d),(?=\d)", ".", s).replace(";", ",")
+                            for s in stuecke[::2]]
+        roh = "".join(stuecke)
         stelle = 0
         while stelle < len(roh):
             teil = _TEIL.match(roh, stelle)
@@ -440,6 +448,23 @@ def zelle_sicher(text: str) -> str:
     return "'" + text
 
 
+#: Zahlen, die sich nur auf eine Art lesen lassen: "1,5" und "1.250,00" sind deutsch, "1.5",
+#: "0.125" und "1,250.00" englisch. "1.250" und "1,250" sagen fuer sich allein nichts.
+_NUR_DE = re.compile(r"[-+]?(?:\d+,(?!\d{3}$)\d+|0,\d+|\d{1,3}(?:\.\d{3})+,\d+|"
+                     r"\d{1,3}(?:\.\d{3}){2,})")
+_NUR_EN = re.compile(r"[-+]?(?:\d+\.(?!\d{3}$)\d+|0\.\d+|\d{1,3}(?:,\d{3})+\.\d+|"
+                     r"\d{1,3}(?:,\d{3}){2,})")
+
+
+def _mit_komma(reihen: list[list[str]]) -> bool:
+    """Trennt das Komma hier die Nachkommastellen? Entscheiden die Zahlen nichts, dann ja.
+
+    20.4.1: Vorher galt "0.125" als 125 und "$1,234" neben "$5.00" als 1,234.
+    """
+    alle = [z.strip(" €$£%EUR") for r in reihen[:2000] for z in r]
+    return any(map(_NUR_DE.fullmatch, alle)) or not any(map(_NUR_EN.fullmatch, alle))
+
+
 def _zahl(text: str, komma: bool) -> str | None:
     """Die Zahl in der Schreibweise der Datei -- oder None. *komma*: "1,5" ist anderthalb."""
     roh = text.strip()
@@ -448,7 +473,7 @@ def _zahl(text: str, komma: bool) -> str | None:
     if komma and _ZAHL_DE.fullmatch(roh):
         roh = roh.replace(".", "").replace(",", ".")
     elif re.fullmatch(r"[-+]?\d+(?:\.\d+)?", roh):
-        if komma and re.fullmatch(r"[-+]?\d{1,3}\.\d{3}", roh):
+        if komma and re.fullmatch(r"[-+]?[1-9]\d{0,2}\.\d{3}", roh):  # nie "0.125"
             roh = roh.replace(".", "")
     elif not komma and _ZAHL_EN.fullmatch(roh):
         roh = roh.replace(",", "")
@@ -473,10 +498,18 @@ def _betrag(text: str, komma: bool) -> tuple[str, int] | None:
 
 def reihen_aus(text: str) -> list[tuple[str, list[list[str]]]]:
     """Liest Tabellen aus CSV, TSV, Markdown oder JSON. Returns: Name und Reihen je Blatt."""
+    return _tabellen(text)[0]
+
+
+def _tabellen(text: str) -> tuple[list[tuple[str, list[list[str]]]], bool]:
+    """Wie :func:`reihen_aus`, dazu: Ist die erste Reihe sicher eine Kopfzeile?"""
     text = text.strip("\n\ufeff")
     if text.lstrip()[:1] in ("[", "{"):
         try:
-            return _aus_json(json.loads(text))
+            wert = json.loads(text)
+            felder = isinstance(wert, dict) or (isinstance(wert, list) and all(
+                isinstance(r, dict) for r in wert))
+            return _aus_json(wert), felder
         except (ValueError, RecursionError):
             pass
     blaetter: list[tuple[str, list[list[str]]]] = []
@@ -488,14 +521,33 @@ def reihen_aus(text: str) -> list[tuple[str, list[list[str]]]]:
             blaetter.append((name, [[klartext(z) for z in r] for r in block.zeilen]))
             name = ""
     if blaetter:
-        return blaetter
+        return blaetter, True
     kopf = "\n".join(text.split("\n")[:20])
     trenner = max("\t;,", key=lambda z: (kopf.count(z) if z != "," else kopf.count(z) * 0.6))
     if text.lower().startswith("sep=") and len(text) > 4:
         trenner, _, text = text[4], *text.partition("\n")[1:]
     csv.field_size_limit(10_000_000)
     reihen = [r for r in csv.reader(io.StringIO(text), delimiter=trenner) if any(map(str.strip, r))]
-    return [("", reihen)] if reihen else []
+    return [("", reihen)] if reihen else [], False
+
+
+def _hat_kopf(reihen: list[list[str]], komma: bool) -> bool:
+    """Steht in der ersten Reihe, was die Spalten bedeuten -- oder schon ein Eintrag?
+
+    20.4.1: Aus "10", "20", "=SUMME(A1:A2)" wurde 20: Die erste Zahl galt als Ueberschrift, und
+    Excel zaehlt Text nicht mit. Jahre ("Name;2025;2026") bleiben eine Kopfzeile.
+    """
+    erste = [z.strip() for z in reihen[0]]
+    zahlen = {nr: zahl[0] for nr, z in enumerate(erste) if (zahl := _betrag(z, komma))}
+    if not zahlen or len(reihen) < 2:
+        return True
+    if len(zahlen) == sum(map(bool, erste)) or any(
+            "." in z or not z.lstrip("-").isdigit() for z in zahlen.values()):
+        return False
+    # "Miete;650" und unten "=SUMME(B1:B9)": Wer die Zeile 1 mitzaehlt, meint sie als Eintrag.
+    gezaehlt = {_ort(o)[0] for reihe in reihen[1:] for z in reihe if z.lstrip()[:1] == "="
+                for o in re.findall(r"\b\$?([A-Z]{1,3}\$?1)\b", formel(z.strip()))}
+    return not any(nr in gezaehlt and not 1900 <= int(z) <= 2100 for nr, z in zahlen.items())
 
 
 def _aus_json(wert: Any) -> list[tuple[str, list[list[str]]]]:
@@ -504,6 +556,9 @@ def _aus_json(wert: Any) -> list[tuple[str, list[list[str]]]]:
             return ""
         if isinstance(w, bool):
             return "ja" if w else "nein"
+        if isinstance(w, float) and math.isfinite(w):
+            # In JSON trennt der Punkt immer die Nachkommastellen: 1.234 ist nicht 1234.
+            return format(Decimal(repr(w)), "f").replace(".", ",")
         return w if isinstance(w, str) else json.dumps(w, ensure_ascii=False)
     if isinstance(wert, dict):
         if wert and all(isinstance(w, list) for w in wert.values()):
@@ -536,7 +591,8 @@ def _ort(name: str) -> tuple[int, int]:
     return nr - 1, int(ziffern)
 
 
-def _werte(reihen: list[list[str]], spalten: int, komma: bool) -> dict[str, float]:
+def _werte(reihen: list[list[str]], spalten: int, komma: bool,
+           ab: int = 2) -> dict[str, float]:
     """Der Wert jeder Zelle: Zahlen, dann Formeln (auch solche, die auf Formeln zeigen)."""
     werte: dict[str, float] = {}
     offen: dict[str, str] = {}
@@ -546,7 +602,7 @@ def _werte(reihen: list[list[str]], spalten: int, komma: bool) -> dict[str, floa
             rechnung = formel(text) if text[:1] == "=" else ""
             if rechnung:
                 offen[ort] = rechnung
-            elif nr > 1 and (zahl := _betrag(text, komma)):
+            elif nr >= ab and (zahl := _betrag(text, komma)):
                 werte[ort] = float(zahl[0])
     # Formeln, die aufeinander zeigen, brauchen mehrere Durchgaenge.
     for _ in range(20 if len(offen) <= 2000 else 0):
@@ -559,16 +615,14 @@ def _werte(reihen: list[list[str]], spalten: int, komma: bool) -> dict[str, floa
     return werte
 
 
-def _blatt(reihen: list[list[str]]) -> str:
+def _blatt(reihen: list[list[str]], hat_kopf: bool = False) -> str:
+    """Ein Blatt. *hat_kopf*: Die erste Reihe ist sicher die Kopfzeile, sonst sagen es Zahlen."""
     spalten = min(MAX_SPALTEN, max(len(r) for r in reihen))
-    # "1,50" und "1.250,00" sind deutsch, "1,250.00" ist englisch. Entscheiden die Zahlen nichts,
-    # gilt das Komma.
-    alle = [z.strip(" €$£%EUR") for r in reihen[:2000] for z in r]
-    komma = not any(re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+\.\d+|[-+]?\d+\.\d{1,2}", z)
-                    for z in alle) or any(_ZAHL_DE.fullmatch(z) for z in alle)
+    komma = _mit_komma(reihen)
+    ab = 2 if hat_kopf or _hat_kopf(reihen, komma) else 1  # Hier beginnen die Eintraege.
     breiten = [8.0] * spalten
     zeilen = []
-    werte = _werte(reihen[:MAX_REIHEN], spalten, komma)
+    werte = _werte(reihen[:MAX_REIHEN], spalten, komma, ab)
     for nr, reihe in enumerate(reihen[:MAX_REIHEN], 1):
         zellen = []
         for s, roh in enumerate(reihe[:spalten]):
@@ -576,15 +630,15 @@ def _blatt(reihen: list[list[str]]) -> str:
             if not text:
                 continue
             breiten[s] = max(breiten[s], min(60.0, max(map(len, text.split("\n"))) * 1.1 + 2))
-            ort, stil = f"{_spalte(s)}{nr}", ' s="1"' if nr == 1 else ""
-            zahl = _betrag(text, komma) if nr > 1 else None
+            ort, stil = f"{_spalte(s)}{nr}", ' s="1"' if nr < ab else ""
+            zahl = _betrag(text, komma) if nr >= ab else None
             rechnung = formel(text) if text.lstrip()[:1] == "=" else ""
             if zahl is not None:
                 stil = f' s="{zahl[1]}"' if zahl[1] else ""
                 zellen.append(f'<c r="{ort}"{stil}><v>{zahl[0]}</v></c>')
             elif rechnung:
                 # Rechnet die Spalte darueber mit Euro, steht auch die Summe in Euro da.
-                oben = _betrag(reihen[nr - 2][s], komma) if nr > 2 and s < len(
+                oben = _betrag(reihen[nr - 2][s], komma) if nr > ab and s < len(
                     reihen[nr - 2]) else None
                 stil = stil or (f' s="{oben[1]}"' if oben and oben[1] else "")
                 fertig = werte.get(ort)
@@ -599,7 +653,7 @@ def _blatt(reihen: list[list[str]]) -> str:
     weiten = "".join(f'<col min="{n}" max="{n}" width="{b:.1f}" customWidth="1"/>'
                      for n, b in enumerate(breiten, 1))
     fest = ('<sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
-            'activePane="bottomLeft" state="frozen"/></sheetView>' if len(reihen) > 1 else
+            'activePane="bottomLeft" state="frozen"/></sheetView>' if len(reihen) >= ab == 2 else
             '<sheetView workbookViewId="0"/>')
     return (f'{_KOPF}<worksheet xmlns="{_S}"><sheetViews>{fest}</sheetViews><cols>{weiten}</cols>'
             f"<sheetData>{''.join(zeilen)}</sheetData></worksheet>")
@@ -617,7 +671,8 @@ def _blattname(name: str, nr: int, vergeben: set[str]) -> str:
 
 def excel_aus(text: str, titel: str = "", *, jetzt: datetime | None = None) -> bytes:
     """Macht aus CSV, Markdown-Tabellen oder JSON eine Excel-Datei (.xlsx), ein Blatt je Tabelle."""
-    blaetter = reihen_aus(text)[:50]
+    blaetter, hat_kopf = _tabellen(text)
+    blaetter = blaetter[:50]
     if not blaetter:
         raise OfficeFehler("Für eine Excel-Datei brauche ich eine Tabelle: CSV, eine "
                            "Markdown-Tabelle oder eine JSON-Liste.",
@@ -655,6 +710,6 @@ def excel_aus(text: str, titel: str = "", *, jetzt: datetime | None = None) -> b
                 f'<xf numFmtId="{n}" fontId="0" fillId="0" borderId="0" xfId="0" '
                 'applyNumberFormat="1"/>' for n in (164, 165, 166, 167))
             + "</cellXfs></styleSheet>"),
-        **{f"xl/worksheets/sheet{n}.xml": _blatt(reihen)
+        **{f"xl/worksheets/sheet{n}.xml": _blatt(reihen, hat_kopf)
            for n, (_, reihen) in enumerate(blaetter, 1)},
     }, "xl/workbook.xml", "Tabelle", titel, jetzt))

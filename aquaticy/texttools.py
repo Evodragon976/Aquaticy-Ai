@@ -91,7 +91,7 @@ def _zaehlen(text: str, englisch: bool) -> str:
     # 20.2.5: "Dr. Müller kommt am 3. Mai." ist ein Satz, nicht drei.
     saetze = [s for s in schreiber._zusammen(re.split(r"(?<=[.!?…])\s+", text.strip()))
               if s.strip()]
-    zeilen = [z for z in text.splitlines() if z.strip()]
+    zeilen = text.strip("\n").splitlines()  # 20.4.1: auch leere, wie in jedem Editor
     absaetze = [a for a in re.split(r"\n\s*\n", text) if a.strip()]
     zeichen = len(text)
     ohne = len(re.sub(r"\s", "", text))

@@ -2323,7 +2323,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.4.0 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.4.1 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -2696,6 +2696,13 @@ function api(path, options = {}, versuch = 0){
       }
       throw err;
     });
+}
+// 20.4.1: Nur eine gute Antwort zählt. Vorher galt auch die Fehlermeldung des Servers als Daten:
+// Dann stand da „Der Speicher ist aus“, obwohl er an war.
+async function holeDaten(pfad){
+  const res = await api(pfad);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "");
+  return res.json();
 }
 
 
@@ -3108,7 +3115,7 @@ $("#gast-anmelden").addEventListener("click", async () => {
 
 async function bootAuth(){
   try {
-    const state = await (await api("/api/auth/status")).json();
+    const state = await holeDaten("/api/auth/status");
     einzelKonto = state.single === true;
     autoPlan = state.auto_plan === true;
     kontoEinrichten = state.setup_needed === true;
@@ -3193,6 +3200,11 @@ function md(text){
     stuecke.push(`<code>${code.trim() || code}</code>`);
     return `${vor}\u0000C${stuecke.length - 1}\u0000`;
   });
+  // 20.4.1: "5 \\* 3", "datei\\_name", "1\\. kein Punkt": Das Zeichen gilt so, wie es dasteht.
+  const zeichen = (z) => { stuecke.push(z); return `\u0000C${stuecke.length - 1}\u0000`; };
+  h = h.replace(/\\([*_#~|`])/g, (m, z) => zeichen(z))
+    .replace(/^(\s*(?:\d{1,9}(?=\\[.)]))?)\\([-+.)])/gm, (m, vor, z) => vor + zeichen(z))
+    .replace(/~~(?=\S)([^~\n]*[^~\s])~~/g, "<del>$1</del>");
   // 20.2.5: Im Fetten darf ein Stern stehen: "**5 * 3 = 15**" oder "**sehr *wichtig* hier**".
   h = h.replace(/\*\*\*([^*\s](?:[^*\n]*[^*\s])?)\*\*\*/g, "<strong><em>$1</em></strong>")
     .replace(/\*\*(?=[^\s*])((?:[^*\n]|\*(?!\*))+?)\*\*/g, "<strong>$1</strong>");
@@ -3203,11 +3215,20 @@ function md(text){
 
 
   const link = (href, label) => {
-    stuecke.push(`<a href="${href}" target="_blank" rel="noopener">${label}</a>`);
+    const neu = /^http/.test(href) ? ' target="_blank" rel="noopener"' : "";
+    stuecke.push(`<a href="${href}"${neu}>${label}</a>`);
     return `\u0000C${stuecke.length - 1}\u0000`;
   };
+  // 20.4.1: Ein Bild wird ein Link (Aquaticy laedt nichts von selbst), ein Verweis auf eine Stelle
+  // im Text ("[Einleitung](#einleitung)") nur sein Text.
+  h = h.replace(/\[!\[([^\]\n]{0,300})\]\([^()\s]{0,2000}\)\]\(/g, "![$1](")
+    .replace(/!\[([^\]\n]{0,300})\]\(/g, (m, label) => `[${label || sp("Bild", "Image")}](`)
+    .replace(/\[([^\]\n]{1,300})\]\((?:#[^()\s]{0,300}|[^()\s:]{1,300}\.\w{2,5})\)/g, "$1")
+    .replace(/\[([^\]\n]{1,300})\]\((mailto:[\w.+%-]{1,200}@[\w.-]{1,200}|tel:\+?[\d()/.-]{1,40})\)/g,
+             (m, label, href) => link(href, label))
+    .replace(/&lt;(https?:\/\/[^\s<>\u0000]+?)&gt;/g, (m, href) => link(href, href));
   // Eine Klammer im Link (Wikipedia: "Klammer_(Begriff)") gehoert zur Adresse.
-  h = h.replace(/\[([^\]]+)\]\((https?:(?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g,
+  h = h.replace(/\[([^\]]{1,1000})\]\((https?:(?:[^()\s\u0000]|\([^()\s\u0000]*\))+)\)/g,
                 (m, label, href) => link(href, label));
   // Satzzeichen am Ende ("… https://example.com.") gehoeren nicht zum Link.
   // 20.2.5: Auch ohne Link-Text gehoeren Klammern dazu (…/wiki/Merkur_(Planet)).
@@ -3217,8 +3238,33 @@ function md(text){
     const sauber = href.slice(0, href.length - ende.length);
     return vor + link(sauber, sauber) + ende;
   });
-  const lines = h.split("\n"); const out = []; let list = null;
-  const closeList = () => { if (list){ out.push(`</${list}>`); list = null; } };
+  const lines = h.split("\n"), out = [];
+  // Offene Listen von aussen nach innen: Art, Einrueckung, Zahl im Text, gezeigte Zahl.
+  const listen = []; let vorCode = null;
+  const schliessen = (bis) => { while (listen.length > bis) out.push(`</li></${listen.pop().art}>`); };
+  const closeList = () => { schliessen(0); vorCode = null; };
+  const punkt = (rand, roh, inhalt) => {
+    const art = roh ? "ol" : "ul", zahl = Number(roh);
+    while (listen.length && listen[listen.length - 1].rand > rand) schliessen(listen.length - 1);
+    let liste = listen[listen.length - 1];
+    if (liste && liste.art !== art && rand - liste.rand < 2){
+      schliessen(listen.length - 1); liste = null;
+    }
+    if (!liste || rand - liste.rand >= 2){
+      // "1. Erst: ```...``` 1. Dann": Nach dem Code zaehlt es weiter.
+      const start = !listen.length && vorCode?.zahl === zahl ? vorCode.steht + 1 : zahl;
+      listen.push({ art, rand, zahl, plus: start - zahl, steht: start });
+      out.push(art === "ol" ? `<ol start="${start}"><li>` : "<ul><li>");
+    } else {
+      // 20.4.1: Die Zahl steht so da wie in der Antwort. Vorher zaehlte die Liste nur weiter: Aus
+      // "Platz 3, 2, 1" wurde 3, 4, 5. Nur "1. 1. 1." heisst "zaehl selbst".
+      if (zahl === liste.zahl) liste.plus++; else if (zahl < liste.zahl) liste.plus = 0;
+      const soll = zahl + liste.plus;
+      out.push(art === "ol" && soll !== liste.steht + 1 ? `</li><li value="${soll}">` : "</li><li>");
+      Object.assign(liste, { rand, zahl, steht: soll });
+    }
+    out.push(inhalt.replace(/^\[ \]\s+/, "☐ ").replace(/^\[x\]\s+/i, "☑ "));
+  };
   // 20.2.4: Tabellen ("| a | b |", darunter "|---|--:|"). Vorher standen die Striche roh da.
   const zellen = (zeile) => zeile.trim().replace(/\\\|/g, "\u0000P").replace(/^\|/, "")
     .replace(/\|$/, "").split("|").map((zelle) => zelle.trim().replace(/\u0000P/g, "|")
@@ -3243,31 +3289,31 @@ function md(text){
       if (bis){ nr = bis - 1; continue; }
     }
     const codeblock = line.match(/^\u0000B(\d+)\u0000$/);
-    if (codeblock){ closeList(); out.push(bloecke[Number(codeblock[1])]); continue; }
+    if (codeblock){
+      const davor = listen[0]?.art === "ol" ? { ...listen[0] } : vorCode;
+      closeList(); vorCode = davor; out.push(bloecke[Number(codeblock[1])]); continue;
+    }
     // 20.2.5: Eine Zeile nur aus "---" ist eine Trennlinie.
     if (/^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)){
       closeList(); out.push("<hr>"); continue;
     }
-    const head = line.match(/^(#{1,4})\s+(.*)$/);
-    const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
-    const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-    const quote = line.match(/^&gt;\s?(.*)$/);
-    if (head){ closeList(); out.push(`<h3>${head[2]}</h3>`); continue; }
-    if (ol){ if(list!=="ol"){ closeList(); out.push(`<ol start="${Number(ol[1])}">`); list="ol";}
-      out.push(`<li>${ol[2]}</li>`); continue; }
-    if (ul){ if(list!=="ul"){ closeList(); out.push("<ul>"); list="ul";}
-      out.push(`<li>${ul[1]}</li>`); continue; }
-
-
-
-    if (!line.trim()){ if (!list) out.push(""); continue; }
-
-    if (list && /^\s{2,}\S/.test(line) && out.length && out[out.length-1].endsWith("</li>")){
-      out[out.length-1] = out[out.length-1].replace(/<\/li>$/, `<br>${line.trim()}</li>`);
+    const head = line.match(/^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/);
+    // 20.4.1: "31. Oktober: Reformationstag" ist ein Datum. Als Punkt einer Liste stand dort der 4.
+    const ol = line.match(/^(\s*)(\d{1,9})[.)](?!\s+(?:Januar|Jänner|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\b)\s+(.*)$/);
+    const ul = line.match(/^(\s*)[-*•]\s+(.*)$/);
+    if (head){ closeList(); out.push(`<h3>${head[1]}</h3>`); continue; }
+    if (ol){ punkt(ol[1].length, ol[2], ol[3]); continue; }
+    if (ul){ punkt(ul[1].length, "", ul[2]); continue; }
+    if (!line.trim()){ if (!listen.length) out.push(""); continue; }
+    if (listen.length && /^\s{2,}\S/.test(line)){ out.push(`<br>${line.trim()}`); continue; }
+    closeList();
+    if (/^&gt;/.test(line)){  // Ein Zitat ueber mehrere Zeilen ist ein Kasten, nicht einer je Zeile.
+      const zitat = [];
+      while (/^&gt;/.test(lines[nr] || "")) zitat.push(lines[nr++].replace(/^&gt;\s?/, ""));
+      nr--;
+      out.push(`<blockquote>${zitat.join("<br>")}</blockquote>`);
       continue;
     }
-    closeList();
-    if (quote){ out.push(`<blockquote>${quote[1]}</blockquote>`); continue; }
     out.push(`<p>${line}</p>`);
   }
   closeList();
@@ -3389,6 +3435,8 @@ async function antwortSpeichern(knopf, art, text, question){
     const name = decodeURIComponent((kopf.match(/filename\*=UTF-8''([^;]+)/)
       || kopf.match(/filename="([^"]+)"/) || [])[1] || "aquaticy." + art);
     downloadText(name, await antwort.blob(), "application/octet-stream");
+    const fehlt = antwort.headers.get("X-Aquaticy-Hinweis");
+    if (fehlt) hinweis(decodeURIComponent(fehlt));
   } catch (fehler) {
     hinweis(nutzerFehler(fehler.message) || "Die Datei ließ sich nicht erstellen.");
   } finally { knopf.disabled = false; }
@@ -4786,7 +4834,20 @@ async function gespeicherteAntwort(){
     if (!res.ok){ await res.text().catch(() => ""); return; }
     stand = await res.json();
   } catch { return; }
-  if (!stand?.stored || !stand.chat || busy) return;
+  if (!stand?.stored || busy) return;
+  if (!stand.chat){
+    // 20.4.1: Die erste Frage in einem neuen Chat. Zu öffnen gibt es da nichts -- vorher war die
+    // Seite leer, bei jedem Laden, eine Woche lang.
+    toast("Diese Anfrage wurde unterbrochen, während du weg warst. Frag gern noch einmal.");
+    antwortGesehen(stand.id);
+    return;
+  }
+  if (stand.chat !== currentChat && thread.children.length){
+    // 20.4.1: Hier steht schon eine Antwort. Vorher sprang die Seite weg, sobald sie fertig war.
+    if (!stand.interrupted)
+      toast("In einem anderen Chat ist auch eine Antwort fertig. Du findest ihn in deiner Chatliste.");
+    return;
+  }
   // Auch wenn der Chat schon gewählt, aber noch nicht gezeigt ist (Startseite): öffnen.
   await openChat(stand.chat, { force: true });
 }
@@ -5997,6 +6058,9 @@ const EN = {
 "Der Speicher ließ sich nicht laden.": "Memory couldn't be loaded.",
 "Der Zählerstand ließ sich nicht laden.": "The usage couldn't be loaded.",
 "Die Add-ons ließen sich nicht laden.": "The add-ons couldn't be loaded.",
+"Die Modelle ließen sich nicht laden. Versuch es gleich noch einmal.": "The models couldn't be loaded. Try again in a moment.",
+"Diese Anfrage wurde unterbrochen, während du weg warst. Frag gern noch einmal.": "This request was interrupted while you were away. Feel free to ask again.",
+"In einem anderen Chat ist auch eine Antwort fertig. Du findest ihn in deiner Chatliste.": "An answer is ready in another chat, too. You'll find it in your chat list.",
 "Einen Moment …": "One moment …",
 "Google ist in einem neuen Fenster offen. Füg danach die Adresse hier ein.": "Google is open in a new window. Then paste the address here.",
 "Ging nicht.": "Didn't work.",
@@ -6856,9 +6920,11 @@ async function loadRecents(){
   try {
     const art = chatArt();
     const pfad = `/api/chats?kind=${art}` + (gesucht ? `&q=${encodeURIComponent(gesucht)}` : "");
-    const data = await (await api(pfad)).json();
-
-
+    const res = await api(pfad);
+    // 20.4.1: Ein Fehler ist keine leere Liste. Vorher war links alles weg, und die nächste
+    // Nachricht ging ohne Kennung hinaus -- vielleicht in einen anderen Chat.
+    if (!res.ok && res.status !== 401) return;
+    const data = await res.json();
     if (chatQuery !== gesucht || view !== chatView || art !== chatArt()) return;
     currentChat = data.current || "";
     chats = data.chats || [];
@@ -7080,7 +7146,11 @@ async function openChat(sessionId, {force = false} = {}){
     toast("Der Chat ließ sich gerade nicht öffnen. Versuch es gleich noch einmal.");
     return;
   }
-  if (!data.ok){ toast(data.error || "Der Chat ließ sich nicht öffnen."); return; }
+  if (!data.ok){
+    toast(data.error || "Der Chat ließ sich nicht öffnen.");
+    loadRecents();  // 20.4.1: Woanders gelöscht? Dann verschwindet er auch hier aus der Liste.
+    return;
+  }
   detachChat();
   currentChat = sessionId;
   secureChat = data.secure_pro === true;
@@ -7190,7 +7260,7 @@ async function openPicker(){
 
   let auswahl = null;
   try {
-    const daten = await (await api("/api/models?mode=" + encodeURIComponent(mode))).json();
+    const daten = await holeDaten("/api/models?mode=" + encodeURIComponent(mode));
     auswahl = daten.picker || null;
   } catch {   }
   const models = auswahl?.models || [];
@@ -7200,7 +7270,8 @@ async function openPicker(){
     list.innerHTML = "";
     const leer = document.createElement("div");
     leer.className = "picker-foot";
-    leer.textContent = auswahl?.empty || "Kein Modell gefunden.";
+    leer.textContent = auswahl ? auswahl.empty || "Kein Modell gefunden."
+      : "Die Modelle ließen sich nicht laden. Versuch es gleich noch einmal.";
     list.appendChild(leer);
     return;
   }
@@ -7442,18 +7513,25 @@ function agentOptionen(auswahl, modelle, aktuell){
 async function agentenModelleLaden(){
   const auswahl = $("#agent-model");
   if (!auswahl) return;
-  let daten = {};
-  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  let daten;
+  try { daten = await holeDaten("/api/models?purpose=agents"); } catch { return; }
   agentOptionen(auswahl, daten.agent_models || [], daten.agent_model || "");
 }
 let agentWahlStand = 0;
-async function agentWahlLaden(){
-  const auswahl = $("#picker-agent-model");
+async function agentWahlLaden(meldung = ""){
+  const auswahl = $("#picker-agent-model"), note = $("#picker-agent-note");
   if (!auswahl) return;
   const nummer = ++agentWahlStand;
-  $("#picker-agent-note").textContent = "";
-  let daten = {};
-  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  // 20.4.1: Die Meldung bleibt stehen. Vorher war sie im selben Moment wieder weg.
+  note.className = meldung ? "note bad" : "note"; note.textContent = meldung;
+  let daten;
+  try { daten = await holeDaten("/api/models?purpose=agents"); }
+  catch {
+    if (nummer !== agentWahlStand || meldung) return;
+    note.className = "note bad";
+    note.textContent = "Die Modelle ließen sich nicht laden. Versuch es gleich noch einmal.";
+    return;
+  }
   if (nummer !== agentWahlStand) return;
   agentOptionen(auswahl, daten.agent_models || [], daten.agent_model || "");
 }
@@ -7476,9 +7554,7 @@ $("#picker-agent-model").addEventListener("change", async () => {
     if (feld) agentOptionen(feld, [...auswahl.options].slice(1)
       .map(o => ({id: o.value, label: o.textContent})), wert);
   } catch (error){
-    note.className = "note bad";
-    note.textContent = nutzerFehler(error.message);
-    agentWahlLaden();
+    agentWahlLaden(nutzerFehler(error.message));
   } finally {
     auswahl.disabled = false;
     if (hatteFokus) auswahl.focus({ preventScroll: true });  // gesperrt verliert es den Fokus
@@ -7565,7 +7641,7 @@ async function advisorModelleLaden(){
   const auswahl = $("#advisor-model");
   const aktuell = auswahl.value;
   let daten = {};
-  try { daten = await (await api("/api/models?purpose=agents")).json(); } catch {}
+  try { daten = await holeDaten("/api/models?purpose=agents"); } catch {}
   agentOptionen(auswahl, daten.agent_models || [], aktuell);
   advisorHinweis();
 }
@@ -7610,7 +7686,7 @@ async function showSettings(){
   $("#provider").value = "";
   $("#provider-note").textContent = "";
   $("#model-note").textContent = "";
-  api("/api/memory").then(r => r.json()).then(d => showStorage(d.usage)).catch(() => {});
+  holeDaten("/api/memory").then(d => showStorage(d.usage)).catch(() => {});
   loadUsage();
   driveLaden();
   loadAccount(cfg.account);
@@ -7826,7 +7902,7 @@ function oeffneSperre(){
 }
 async function pruefeSperre(){
   try {
-    const daten = await (await api("/api/account")).json();
+    const daten = await holeDaten("/api/account");
     zeigeSperre(daten.ban);
     zeigeSicherheitsHinweis(daten.security_notices || []);
   } catch {}
@@ -8952,7 +9028,7 @@ async function loadMemory(){
   liste.innerHTML = "";
   note.textContent = "";
   let data;
-  try { data = await (await api("/api/memory")).json(); }
+  try { data = await holeDaten("/api/memory"); }
   catch { liste.innerHTML = '<div class="merk-leer"></div>';
           liste.firstChild.textContent = "Der Speicher ließ sich nicht laden."; return; }
 
@@ -9384,7 +9460,7 @@ async function kopfNeuZeichnen(){
 
 
     await zustandSenden();
-    const kopf = await (await api("/api/header")).json();
+    const kopf = await holeDaten("/api/header");
 
 
 

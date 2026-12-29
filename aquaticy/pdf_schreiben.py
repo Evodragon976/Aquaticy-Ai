@@ -695,7 +695,7 @@ def _schriften(datei: _Datei, setzer: Setzer) -> str:
 
 def pdf_aus(text: str, titel: str = "", *, sprache: str = "de",
             jetzt: datetime | None = None) -> tuple[bytes, str]:
-    """Macht aus Markdown eine PDF im Format A4.
+    """Macht aus Markdown eine PDF im Format A4. *titel*: wenn der Text keine Ueberschrift hat.
 
     Returns: die Datei und die Zeichen, die darin fehlen (als Kaestchen oder, bei Emojis, ganz).
 
@@ -732,6 +732,7 @@ def pdf_aus(text: str, titel: str = "", *, sprache: str = "de",
         "/ViewerPreferences << /DisplayDocTitle true >> >>").encode("ascii")
     zeit = (jetzt or datetime.now().astimezone()).strftime("D:%Y%m%d%H%M%S%z")
     zone = f"{zeit[:-2]}'{zeit[-2:]}'" if len(zeit) > 16 else zeit
-    name = " ".join((titel or erster_titel(bloecke) or "Dokument").split())
+    name = " ".join((erster_titel(bloecke) or titel or (
+        "Document" if sprache == "en" else "Dokument")).split())
     info = datei.dazu(f"<< /Title {_wort(name)} /Producer (Aquaticy) /CreationDate ({zone}) >>")
     return datei.fertig(wurzel, info), "".join(seiten.setzer.fehlend)

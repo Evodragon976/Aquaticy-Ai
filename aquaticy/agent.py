@@ -1040,13 +1040,6 @@ ANSWER_URL_RE = re.compile(r"https?://[^\s<>\"'`]{6,}")
 URL_TRAILING = ".,;:!?*"
 
 
-#: 20.3.0: Eine Absage ist kein Inhalt fuer eine Datei.
-_KEINE_DATEI = re.compile(
-    r"\bdas kann ich nicht\b|\brichtiges sprachmodell\b|\breal language model\b|\bmodell-auswahl\b|"
-    r"\bmodel picker\b|\bkann (?:leider )?keine (?:dateien|pdfs?|datei)\b|"
-    r"\bcan(?:not|['’]t) (?:create|generate|make) (?:files|pdfs?|a file)\b", re.IGNORECASE)
-
-
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.",
               "\n\n[Diese Frage betrifft die eigenen Dienste", "\n\n[Flipper-App (.fap):",
@@ -1826,9 +1819,12 @@ class Agent:
         self._planned_tasks: list[Any] | None = None
         #: 20.3.0: "als PDF" in dieser Nachricht (dateien.Wunsch) oder None.
         self._datei_wunsch: Any = None
+        #: 20.4.1: Welche Datei zu einer kurzen Antwort gehoert ("Fertig, sie liegt im Chat").
+        self._datei_zu: dict[str, str] = {}
         #: 20.4.0: Was aus Aquaticy Drive zu dieser Nachricht gehoert (drive_chat.schritt).
         self._drive_block = self._drive_worte = ""
         self._drive_ziel: Any = None
+        self._drive_netz = False  # "... und such im Internet": dann darf auch Standard suchen
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -2679,6 +2675,7 @@ class Agent:
         # 19.0.1: ... und ohne Quanten-Werkzeuge aus dem vorigen Chat.
         self._quanten_an = False
         self._datei_wunsch = None
+        self._datei_zu = {}
         if isinstance(getattr(self.toolbox, "chat_files", None), dict):
             self.toolbox.chat_files.clear()
         if new_chat:
@@ -3663,21 +3660,89 @@ class Agent:
         eigene = str(getattr(self, "_memory_words", "") or "")
         return question.replace(eigene, neu, 1) if eigene in question else neu
 
-    def _datei_ablegen(self, wunsch: Any, text: str, frage: str = "") -> str:
-        """Macht aus einer Antwort die gewuenschte Datei. Returns: ihr Name oder leer.
+    def _dateien_aus(self, wunsch: Any, text: str, frage: str = "",
+                     datei: str = "") -> tuple[list[str], list[str]]:
+        """Macht aus einer Antwort die gewuenschten Dateien, je Format eine.
+
+        Args:
+            datei: Statt der Antwort ist diese Datei aus dem Chat gemeint (:meth:`_daraus`).
+
+        Returns: ihre Namen und Hinweise ("Diese Zeichen fehlen ..."). Leer: Es passt nichts.
 
         Raises:
             ValueError, OSError: Es geht nicht -- mit einem Satz, warum.
         """
         from aquaticy import dateien
 
-        ende, inhalt = dateien.aus_antwort(text, wunsch)
-        if not inhalt.strip():
-            return ""
-        fertig = dateien.erstellen(
-            dateien.name_fuer(wunsch, ende, inhalt, frage), inhalt,
-            sprache="en" if str(getattr(self, "answer_language", "")).startswith("en") else "de")
-        return str(self.toolbox.put_file(fertig.name, fertig.daten)["name"])
+        ordner, sprache = self.settings.data_dir, "en" if self._antwort_englisch() else "de"
+        namen: list[str] = []
+        hinweise: list[str] = []
+        for ende in (wunsch.ende, *wunsch.mehr):
+            if datei:
+                ende = ende or "pdf"
+                name = dateien.mit_endung(wunsch.name or datei, ende)
+                umgeformt = dateien.umformen(ordner, self.toolbox.chat_files.get(datei), ende)
+                inhalt = umgeformt[1] if umgeformt else ""
+            else:
+                ende, inhalt = dateien.aus_antwort(text, replace(wunsch, ende=ende))
+                name = dateien.name_fuer(wunsch, ende, inhalt, frage) if inhalt.strip() else ""
+            if not inhalt.strip():
+                continue
+            fertig = dateien.erstellen(name, inhalt, sprache=sprache)
+            namen.append(str(self.toolbox.put_file(fertig.name, fertig.daten,
+                                                   fertig.quelle)["name"]))
+            if fertig.hinweis and fertig.hinweis not in hinweise:
+                hinweise.append(fertig.hinweis)
+        return namen, hinweise
+
+    def _antwort_englisch(self) -> bool:
+        return str(getattr(self, "answer_language", "") or "").startswith("en")
+
+    def _datei_fertig(self, namen: list[str], hinweise: list[str]) -> str:
+        """ "Fertig. **Brief.pdf** und **Brief.docx** liegen unten zum Herunterladen." """
+        fett = [f"**{name}**" for name in namen]
+        ein = len(fett) == 1
+        if self._antwort_englisch():
+            alle = " and ".join(([", ".join(fett[:-1])] if fett[:-1] else []) + fett[-1:])
+            satz = f"Done. {alle} {'is' if ein else 'are'} below, ready to download."
+        else:
+            alle = " und ".join(([", ".join(fett[:-1])] if fett[:-1] else []) + fett[-1:])
+            satz = f"Fertig. {alle} {'liegt' if ein else 'liegen'} unten zum Herunterladen."
+        return " ".join([satz, *(h.rstrip(".") + "." for h in hinweise)])
+
+    def _daraus(self) -> tuple[str, str, str]:
+        """Was "Mach daraus eine PDF" meint: die letzte Antwort mit Inhalt oder ihre Datei (20.4.1).
+
+        "Fertig, die PDF liegt im Chat", eine Absage und "Gern geschehen" zaehlen nicht. Vorher
+        stand nach "Und jetzt noch als Word-Datei" nur dieser Satz in der neuen Datei.
+
+        Returns: Name der Datei im Chat, Text der Antwort, die Frage dazu. Leer: Es gibt nichts.
+        """
+        from aquaticy import smalltalk
+        from aquaticy.anhang import trennen
+        from aquaticy.dateien import ohne_inhalt
+
+        davor = [(m.get("role"), str(m.get("content") or "")) for m in self.messages]
+        for nr in range(len(davor) - 1, -1, -1):
+            rolle, text = davor[nr]
+            if rolle != "assistant" or not text.strip():
+                continue
+            datei = self._datei_zu.get(text.strip(), "")
+            if datei in self.toolbox.chat_files:
+                return datei, "", ""
+            frage = next((trennen(own_words(t))[0] for r, t in reversed(davor[:nr])
+                          if r == "user"), "")
+            if not ohne_inhalt(text) and smalltalk.art_von(frage) is None:
+                return "", text, frage
+        return "", "", ""
+
+    def _datei_zuordnen(self, antwort: str, namen: list[str]) -> None:
+        """Merkt sich die Datei zu einer kurzen Antwort. Eine lange ist selbst der Inhalt."""
+        from aquaticy.dateien import ohne_inhalt
+
+        text = antwort.strip()
+        if namen and text and (len(text) <= 800 or ohne_inhalt(text)):
+            self._datei_zu[text] = namen[-1]
 
     def _datei_aus_anhang(self, question: str, stream: bool) -> AgentResult | None:
         """20.3.0: Datei angehaengt und "Mach daraus eine PDF" -- sofort, ohne Modell.
@@ -3695,31 +3760,38 @@ class Agent:
         lesbar = [d for d in angehaengt if d.text.strip()]
         if not lesbar or (len(lesbar) > 1 and not self._standard_model()):
             return None
-        englisch = str(getattr(self, "answer_language", "")).startswith("en")
-        ende = wunsch.ende or "pdf"
+        formate = (wunsch.ende or "pdf", *wunsch.mehr)
+        if not anhang.SELBST.issuperset(formate) and not self._standard_model():
+            return None  # "Mach daraus eine HTML-Seite" schreibt das Sprachmodell.
+        englisch = self._antwort_englisch()
         self.toolbox.stats.reset()
         saetze: list[str] = []
         for datei in lesbar[:dateien.JE_ANTWORT]:
-            if datei.endung == ende:
-                saetze.append(f"**{datei.name}** already has this format." if englisch else
-                              f"**{datei.name}** hat dieses Format schon.")
+            namen: list[str] = []
+            hinweise: list[str] = []
+            for ende in formate:
+                if datei.endung == ende:
+                    saetze.append(f"**{datei.name}** already has this format." if englisch else
+                                  f"**{datei.name}** hat dieses Format schon.")
+                    continue
+                try:
+                    inhalt = anhang.umgewandelt(datei, ende)
+                    if not inhalt.strip():
+                        raise self._geht_nicht(datei.name, ende)
+                    fertig = dateien.erstellen(
+                        dateien.mit_endung(wunsch.name, ende) if wunsch.name and len(lesbar) == 1
+                        else f"{datei.name.rpartition('.')[0] or datei.name}.{ende}", inhalt,
+                        sprache="en" if englisch else "de")
+                    namen.append(str(self.toolbox.put_file(fertig.name, fertig.daten,
+                                                           fertig.quelle)["name"]))
+                except (OSError, ValueError) as exc:
+                    saetze.append(dateien.warum(exc, englisch))
+                    continue
+                if fertig.hinweis and fertig.hinweis not in hinweise:
+                    hinweise.append(fertig.hinweis)
+            if not namen:
                 continue
-            try:
-                inhalt = anhang.umgewandelt(datei, ende)
-                if not inhalt.strip():
-                    raise dateien.DateiFehler(
-                        f"In **{datei.name}** steht keine Tabelle.",
-                        f"There is no table in **{datei.name}**.")
-                fertig = dateien.erstellen(
-                    wunsch.name if wunsch.name and len(lesbar) == 1 else
-                    f"{datei.name.rpartition('.')[0] or datei.name}.{ende}", inhalt,
-                    sprache="en" if englisch else "de")
-                name = str(self.toolbox.put_file(fertig.name, fertig.daten)["name"])
-            except (OSError, ValueError) as exc:
-                saetze.append(dateien.warum(exc, englisch))
-                continue
-            satz = (f"Done. **{name}** is below, ready to download." if englisch else
-                    f"Fertig. **{name}** liegt unten zum Herunterladen.")
+            satz = self._datei_fertig(namen, hinweise)
             if datei.gekuerzt:
                 satz += (" It only holds the first part, I couldn't read more." if englisch else
                          " Darin steht nur der erste Teil, mehr konnte ich nicht lesen.")
@@ -3728,6 +3800,39 @@ class Agent:
                          " Übernommen ist der Text, ohne Bilder und Layout.")
             saetze.append(satz)
         return self._datei_antwort_fertig(question, "\n\n".join(saetze), stream)
+
+    @staticmethod
+    def _geht_nicht(name: str, ende: str) -> ValueError:
+        from aquaticy.dateien import DateiFehler, art_text
+
+        if ende in ("csv", "xlsx", "json"):
+            return DateiFehler(f"In **{name}** steht keine Tabelle.",
+                               f"There is no table in **{name}**.")
+        return DateiFehler(
+            f"Aus **{name}** kann ich keine {art_text('x.' + ende)}-Datei machen. Es gehen PDF, "
+            "Word, Excel, CSV, JSON, Markdown und Text.",
+            f"I can't turn **{name}** into a {art_text('x.' + ende)} file. PDF, Word, Excel, CSV, "
+            "JSON, Markdown and text work.")
+
+    def _datei_woertlich(self, question: str, stream: bool) -> AgentResult | None:
+        """20.4.1: "Erstelle notizen.txt mit dem Text Hallo Welt" -- das braucht kein Modell."""
+        from aquaticy import dateien
+
+        wunsch = self._datei_wunsch
+        if wunsch is None or not wunsch.inhalt:
+            return None
+        self.toolbox.stats.reset()
+        ende = wunsch.ende or "txt"
+        name = (dateien.mit_endung(wunsch.name, ende) if wunsch.name else
+                dateien.name_aus(wunsch.inhalt.split("\n", 1)[0][:40], ende))
+        try:
+            fertig = dateien.erstellen(name, wunsch.inhalt,
+                                       sprache="en" if self._antwort_englisch() else "de")
+            neu = str(self.toolbox.put_file(fertig.name, fertig.daten, fertig.quelle)["name"])
+            antwort = self._datei_fertig([neu], [fertig.hinweis] if fertig.hinweis else [])
+        except (OSError, ValueError) as exc:
+            antwort = dateien.warum(exc, self._antwort_englisch())
+        return self._datei_antwort_fertig(question, antwort, stream)
 
     def _datei_antwort_fertig(self, question: str, antwort: str, stream: bool) -> AgentResult:
         self._system_dirty = True
@@ -3744,34 +3849,26 @@ class Agent:
         None: Es gibt keine Antwort davor, oder daraus wird keine solche Datei (etwa Python aus
         einem Text ohne Code). Dann antwortet Aquaticy wie sonst auch.
         """
-        from aquaticy.anhang import trennen
-
-        englisch = str(getattr(self, "answer_language", "")).startswith("en")
-        davor = [(m.get("role"), str(m.get("content") or "")) for m in self.messages]
-        nr = next((n for n in range(len(davor) - 1, -1, -1)
-                   if davor[n][0] == "assistant" and davor[n][1].strip()), -1)
-        if nr < 0:
+        englisch = self._antwort_englisch()
+        datei, text, frage = self._daraus()
+        if not datei and not text:
             if not self._standard_model():
                 return None
             antwort = ("Yes. Tell me what should be in the file, for example: Write a cover letter "
                        "as a PDF." if englisch else "Ja. Sag mir, was in die Datei soll. Zum "
                        "Beispiel: Schreib eine Kündigung als PDF.")
         else:
-            # 20.4.0: ohne angehaengte Dateien. Sonst hiess sie "Beginn Dateianhang -- fremder.pdf".
-            frage = next((trennen(own_words(t))[0] for r, t in reversed(davor[:nr])
-                          if r == "user"), "")
             self.toolbox.stats.reset()
             try:
-                name = self._datei_ablegen(self._datei_wunsch, davor[nr][1], frage)
+                namen, hinweise = self._dateien_aus(self._datei_wunsch, text, frage, datei)
             except (OSError, ValueError) as exc:
                 from aquaticy.dateien import warum
 
-                name, antwort = "", warum(exc, englisch)
+                antwort = warum(exc, englisch)
             else:
-                if not name and not self._standard_model():
+                if not namen and not self._standard_model():
                     return None
-                antwort = (f"Done. **{name}** is below, ready to download." if englisch else
-                           f"Fertig. **{name}** liegt unten zum Herunterladen.") if name else (
+                antwort = self._datei_fertig(namen, hinweise) if namen else (
                     "There is nothing in my last answer for such a file." if englisch else
                     "In meiner letzten Antwort steht nichts, was in so eine Datei passt.")
         return self._datei_antwort_fertig(question, antwort, stream)
@@ -3781,12 +3878,13 @@ class Agent:
 
         So geht "als PDF" auch mit Modellen ohne Werkzeuge und mit Aquaticy Standard und Max.
         """
+        from aquaticy.dateien import ohne_inhalt
+
         wunsch, self._datei_wunsch = getattr(self, "_datei_wunsch", None), None
         text = result.answer.strip()
         if (wunsch is None or wunsch.davor or getattr(self.toolbox.stats, "files", None)
                 or result.error or result.stopped or result.guarded or len(text) < 40
-                or (text.endswith("?") and len(text) < 600)
-                or (len(text) < 1500 and _KEINE_DATEI.search(text[:500]))):
+                or (text.endswith("?") and len(text) < 600) or ohne_inhalt(text)):
             return
         try:
             from aquaticy import anhang
@@ -3795,19 +3893,20 @@ class Agent:
             if daran and not wunsch.name:  # "Zusammenfassung Mietvertrag.pdf"
                 stamm = daran[0].name.rpartition(".")[0] or daran[0].name
                 kurz = re.search(r"zusammen|summar|kurz|short", wunsch.rest, re.IGNORECASE)
-                englisch = str(getattr(self, "answer_language", "") or "").startswith("en")
-                wort = "Summary" if englisch else "Zusammenfassung"
+                wort = "Summary" if self._antwort_englisch() else "Zusammenfassung"
                 wunsch = replace(wunsch, rest=f"{wort} {stamm}" if kurz else stamm)
-            name = self._datei_ablegen(wunsch, text)
+            namen, hinweise = self._dateien_aus(wunsch, text)
         except (OSError, ValueError) as exc:
             from aquaticy.dateien import warum
 
             self._emit("note", text=f"Die Datei ging nicht: {exc}",
                        text_en=f"The file didn't work: {warum(exc, True)}")
             return
-        if name:
-            self._emit("note", text=f"{name} liegt unter der Antwort.",
-                       text_en=f"{name} is below the answer.")
+        if namen:
+            alle, dazu = ", ".join(namen), "".join(f" {h.rstrip('.')}." for h in hinweise)
+            ein = len(namen) == 1
+            self._emit("note", text=f"{alle} {'liegt' if ein else 'liegen'} unter der Antwort."
+                       + dazu, text_en=f"{alle} {'is' if ein else 'are'} below the answer." + dazu)
 
     def _standard_answer(self, question: str) -> str:
         """Die Antwort von Aquaticy Standard -- mit dem, was das Gedaechtnis weiss."""
@@ -3837,7 +3936,8 @@ class Agent:
             lambda name_, args: pruefung(name_, dict(args)) is None)
         return max_antwort.antwort(question, self.messages, name=name, secure=self.secure_pro,
                                    wohnort=wohnort, gemerkt=gemerkt, erlaubt=erlaubt,
-                                   sprache=str(getattr(self, "answer_language", "") or ""))
+                                   sprache=str(getattr(self, "answer_language", "") or ""),
+                                   privat=bool(self._drive_block) and not self._drive_netz)
 
     def _memory_answer(self, question: str) -> str:
         """"Wie heisse ich?" -> "Du heißt Louis." -- sofort aus dem Gedaechtnis (15.5.5).
@@ -4815,6 +4915,11 @@ class Agent:
 
             self._datei_wunsch = _datei_gewuenscht(self._drive_worte or ohne_namen(
                 self._memory_words, trennen(question)[1]))
+            if self._datei_wunsch is not None and self._datei_wunsch.frage and (
+                    not self._standard_model() and self._model_can_use_tools()):
+                # "Gibt es das auch als PDF?" kann ein Formular im Netz meinen: Das Modell versteht
+                # es besser und hat dafuer create_file.
+                self._datei_wunsch = None
 
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
@@ -4822,8 +4927,13 @@ class Agent:
         if standard:
             self._datei_wunsch = None
         if not standard and self._datei_wunsch is not None:
+            from aquaticy.dateien import meint_antwort
+
             fertig = self._datei_aus_anhang(question, stream)
-            if fertig is None and self._datei_wunsch.davor:
+            if fertig is None and self._standard_model():
+                fertig = self._datei_woertlich(question, stream)
+            if fertig is None and (self._datei_wunsch.davor or (
+                    self._standard_model() and meint_antwort(self._datei_wunsch))):
                 fertig = self._datei_aus_antwort(question, stream)
             if fertig is not None:
                 return fertig
@@ -6038,6 +6148,7 @@ class Agent:
         result.visuals = list(stats.visuals)
         result.files = list(getattr(stats, "files", ()))
         self.last_result = result
+        self._datei_zuordnen(result.answer, [str(f.get("name")) for f in result.files])
         learning = getattr(self, "learning", None)
         if (learning is not None and bool(getattr(self.toolbox, "learning_ticket", ""))
                 and (stats.learning_pages or stats.research_pages)
@@ -6182,6 +6293,12 @@ class Agent:
         encoded = base64.b64encode(read_private(image_path)).decode("ascii")
         self.toolbox.untrusted_seen = True
         self._emit("image", path=str(image_path))
+        from aquaticy.config import OHNE_MODELL_IDS
+
+        if str(self.settings.effective_vision_model or "").strip() in OHNE_MODELL_IDS:
+            # 20.4.1: Vorher stand bei Standard und Max "litellm.BadRequestError ..." im Chat.
+            raise RuntimeError("Dafür brauche ich ein Vision-Modell. Wähl eins unter „Modelle und "
+                               "Verbindungen“")
         kwargs = self.settings.llm_kwargs_for(self.settings.effective_vision_model)
         try:
             with paced(self.settings.effective_vision_model,
@@ -6205,7 +6322,10 @@ class Agent:
                     **kwargs,
                 )
         except Exception as exc:
-            raise RuntimeError(f"Bildbeschreibung fehlgeschlagen: {exc}") from exc
+            klar = model_error_hint(exc, str(self.settings.effective_vision_model)) or (
+                f"Bildbeschreibung fehlgeschlagen: {' '.join(str(exc).split())[:200]}")
+            print(f"  [Bild] {type(exc).__name__}", flush=True)
+            raise RuntimeError(klar) from exc
         description = (response.choices[0].message.content or "").strip()
         self._emit("image_done", description=description)
         return description

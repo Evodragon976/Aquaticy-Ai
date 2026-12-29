@@ -71,7 +71,10 @@ _STOPP = frozenset({
     "bereits", "sowie", "damit", "dabei", "gegen", "ohne", "seit", "beim", "zum", "zur",
     "about", "after", "also", "been", "from", "have", "into", "more", "over", "than", "that",
     "their", "there", "these", "they", "this", "were", "which", "will", "with", "would",
-    "your", "what", "when", "where", "while", "should", "could",
+    "your", "what", "when", "where", "while", "should", "could", "between", "made", "such",
+    "please", "sehr", "bitte", "ihnen", "ihres", "vielen", "unser", "unsere", "unserem", "unseren",
+    "unserer", "unseres", "mein", "meine", "meinem", "meinen", "meiner", "deinem", "deinen",
+    "deiner",
 })
 
 
@@ -89,28 +92,42 @@ _KEIN_ENDE = re.compile(
 #: 3. Feb. 1970" -- aber "Das ist eine besondere Art. Sie lebt im Wald."
 _VOR_ZAHL = re.compile(
     r"\b(?:Art|Abs|Kap|Bd|Abb|Ziff|Tab|Anm|Aufl|Vol|No|Jan|Feb|M(?:ä|ae)r|Mar|Apr|Jun|Jul|Aug|"
-    r"Sept?|Okt|Oct|Nov|Dez|Dec|Tel|Hausnr|gest|geb|S|pp|§)\.$")
+    r"Sept?|Okt|Oct|Nov|Dez|Dec|Tel|Hausnr|gest|geb|S|pp|§|MwSt|USt|Pos|Stk|Kto|Str)\.$")
+
+
+#: "im 2. Obergeschoss", "der 2. Weltkrieg", "28195 Bremen, 2. Stock": Hier zaehlt die Zahl das
+#: Wort dahinter. "Die Miete kommt am 2. Der Mieter ..." bleiben zwei Saetze (20.4.1).
+_ZAEHLT = re.compile(
+    r"(?:,|;|\(|\b(?:i[mn]|ins|am|zu[mr]|vom|beim|der|die|das|dem|den|des|jede[mnrs]?|ihre?[mnrs]?|"
+    r"seine?[mnrs]?|unsere?[mnrs]?|und|oder|bis|ab))\s*\d{1,2}\.$", re.IGNORECASE)
+_NEUER_SATZ = re.compile(
+    r"(?:Der|Die|Das|Den|Dem|Ein|Eine|Einen|Er|Sie|Es|Wir|Ich|Ihr|Ihre|Man|In|Im|Am|An|Auf|Bei|"
+    r"Beim|Mit|Nach|Vor|Für|Von|Vom|Zu|Zum|Zur|Um|Ab|Bis|Seit|Wenn|Falls|Als|Da|Dann|Danach|Dort|"
+    r"Hier|Heute|Bitte|Alle|Auch|Aber|Und|Oder|Wer|Was|Wie|Wo|The|A|An|It|He|She|We|You|If|When)\b")
 
 
 def _zusammen(stuecke: list[str]) -> list[str]:
-    """Fuegt Stuecke wieder zusammen, die an einem Punkt ohne Satzende getrennt wurden."""
-    ergebnis: list[str] = []
+    """Fuegt Stuecke wieder zusammen, die an einem Punkt ohne Satzende getrennt wurden.
+
+    20.4.1: Geprueft wird nur das Ende des letzten Satzes. Eine Seite aus lauter "A. A. A. ..."
+    (40 KB) hielt den Server sonst 30 Sekunden an.
+    """
+    saetze: list[list[str]] = []
+    ende = ""
     for stueck in stuecke:
-        if ergebnis and stueck[:1].isdigit() and _VOR_ZAHL.search(ergebnis[-1].rstrip()):
-            ergebnis[-1] = ergebnis[-1].rstrip() + " " + stueck
+        passt = bool(saetze and stueck[:1].isdigit() and _VOR_ZAHL.search(ende))
+        if saetze and not passt and _KEIN_ENDE.search(ende):
+            ordinal = re.search(r"\b\d{1,2}\.$", ende)
+            passt = bool(not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck)
+                         or stueck[:1].islower() or _VOR_ZAHL.match(stueck[:5].split(" ")[0])
+                         or (_ZAEHLT.search(ende) and not _NEUER_SATZ.match(stueck)))
+        if passt:
+            saetze[-1].append(stueck)
+            ende = (ende + " " + stueck).rstrip()[-40:]
             continue
-        if ergebnis and _KEIN_ENDE.search(ergebnis[-1].rstrip()):
-            davor = ergebnis[-1].rstrip()
-            ordinal = re.search(r"\b\d{1,2}\.$", davor)
-            # 20.3.0: "im 2. Stock", "der 3. Platz" -- nach so einem Wort kommt eine Ordnungszahl.
-            if (not ordinal or re.match(rf"(?i:{_MONAT})\b", stueck) or stueck[:1].islower()
-                    or re.search(r"\b(?:i[mn]|am|de[rmns]|d(?:ie|as)|zu[mr]|beim|vom|ins)\s+"
-                                 r"\d{1,2}\.$", davor, re.IGNORECASE)
-                    or _VOR_ZAHL.match(stueck[:5].split(" ")[0])):
-                ergebnis[-1] = davor + " " + stueck
-                continue
-        ergebnis.append(stueck)
-    return ergebnis
+        saetze.append([stueck])
+        ende = stueck.rstrip()[-40:]
+    return [" ".join([*(s.rstrip() for s in teile[:-1]), teile[-1]]) for teile in saetze]
 
 
 def saetze(text: str, *, kurz: int = 35, lang: int = 420) -> list[str]:
@@ -144,11 +161,22 @@ def _stamm(wort: str) -> str:
     return wort[:6]
 
 
+#: 20.4.1: Anrede und Gruss eines Briefs. Sonst waren in jedem Brief "geehrte" und "Grüßen"
+#: Stichwoerter. In die Liste der Fuellwoerter gehoeren sie nicht: "Was ist Liebe?"
+_ANREDE = re.compile(
+    r"^[ \t]*(?:sehr geehrte\w*\b[^\n,:!]{0,80}[,:!]?|guten (?:tag|morgen|abend)\b|"
+    r"(?:hallo|hi|liebe[rs]?|dear)[ \t][^\n,.!?]{1,40}[,!]|"
+    r"mit (?:freundlich|best|lieb|herzlich)\w* gr(?:ü|ue)(?:ß|ss)\w*|"
+    r"(?:viele|liebe|beste|herzliche|freundliche) gr(?:ü|ue)(?:ß|ss)\w*|"
+    r"(?:kind|best|warm) regards\b|yours (?:sincerely|faithfully|truly)\b|sincerely\b)",
+    re.IGNORECASE | re.MULTILINE)
+
+
 def schluesselwoerter(text: str, anzahl: int = 8) -> list[str]:
     """Die haeufigsten bedeutungstragenden Woerter, mit Grossbuchstaben wie im Text."""
     zaehler: Counter[str] = Counter()
     zeigen: dict[str, Counter[str]] = {}
-    for roh in _WORT.findall(text):
+    for roh in _WORT.findall(_ANREDE.sub(" ", text)):
         w = roh.lower()
         if w in _STOPP:
             continue
@@ -178,7 +206,7 @@ def kernsaetze(text: str, anzahl: int = 3, frage: str = "", max_zeichen: int = 1
     bewertet: list[tuple[float, int, str, set[str]]] = []
     for index, satz in enumerate(alle):
         staemme = {_stamm(w) for w in woerter(satz)}
-        if len(staemme) < 3:
+        if len(staemme) < (6 if "@" in satz else 3):  # "Tel. 0421 123456, info@..." ist kein Inhalt
             continue
         punkte = sum(haeufig[s] for s in staemme) / math.pow(len(staemme), 0.7)
         punkte += 4.0 * len(staemme & fragestaemme)
@@ -210,7 +238,7 @@ _FRAGEWORT = frozenset({
     "erklaer", "erzaehl", "erzaehle", "nenne", "sag", "sage", "zeig", "gib", "kurz", "einfach",
 })
 _ZAHLFRAGE = re.compile(
-    r"\b(?:wie\s*viele?\w*|wie\s+(?:hoch|weit|lang|alt|gross|schwer|teuer|tief|breit|schnell|"
+    r"\b(?:wie\s*viele?\w*|wie\s+(?:hoch|weit|lang|alt|gro(?:ss|ß)|schwer|teuer|tief|breit|schnell|"
     r"lange|oft|warm|kalt)|wann|welches\s+jahr|in\s+welchem\s+jahr|how\s+(?:many|much|far|tall|"
     r"old|long|big|fast|high|deep|often)|when|what\s+year)\b", re.IGNORECASE)
 

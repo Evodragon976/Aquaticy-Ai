@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 
 from aquaticy import web
+from aquaticy.cache import Cache
 from aquaticy.uistate import OFFEN_TAGE, UNTERBROCHEN_NACH, OffeneAntworten
 from tests.test_web import FakeAgent, client, session, sse_events, web_settings  # noqa: F401
 
@@ -92,6 +93,8 @@ def _frage(client, session: web.ChatSession):  # noqa: F811
     session._agent = agent
     status, body = client("POST", "/api/chat", {"message": "Wie spät ist es?"})
     assert status == 200
+    # Der echte Agent legt die Antwort in den Verlauf. Ohne Verlauf gibt es nichts zu oeffnen.
+    Cache(session.settings().db_path, 1).add_history("chat-17", "Wie spät ist es?", "Fertig.", {})
     return sse_events(body)
 
 

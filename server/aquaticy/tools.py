@@ -2866,7 +2866,7 @@ class Toolbox:
             fertig = dateien.erstellen(
                 arguments.get("filename"), arguments.get("text") if inhalt is None else inhalt,
                 sprache="en" if str(self.answer_language).startswith("en") else "de")
-            eintrag = self.put_file(fertig.name, fertig.daten)
+            eintrag = self.put_file(fertig.name, fertig.daten, fertig.quelle)
         except (OSError, ValueError) as exc:  # auch DateiFehler und StorageFull
             return {"error": str(exc)}
         antwort = {"filename": eintrag["name"], "bytes": eintrag["bytes"],
@@ -2875,8 +2875,10 @@ class Toolbox:
             antwort["hinweis"] = fertig.hinweis
         return antwort
 
-    def put_file(self, name: str, daten: bytes) -> dict[str, Any]:
+    def put_file(self, name: str, daten: bytes, quelle: str = "") -> dict[str, Any]:
         """Legt fertige Bytes als Karte in den Chat. Gleicher Name in einer Antwort ersetzt.
+
+        *quelle*: bei PDF, Word und Excel der Text dahinter (dateien.Fertig).
 
         Raises:
             ValueError: zu viele, leer oder zu gross.
@@ -2888,7 +2890,7 @@ class Toolbox:
         if len(self.stats.files) - len(gleiche) >= dateien.JE_ANTWORT:
             raise dateien.DateiFehler(f"Mehr als {dateien.JE_ANTWORT} Dateien je Antwort gehen "
                                       "nicht.")
-        eintrag = dateien.ablegen(self.settings.data_dir, name, daten)
+        eintrag = dateien.ablegen(self.settings.data_dir, name, daten, quelle)
         if self.untrusted_seen and dateien.endung(name) in dateien.STARTET:
             eintrag["fremd"] = True
         for alt in gleiche:

@@ -70,7 +70,9 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - `agent.py` Schleife mit Werkzeugaufrufen, `tools.py` die Werkzeuge,
     `subagents.py`/`master.py` parallele Recherche, `ownservices.py` erkennt Fragen an
     Mails, Kalender, Home Assistant und Lager (dann ohne Websuche).
-  - `web.py` Server und API, `webui.html` die ganze Oberfläche (HTML, CSS, JS).
+  - `web.py` Server und API, `webui.html` die ganze Oberfläche (HTML, CSS, JS). Daten holt die Seite
+    mit `holeDaten(pfad)`: Das scheitert bei einem Fehler des Servers. Sonst gilt dessen Meldung als
+    Daten (20.4.1: leere Chatliste, „Der Speicher ist aus“).
   - `cli.py` Kommandozeile, `config.py` Einstellungen. `autoort.py` lernt Sprache und
     Standard-Ort aus dem Chat (nur eigene Worte, nur hinter den Schranken des Gedächtnisses).
   - `quanten.py` Quantenrechnen ganz lokal (Qiskit, wenn installiert, sonst eingebauter
@@ -91,6 +93,10 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
     von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
     `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.
+    Fragen an Tabellen beantwortet `tabellen.py` (sortieren, Summe, zählen). Neue Fragen zuerst als
+    Zeile in `tests/test_v2041_fragen.py`. Dieselbe Suche hat Drive in `drive/fragen.py`.
+  - Aus einer Absage oder einer Meldung wird nie eine Datei: `dateien.ohne_inhalt`. Welche Datei zu
+    welcher Antwort gehört, merkt sich `Agent._datei_zuordnen`.
   - Sicherheit: `netguard.py` (nur öffentliche Ziele), `injection.py`
     (Prompt-Injection), `aiguard.py` (Missbrauch), `guardrails.py` (Recht),
     `auth.py` (Konten), `privacy.py`/`keyvault.py` (Verschlüsselung),

@@ -328,6 +328,11 @@ _NEBENBEI = re.compile(
     r"\*\*kein Sprachmodell|I'm \*\*Aquaticy (?:Standard|Max)\*\* and \*\*not a language)")
 
 
+def nebenbei(antwort: str) -> bool:
+    """Ist das nur ein kurzer Hinweis, keine Antwort mit Inhalt?"""
+    return bool(_NEBENBEI.match(antwort.strip()))
+
+
 def _letzte_inhalt(verlauf: list[dict[str, Any]] | None) -> str:
     """Die letzte Antwort mit Inhalt -- Hinweise wie "Mehr habe ich nicht" zaehlen nicht."""
     for rolle, text in reversed(nachrichten(verlauf)):

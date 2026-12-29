@@ -39,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from aquaticy import (
     INTERNAL,
@@ -1114,8 +1114,11 @@ def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool,
     # 20.3.0: Dateien aus diesem Chat kann Aquaticy wieder lesen und aendern.
     vorhanden = getattr(getattr(agent, "toolbox", None), "chat_files", None)
     if isinstance(vorhanden, dict):
+        zuordnen = getattr(agent, "_datei_zuordnen", None)
         for entry in entries:
             vorhanden.update({str(f["name"]): str(f["id"]) for f in _files_of(entry)})
+            if callable(zuordnen):  # 20.4.1: "Mach daraus eine Word-Datei" meint diese Datei.
+                zuordnen(entry.answer, [str(f["name"]) for f in _files_of(entry)])
 
     merken = getattr(agent, "remember_clarified", None)
     if callable(merken):
@@ -1578,8 +1581,11 @@ class ChatSession:
         settings = self.settings()
         cache = Cache(settings.db_path, settings.cache_ttl_hours)
         entries = cache.chat_history(session_id)
+        if not entries and session_id != self.chat_id():
+            # 20.4.1: Vorher "ok" mit leerem Verlauf -- die Seite wurde ohne ein Wort leer.
+            raise BadRequest("Diesen Chat gibt es nicht mehr.")
         if not entries:
-            return {"turns": [], "title": "", "note": "Diesen Chat gibt es nicht mehr."}
+            return {"turns": [], "title": ""}
         with self._lock:
             _resume(self.agent(), session_id, entries, _chat_untrusted(entries))
             self._forget_runs()
@@ -5628,9 +5634,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self._inhalt(body)
 
-    def _anhang(self, name: str, daten: bytes) -> None:
+    def _anhang(self, name: str, daten: bytes, hinweis: str = "") -> None:
         """Reicht eine Datei heraus -- immer als Anhang, nie zum Anzeigen im Browser."""
         self.send_response(200)
+        if hinweis:
+            self.send_header("X-Aquaticy-Hinweis", quote(hinweis))
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Disposition", anhang_kopf(name))
         self.send_header("Content-Length", str(len(daten)))
@@ -5671,7 +5679,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._json({"error": dateien.warum(exc, payload.get("lang") == "en")}, 400)
             return
-        self._anhang(fertig.name, fertig.daten)
+        # 20.4.1: Fehlt ein Emoji, faellt das nicht ins Gewicht. Fehlt Schrift, sagt es die Seite.
+        self._anhang(fertig.name, fertig.daten,
+                     fertig.hinweis if any(map(str.isalpha, fertig.hinweis.partition(": ")[2]
+                                               .partition(".")[0])) else "")
 
     def _json(self, payload: dict[str, Any], status: int = 200) -> None:
         if isinstance(payload, dict) and isinstance(payload.get("error"), str):
@@ -7659,8 +7670,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             # nicht (test_v966). Die Startabfrage der Seite (?offen=1) fragt nach allen.
             alle = (parse_qs(urlsplit(self.path).query).get("offen") or [""])[0] == "1"
             gewaehlt = str(self.headers.get("X-Aquaticy-Chat", "") or "").strip()
+            einst = SESSION.settings()
+            verlauf = Cache(einst.db_path, einst.cache_ttl_hours)
             gespeichert = None if not alle and not gewaehlt else OffeneAntworten(
-                SESSION.settings().db_path).pending(lauf_lebt, chat=None if alle else gewaehlt)
+                einst.db_path).pending(lauf_lebt, chat=None if alle else gewaehlt,
+                                       gibt_es=lambda c: bool(verlauf.chat_history(c, limit=1)))
             if gespeichert is not None:
                 zustand = gespeichert
         self._json(zustand)

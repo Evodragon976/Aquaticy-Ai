@@ -43,6 +43,12 @@ CHROMIUM = "/opt/pw-browsers/chromium"
 
 
 
+def kennung() -> str:
+    """20.4.1: im Format von agent.new_session_id. Mit einem anderen gab der Server der Seite
+    keinen frischen Chat (17.1.1), und der Rundgang war auf langsamen Rechnern grundlos rot."""
+    return f"{int(time.time())}-{secrets.token_hex(4)}"
+
+
 class FakeAgent:
     """Verhaelt sich wie der echte Agent -- ohne Modell, ohne Netz.
 
@@ -54,7 +60,7 @@ class FakeAgent:
     def __init__(self) -> None:
         self.on_event: Any = None
         self.toolbox = self
-        self.session_id = secrets.token_hex(12)
+        self.session_id = kennung()
         self.ask_handler: Any = None
         self.gesehen: list[dict[str, Any]] = []
         self.abgebrochen = False
@@ -75,7 +81,7 @@ class FakeAgent:
 
     def clear(self, new_chat: bool = True) -> None:
         if new_chat:
-            self.session_id = secrets.token_hex(12)
+            self.session_id = kennung()
 
     def resume(self, session_id: str, turns: list[tuple[str, str]]) -> None:
         self.session_id = session_id
@@ -318,6 +324,7 @@ def starte_server(agent: FakeAgent) -> int:
     os.environ.setdefault("AQUATICY_ACCOUNTS", "true")
     from aquaticy import linked, web
 
+    assert web.CHAT_KENNUNG.fullmatch(agent.session_id), "Kennung wie beim echten Agenten"
 
     def _gestellter_anbieter(provider: str, key: str, client: Any = None) -> dict[str, Any]:
         return {"models": [{"id": "mistral/mistral-small-latest", "label": "Mistral Small"}],

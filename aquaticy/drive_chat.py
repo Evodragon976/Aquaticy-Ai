@@ -11,8 +11,10 @@ Gespeichert wird nur eine Datei, die es im Chat schon gibt, und nie ohne ein Ja.
 from __future__ import annotations
 
 import contextlib
+import re
 import secrets
 import time
+from dataclasses import replace
 from typing import Any
 
 from aquaticy import anhang, dateien, drive
@@ -43,7 +45,8 @@ Der Nutzer hat sein Aquaticy Drive verbunden, seinen eigenen Speicher fuer Datei
 - `drive_get(id)` -- die Datei selbst als Karte in den Chat legen.
 - `drive_save(filename, folder)` -- eine Datei aus diesem Chat dort speichern. Gibt es sie noch \
 nicht, erst `create_file`. Aquaticy fragt den Nutzer vorher.
-Loeschen, umbenennen und teilen geht nur in Drive selbst. Google Drive ist etwas anderes, darauf \
+Loeschen, umbenennen, verschieben und teilen geht nur in Drive selbst. Eine Datei dort aendern \
+geht nicht: drive_save legt immer eine neue an. Google Drive ist etwas anderes, darauf \
 hast du keinen Zugriff. Sag dem Nutzer, aus welcher Datei etwas stammt.
 """
 
@@ -173,11 +176,10 @@ def ablegen(box: Any, d: Drive, name: str, daten: bytes, ordner: str = "",
         raise NUR_LESEN
     kennung, weg, fehlt = fragen.ordner_fuer(ordner, liste) if ordner else ("", "", "")
     if fehlt:
-        da = ", ".join(list(liste.ordner.values())[:12])
-        raise DriveFehler(f"Den Ordner „{fehlt}“ gibt es in deinem Drive nicht."
-                          + (f" Dort gibt es: {da}." if da else " Leg ihn dort zuerst an."),
-                          f"There is no folder “{fehlt}” in your Drive."
-                          + (f" There are: {da}." if da else " Create it there first."))
+        raise DriveFehler(
+            _kein_ordner(fehlt, liste, False) + ("" if liste.ordner else " Leg ihn dort zuerst "
+                                                                         "an."),
+            _kein_ordner(fehlt, liste, True) + ("" if liste.ordner else " Create it there first."))
     if box.ask_handler is None:
         raise DriveFehler("Zum Speichern in Drive brauche ich dein Ja, und hier kann gerade "
                           "niemand antworten.", "I need your OK to save to Drive, and nobody can "
@@ -278,11 +280,22 @@ class _Fertig(Exception):
     """Die Antwort steht fest."""
 
 
+_NUR_DE = re.compile(r"\b(?:der|die|das|den|dem|mein\w*|aus|ist|sind|ins?|im|und|ich|du|was|wie|wo|"
+                     r"wann|welche\w*|zeig\w*|fass\w*|hol\w*|öffne|speicher\w*|mir|habe?|gibt|nach|"
+                     r"vom?|auf|bitte|mach\w*|lies|such\w*)\b(?!\s+my\b)", re.IGNORECASE)
+_NUR_EN = re.compile(r"\b(?:my|the|from|is|are|open|read|show|what|which|how|where|when|save|put|"
+                     r"get|give|find|search|list|file|files|folder|this|that|summari[sz]e|"
+                     r"translate|explain|does|"
+                     r"did|can|please)\b", re.IGNORECASE)
+
+
 def _englisch(agent: Any, worte: str) -> bool:
+    """Soll die Antwort englisch sein? "Open my Drive" ist kurz, aber eindeutig (20.4.1)."""
     from aquaticy.weltsprachen import sprache_von
 
     return (str(getattr(agent, "answer_language", "") or "").startswith("en")
-            or sprache_von(worte) == "en")
+            or sprache_von(worte) == "en"
+            or (len(_NUR_EN.findall(worte)) > 1 and not _NUR_DE.search(worte)))
 
 
 def schritt(agent: Any, question: str, stream: bool) -> Any:
@@ -295,7 +308,9 @@ def schritt(agent: Any, question: str, stream: bool) -> Any:
     """
     agent._drive_block = agent._drive_worte = ""
     agent._drive_ziel = None
+    agent._drive_netz = False
     agent._drive_namen = []
+    agent._drive_rest = ""
     box, worte = agent.toolbox, str(getattr(agent, "_memory_words", "") or "")
     box.drive_gefragt = False
     box.drive_texte = {}
@@ -325,62 +340,142 @@ def schritt(agent: Any, question: str, stream: bool) -> Any:
             raise _Fertig(fragen.getrennt(DRIVE_WO, englisch))
         if auftrag.art == "verboten":
             raise _Fertig(fragen.verboten(englisch))
+        # Ein Sprachmodell hilft hier weiter: Es liest die Datei und schlaegt eine neue vor.
+        if auftrag.art == "aendern" and not _mit_werkzeug(agent):
+            raise _Fertig(fragen.aendern(englisch))
+        if auftrag.art == "nichts" and not _mit_werkzeug(agent):
+            raise _Fertig("Okay, I won't save anything to your Drive." if englisch else
+                          "Gut, ich speichere nichts in deinem Drive.")
+        if auftrag.art == "nichts":
+            return None
+        if auftrag.art == "ueber":
+            if _mit_werkzeug(agent):
+                return None
+            raise _Fertig(fragen.ueber(auftrag, da, englisch))
         with drive.offen(agent.settings) as d:
-            _tun(agent, d, auftrag, worte, englisch)
+            _tun(agent, d, auftrag, worte, englisch, question)
     except _Fertig as fertig:
+        if auftrag.danach and box.stats.files:  # "Hol X aus Drive und speichere ihn in Drive in Y"
+            agent._drive_ziel = auftrag
         return agent._datei_antwort_fertig(question, str(fertig), stream)
     except (DateiFehler, OSError) as exc:
         return agent._datei_antwort_fertig(question, warum(exc, englisch), stream)
     except Abgebrochen:
         return agent._finish(AgentResult(answer="", stopped=True), question)
-    if agent._drive_ziel is None and not fragen.will_ins_netz(worte):
+    if auftrag.danach:  # "... und speichere das in Drive": nach der Antwort (:func:`nachholen`)
+        agent._drive_ziel = auftrag
+    agent._drive_netz = fragen.will_ins_netz(worte)
+    if (agent._drive_block or agent._drive_ziel is None) and not agent._drive_netz:
         # Ohne Block war es zu verwickelt fuer hier: Dann sieht das Sprachmodell selbst nach. Das
         # Netz bleibt in dieser Runde zu, die Antwort steht in Drive.
         agent._eigene = (*agent._eigene, "drive")
     return None
 
 
-def _tun(agent: Any, d: Drive, auftrag: fragen.Auftrag, worte: str, englisch: bool) -> None:
+def _mit_werkzeug(agent: Any) -> bool:
+    """Antwortet ein Sprachmodell, das selbst in Drive nachsehen kann?"""
+    return bool(not agent._standard_model() and agent._model_can_use_tools())
+
+
+def _tun(agent: Any, d: Drive, auftrag: fragen.Auftrag, worte: str, englisch: bool,
+         question: str) -> None:
     box = agent.toolbox
     if auftrag.art == "speichern":
-        _speichern_auftrag(agent, d, auftrag, worte, englisch)
+        _speichern_auftrag(agent, d, auftrag, worte, englisch, question)
         return
     box._emit("drive", action="sucht", detail=" ".join(auftrag.worte)[:80])
-    liste: Liste = agent._abbrechbar(d.liste)
+    ganz: Liste = agent._abbrechbar(d.liste)
     _gelesen(box)
-    treffer = fragen.finden(auftrag, liste)
-    if not treffer or auftrag.zeit:  # Vielleicht ist sie erst eine Minute da.
-        liste = agent._abbrechbar(lambda: d.liste(frisch=True))
-        treffer = fragen.finden(auftrag, liste)
-    # Ein Sprachmodell mit Werkzeugen sieht selbst nach, wenn die Frage mehr will als Namen.
-    selbst = agent._standard_model() or not agent._model_can_use_tools()
+    selbst = not _mit_werkzeug(agent)
     if auftrag.art == "platz":
-        raise _Fertig(fragen.platz(liste, englisch))
-    if auftrag.art == "liste":
-        if selbst or (treffer and fragen.nur_namen(auftrag, liste)):
-            raise _Fertig(fragen.uebersicht(auftrag, liste, treffer, englisch))
-        return
+        raise _Fertig(fragen.platz(ganz, englisch))
+    if auftrag.art == "ordner":
+        raise _Fertig(fragen.ordner_liste(ganz, englisch))
+    if auftrag.art == "aendern":
+        return  # Das Sprachmodell sieht selbst nach.
+
+    def finde(alles: Liste) -> tuple[fragen.Auftrag, Liste, str, str, list[Eintrag]]:
+        genau, liste, wo, fehlt = fragen.im_ordner(auftrag, alles)
+        treffer = fragen.finden_je(genau, liste) or fragen.finden(genau, liste)
+        return genau, liste, wo, fehlt, treffer
+
+    genau, liste, wo, fehlt, treffer = finde(ganz)
+    if not treffer or auftrag.zeit:  # Vielleicht ist sie erst eine Minute da.
+        ganz = agent._abbrechbar(lambda: d.liste(frisch=True))
+        genau, liste, wo, fehlt, treffer = finde(ganz)
+    if fehlt and selbst:
+        raise _Fertig(str(_kein_ordner(fehlt, ganz, englisch)))
+    namen = bool(treffer) and fragen.nur_namen(genau, liste)
+    art = genau.art
+    if wo and not genau.worte and art == "lesen" and not fragen.will_inhalt(genau):
+        art = "liste"  # "Zeig mir den Ordner Rechnungen": Er selbst ist gemeint.
+    if art == "angaben":
+        if treffer and all(fragen.nur_der_name(genau, e) for e in treffer):
+            raise _Fertig(fragen.angaben(genau, treffer, englisch))
+        art = "lesen"  # "Wie groß ist die Wohnung laut Mietvertrag?" steht in der Datei.
+    if art == "liste":
+        if namen or (selbst and not (treffer and genau.worte)):
+            raise _Fertig(fragen.uebersicht(genau, liste, treffer, englisch, wo))
+        if not selbst:
+            return
+        # "Gibt es im Mietvertrag in Drive eine Kaution?" fragt nach dem Inhalt (20.4.1).
     if not treffer and not selbst:
         return
-    wahl = _welche(agent, auftrag, treffer, liste, englisch)
-    if auftrag.art == "holen":
-        namen = [f"**{agent._abbrechbar(lambda e=e: _in_den_chat(box, d, e))['name']}**"
-                 for e in wahl]
+    wahl = _welche(agent, genau, treffer, liste, englisch)
+    bilder = [e for e in wahl if e.art == "bild"]
+    if art == "holen" or (len(bilder) == len(wahl) and not _sieht_bilder(agent)):
+        namen_neu = [f"**{agent._abbrechbar(lambda e=e: _in_den_chat(box, d, e))['name']}**"
+                     for e in wahl]
         und = " and " if englisch else " und "
-        alle = und.join([", ".join(namen[:-1]), namen[-1]]) if len(namen) > 1 else namen[0]
-        ein = len(namen) == 1
-        raise _Fertig(f"Here {'is' if ein else 'are'} {alle} from your Drive." if englisch else
-                      f"Hier {'ist' if ein else 'sind'} {alle} aus deinem Drive.")
+        alle = und.join([", ".join(namen_neu[:-1]), namen_neu[-1]]) if len(namen_neu) > 1 \
+            else namen_neu[0]
+        ein = len(namen_neu) == 1
+        satz = (f"Here {'is' if ein else 'are'} {alle} from your Drive." if englisch else
+                f"Hier {'ist' if ein else 'sind'} {alle} aus deinem Drive.")
+        if art != "holen" and not fragen.nur_zeigen(genau):
+            satz += (" I can't tell what is in it: For that I need a vision model." if englisch else
+                     " Was darauf zu sehen ist, weiß ich nicht: Dafür brauche ich ein "
+                     "Vision-Modell.")
+        raise _Fertig(satz + _rest(len(treffer) - len(wahl), englisch))
     grenze = min(anhang.MAX_FILE_CHARS, agent.blob_limit())
     teile = [agent._abbrechbar(lambda e=e: block(agent, d, e, grenze)) for e in wahl]
     from aquaticy.injection import wrap_attachment
 
     agent._drive_block = wrap_attachment("\n\n".join(teile))
     agent._drive_namen = [e.name for e in wahl]
+    agent._drive_rest = _rest(len(treffer) - len(wahl), englisch) if len(wahl) > 1 else ""
     # "Was steht in der Rechnung?" fragt nach der ganzen Datei, nicht nach dem Wort Rechnung.
     name = wahl[0].name if len(wahl) == 1 and (
-        fragen.nur_der_name(auftrag, wahl[0]) or fragen.umwandeln(worte, wahl[0].name)) else ""
-    agent._drive_worte = fragen.ohne_drive(worte, name)
+        fragen.nur_der_name(genau, wahl[0]) or fragen.umwandeln(worte, wahl[0].name)) else ""
+    vorn = fragen.ohne_ziel(worte) if auftrag.danach else worte
+    if len(wahl) > 1 and all(any(fragen.nur_der_name(genau._replace(worte=(w,)), e) for e in wahl)
+                             for w in genau.worte):
+        agent._drive_worte = fragen.zu_allen(genau)
+    else:
+        agent._drive_worte = fragen.ohne_ordner(fragen.ohne_drive(vorn, name), wo)
+
+
+def _rest(anzahl: int, englisch: bool) -> str:
+    """Aquaticy nimmt hoechstens fuenf Dateien auf einmal -- und sagt, wenn es mehr gibt."""
+    if anzahl <= 0:
+        return ""
+    return (f" {anzahl} more match. I take {MAX_DATEIEN} at a time, the newest first." if englisch
+            else f" Es passen noch {anzahl} weitere. Ich nehme höchstens {MAX_DATEIEN} auf einmal, "
+                 "die neuesten zuerst.")
+
+
+def _sieht_bilder(agent: Any) -> bool:
+    from aquaticy.config import OHNE_MODELL_IDS
+
+    return str(agent.settings.effective_vision_model or "").strip() not in OHNE_MODELL_IDS
+
+
+def _kein_ordner(name: str, liste: Liste, englisch: bool) -> str:
+    da = ", ".join(list(liste.ordner.values())[:12])
+    if englisch:
+        return f"There is no folder “{name}” in your Drive." + (f" There are: {da}." if da else "")
+    return f"Den Ordner „{name}“ gibt es in deinem Drive nicht." + (
+        f" Dort gibt es: {da}." if da else "")
 
 
 def mit_quelle(agent: Any, antwort: str) -> str:
@@ -388,12 +483,15 @@ def mit_quelle(agent: Any, antwort: str) -> str:
     from aquaticy.weltsprachen import sprache_von
 
     fehlt = [n for n in getattr(agent, "_drive_namen", []) if n not in antwort]
-    if not fehlt or not antwort:
+    rest = str(getattr(agent, "_drive_rest", "") or "")
+    if not antwort or not (fehlt or rest):
         return antwort
+    if not fehlt:
+        return f"{antwort}\n\n{rest.strip()}"
     englisch = _englisch(agent, str(agent._memory_words)) or sprache_von(antwort) == "en"
     namen = ", ".join(f"**{n}**" for n in fehlt)
     return f"{antwort}\n\n" + (f"From your Drive: {namen}" if englisch
-                               else f"Aus deinem Drive: {namen}")
+                               else f"Aus deinem Drive: {namen}") + ("." + rest if rest else "")
 
 
 def _welche(agent: Any, auftrag: fragen.Auftrag, treffer: list[Eintrag], liste: Liste,
@@ -401,7 +499,8 @@ def _welche(agent: Any, auftrag: fragen.Auftrag, treffer: list[Eintrag], liste: 
     """Welche Datei ist gemeint? Passen mehrere, fragt Aquaticy nach. Es raet nie."""
     if not treffer:
         raise _Fertig(fragen.nichts(auftrag, liste, englisch))
-    if auftrag.alle:
+    if auftrag.alle or fragen.finden_je(auftrag, liste) or fragen.mehrzahl(auftrag, treffer) or (
+            1 < len(treffer) <= auftrag.anzahl):
         return treffer[:MAX_DATEIEN]
     if len(treffer) == 1 and fragen.sicher(auftrag, treffer[0]):
         return treffer
@@ -426,20 +525,23 @@ def _welche(agent: Any, auftrag: fragen.Auftrag, treffer: list[Eintrag], liste: 
 
 
 def _speichern_auftrag(agent: Any, d: Drive, auftrag: fragen.Auftrag, worte: str,
-                       englisch: bool) -> None:
+                       englisch: bool, question: str) -> None:
     """"Speichere das in Drive": die angehaengte Datei, die letzte Datei oder die letzte Antwort."""
     box = agent.toolbox
     if not auftrag.zeigt:  # "Schreib eine Kündigung und speichere sie in Drive"
         agent._drive_ziel, agent._drive_worte = auftrag, fragen.ohne_ziel(worte)
         return
     liste: Liste = agent._abbrechbar(d.liste)
+    if fragen.verschieben(auftrag) and _liegt_nur_dort(box, auftrag, liste):
+        raise _Fertig(fragen.verboten(englisch))
     if not liste.speichern:
         raise NUR_LESEN
-    namen = list(getattr(box, "angehaengt", {})) or _letzte_dateien(agent, worte)
-    if not namen:
-        namen = [_aus_antwort(agent, worte, englisch)]
+    wunsch = _wunsch(fragen.ohne_drive(worte))
+    if _schon_gespeichert(agent, wunsch, worte, liste):
+        raise _Fertig("That is already in your Drive." if englisch else
+                      "Das liegt schon in deinem Drive.")
     fertig = []
-    for name in namen[:MAX_DATEIEN]:
+    for name in _was_speichern(agent, wunsch, worte, question, englisch)[:MAX_DATEIEN]:
         quelle = _im_chat(box, name)
         if quelle is not None:
             fertig.append(agent._abbrechbar(
@@ -450,43 +552,102 @@ def _speichern_auftrag(agent: Any, d: Drive, auftrag: fragen.Auftrag, worte: str
     raise _Fertig(gespeichert(fertig, d, englisch))
 
 
-def _letzte_dateien(agent: Any, worte: str) -> list[str]:
-    """Was meint "das"? Dateien der letzten Antwort -- oder "die PDF" von weiter oben."""
-    letzte = [str(f.get("name")) for f in getattr(agent.last_result, "files", None) or []]
-    if letzte:
-        return letzte
-    typ = fragen.typ_von(worte)
-    alle = [n for n in agent.toolbox.chat_files if fragen.passt_zum_typ(n, typ)]
-    return alle[-1:] if typ or fragen.sagt_datei(worte) else []
+def _wunsch(auftrag: str) -> Any:
+    """Format und Name, wenn sie genannt sind. Ohne Format bleibt ``ende`` leer."""
+    from aquaticy.dateien import Wunsch
+
+    wunsch = dateien.gewuenscht(auftrag)
+    name = dateien.wunschname(auftrag)
+    return wunsch if wunsch is not None or not name else Wunsch("", "", True, name)
 
 
-def _aus_antwort(agent: Any, worte: str, englisch: bool) -> str:
-    """Macht aus der letzten Antwort eine Datei, ohne andere Angabe eine PDF."""
-    davor = [(m.get("role"), str(m.get("content") or "")) for m in agent.messages]
-    nr = next((n for n in range(len(davor) - 1, -1, -1)
-               if davor[n][0] == "assistant" and davor[n][1].strip()), -1)
-    if nr < 0:
+def _liegt_nur_dort(box: Any, auftrag: fragen.Auftrag, liste: Liste) -> bool:
+    """ "Verschiebe den Mietvertrag in Drive in den Ordner Wohnung": Er liegt schon in Drive."""
+    genau = fragen.im_ordner(auftrag, liste)[0]
+    if not genau.worte:
+        return False
+    hier = [Eintrag("", n, 0, "", "", 0, True) for n in (*box.angehaengt, *box.chat_files)]
+    return bool(fragen.finden(genau, liste)) and not any(
+        fragen.nur_der_name(genau, e) for e in hier)
+
+
+def _letzte_antwort(agent: Any) -> str:
+    return next((str(m.get("content") or "").strip() for m in reversed(agent.messages)
+                 if m.get("role") == "assistant" and str(m.get("content") or "").strip()), "")
+
+
+def _schon_gespeichert(agent: Any, wunsch: Any, worte: str, liste: Liste) -> bool:
+    """Ging genau das schon in der letzten Antwort nach Drive?
+
+    20.4.1: "... als Word", "... im Ordner Wohnung" oder ein neuer Name sind etwas anderes. Vorher
+    hiess es auch dann, es liege schon dort.
+    """
+    letzte = _letzte_antwort(agent)
+    if not letzte.startswith(SCHON_DORT) or getattr(agent.toolbox, "angehaengt", None):
+        return False
+    namen = re.findall(r"\*\*([^*\n]+)\*\*", letzte)
+    war = re.search(r"im Ordner „([^“]*)“|in the folder “([^”]*)”", letzte)
+    _, weg, fehlt = fragen.ordner_fuer(worte, liste)
+    if fehlt or (weg and weg != ((war[1] or war[2]) if war else "")):
+        return False
+    return wunsch is None or (not wunsch.name and all(
+        dateien.endung(n) in (wunsch.ende, *wunsch.mehr, "") for n in namen) and not wunsch.mehr)
+
+
+def _was_speichern(agent: Any, wunsch: Any, worte: str, question: str, englisch: bool) -> list[str]:
+    """Die Namen der Dateien im Chat, die nach Drive sollen. Fehlt eine, entsteht sie hier."""
+    from aquaticy.dateien import Wunsch
+
+    box = agent.toolbox
+    if getattr(box, "angehaengt", None):
+        return _angehaengt(agent, wunsch, question)
+    if wunsch is None:
+        letzte = [str(f.get("name")) for f in getattr(agent.last_result, "files", None) or []]
+        if letzte:
+            return letzte
+        typ = fragen.typ_von(worte)  # "die PDF" von weiter oben
+        alle = [n for n in box.chat_files if fragen.passt_zum_typ(n, typ)]
+        if alle and (typ or fragen.sagt_datei(worte)):
+            return alle[-1:]
+    datei, text, frage = agent._daraus()
+    if datei and wunsch is None:
+        return [datei]
+    if wunsch is not None and not wunsch.ende:  # nur ein neuer Name
+        ende = dateien.endung(wunsch.name) or dateien.endung(datei) or "pdf"
+        wunsch = replace(wunsch, ende=ende)
+    if not datei and not text:
         raise DriveFehler("Was soll ich speichern? Häng eine Datei an, oder lass mich zuerst etwas "
                           "schreiben.", "What should I save? Attach a file or let me write "
                           "something first.")
-    if davor[nr][1].startswith(SCHON_DORT):
-        raise _Fertig("That is already in your Drive." if englisch else
-                      "Das liegt schon in deinem Drive.")
-    from aquaticy.agent import own_words
-
-    frage = next((anhang.trennen(own_words(t))[0] for r, t in reversed(davor[:nr])
-                  if r == "user"), "")
     davor_war = fragen.erkennen(frage)
-    if davor_war is not None and davor_war.art == "liste":
+    if davor_war is not None and davor_war.art in ("liste", "ordner"):
         frage = "Files in Drive" if englisch else "Dateien in Drive"
     else:
         frage = fragen.ohne_drive(frage)  # Der Name soll sagen, worum es geht, nicht woher.
-    wunsch = dateien.gewuenscht(fragen.ohne_drive(worte)) or dateien.Wunsch("pdf", "", True)
-    name = agent._datei_ablegen(wunsch, davor[nr][1], frage)
-    if not name:
+    # Ohne andere Angabe wird aus einer Antwort eine PDF.
+    namen: list[str] = agent._dateien_aus(wunsch or Wunsch("pdf", "", True), text, frage, datei)[0]
+    if not namen:
         raise DriveFehler("In meiner letzten Antwort steht nichts, was in so eine Datei passt.",
                           "There is nothing in my last answer for such a file.")
-    return str(name)
+    return namen
+
+
+def _angehaengt(agent: Any, wunsch: Any, question: str) -> list[str]:
+    """Angehaengte Dateien, wie sie sind -- oder als PDF, wenn jemand das dazusagt."""
+    box = agent.toolbox
+    namen = list(box.angehaengt)
+    if wunsch is None or not wunsch.ende or all(
+            dateien.endung(n) == wunsch.ende for n in namen):
+        return namen
+    fertig: list[str] = []
+    for datei in anhang.trennen(question)[1][:MAX_DATEIEN]:
+        inhalt = anhang.umgewandelt(datei, wunsch.ende)
+        if not inhalt.strip():
+            raise agent._geht_nicht(datei.name, wunsch.ende)
+        name = wunsch.name if wunsch.name and len(namen) == 1 else datei.name.rpartition(".")[0]
+        neu = dateien.erstellen(dateien.mit_endung(name or datei.name, wunsch.ende), inhalt)
+        fertig.append(str(box.put_file(neu.name, neu.daten, neu.quelle)["name"]))
+    return fertig or namen
 
 
 #: So beginnt die Antwort von :func:`gespeichert`.
@@ -510,6 +671,18 @@ def gespeichert(fertig: list[tuple[str, str]], d: Drive, englisch: bool) -> str:
     return satz + (f" [Drive öffnen]({link})" if link else "")
 
 
+def _thema(agent: Any, worte: str) -> str:
+    """Wonach die Datei heisst: "Zusammenfassung Mietvertrag", sonst der Auftrag selbst."""
+    auftrag = fragen.ohne_drive(fragen.ohne_ziel(worte))
+    namen = getattr(agent, "_drive_namen", None) or []
+    if len(namen) != 1:
+        return auftrag
+    stamm = namen[0].rpartition(".")[0] or namen[0]
+    if not re.search(r"zusammen|summar|kurz|short", auftrag, re.IGNORECASE):
+        return stamm
+    return f"{'Summary' if _englisch(agent, worte) else 'Zusammenfassung'} {stamm}"
+
+
 def nachholen(agent: Any, result: Any, question: str) -> None:
     """Nach der Antwort: "... und speichere sie in Drive" (:func:`schritt` hat es vorgemerkt).
 
@@ -522,16 +695,21 @@ def nachholen(agent: Any, result: Any, question: str) -> None:
         return
     worte = str(getattr(agent, "_memory_words", "") or "")
     englisch = _englisch(agent, worte)
+    text = result.answer.strip()
     try:
         namen = [str(f["name"]) for f in box.stats.files]
+        if not namen and text.endswith("?") and len(text) < 600:
+            return  # Aquaticy fragt noch nach.
+        if not namen and (len(text) < 40 or dateien.ohne_inhalt(text)):
+            # 20.4.1: Vorher bot Aquaticy seine eigene Absage als PDF zum Speichern an.
+            raise DriveFehler("In deinem Drive habe ich darum nichts gespeichert.",
+                              "So I saved nothing to your Drive.")
+        name = dateien.wunschname(fragen.ohne_drive(fragen.ziel_teil(worte)))
         if not namen:
-            text = result.answer.strip()
-            if len(text) < 40 or (text.endswith("?") and len(text) < 600):
-                return  # Aquaticy fragt noch nach.
-            namen = [n for n in [agent._datei_ablegen(
-                dateien.Wunsch("pdf", fragen.ohne_ziel(worte)), text, "")] if n]
+            neu = dateien.Wunsch("pdf", _thema(agent, worte), name=name)
+            namen = agent._dateien_aus(neu, text)[0]
         with drive.offen(agent.settings) as d:
-            fertig = [ablegen(box, d, quelle[0], quelle[1], worte)
+            fertig = [ablegen(box, d, quelle[0], quelle[1], fragen.ziel_teil(worte) or worte)
                       for name in namen[:MAX_DATEIEN]
                       if (quelle := _im_chat(box, name)) is not None]
             satz = gespeichert(fertig, d, englisch) if fertig else ""

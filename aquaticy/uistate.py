@@ -24,13 +24,14 @@ Abgelegt wird als eine einzige Zeile in derselben Datenbank wie der Rest.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
 import threading
 import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -321,13 +322,15 @@ class OffeneAntworten:
             return bool(conn.execute("DELETE FROM offene_antworten WHERE run = ?",
                                      (str(run)[:64],)).rowcount)
 
-    def pending(self, lebt: Any = None, jetzt: float | None = None,
-                chat: str | None = None) -> dict[str, Any] | None:
+    def pending(self, lebt: Any = None, jetzt: float | None = None, chat: str | None = None,
+                gibt_es: Callable[[str], bool] | None = None) -> dict[str, Any] | None:
         """Die juengste Antwort, die der Browser noch zeigen sollte -- oder None.
 
         Args:
             lebt: Funktion run -> bool. Ein Lauf, der noch laeuft, ist nie "unterbrochen".
             chat: Nur Antworten aus diesem Chat. None: aus allen Chats des Kontos.
+            gibt_es: Steht zu diesem Chat etwas im Verlauf? Einen geloeschten Chat und einen, dessen
+                erste Frage unterbrochen wurde, kann die Seite nicht oeffnen (20.4.1).
         """
         stempel = time.time() if jetzt is None else jetzt
         try:
@@ -345,6 +348,12 @@ class OffeneAntworten:
             if not fertig and (stempel - float(zeile["started"]) < UNTERBROCHEN_NACH
                                or (lebt is not None and lebt(zeile["run"]))):
                 continue
+            da = gibt_es is None or gibt_es(zeile["chat"])
+            if fertig and not da:
+                with contextlib.suppress(sqlite3.Error):
+                    self.seen(zeile["run"])  # nichts mehr zu zeigen
+                continue
             return {"running": False, "resume": True, "stored": True, "id": zeile["run"],
-                    "chat": zeile["chat"], "interrupted": not fertig, "question": ""}
+                    "chat": zeile["chat"] if da else "", "interrupted": not fertig,
+                    "question": ""}
         return None

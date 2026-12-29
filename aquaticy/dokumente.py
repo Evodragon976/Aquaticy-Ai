@@ -67,7 +67,7 @@ class Dokument:
     def teile(self) -> list[str]:
         """Der Text je Abschnitt zum Lesen in Saetzen, samt Ueberschrift. Seit 1.0.2: Ein
         Word-Dokument nur aus Ueberschriften (Tagesordnung, Aushang) hatte sonst "keinen Text"."""
-        paare = [(k if self.echte_titel else "", fliessen(t) if self.umbrochen else t)
+        paare = [(k if self.echte_titel else "", ohne_umbruch(t) if self.umbrochen else t)
                  for k, t in self.abschnitte]
         return [z for paar in paare if (z := "\n".join(s for s in paar if s))]
 
@@ -127,6 +127,38 @@ def fliessen(text: str) -> str:
     if offen:
         absaetze.append("".join(offen))
     return "\n".join(absaetze)
+
+
+#: So lang sind die Zeilen eines Textes, der am Rand umbricht (72 Zeichen in Mails, 80 im Editor).
+#: Kuerzere sind Notizen und Listen, laengere bricht niemand von Hand um.
+RAND = (50, 160)
+
+
+def ohne_umbruch(text: str, pdf: bool = False) -> str:
+    """Wie :func:`fliessen`: Aus Zeilen, die nur am Rand umbrechen, werden wieder Absaetze.
+
+    Eine Zeile, die lange vor dem Rand endet, endet mit Absicht. So bleiben Ueberschriften fuer
+    sich, auch wenn die PDF keine Leerzeile kennt.
+
+    Args:
+        pdf: Hier bricht jede Zeile um, auch in einer schmalen Spalte.
+    """
+    zeilen = [" ".join(z.split()) for z in _zeilenenden(text).split("\n")]
+    laengen = sorted(len(z) for z in zeilen if z)
+    rand = laengen[int(len(laengen) * 0.9)] if laengen else 0
+    if not pdf and not RAND[0] <= rand <= RAND[1]:
+        return "\n".join(z for z in zeilen if z)
+    gruppen: list[list[str]] = [[]]
+    for zeile in zeilen:
+        davor = gruppen[-1][-1] if gruppen[-1] else ""
+        kopfzeile = (davor[-1:] in tuple(".!?:") and len(zeile) < rand * 0.6
+                     and zeile[-1:] not in tuple(".,;!?"))
+        if not zeile or (davor and not zeile[0].islower()
+                         and (kopfzeile or len(davor) < rand * 0.75)):
+            gruppen.append([])
+        if zeile:
+            gruppen[-1].append(zeile)
+    return "\n".join(fliessen("\n".join(g)) for g in gruppen if g)
 
 
 def lesbar(name: str, daten: bytes) -> bool:
@@ -761,7 +793,10 @@ def _email(daten: bytes) -> Dokument:
     dok = Dokument("E-Mail")
     for kopf, wie in (("from", "Von"), ("to", "An"), ("date", "Datum"), ("subject", "Betreff")):
         if nachricht.get(kopf):
-            dok.fakten.append((wie, str(nachricht[kopf])[:300]))
+            # 20.4.1: "22.12.2026, 10:00 Uhr" statt "Tue, 22 Dec 2026 10:00:00 +0100".
+            wann = getattr(nachricht[kopf], "datetime", None)
+            dok.fakten.append((wie, f"{wann:%d.%m.%Y, %H:%M} Uhr" if wann else
+                               str(nachricht[kopf])[:300]))
     teil = nachricht.get_body(preferencelist=("plain", "html"))
     if teil is not None:
         roh = teil.get_payload(decode=True)

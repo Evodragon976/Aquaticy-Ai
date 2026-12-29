@@ -3,6 +3,73 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.4.1 Server:** Rund 80 Fehler behoben, die meisten bei Dateien, in Tabellen, in deinem Drive und
+in der Anzeige des Chats.
+
+*Sicherheit*
+
+- **CSV-Dateien:** Stand in einer Zeile irgendwo ein Anführungszeichen, konnte Text aus einer
+  fremden Datei in Excel als Befehl laufen. Der Schutz davor prüft jetzt jede Zelle einzeln.
+- **Tempo:** Eine Webseite oder Datei aus lauter „A. A. A.“ (40 KB) hielt Aquaticy Standard und Max
+  30 Sekunden an. Jetzt dauert das keine Zehntelsekunde.
+- **Drive:** „Translate the lease from my Drive“ galt nicht als Drive und ging ins Internet.
+
+*Anzeige im Chat*
+
+- **Falsche Tage in Listen:** Aus „3. Oktober, 31. Oktober, 1. November“ wurden im Chat der 3.,
+  4. und 5. „Platz 3, 2, 1“ stand als 3, 4, 5 da. Jede Zahl steht jetzt so da wie in der Antwort.
+- Unterpunkte sind eingerückt. Zitate über mehrere Zeilen sind ein Kasten. Durchgestrichenes,
+  Aufgabenlisten, kleine Überschriften und Links wie `[Einleitung](#einleitung)` stehen nicht mehr
+  roh im Text.
+
+*Wenn etwas schiefgeht*
+
+- **Nach einem kurzen Fehler des Servers bleibt alles stehen.** Vorher war die Chatliste leer, und die
+  nächste Nachricht konnte in einem anderen Chat landen. Oder es hieß „Der Speicher ist aus“, obwohl er
+  an war.
+- **Ein gelöschter Chat bleibt weg.** Hattest du seine letzte Antwort noch nicht gesehen, war die Seite
+  bei jedem Laden leer, bis zu eine Woche lang.
+- Wird die erste Frage in einem Chat unterbrochen, sagt Aquaticy das. Vorher blieb die Seite leer.
+- Eine fertige Antwort bleibt stehen. Vorher sprang die Seite nach dem Neuladen manchmal in einen
+  anderen Chat.
+
+*Dateien im Chat*
+
+- **Eine Absage wird nie zur Datei.** Vorher kam „Der Wetterdienst antwortet nicht“ als PDF.
+- „Mach daraus eine Word-Datei“ nimmt die letzte echte Antwort oder Datei, nicht „Fertig, liegt im
+  Chat“. Zwei Formate auf einmal gehen auch.
+- „Kann ich das als PDF haben?“, „per PDF“, „mit dem Namen Einkauf“ und „notizen.txt mit dem Text
+  Hallo“ versteht Aquaticy jetzt. Wer nur über eine PDF spricht, bekommt keine.
+- Umwandeln in JSON ergibt echtes JSON. Was nicht geht, sagt Aquaticy, statt nur die Endung zu ändern.
+- **Excel und CSV:** Kommazahlen („0.125“, „$1,234“) wurden falsch gelesen, ohne Kopfzeile fehlte die
+  erste Zahl in der Summe, und Formeln veränderten Text. Alles behoben.
+- **PDF und Word** heißen im Fenster wie die Datei, und „1. 1. 1.“ zählt weiter. Kann die PDF eine
+  Schrift nicht zeigen, etwa Chinesisch, sagt Aquaticy das, auch beim Knopf „Als Datei“.
+
+*Aquaticy Drive im Chat*
+
+- Neu verstanden: Ordner zeigen, Größe und Datum einer Datei, „die letzten drei“, „diese Woche“, „die
+  größte Datei“, „Ist mein Zeugnis in Drive?“, mehrere Dateien auf einmal und Fragen auf Englisch.
+- „… und speichere das in Drive“ fiel manchmal still weg. „als Word in Drive“ nach einer PDF galt als
+  schon gespeichert.
+- Verschieben, teilen und ändern geht nur in Drive selbst. Das sagt Aquaticy jetzt.
+
+*Fragen an eine Datei (Standard und Max)*
+
+- Es kommt die beste Stelle, nicht die erste: der Betrag bei „Wie hoch ist die Rechnung?“, das Datum bei
+  „Bis wann muss ich zahlen?“, die 74 m² bei „Wie groß ist die Wohnung?“.
+- Gleiches mit anderen Wörtern passt zusammen: „zahlen“ und „überweisen“, „Mehrwertsteuer“ und „MwSt.“,
+  „zurückgeben“ und „Geben Sie … zurück“. „Darf ich rauchen?“ findet nicht mehr „brauchen“.
+- **Tabellen:** höchster und niedrigster Wert, Summe, Durchschnitt, sortieren und zählen. Steht etwas
+  nicht drin, sagt Aquaticy das.
+- „Was muss ich kaufen?“ zu einem angehängten Einkaufszettel sucht nicht mehr im Netz.
+- Ein Bild ohne passendes Modell zeigte eine technische Fehlermeldung. Jetzt steht da ein klarer Satz.
+
+*Rechnen mit Geld (Standard und Max)*
+
+- „3 mal 2,50 Euro“, „84,50 € durch 3 Personen“ und „200 Euro ohne 19 % Mehrwertsteuer“ gehen jetzt.
+- „59,90 € minus 20 %“ verlor das €-Zeichen und die Null.
+
 **Neu in 20.4.0 Server:** Aquaticy greift direkt auf dein Aquaticy Drive zu: finden, lesen, holen
 und speichern, mit jedem Modell.
 

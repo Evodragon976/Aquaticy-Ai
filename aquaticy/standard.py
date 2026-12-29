@@ -407,9 +407,12 @@ VIELFACH_VON = re.compile(r"\b(doppelte|dreifache|vierfache|fuenffache|zehnfache
 RABATT_HINTEN = re.compile(rf"{ZAHL}\s*(?:€|eur|euro)\s*,?\s*(?:und\s+|mit\s+)?{ZAHL}\s*"
                            r"(?:%|prozent)\s+(rabatt|nachlass|skonto|aufschlag)\b")
 #: 16.4.5: "19 % MwSt auf 50 €", "Mehrwertsteuer von 100 Euro", "MwSt in 119 Euro".
-MWST = re.compile(r"\b(?:mwst|mehrwertsteuer|umsatzsteuer|ust)\b")
-BRUTTO_NETTO = re.compile(rf"{ZAHL}\s*(?:€|eur|euro)?\s*(brutto|netto)\s*(?:in|zu|nach)\s*"
-                          r"(netto|brutto)")
+MWST = re.compile(r"\b(?:mwst|mehrwertsteuer|umsatzsteuer|ust|vat)\b")
+#: 20.4.1: auch "200 Euro brutto, wie viel ist das netto?" und "Wie viel netto sind 200 € brutto?"
+BRUTTO_NETTO = re.compile(rf"{ZAHL}\s*(?:€|eur|euro)?\s*(brutto|netto)\b[^\d]{{0,60}}?\b"
+                          r"(netto|brutto)\b")
+NETTO_BRUTTO = re.compile(rf"\b(netto|brutto)\b[^\d]{{0,40}}?{ZAHL}\s*(?:€|eur|euro)?\s*"
+                          r"(brutto|netto)\b")
 
 
 #: 16.3.0: "ein Drittel von 90", "die Hälfte von 37", "drei Viertel von 200".
@@ -481,6 +484,27 @@ def zahlen_vergleich(kern: str, englisch: bool = False) -> str:
     return f"{'Ja' if stimmt else 'Nein'}, {gefragt(a)} ist **{richtung}** als {gefragt(b)}."
 
 
+def preis(wert: float, waehrung: str = "€") -> str:
+    """20.4.1: "59,90 €" statt "59,9 €". Ganze Betraege bleiben kurz: "50 €"."""
+    text = gefragt(wert)
+    return f"{text}{'0' if re.search(r',[0-9]$', text) else ''} {waehrung.strip()}"
+
+
+def _wert(wert: float, waehrung: str, ergebnis: bool = False) -> str:
+    """Eine Zahl, mit Waehrung als Preis. Ein Ergebnis in Euro auf den Cent genau."""
+    if not waehrung or (ergebnis and 0 < abs(wert) < 0.01):
+        return (schoen(wert) if ergebnis else gefragt(wert)) + waehrung
+    # Ein Hauch dazu: 1,005 ist als Gleitkommazahl etwas kleiner und wuerde abgerundet.
+    return preis(round(wert + math.copysign(1e-9, wert), 2) if ergebnis else wert, waehrung)
+
+
+def _waehrung(stelle: str) -> str:
+    """" €", " $" oder leer -- was in diesem Teil der Frage steht."""
+    if re.search(r"€|\beuros?\b|\beur\b", stelle):
+        return " €"
+    return " $" if re.search(r"\$|\bdollars?\b|\busd\b", stelle) else ""
+
+
 def _steuersatz(kern: str) -> float:
     """Der genannte Steuersatz ("bei 7 %") -- sonst 19 %."""
     treffer = re.search(r"(\d{1,2}(?:[.,]\d)?)\s*(?:%|prozent)", kern)
@@ -500,9 +524,18 @@ def _mwst(kern: str) -> str:
         steuer = brutto - brutto / (1 + satz / 100)
         return (f"In {geld(brutto)} stecken **{geld(steuer)}** Mehrwertsteuer "
                 f"({gefragt(satz)} %, netto {geld(brutto - steuer)}).")
+    # 20.4.1: "200 Euro ohne 19 % Mehrwertsteuer", "119 € ohne MwSt" -- vorher "kann ich nicht"
+    # oder eine Suche auf Wikipedia.
+    treffer = re.search(rf"{ZAHL}\s*(?:€|euros?|eur)?\s*(?:ohne|abzueglich|exkl(?:usive)?\.?|"
+                        r"without|excluding)\b", ohne)
+    if treffer:
+        brutto = zahl(treffer.group(1))
+        netto = brutto / (1 + satz / 100)
+        return (f"{preis(brutto)} ohne Mehrwertsteuer sind **{preis(round(netto, 2))}** "
+                f"({gefragt(satz)} % MwSt.: {preis(round(brutto - netto, 2))}).")
     treffer = re.search(rf"\b(?:auf|von|fuer)\s+{ZAHL}\s*(?:€|eur|euro)?", ohne) or re.search(
         # 17.1.1: "100 Euro netto plus 7 % Mehrwertsteuer" -- vorher "kann ich nicht".
-        rf"{ZAHL}\s*(?:€|eur|euro)?\s*netto\b", ohne)
+        rf"{ZAHL}\s*(?:€|eur|euro)?\s*(?:netto|plus|zzgl\.?|zuzueglich|\+)(?!\w)", ohne)
     if treffer:
         netto = zahl(treffer.group(1))
         steuer = netto * satz / 100
@@ -529,6 +562,7 @@ def _prozent_kette(kern: str) -> str:
 
     Gerechnet wird der Reihe nach wie auf dem Taschenrechner: 200, 220, 198.
     """
+    geld_ = _waehrung(kern)
     rest = RECHEN_VORN.sub("", kern).rstrip("= ").replace("€", " ")
     for wort, zeichen in (("plus", "+"), ("minus", "-"), ("prozent", "%")):
         rest = re.sub(rf"\b{wort}\b", zeichen, rest)
@@ -540,7 +574,7 @@ def _prozent_kette(kern: str) -> str:
     assert anfang
     try:
         wert = zahl(anfang.group(0))
-        schritte = [gefragt(wert)]
+        schritte = [_wert(wert, geld_)]
         for vorzeichen, menge, anteil in re.findall(r"([+-])\s*(\d[\d.,]*)\s*(%?)",
                                                     rest[anfang.end():]):
             betrag = wert * zahl(menge) / 100 if anteil else zahl(menge)
@@ -549,7 +583,7 @@ def _prozent_kette(kern: str) -> str:
                             f"{' %' if anteil else ''}")
     except ValueError:
         return ""
-    return f"{' '.join(schritte)} sind **{schoen(wert)}** (der Reihe nach gerechnet)."
+    return f"{' '.join(schritte)} sind **{_wert(wert, geld_, True)}** (der Reihe nach gerechnet)."
 
 
 def prozente(text: str) -> str:
@@ -586,8 +620,8 @@ def prozente(text: str) -> str:
         faktor = 1 + p / 100 if art == "aufschlag" else 1 - p / 100
         wort = "Aufschlag" if art == "aufschlag" else "Rabatt"
         # 17.1.1: "Preis 80 Euro, 25 % Rabatt" -- vorher ohne Euro ("sind 60").
-        return (f"{gefragt(p)} % {wort} auf {gefragt(g)} € sind **{schoen(g * faktor)} €** "
-                f"(Unterschied: {schoen(abs(g * faktor - g))} €).")
+        return (f"{gefragt(p)} % {wort} auf {preis(g)} sind **{_wert(g * faktor, ' €', True)}** "
+                f"(Unterschied: {_wert(abs(g * faktor - g), ' €', True)}).")
     treffer = re.search(rf"(?<![\d/.,])(\d{{1,4}})\s*/\s*(\d{{1,4}})\s+(?:von|aus|of)\s+"
                         rf"{ZAHL}", kern)
     if treffer and int(treffer.group(2)) > 0:
@@ -625,8 +659,8 @@ def prozente(text: str) -> str:
         geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
         e = "" if not geld else (
             " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
-        return (f"{gefragt(p)} % {wort} auf {gefragt(g)}{e} sind **{schoen(g * faktor)}{e}** "
-                f"(Unterschied: {schoen(abs(g * faktor - g))}{e}).")
+        return (f"{gefragt(p)} % {wort} auf {_wert(g, e)} sind **{_wert(g * faktor, e, True)}** "
+                f"(Unterschied: {_wert(abs(g * faktor - g), e, True)}).")
     treffer = PROZENT_VON.search(kern)
     if treffer:
         p, g = zahl(treffer.group(1)), zahl(treffer.group(3))
@@ -638,8 +672,8 @@ def prozente(text: str) -> str:
             # Wie "20% off 50 dollars" ("50 $ is **40 $**").
             e_en = "" if not geld_en else (
                 " €" if geld_en.group(1) in ("€", "eur", "euro", "euros") else " $")
-            return _englisch(f"{gefragt(p)} % of {gefragt(g)}{e_en} is "
-                             f"**{schoen(g * p / 100)}{e_en}**.")
+            return _englisch(f"{gefragt(p)} % of {_wert(g, e_en)} is "
+                             f"**{_wert(g * p / 100, e_en, True)}**.")
         if kern[treffer.end():].lstrip().startswith(("%", "prozent")):
             # 18.2.2: "10 % von 10 % von 1000" -- vorher fiel "von 1000" weg ("sind 1 %").
             weiter = re.match(r"\s*(?:%|prozent)\s+von\s+(-?\d[\d.]*(?:,\d+)?)\b",
@@ -654,7 +688,7 @@ def prozente(text: str) -> str:
         geld = re.match(r"\s*(€|eur\b|euros?\b|\$|dollars?\b|usd\b)", kern[treffer.end():])
         e = "" if not geld else (
             " €" if geld.group(1) in ("€", "eur", "euro", "euros") else " $")
-        return f"{gefragt(p)} % von {gefragt(g)}{e} sind **{schoen(g * p / 100)}{e}**."
+        return f"{gefragt(p)} % von {_wert(g, e)} sind **{_wert(g * p / 100, e, True)}**."
     kette = _prozent_kette(kern)
     if kette:
         return kette
@@ -664,23 +698,69 @@ def prozente(text: str) -> str:
         plus = art in ("plus", "+", "zuzueglich")
         faktor = 1 + p / 100 if plus else 1 - p / 100
         # 19.0.1: das Wort aus der Frage -- "100 plus 0 %" hiess vorher "minus".
-        return (f"{gefragt(g)} {'plus' if plus else 'minus'} {gefragt(p)} % sind "
-                f"**{schoen(g * faktor)}** (Unterschied: {schoen(abs(g * faktor - g))}).")
-    treffer = BRUTTO_NETTO.search(kern)
+        e = _waehrung(treffer.group(0))  # 20.4.1: "59,90 € minus 20 %" ergab "59,9 ... 47,92"
+        return (f"{_wert(g, e)} {'plus' if plus else 'minus'} {gefragt(p)} % sind "
+                f"**{_wert(g * faktor, e, True)}** "
+                f"(Unterschied: {_wert(abs(g * faktor - g), e, True)}).")
+    treffer = BRUTTO_NETTO.search(kern) or NETTO_BRUTTO.search(kern)
     if treffer:
-        betrag, von, nach = zahl(treffer.group(1)), treffer.group(2), treffer.group(3)
+        nach, roh, von = (treffer.group(1), treffer.group(2), treffer.group(3)) if (
+            treffer.re is NETTO_BRUTTO) else (treffer.group(3), treffer.group(1), treffer.group(2))
+        betrag = zahl(roh)
         if von == nach:
             return ""
+        # Bei so einer Summe ist oft das Gehalt gemeint.
+        gehalt = ("" if MWST.search(kern) or betrag < 500 else
+                  " Beim Gehalt gilt das nicht: Dort gehen Lohnsteuer und Sozialabgaben ab.")
         # 16.4.5: "bei 7 %" galt vorher nicht -- gerechnet wurde immer mit 19 %.
         satz = _steuersatz(kern[treffer.end():] + " " + kern[:treffer.start()])
         faktor = 1 + satz / 100
         if von == "brutto":
             netto = betrag / faktor
-            return (f"{schoen(betrag)} € brutto sind **{schoen(netto)} € netto** "
-                    f"({gefragt(satz)} % MwSt.: {schoen(betrag - netto)} €).")
-        return (f"{schoen(betrag)} € netto sind **{schoen(betrag * faktor)} € brutto** "
-                f"({gefragt(satz)} % MwSt.: {schoen(betrag * satz / 100)} €).")
+            return (f"{preis(betrag)} brutto sind **{_wert(netto, ' €', True)} netto** "
+                    f"({gefragt(satz)} % MwSt.: {_wert(betrag - netto, ' €', True)}).{gehalt}")
+        return (f"{preis(betrag)} netto sind **{_wert(betrag * faktor, ' €', True)} brutto** "
+                f"({gefragt(satz)} % MwSt.: {_wert(betrag * satz / 100, ' €', True)}).{gehalt}")
     return ""
+
+
+_EURO = r"(?:euros?|eur)\b"
+_GELD_VORN = re.compile(
+    r"^(?:(?:was|wie\s*viel|how\s+much|what)\s+(?:kosten|kostet|macht|machen|ergibt|ergeben|ist|"
+    r"sind|zahle\s+ich\s+fuer|is|are|do|does)|teile|rechne|berechne)\s+(?:mir\s+|das\s+)?")
+_GELD_MAL = re.compile(
+    rf"{ZAHL}\s*(?:(?!mal\b|x\b|eur)[a-z]\w*\s+){{0,3}}(?:zu\s+je|zu|a|bei|je|mal|x|\*|times|at)\s*"
+    rf"{ZAHL}\s*{_EURO}(?:\s*(?:/|pro|je|per|das|die|der|each)\s*\w*)?")
+_GELD_DURCH = re.compile(
+    rf"{ZAHL}\s*{_EURO}\s*(?:geteilt\s+)?(?:durch|auf|unter|/|:|divided\s+by)\s*{ZAHL}"
+    r"(?:\s+([a-z]\w*))?(?:\s+(?:auf|teilen|aufteilen|verteilen|geteilt))?")
+
+
+def geld_rechnen(text: str) -> str:
+    """20.4.1: "3 mal 2,50 Euro", "3 Stück zu je 19,99 €", "84,50 Euro durch 3 Personen".
+
+    Mit "Euro" darin kannte Standard keine einzige Rechnung, nur Prozente.
+    """
+    kern = " ".join(falten(_rechen_worte(str(text))).replace("€", " euro ").split())
+    if not re.search(rf"\b{_EURO}", kern) or re.search(r"%|\bprozent\b", kern):
+        return ""
+    kern = re.sub(r"\s*\b(?:zusammen|insgesamt|bitte)\b", "", _GELD_VORN.sub("", kern)).strip("= ")
+    try:
+        if mal_ := _GELD_MAL.fullmatch(kern):
+            menge, einzeln = zahl(mal_[1]), zahl(mal_[2])
+            return f"{gefragt(menge)} × {preis(einzeln)} = **{_wert(menge * einzeln, ' €', True)}**"
+        if (durch := _GELD_DURCH.fullmatch(kern)) and zahl(durch[2]):
+            summe, teile = zahl(durch[1]), zahl(durch[2])
+            return (f"{preis(summe)} : {gefragt(teile)} = "
+                    f"**{_wert(summe / teile, ' €', True)}**")
+    except ValueError:
+        return ""
+    # "12,50 € + 3,20 €", "45 Euro mal 1,5". Euro mal Euro ergibt keine Euro.
+    if len(re.findall(rf"\b{_EURO}", kern)) > 1 and re.search(r"\*|/|\bmal\b|\bdurch\b", kern):
+        return ""
+    ergebnis = re.fullmatch(r"\*\*(-?\d[\d.]*(?:,\d+)?)\*\*",
+                            rechnen(re.sub(rf"\b{_EURO}", " ", kern)))
+    return f"**{_wert(zahl(ergebnis[1]), ' €', True)}**" if ergebnis else ""
 
 
 # -- Einheiten ----------------------------------------------------------------------------------
@@ -5418,7 +5498,7 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
         # 17.1.1: "What's 100 minus 15%?" bekam vorher "sind" und "Unterschied".
         return _prozent_englisch(text) if sprache == "en" and re.search(
             r"\b(?:sind|von|mehr|weniger|Unterschied|größer|kleiner)\b", text) else text
-    for teil in (lambda: einheiten(frage), lambda: rechnen(frage)):
+    for teil in (lambda: geld_rechnen(frage), lambda: einheiten(frage), lambda: rechnen(frage)):
         text = teil()
         if text:
             # "Convert 10 miles to km" bekam vorher "10 Miles sind **16,0934 km**".
@@ -5918,7 +5998,8 @@ def _prozent_englisch(text: str) -> str:
     """17.1.1: Prozent-Antworten auf Englisch ("sind" -> "is", "Unterschied" -> "difference")."""
     for alt, neu in ((" mehr als ", " more than "), (" weniger als ", " less than "),
                      ("(Unterschied: ", "(difference: "), (" größer als ", " bigger than "),
-                     (" kleiner als ", " smaller than "), (" von ", " of ")):
+                     (" kleiner als ", " smaller than "), (" von ", " of "),
+                     (" ohne Mehrwertsteuer ", " without VAT "), (" % MwSt.: ", " % VAT: ")):
         text = text.replace(alt, neu)
     return _englisch(text)
 

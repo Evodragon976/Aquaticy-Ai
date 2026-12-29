@@ -128,7 +128,9 @@ def test_the_history_only_keeps_own_words() -> None:
 
 @pytest.mark.parametrize(("frage", "drin", "nicht"), [
     ("Wie hoch ist die Miete?", "- Die Kaltmiete beträgt 650,00 € im Monat.", "Mieter)"),
-    ("Was steht darin zur Kaution?", "- Der Mieter zahlt eine Kaution von 1.950,00 €.", "Werktag"),
+    # 20.4.1: Steht "Kaution" ueber dem Abschnitt, kommt der ganze Abschnitt.
+    ("Was steht darin zur Kaution?",
+     "- § 3 Kaution: Der Mieter zahlt eine Kaution von 1.950,00 €. Er kann sie", "Werktag"),
     ("Darf ich einen Hund halten?", "- Hunde und Katzen brauchen die Zustimmung", "650"),
     ("Wie lange ist die Kündigungsfrist?", "drei Monate zum Monatsende.", "Kaution"),
     ("Worum geht es in der Datei?", "**Das steht in Mietvertrag.pdf:**", "Beginn"),

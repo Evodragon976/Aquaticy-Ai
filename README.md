@@ -1,4 +1,4 @@
-# Aquaticy AI 20.4.0
+# Aquaticy AI 20.4.1
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser

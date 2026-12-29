@@ -2073,10 +2073,9 @@ def test_opening_a_chat_restores_the_context(session: web.ChatSession) -> None:
 
 
 def test_opening_a_gone_chat_says_so(client) -> None:
-    _, body = client("POST", "/api/open", {"session_id": "gibt-es-nicht"})
-    payload = json.loads(body)
-    assert payload["turns"] == []
-    assert "nicht mehr" in payload["note"]
+    # 20.4.1: als Fehler -- den Hinweis in "note" hat die Seite nie gezeigt, sie wurde nur leer.
+    status, body = client("POST", "/api/open", {"session_id": "gibt-es-nicht"})
+    assert status == 400 and "nicht mehr" in json.loads(body)["error"]
 
 
 def test_opening_needs_a_chat_id(client) -> None:

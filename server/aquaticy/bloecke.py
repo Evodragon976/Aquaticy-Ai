@@ -49,10 +49,10 @@ class Block:
 _ZAUN = re.compile(r"^(\s{0,12}(?:(?:[-*•+]|\d{1,9}[.)])\s+)?)(`{3,}|~{3,})([^`]*)$")
 _TITEL = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
 _LINIE = re.compile(r"^\s{0,3}(?:(?:-[ \t]*){3,200}|(?:\*[ \t]*){3,200}|(?:_[ \t]*){3,200})$")
-#: "3. Mai 2027" am Anfang einer Zeile ist ein Datum, kein dritter Punkt.
+#: "3. Mai 2027" am Anfang einer Zeile ist ein Datum, kein dritter Punkt. "- Mai" ist einer.
 _PUNKT = re.compile(
-    r"^(\s*)([-*•+]|\d{1,9}[.)])\s+(?!(?:Januar|Jänner|Februar|März|April|Mai|Juni|Juli|August|"
-    r"September|Oktober|November|Dezember)\b)(\S.*)?$")
+    r"^(\s*)([-*•+]|\d{1,9}[.)](?!\s+(?:Januar|Jänner|Februar|März|April|Mai|Juni|Juli|August|"
+    r"September|Oktober|November|Dezember)\b))\s+(\S.*)?$")
 _ZITAT = re.compile(r"^\s{0,3}>\s?(.*)$")
 _TRENNER = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*){0,60}\|?\s*$")
 _BR = re.compile(r"<br ?/?>", re.IGNORECASE)
@@ -61,7 +61,11 @@ _KAESTCHEN = re.compile(r"^\[([ xX])\]\s+")
 _LINK = re.compile(
     r"!?\[([^\[\]\n]{0,500})\]\(<?((?:https?://|mailto:)"
     r"[^\s()<>]{1,2000}(?:\([^\s()<>]{0,300}\)[^\s()<>]{0,500}){0,3})>?(?:\s+\"[^\"\n]{0,200}\")?\)"
-    r"|<?(https?://[^\s<>()|]{1,2000}(?:\([^\s<>()|]{0,300}\)[^\s<>()|]{0,500}){0,3})>?")
+    r"|<?(https?://[^\s<>()|]{1,2000}(?:\([^\s<>()|]{0,300}\)[^\s<>()|]{0,500}){0,3})>?"
+    # 20.4.1: "[Einleitung](#einleitung)" und "[Plan](plan.pdf)" fuehren im Dokument nirgendwohin.
+    # Vorher stand das Ziel samt Klammern im Text.
+    r"|!?\[([^\[\]\n]{1,500})\]\((?:(tel:\+?[\d()/-]{3,30})|(?:#|\.{0,2}/|tel:|[\w-]{1,80}\."
+    r"[a-z]{2,5}\b)[^\s()]{0,500})\)")
 _LAUF = re.compile(r"(\\[!-/:-@\[-`{-~])|(\*{1,3}|_{1,3}|~~)")
 
 
@@ -83,6 +87,8 @@ def laeufe(text: str) -> list[Lauf]:
                 ende = len(adresse) - len(rest[0]) if rest else len(adresse)
                 teile.append(Lauf(adresse[:ende], link=adresse[:ende]))
                 teile.append(Lauf(adresse[ende:]))
+            elif treffer[4]:
+                teile.append(Lauf(treffer[4], link=treffer[5] or ""))
             else:
                 teile.append(Lauf(treffer[1] or treffer[2], link=treffer[2]))
             stelle = treffer.end()
@@ -307,6 +313,29 @@ def zerlegen(text: str) -> list[Block]:
             absatz.append(zeile.strip())
         nr += 1
     fertig()
+    return _gezaehlt(bloecke)
+
+
+def _gezaehlt(bloecke: list[Block]) -> list[Block]:
+    """ "1. 1. 1." zaehlt weiter wie im Chat: 1, 2, 3 (20.4.1). Nach einem Absatz geht es neu.
+
+    Jede andere Zahl steht so da wie im Text: "Platz 3, 2, 1" bleibt 3, 2, 1.
+    """
+    zuletzt: dict[int, tuple[int, int]] = {}  # je Ebene: Zahl im Text und wie viel dazukommt
+    for block in bloecke:
+        if block.art != "punkt":
+            if not (block.art == "code" and block.tiefe):
+                zuletzt.clear()
+            continue
+        for ebene in [e for e in zuletzt if e > block.tiefe]:
+            del zuletzt[ebene]
+        if block.marke[:1].isdigit():
+            nr = int(block.marke.rstrip("."))
+            davor, dazu = zuletzt.get(block.tiefe, (-1, 0))
+            dazu = dazu + 1 if nr == davor else dazu if nr > davor else 0
+            block.marke, zuletzt[block.tiefe] = f"{nr + dazu}.", (nr, dazu)
+        else:
+            zuletzt.pop(block.tiefe, None)
     return bloecke
 
 

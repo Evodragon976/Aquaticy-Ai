@@ -112,12 +112,12 @@ _RECHERCHE = (
 _VERGLEICH = (
     re.compile(r"^\s*vergleich\w*\s+(?:mal\s+)?(.{2,80}?)\s+(?:mit|und|gegen|vs\.?)\s+(.{2,80})$",
                re.IGNORECASE),
-    re.compile(r"^\s*(?:was\s+ist\s+)?(?:der\s+)?unterschied(?:e)?\s+zwischen\s+(.{2,80}?)\s+"
-               r"und\s+(.{2,80})$", re.IGNORECASE),
+    re.compile(r"^\s*(?:was\s+ist\s+)?(?:der\s+)?unterschied(?:e)?\s+zwischen\s+(.{2,"
+               r"80}?)\s+und\s+(.{2,80})$", re.IGNORECASE),
     re.compile(r"^\s*compare\s+(.{2,80}?)\s+(?:with|and|to|vs\.?|versus)\s+(.{2,80})$",
                re.IGNORECASE),
-    re.compile(r"^\s*(?:what(?:'s|\s+is)\s+the\s+)?difference\s+between\s+(.{2,80}?)\s+and\s+"
-               r"(.{2,80})$", re.IGNORECASE),
+    re.compile(r"^\s*(?:what(?:'s|\s+is)\s+the\s+)?difference\s+between\s+(.{2,80}?)\s+and\s+(.{2,"
+               r"80})$", re.IGNORECASE),
 )
 _SCHREIB = re.compile(
     r"\b(?:schreib|verfass|erstell|entwirf|entwerf|formulier|setz\s+\w+\s+auf|mach\w*|plan|"
@@ -195,6 +195,25 @@ def hinweis_tauschen(text: str) -> str:
 
 # -- Text bearbeiten -----------------------------------------------------------------
 
+_ZAHLWORTE = {w: n for n, worte in enumerate((
+    ("ein", "eine", "einem", "einen", "one", "a", "single"), ("zwei", "two"), ("drei", "three"),
+    ("vier", "four"), ("fuenf", "five"), ("sechs", "six"), ("sieben", "seven"), ("acht", "eight"),
+    ("neun", "nine"), ("zehn", "ten")), 1) for w in worte}
+_SO_VIELE = re.compile(
+    rf"\b(\d{{1,2}}|{'|'.join(_ZAHLWORTE)})\s+(?:(?:kurzen?|einfachen?|short|simple|main|"
+    rf"wichtigsten?)\s+)?"
+    r"(?:satz|saetzen?|sentences?|stichpunkte?n?|punkte?n?|bullet(?:\s+points?)?|bullets|"
+    r"(?:key\s+)?points?)\b")
+
+
+def _wie_viele(anweisung: str, sonst: int) -> int:
+    """ "in zwei Sätzen", "3 Stichpunkte" (20.4.1). Vorher waren es immer gleich viele."""
+    treffer = _SO_VIELE.search(anweisung)
+    if not treffer:
+        return sonst
+    return max(1, min(15, _ZAHLWORTE.get(treffer[1], 0) or int(treffer[1])))
+
+
 def _text_auftrag(frage: str, kern: str, englisch: bool) -> str:
     """"Fasse zusammen: <langer Text>" -- die Anweisung steht vor dem Text."""
     kopf, _, rest = frage.partition("\n")
@@ -221,14 +240,14 @@ def _text_auftrag(frage: str, kern: str, englisch: bool) -> str:
                 if englisch else
                 "Der Text hat zu wenige ganze Sätze, aus denen ich auswählen könnte.")
     if art == "stichpunkte":
-        punkte = schreiber.stichpunkte(text, 5)
+        punkte = schreiber.stichpunkte(text, _wie_viele(anweisung, 5))
         return ("**Key points:**\n" if englisch else "**Stichpunkte:**\n") + "\n".join(
             f"- {_md(p)}" for p in punkte) + _fuss(englisch)
     if art == "kuerzen":
         anzahl = max(2, min(8, round(len(saetze) * 0.35)))
         kurz = " ".join(schreiber.kernsaetze(text, anzahl))
         return ("**Shortened:**\n\n" if englisch else "**Gekürzt:**\n\n") + kurz + _fuss(englisch)
-    kurz = schreiber.zusammenfassung(text, 3)
+    kurz = schreiber.zusammenfassung(text, _wie_viele(anweisung, 3))
     return ("**Summary:**\n\n" if englisch else "**Zusammenfassung:**\n\n") + kurz + _fuss(englisch)
 
 
@@ -263,6 +282,13 @@ def _datei_hilfe(englisch: bool, gesucht: bool = False) -> str:
 
 def _datei_unlesbar(datei: anhang.Datei, englisch: bool) -> str:
     grund = datei.hinweis.rstrip(". ")
+    if "." + datei.endung in anhang.IMAGE_TYPES:
+        warum = grund.partition(" – ")[2]
+        if englisch:
+            return (f"I can't look at **{_md(datei.name)}**." + (
+                " I need a vision model for that. Pick one under “Models and connections”."
+                if "Vision-Modell" in warum else ""))
+        return f"**{_md(datei.name)}** kann ich nicht ansehen." + (f" {_md(warum)}." * bool(warum))
     if englisch:
         return f"I can't read **{_md(datei.name)}**. There is no text in it that I can use."
     return f"**{_md(datei.name)}** kann ich nicht lesen" + (f": {_md(grund)}." if grund else ".")
@@ -283,7 +309,7 @@ def _datei_zeigen(datei: anhang.Datei, englisch: bool) -> str:
             kopf = f"**{name}** hat {mal(len(zeilen), 'Zeile', 'Zeilen')}:"
             mehr = f"\n\n… und {mal(rest, 'weitere', 'weitere')}." if rest > 0 else ""
         return f"{kopf}\n\n{anhang.zaun(chr(10).join(z[:300] for z in zeilen[:15]))}{mehr}"
-    text = anhang.fliesstext(datei).strip()
+    text = anhang.fliesstext(datei, auch_txt=True).strip()
     kurz = schreiber.zusammenfassung(text, 4) if len(text) > 700 else ""
     if not kurz:
         absaetze = [_aus_datei(z) for z in text[:3000].splitlines() if z.strip()]
@@ -298,16 +324,72 @@ def _datei_zeigen(datei: anhang.Datei, englisch: bool) -> str:
 
 def _datei_auftrag(zeile: str, datei: anhang.Datei, englisch: bool) -> str:
     """"Fasse zusammen", "Wie viele Wörter?", "Sortiere" -- angewandt auf eine Datei."""
-    text = anhang.fliesstext(datei)
-    ergebnis = texttools.bearbeiten(f"{zeile}\n{text}", standard.falten(zeile), englisch)
+    text, kern = anhang.fliesstext(datei), standard.falten(zeile)
+    if re.search(r"\b(?:wie\s*viele\s+(?:zeilen|seiten)|how\s+many\s+(?:lines|pages))\b|"
+                 r"\b(?:seite|page)\s+\d+\b", kern):
+        return _datei_umfang(datei, kern, englisch)
+    if anhang.zeilenweise(datei):
+        from aquaticy import tabellen
+
+        ergebnis = tabellen.antwort(zeile, datei, englisch)
+        if ergebnis or re.search(r"\bsortier\w*|\bsort\b", kern):
+            return ergebnis
+        namen = anhang.funktionen(datei) if re.search(
+            r"\b(?:funktion\w*|functions?|klassen?|classes)\b", kern) else []
+        if namen:
+            kopf = (f"**{_md(datei.name)}** has {len(namen)} functions and "
+                    f"classes:" if englisch else
+                    f"Funktionen und Klassen in **{_md(datei.name)}**:")
+            return f"{kopf}\n\n{anhang.zaun(chr(10).join(namen))}"
+    # Zum Zaehlen stehen Absaetze wieder auseinander: Eine PDF hatte sonst immer nur einen.
+    zaehlen = "\n\n".join(text.split("\n")) if text != datei.text else text
+    ergebnis = texttools.bearbeiten(f"{zeile}\n{zaehlen}", kern, englisch)
     if ergebnis:
         return ergebnis if "```" in ergebnis else ergebnis.replace("](", "] (")
-    if not any(muster.search(standard.falten(zeile)) for _, muster in _TEXT_ART):
+    if not any(muster.search(kern) for _, muster in _TEXT_ART):
         return ""
+    text = anhang.fliesstext(datei, auch_txt=True)
     if anhang.zeilenweise(datei) or len(schreiber.saetze(text, kurz=20)) < 2:
         return _datei_zeigen(datei, englisch)
     auftrag = f"{zeile}\n{text.replace('](', '] (')}"
     return _text_auftrag(auftrag, "", englisch) or _datei_zeigen(datei, englisch)
+
+
+def _datei_umfang(datei: anhang.Datei, kern: str, englisch: bool) -> str:
+    """ "Wie viele Zeilen hat der Code?" Leere zaehlen mit, wie in jedem Editor (20.4.1)."""
+    from aquaticy.dokumente import mal
+
+    name = _md(datei.name)
+    if re.search(r"\b(?:seite|page)\s+\d", kern):  # 20.4.1: Vorher suchte Aquaticy im Netz.
+        return (f"I don't know where a page of **{name}** starts. I only get its text. Ask with a "
+                "word from that page." if englisch else
+                f"Wo in **{name}** eine Seite beginnt, weiß ich nicht. Ich bekomme nur den Text. "
+                "Frag mit einem Wort, das dort steht.")
+    if re.search(r"seiten|pages", kern):
+        return (f"I don't know how many pages **{name}** has. I only get its text." if englisch else
+                f"Wie viele Seiten **{name}** hat, weiß ich nicht. Ich bekomme nur den Text.")
+    zahl = len(datei.text.strip("\n").splitlines())
+    if englisch:
+        return f"**{name}** has **{zahl:,}** line{'s' * (zahl != 1)}."
+    return f"**{name}** hat **{mal(zahl, 'Zeile', 'Zeilen')}**."
+
+
+def _von_wem(dateien: list[anhang.Datei], englisch: bool) -> str:
+    """ "Von wem ist der Brief?": Der Absender steht oben, bei einer E-Mail hinter "Von:"."""
+    teile = []
+    for datei in dateien:
+        zeilen = [z.strip() for z in datei.text.splitlines() if z.strip()]
+        von = next((z for z in zeilen[:6] if z.startswith("Von: ")), "") if datei.endung == "eml" \
+            else ""
+        oben = [von.removeprefix("Von: ")] if von else [z for z in zeilen if len(z) < 120][:3]
+        if not oben:
+            continue
+        kopf = (f"**{_md(datei.name)}** is from:" if von else f"**{_md(datei.name)}** starts "
+                                                              f"with:") \
+            if englisch else (f"**{_md(datei.name)}** ist von:" if von else
+                              f"Oben in **{_md(datei.name)}** steht:")
+        teile.append(kopf + "\n\n" + "\n".join(f"- {_aus_datei(z)}" for z in oben))
+    return "\n\n".join(teile)
 
 
 def _datei_stellen(datei: anhang.Datei, stellen: list[str], englisch: bool) -> str:
@@ -322,11 +404,21 @@ def _datei_stellen(datei: anhang.Datei, stellen: list[str], englisch: bool) -> s
         f"- {_aus_datei(schreiber.kuerzen(s, 420))}" for s in stellen)
 
 
-def _datei_antwort(frage: str, dateien: list[anhang.Datei], neu: bool, englisch: bool) -> str:
+#: Eine Frage nach den eigenen Sachen. Zu einer Datei, die an der Nachricht haengt, sucht Aquaticy
+#: damit nicht im Netz.
+_EIGENE_FRAGE = re.compile(
+    r"\b(?:muss|soll|sollte|brauche?|darf|bekomme|schulde|zahle|habe?)\s+(?:ich|wir|man)\b|"
+    r"\b(?:do|must|should|may|can)\s+(?:i|we)\b|\bsind\s+es\b")
+
+
+def _datei_antwort(frage: str, dateien: list[anhang.Datei], neu: bool, englisch: bool,
+                   privat: bool = False) -> str:
     """Eine Antwort aus angehaengten Dateien (20.3.0) -- nichts davon geht ins Netz.
 
     Args:
         neu: Die Dateien haengen an dieser Nachricht. Sonst stammen sie aus einer frueheren.
+        privat: Die Datei kommt aus Drive, und genau danach war gefragt. Steht nichts darin, sucht
+            Aquaticy auch nicht im Netz weiter (20.4.1).
     """
     zeile = " ".join(frage.split())
     kern = standard.falten(zeile)
@@ -350,20 +442,43 @@ def _datei_antwort(frage: str, dateien: list[anhang.Datei], neu: bool, englisch:
         teile = [(d, _datei_auftrag(zeile, d, englisch) if zeile else "") for d in lesbar]
         if any(t for _, t in teile):
             return je_datei(teile)
-    worte = anhang.suchworte(zeile, neu)
+    namen = [d.name for d in lesbar] if neu or meint else []
+    worte, art = anhang.suchworte(zeile, neu, namen), anhang.frageart(zeile)
+    if (neu or meint) and re.search(
+            r"^(?:und\s+)?von\s+wem\b|\babsender\w*\b|\bfrom\s+whom\b|\bwho\s+(?:sent|wrote)\b|"
+            r"\bwho\s+is\b.*\bfrom\b|\bwer\s+hat\b.*\bge(?:schrieben|schickt)\b", kern):
+        return _von_wem(lesbar, englisch)
+    if (neu or meint) and len(lesbar) > 1 and re.search(
+            r"\bvergleich\w*|\bunterschied\w*|\bcompare\b|\bdifferences?\b", kern):
+        satz = ("I can't compare them myself, I am not a language model. Here is what they say:"
+                if englisch else "Vergleichen kann ich sie nicht selbst, denn ich bin kein "
+                                 "Sprachmodell. Das steht in den Dateien:")
+        return satz + "\n\n" + je_datei([(d, _datei_zeigen(d, englisch)) for d in lesbar])
     if worte and not (neu and _BRAUCHT_MODELL.search(kern)):
         # Ohne "in der Datei" muss mehr passen: Sonst galt jede neue Frage der alten Datei.
         noetig = 1 if meint else (len(worte) + 1) // 2 if neu else len(worte)
-        gefunden = [(d, anhang.suchen(d, worte, mindestens=noetig,
-                                      zahl=schreiber.ist_zahlfrage(zeile))) for d in lesbar]
+        gefunden = [(d, anhang.suchen(d, worte, mindestens=noetig, art=art, frage=zeile,
+                                      locker=neu or meint)) for d in lesbar]
         if any(s for _, s in gefunden):
             return je_datei([(d, _datei_stellen(d, s, englisch) if s else "")
                              for d, s in gefunden])
     if (neu or meint) and _BRAUCHT_MODELL.search(kern):
         return _datei_hilfe(englisch)
     if (meint or neu) and not worte:
+        if art in ("betrag", "datum"):  # "Wie hoch ist die Rechnung?"
+            stellen = [(d, anhang.kernangaben(d, art)) for d in lesbar]
+            if any(s for _, s in stellen):
+                return je_datei([(d, _datei_stellen(d, s, englisch) if s else "")
+                                 for d, s in stellen])
         return je_datei([(d, _datei_zeigen(d, englisch)) for d in lesbar])
-    if meint:
+    # "Was muss ich kaufen?" zu einem Einkaufszettel: Das weiss das Netz nicht (20.4.1).
+    if meint or privat or (neu and _EIGENE_FRAGE.search(kern)):
+        kurz = [d for d in lesbar if not anhang.zeilenweise(d) and len(d.text) <= 600
+                and len(d.text.splitlines()) <= 15] if neu and not privat else []
+        if kurz and len(kurz) == len(lesbar):
+            satz = ("I find nothing about this in the file." if englisch else
+                    "Dazu finde ich in der Datei nichts.")
+            return satz + "\n\n" + je_datei([(d, _datei_zeigen(d, englisch)) for d in kurz])
         gesucht = " ".join([w for w in re.findall(r"[^\W_]+", zeile)
                             if standard.falten(w) in worte][:6])
         return (f"I find nothing about “{_md(gesucht)}” in the file." if englisch else
@@ -423,8 +538,7 @@ def _privat(englisch: bool) -> str:
 def _gesperrt(englisch: bool) -> str:
     return ("I'm not allowed to read web pages or search the web in this chat."
             if englisch else
-            "Das darf ich in diesem Chat nicht: Webseiten lesen und im Netz suchen sind "
-            "gesperrt.")
+            "Das darf ich in diesem Chat nicht: Webseiten lesen und im Netz suchen sind gesperrt.")
 
 
 def _seite_auftrag(frage: str, kern: str, englisch: bool, seite: Seite | None,
@@ -578,8 +692,8 @@ def _recherche(thema: str, englisch: bool, suche: Suche | None, seite: Seite | N
     if englisch:
         wort = "More on" if weiter else "Research on"
         kopf = f"**{wort} “{_md(thema)}”** – I read {gelesen} of {len(wahl)} pages:\n\n"
-        fuss = ("\n\n*Sentences picked from the pages, not rewritten. Check important facts in "
-                "the sources.*")
+        fuss = ("\n\n*Sentences picked from the pages, not rewritten. Check important facts in the "
+                "sources.*")
     else:
         wort = "Mehr zur Recherche zu" if weiter else "Recherche zu"
         kopf = f"**{wort} „{_md(thema)}“** – {gelesen} von {len(wahl)} Seiten gelesen:\n\n"
@@ -758,12 +872,11 @@ def _vergleich(a: str, b: str, englisch: bool, holen: Any) -> str:
 
 _DE: dict[str, tuple[str, str]] = {
     "kuendigung": ("Kündigung", (
-        "{absender}\n[Straße, PLZ Ort]\n\n{empfaenger}\n[Straße, PLZ Ort]\n\n{ort}, {datum}\n\n"
-        "Betreff: Kündigung{kw}\n\n{anrede},\n\n"
-        "hiermit kündige ich {gegenstand} fristgerecht zum [Datum], hilfsweise zum "
-        "nächstmöglichen "
-        "Zeitpunkt.\n\nBitte bestätigen Sie mir die Kündigung und das Ende der Laufzeit "
-        "schriftlich.\n\nMit freundlichen Grüßen\n\n{absender_kurz}")),
+        "{absender}\n[Straße, PLZ Ort]\n\n{empfaenger}\n[Straße, PLZ Ort]\n\n{ort},"
+        " {datum}\n\nBetreff: Kündigung{kw}\n\n{anrede},\n\nhiermit kündige ich {gegenstand} "
+        "fristgerecht zum [Datum], hilfsweise zum nächstmöglichen Zeitpunkt.\n\nBitte bestätigen "
+        "Sie mir die Kündigung und das Ende der Laufzeit schriftlich.\n\nMit freundlichen "
+        "Grüßen\n\n{absender_kurz}")),
     # 20.2.4: "Entschuldigung für die Schule" ist eine Krankmeldung, keine Bitte um Verzeihung.
     "schule": ("Entschuldigung für die Schule", (
         "{absender}\n\n{empfaenger}\n\n{ort}, {datum}\n\nBetreff: Entschuldigung\n\n{anrede},\n\n"
@@ -939,8 +1052,8 @@ _WAS_EN = {"urlaub": "", "absage": "[event]", "zusage": "[event]", "termin": "",
            "dank": "for [reason]", "kuendigung": "", "vertrag": "", "krank": "", "schule": "",
            "glueckwunsch": "on [event]"}
 #: "Write an invitation to my birthday" -- "to" steht sonst vor dem Empfaenger (20.2.4).
-_WAS_ANLASS_EN = re.compile(r"\b((?:to|on)\s+(?:my|our|the|your|a|an|his|her|their)\s+.{3,60}?)"
-                            r"(?=[,.;!?]|$)", re.IGNORECASE)
+_WAS_ANLASS_EN = re.compile(r"\b((?:to|on)\s+(?:my|our|the|your|a|an|his|her|their)\s+.{3,"
+                            r"60}?)(?=[,.;!?]|$)", re.IGNORECASE)
 #: Was man direkt kuendigt: "meinen Mietvertrag", nicht "meinen Vertrag für meinen Mietvertrag".
 _GEGENSTAND = re.compile(r"(?i)(?:für|fuer)\s+((?:mein|dein|unser|d)\w*\s+[\wäöüß-]*"
                          r"(?:vertr[aä]g\w*|"
@@ -1152,32 +1265,26 @@ def faehigkeiten(englisch: bool) -> str:
                 "**What I can't do:** write freely, translate freely, code or make things up. I "
                 "pick sentences, I don't think. For that you need a real language model.")
     else:
-        text = ("**Das kann Aquaticy Max** (ohne Sprachmodell):\n\n"
-                "- **Fragen beantworten:** aus Wikipedia und – wenn das nicht reicht – aus dem "
-                "Netz: Ich suche, lese mehrere Seiten und zeige die Sätze, die deine Frage "
-                "beantworten, mit Quellen.\n"
-                "- **Den Chat merken:** „Mehr dazu“, „Was habe ich vor 10 Nachrichten gefragt?“, "
-                "„mal 3“, „Mehr zu Nummer 2“ nach den Nachrichten, „Stimmt das?“, „Warum?“.\n"
-                "- **Text bearbeiten:** zusammenfassen, kürzen, Stichpunkte, Schlüsselwörter – "
-                "und zählen, sortieren, Duplikate entfernen, Groß- und Kleinschreibung, "
-                "ersetzen, Zahlen oder Links finden.\n"
-                "- **Seite lesen:** „Fasse https://… zusammen“ klappt mit jeder öffentlichen "
-                "Seite.\n"
-                "- **Recherchieren:** „Recherchiere Solarstrom“, danach „Mehr dazu“ für weitere "
-                "Quellen; „Pro und Contra von Homeoffice“.\n"
-                "- **Vorlagen:** Bewerbung, Kündigung, Beschwerde, Urlaubsantrag, Protokoll, "
-                "Wochenplan und mehr.\n"
-                "- **Dateien:** „Schreib eine Kündigung als PDF“, „Mach daraus eine Word-Datei“. "
-                "Im Browser liegt die Datei dann im Chat.\n"
-                "- **Tipps, Checklisten, Rezepte, Vokabeln:** Schlafen, Lernen, Umzug, "
-                "Pfannkuchen, „Was heißt Danke auf Spanisch?“\n"
-                "- **Vergleichen:** „Vergleiche Python und Rust“.\n"
-                "- **News of the Week:** die wichtigsten Themen der letzten sieben Tage.\n"
-                "- **Außerdem:** Rechnen, Wetter, Nachrichten, Datum, Währungen, Länder, "
-                "Kalorien.\n\n"
-                "**Das kann ich nicht:** frei schreiben, frei übersetzen, programmieren oder "
-                "etwas erfinden. Ich wähle Sätze aus, ich denke nicht nach. Dafür brauchst du "
-                "ein richtiges Sprachmodell.")
+        text = ("**Das kann Aquaticy Max** (ohne Sprachmodell):\n\n- **Fragen beantworten:** aus "
+                "Wikipedia und – wenn das nicht reicht – aus dem Netz: Ich suche, lese mehrere "
+                "Seiten und zeige die Sätze, die deine Frage beantworten, mit Quellen.\n- **Den "
+                "Chat merken:** „Mehr dazu“, „Was habe ich vor 10 Nachrichten gefragt?“, „mal 3“, "
+                "„Mehr zu Nummer 2“ nach den Nachrichten, „Stimmt das?“, „Warum?“.\n- **Text "
+                "bearbeiten:** zusammenfassen, kürzen, Stichpunkte, Schlüsselwörter – und zählen, "
+                "sortieren, Duplikate entfernen, Groß- und Kleinschreibung, ersetzen, Zahlen oder "
+                "Links finden.\n- **Seite lesen:** „Fasse https://… zusammen“ klappt mit jeder "
+                "öffentlichen Seite.\n- **Recherchieren:** „Recherchiere Solarstrom“, danach „Mehr "
+                "dazu“ für weitere Quellen; „Pro und Contra von Homeoffice“.\n- **Vorlagen:** "
+                "Bewerbung, Kündigung, Beschwerde, Urlaubsantrag, Protokoll, Wochenplan und "
+                "mehr.\n- **Dateien:** „Schreib eine Kündigung als PDF“, „Mach daraus eine "
+                "Word-Datei“. Im Browser liegt die Datei dann im Chat.\n- **Tipps, Checklisten, "
+                "Rezepte, Vokabeln:** Schlafen, Lernen, Umzug, Pfannkuchen, „Was heißt Danke auf "
+                "Spanisch?“\n- **Vergleichen:** „Vergleiche Python und Rust“.\n- **News of the "
+                "Week:** die wichtigsten Themen der letzten sieben Tage.\n- **Außerdem:** Rechnen, "
+                "Wetter, Nachrichten, Datum, Währungen, Länder, Kalorien.\n\n**Das kann ich "
+                "nicht:** frei schreiben, frei übersetzen, programmieren oder etwas erfinden. Ich "
+                "wähle Sätze aus, ich denke nicht nach. Dafür brauchst du ein richtiges "
+                "Sprachmodell.")
     return text.replace("Aquaticy Max", f"Aquaticy {name}")
 
 
@@ -1293,7 +1400,7 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
             wuerfel: Any = None, wohnort: str = "", gemerkt: list[str] | None = None,
             meldungen: Callable[[str], dict[str, Any]] | None = None,
             seite: Seite | None = None, suche: Suche | None = None,
-            erlaubt: Erlaubt | None = None, sprache: str = "") -> str:
+            erlaubt: Erlaubt | None = None, sprache: str = "", privat: bool = False) -> str:
     """Die Antwort von Aquaticy Max -- nie leer und nie eine Ausnahme.
 
     Reihenfolge: Erst was nur Max kann (Textwerkzeuge, Seite, Recherche, Vorlagen ...), dann
@@ -1311,7 +1418,8 @@ def _antwort(frage: str, verlauf: list[dict[str, Any]] | None = None, *, secure:
     verlauf = anhang.ohne_inhalt(verlauf)
     englisch = _englisch(frage) if frage.strip() else sprache.startswith("en")
     if dateien and (neu or her < 3 or anhang.meint_datei(frage)):
-        text = _versucht("einer Datei", "", _datei_antwort, frage, dateien, neu, englisch)
+        text = _versucht("einer Datei", "", _datei_antwort, frage, dateien, neu, englisch,
+                         privat and neu)
         if text:
             return text
     if not secure and frage.strip():
