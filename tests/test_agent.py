@@ -2734,7 +2734,7 @@ def test_blender_run_writes_the_script_before_running_it(toolbox: Toolbox) -> No
             geschehen.append(("write", path))
             return {"written": f"/work/{path}", "bytes": len(text)}
 
-        def run(self, command: str, timeout: int = 30):
+        def run(self, command: str, timeout: int = 0, stop: Any = None):
             geschehen.append(("run", command))
 
             class Result:
@@ -2742,7 +2742,7 @@ def test_blender_run_writes_the_script_before_running_it(toolbox: Toolbox) -> No
                     return {"exit_code": 0, "stdout": "fertig", "stderr": "", "seconds": 1.2}
 
             assert "blender --background --python" in command
-            assert timeout == 90
+            assert timeout == 300  # 20.4.0: vorher 90
             return Result()
 
     toolbox._sandbox_box = FakeBox()
@@ -2757,7 +2757,7 @@ def test_blender_run_adds_the_py_suffix(toolbox: Toolbox) -> None:
         def write(self, path: str, text: str) -> dict:
             return {"written": f"/work/{path}"}
 
-        def run(self, command: str, timeout: int = 30):
+        def run(self, command: str, timeout: int = 0, stop: Any = None):
             class Result:
                 def as_dict(self) -> dict:
                     return {"exit_code": 0, "stdout": "", "stderr": "", "seconds": 0.1}

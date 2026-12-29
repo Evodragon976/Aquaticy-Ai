@@ -947,6 +947,7 @@ input:focus,select:focus{border-color:var(--accent)}
 .actions.section{margin-top:14px;align-items:center}
 .actions.section .note{margin:0;margin-right:auto;text-align:left}
 .theme-sheet .actions .note{margin:0;margin-right:auto;text-align:left}
+a.btn{text-decoration:none}
 .btn{border-radius:11px;padding:9px 18px;cursor:pointer;border:1px solid var(--line-2);
   background:var(--surface);color:var(--text);font-size:calc(14px * var(--fs))}
 @media (hover:hover){.btn:hover{border-color:var(--accent)}}
@@ -2048,6 +2049,36 @@ html.vv,html.vv body{height:var(--app-h)}
           rel="noopener">Datenschutz</a>.</p>
       </fieldset>
 
+      <fieldset id="sec-drive"><legend>Aquaticy Drive</legend>
+        <p class="note">Drive ist dein eigener Speicher für Dateien. Verbinde ihn, dann findet und
+          liest Aquaticy deine Dateien dort. Auf Wunsch speichert es auch neue. Löschen oder ändern
+          kann es dort nichts.</p>
+        <div id="drive-neu" hidden>
+          <div class="note"><ol>
+            <li>Öffne dein Aquaticy Drive und geh dort in die Einstellungen.</li>
+            <li>Klick auf „App verbinden“. Wähle, was Aquaticy darf und wie lange.</li>
+            <li>Kopier den Schlüssel und füg ihn hier ein.</li>
+          </ol></div>
+          <div class="inline">
+            <label style="flex:1"><input type="password" id="drive-key" autocomplete="off"
+              spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true"
+              aria-label="Schlüssel aus Aquaticy Drive" placeholder="aqd1.…"></label>
+            <button type="button" class="btn primary" id="drive-verbinden">Verbinden</button>
+          </div>
+        </div>
+        <div class="note" id="drive-note" role="status" aria-live="polite"></div>
+        <div id="drive-da" hidden>
+          <div class="actions section">
+            <a class="btn" id="drive-link" target="_blank" rel="noopener">Drive öffnen</a>
+            <button type="button" class="btn" id="drive-trennen">Trennen</button>
+          </div>
+          <p class="note">Frag im Chat zum Beispiel: „Was liegt in meinem Drive?“, „Fasse den
+            Mietvertrag aus meinem Drive zusammen“ oder „Speichere das in meinem Drive“.</p>
+        </div>
+        <p class="note">Liest ein Sprachmodell eine Datei, geht ihr Text an den Anbieter des Modells.
+          Bei Aquaticy Standard und Max bleibt er hier. Fotos sieht sich immer das Bildmodell an.</p>
+      </fieldset>
+
       <fieldset><legend>Ort &amp; Sprache</legend>
         <div class="row">
           <label><span class="lbl">Standard-Ort</span>
@@ -2287,7 +2318,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.3.0 Server";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.4.0 Server";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4521,6 +4552,15 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
              ev.task + (ev.error ? sp("  (fehlgeschlagen)", "  (failed)") : ""),
              ev.error ? "warn" : ""); break;
       case "waiting": step(steps, "[Warte]", sp(ev.reason, ev.reason_en || ev.reason)); break;
+      case "drive": {
+        const tat = {
+          sucht: ev.detail ? sp("sucht ", "searches for ") : sp("sieht nach", "takes a look"),
+          liest: sp("liest ", "reads "), holt: sp("holt ", "gets "),
+          speichert: sp("speichert ", "saves "),
+        }[ev.action];
+        if (tat) step(steps, "[Drive]", tat + (ev.detail || ""));
+        break;
+      }
       case "upload": case "file":
         step(steps, "[Datei]", `${ev.name} (${prettySize(ev.bytes)})`); break;
       case "ask": openAsk(bubble, ev.question, ev.options || [], ev.index, ev.total); break;
@@ -5828,6 +5868,16 @@ const EN = {
 "Zum Beispiel, wo du wohnst, was du magst oder woran du arbeitest. Nur Text, verschlüsselt, höchstens 20 MB.": "For example where you live, what you like or what you're working on. Text only, encrypted, at most 20 MB.",
 "Nachsehen, was Aquaticy weiß, und einzelne Dinge löschen.": "See what Aquaticy knows and delete single things.",
 "Was weißt du über mich?": "What do you know about me?",
+"Drive ist dein eigener Speicher für Dateien. Verbinde ihn, dann findet und liest Aquaticy deine Dateien dort. Auf Wunsch speichert es auch neue. Löschen oder ändern kann es dort nichts.": "Drive is your own storage for files. Connect it, and Aquaticy can find and read your files there. If you want, it also saves new ones. It can't delete or change anything there.",
+"Drive öffnen": "Open Drive",
+"Frag im Chat zum Beispiel: „Was liegt in meinem Drive?“, „Fasse den Mietvertrag aus meinem Drive zusammen“ oder „Speichere das in meinem Drive“.": "Ask in the chat, for example: “What is in my Drive?”, “Summarize the lease from my Drive” or “Save this to my Drive”.",
+"Öffne dein Aquaticy Drive und geh dort in die Einstellungen.": "Open your Aquaticy Drive and go to “Einstellungen” (settings) there.",
+"Klick auf „App verbinden“. Wähle, was Aquaticy darf und wie lange.": "Click “App verbinden” (connect app). Choose what Aquaticy may do and for how long.",
+"Kopier den Schlüssel und füg ihn hier ein.": "Copy the key and paste it here.",
+"Schlüssel aus Aquaticy Drive": "Key from Aquaticy Drive",
+"Liest ein Sprachmodell eine Datei, geht ihr Text an den Anbieter des Modells. Bei Aquaticy Standard und Max bleibt er hier. Fotos sieht sich immer das Bildmodell an.": "If a language model reads a file, its text goes to the provider of that model. With Aquaticy Standard and Max it stays here. Photos are always viewed by the image model.",
+"Aquaticy Drive trennen?": "Disconnect Aquaticy Drive?",
+"Aquaticy vergisst den Schlüssel. Deine Dateien bleiben in Drive. Ganz ungültig wird der Schlüssel erst, wenn du Aquaticy auch in Drive trennst.": "Aquaticy forgets the key. Your files stay in Drive. The key only becomes fully invalid when you also disconnect Aquaticy in Drive.",
 "Frag mich zu Sicherheit: Malware, Passwörter, sichere Einstellungen und Sicherheitslücken. Ich suche nicht in deinem Netz.": "Ask me about security: malware, passwords, safe settings and security holes. I don't search your network.",
 "Secure Pro beantwortet deine Fragen zu Sicherheit: Malware, Passwörter, sichere Einstellungen und Sicherheitslücken. Es sucht nicht in deinem Netz.": "Secure Pro answers your security questions: malware, passwords, safe settings and security holes. It doesn't search your network.",
 "API-Schlüssel hinzufügen": "Add API key",
@@ -7550,6 +7600,7 @@ async function showSettings(){
   $("#model-note").textContent = "";
   api("/api/memory").then(r => r.json()).then(d => showStorage(d.usage)).catch(() => {});
   loadUsage();
+  driveLaden();
   loadAccount(cfg.account);
   eigeneModelleZeigen();
   $("#probe-note").textContent = ""; $("#probe-note").className = "note";
@@ -8744,6 +8795,83 @@ $("#usage-chart-btn").addEventListener("click", () => {
   knopf.textContent = offen ? sp("Statistik ausblenden", "Hide statistics")
                             : sp("Statistik anzeigen", "Show statistics");
 });
+// 20.4.0: Aquaticy Drive verbinden. Der Schluessel geht nur hin, nie zurueck.
+let driveNummer = 0;
+function driveZeigen(d){
+  const note = $("#drive-note");
+  $("#drive-da").hidden = !d.verbunden;
+  $("#drive-neu").hidden = !!d.gast || (!!d.verbunden && !d.error);
+  $("#drive-link").hidden = !d.adresse;
+  if (d.adresse) $("#drive-link").href = d.adresse;
+  note.className = "note" + (d.error ? " bad" : d.verbunden ? " ok" : "");
+  if (d.gast){
+    note.textContent = sp("Als Gast geht das nicht. Melde dich an oder leg ein Konto an.",
+                          "Guests can't do that. Sign in or create an account.");
+    return;
+  }
+  if (!d.verbunden){ note.textContent = ""; return; }
+  if (d.error){ note.textContent = sp(d.error, d.error_en || d.error); return; }
+  const teile = [sp(`Verbunden mit ${d.wirt}`, `Connected to ${d.wirt}`)];
+  if (d.bis){
+    if (d.konto) teile.push(sp(`Konto „${d.konto}“`, `account “${d.konto}”`));
+    teile.push(d.speichern ? sp("darf lesen und neue Dateien speichern", "may read and save new files")
+                           : sp("darf nur lesen", "read-only"));
+    const tag = new Date(d.bis * 1000).toLocaleDateString(sprache === "en" ? "en-GB" : "de-DE",
+      { day: "numeric", month: "long", year: "numeric" });
+    teile.push(sp(`gilt bis ${tag}`, `valid until ${tag}`));
+  }
+  note.textContent = teile.join(" · ");
+}
+async function driveLaden(){
+  const nummer = ++driveNummer;
+  for (const pfad of ["/api/drive", "/api/drive?live=1"]){  // erst sofort, dann mit Nachfrage dort
+    let d;
+    try { d = await (await api(pfad)).json(); } catch { return; }
+    if (nummer !== driveNummer || !d?.ok) return;
+    driveZeigen(d);
+    if (!d.verbunden) return;
+  }
+}
+async function driveTun(body, taste){
+  const note = $("#drive-note");
+  driveNummer++;
+  taste.disabled = true;
+  note.className = "note";
+  note.textContent = body.action === "link" ? sp("Frage bei deinem Drive nach …", "Asking your Drive …") : "";
+  try {
+    const d = await (await api("/api/drive", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    })).json();
+    if (!d.ok){
+      note.className = "note bad";
+      note.textContent = sp(d.error || "Das hat nicht geklappt.", d.error_en || d.error || "That didn't work.");
+      return;
+    }
+    $("#drive-key").value = "";
+    driveZeigen(d);
+    zeigeGespeichert(d.verbunden ? sp("Verbunden", "Connected") : sp("Getrennt", "Disconnected"));
+  } catch {
+    note.className = "note bad";
+    note.textContent = "Keine Verbindung zu Aquaticy. Versuch es gleich noch einmal.";
+  } finally { taste.disabled = false; }
+}
+function driveVerbinden(){
+  const wert = $("#drive-key").value.trim();
+  if (!wert){ $("#drive-key").focus(); return; }
+  driveTun({ action: "link", key: wert }, $("#drive-verbinden"));
+}
+$("#drive-verbinden").addEventListener("click", driveVerbinden);
+$("#drive-key").addEventListener("keydown", (e) => {
+  if (e.key === "Enter"){ e.preventDefault(); driveVerbinden(); }
+});
+$("#drive-trennen").addEventListener("click", async (e) => {
+  const taste = e.currentTarget;
+  if (await frage("Aquaticy Drive trennen?",
+      "Aquaticy vergisst den Schlüssel. Deine Dateien bleiben in Drive. Ganz ungültig wird der "
+      + "Schlüssel erst, wenn du Aquaticy auch in Drive trennst.", "Trennen"))
+    driveTun({ action: "unlink" }, taste);
+});
+
 async function loadUsage(){
   const box = $("#zaehler"), detail = $("#usage-detail");
   box.innerHTML = "";

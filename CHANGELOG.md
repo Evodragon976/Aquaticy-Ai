@@ -3,6 +3,51 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.4.0:** Aquaticy greift direkt auf dein Aquaticy Drive zu. Und die virtual machine lässt
+Befehlen drei Minuten Zeit und kann jetzt auch git, curl und pip.
+
+*Aquaticy Drive*
+
+- **Verbinden:** In Drive „App verbinden“ anklicken, den Schlüssel kopieren und unter Einstellungen →
+  Aquaticy Drive einfügen. Drive darf auf Vercel laufen oder, mit Ultra, auf demselben Rechner.
+- **Finden und lesen:** „Was liegt in meinem Drive?“, „Fasse den Mietvertrag aus meinem Drive
+  zusammen“, „Wie hoch ist die Kaution?“. Das geht mit jedem Modell, auch mit Standard und Max.
+  Passen mehrere Dateien, fragt Aquaticy nach.
+- **Holen:** „Hol mir rechnung.pdf aus Drive“. Rät Drive bei einer Datei zur Vorsicht, etwa bei
+  einem Programm, entscheidest du.
+- **Speichern:** „Speichere das in meinem Drive“ oder „Schreib eine Kündigung als PDF und speichere
+  sie in meinem Drive“. Nur nach deinem Ja. Löschen, ändern und teilen kann Aquaticy dort nichts.
+
+*Sicherheit*
+
+- **Der Schlüssel** liegt verschlüsselt in deinem Konto und geht nur an dein Drive. Umleitungen
+  folgt Aquaticy nie. Jedes Konto verbindet sein eigenes Drive.
+- **Schlüssel im Chat:** Schreibst du ihn aus Versehen in den Chat, entfernt Aquaticy ihn sofort.
+  Kein Modell sieht ihn, und er steht auch nicht im Verlauf.
+- **Nach Dateien aus Drive** fragt Aquaticy, bevor es im Netz sucht oder die virtual machine ins
+  Internet geht. Das gilt auch, wenn du den Chat später wieder öffnest.
+- **Nach privaten GitHub-Inhalten** galt diese Rückfrage bisher nicht mehr, sobald du den Chat
+  geschlossen und wieder geöffnet hattest. Jetzt schon.
+
+*Virtual machine*
+
+- **Drei Minuten:** Ein Befehl endet jetzt erst nach drei Minuten, große Downloads und langes Bauen
+  nach zehn. Vorher waren es 30 Sekunden. Halbe Downloads blieben liegen, und danach scheiterte
+  der Rest.
+- **git, curl und pip:** Die virtual machine mit Internet hatte bisher nichts davon. Aquaticy
+  erneuert dein Abbild beim nächsten Start selbst und zeigt dir das an.
+- **Flipper Zero:** Aquaticy baut Apps jetzt mit uFBT, dem Werkzeug des Herstellers, und legt dir
+  die `.fap` in den Chat. Vorher wollte es die ganze Firmware bauen. Dabei fehlten Teile wie
+  `lib/stm32wb_copro`.
+- **„Stopp“** beendet einen Befehl sofort. Vorher lief er weiter und hielt die nächste Frage auf.
+- Fehlt das Abbild noch, baut Aquaticy es im Chat selbst (5 bis 20 Minuten).
+
+*Behoben*
+
+- „Mach aus preise.csv eine Tabelle“ hielt den Punkt im Dateinamen für das Satzende.
+- „Mach daraus eine PDF“ nannte die Datei manchmal „Beginn Dateianhang …“.
+- Sprachmodelle hielten einen Vermerk von Aquaticy für einen Angriff und warnten davor.
+
 **Neu in 20.3.0:** Aquaticy legt Dateien direkt in den Chat: PDF, Word, Excel, Python und jede
 andere Textdatei. Und es schließt eine Lücke beim Datenschutz: Angehängte Dateien bleiben bei
 Aquaticy Standard und Max jetzt wirklich privat.

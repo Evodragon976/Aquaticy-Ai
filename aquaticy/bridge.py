@@ -500,6 +500,7 @@ def service_allowed(config: dict[str, Any], trusted: bool, service: str) -> bool
 def effective_settings(base: Any, config: dict[str, Any], decision: Decision) -> Any:
     """Die Einstellungen, die der Agent in diesem Chat sieht -- nur enger als die der App."""
     s = dataclasses.replace(base)
+    s.drive_key = ""  # 20.4.0: Auf Aquaticy Drive greift er nur im Browser und im Terminal zu.
 
     # 15.3.4: Das Gedaechtnis gilt im eigenen Chat (du schreibst dir selbst) -- nie fuer
     # andere Absender: Sie duerften weder lesen, was Aquaticy ueber dich weiss, noch etwas

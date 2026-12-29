@@ -1,4 +1,4 @@
-# Aquaticy AI 20.3.0
+# Aquaticy AI 20.4.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -93,6 +93,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Dateien im Chat** (seit 20.3.0): „Schreib eine Kündigung als PDF“ oder „Mach daraus eine
   Word-Datei“. Auch Excel, Python und jede andere Textdatei. Siehe
   [Dateien im Chat](#dateien-im-chat).
+- **Aquaticy Drive** (seit 20.4.0): dein eigener Speicher für Dateien. Aquaticy liest dort und
+  speichert neue. Siehe [Aquaticy Drive](#aquaticy-drive).
 - Chats durchsuchen, umbenennen und exportieren (HTML, Markdown, CSV).
 
 **Extras**
@@ -139,7 +141,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 20.3.0
+aquaticy --version            # 20.4.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -564,6 +566,22 @@ Karte zum Herunterladen und Ansehen.
 - **Schrift:** PDFs können Lateinisch, Griechisch und Kyrillisch. Für andere Schriften nimm Word.
   Die Lizenzen stehen in [`LIZENZEN.txt`](aquaticy/schriften/LIZENZEN.txt).
 
+### Aquaticy Drive
+
+[Aquaticy Drive](https://github.com/Evodragon976/aquaticy-drive) ist dein eigener Speicher für
+Dateien. Verbunden (seit 20.4.0, ab Drive 1.1.0) sieht Aquaticy im Chat dort nach, mit jedem Modell:
+
+- **Finden und lesen:** „Was liegt in meinem Drive?“, „Fasse den Mietvertrag aus meinem Drive
+  zusammen“. Gesucht wird in den Namen. Passen mehrere Dateien, fragt Aquaticy nach.
+- **Holen und umwandeln:** „Hol mir preise.csv aus Drive“, „Mach daraus eine Excel-Tabelle“.
+- **Speichern:** „Speichere das in meinem Drive“, nur nach deinem Ja. Löschen kann es dort nichts.
+- **Verbinden:** In Drive unter „Einstellungen“ auf „App verbinden“ klicken, den Schlüssel kopieren
+  und unter **Einstellungen → Aquaticy Drive** einfügen. Er liegt verschlüsselt in deinem Konto.
+- **Wo Drive läuft:** auf Vercel, oder mit Ultra auch auf dem Rechner, auf dem Aquaticy läuft. Den
+  Rechner bei dir zu Hause sieht Aquaticy von woanders nicht.
+- **Privat:** Mit einem Sprachmodell geht der Text an dessen Anbieter, mit Standard und Max nicht.
+  Danach fragt Aquaticy, bevor es im Netz sucht oder die virtual machine ins Internet geht.
+
 ---
 
 ## Eigene Website mit Domain
@@ -909,12 +927,15 @@ Die **virtual machine** ist ein abgeschotteter Rechner. Darin führt Aquaticy Co
 Die Größe wählst du unter Einstellungen → virtual machine. Sie bleibt gespeichert und gilt ab
 der nächsten virtual machine.
 
-- Kein root, die Platte ist begrenzt.
+- Kein root, die Platte ist begrenzt. 20 Minuten nach der letzten Nachricht wird sie gelöscht.
 - **Netz:** Normal und Pro haben dort **kein Netz**. Rechnen und Dateien bearbeiten geht
   trotzdem. **Ultra** schaltet das Internet selbst frei. Heimnetz, Router und der eigene Rechner
   bleiben dann gesperrt – außer Ultra wählt **Auch ins lokale Netz**. Das Modell kann beides nicht
   umschalten.
-- Ist sie an, führt Aquaticy Code dort aus, bevor es antwortet.
+- Ist sie an, führt Aquaticy Code dort aus, bevor es antwortet. Ein Befehl darf drei Minuten
+  laufen, große Downloads und langes Bauen bis zu zehn. **Stopp** beendet ihn sofort.
+- **Mit Internet** hat sie auch git, curl und pip (seit 20.4.0). Damit baut Aquaticy zum Beispiel
+  Apps für den Flipper Zero und legt dir die `.fap` in den Chat.
 - **Podman wird mit eingerichtet.** Fehlt Podman oder Docker, bietet `aquaticy web` beim Start
   an, Podman zu installieren (Linux: Paketmanager mit sudo, macOS: Homebrew, Windows: winget;
   dazu die Podman-Maschine). Jeder Befehl wird vorher gezeigt. Nach einem Nein fragt es nicht
@@ -924,16 +945,14 @@ der nächsten virtual machine.
 - **Bilder im Chat** (seit 19.0.0): Speichert dein Programm ein Bild unter `/work`, etwa ein
   Diagramm, zeigt Aquaticy es dir im Chat. Im User mode auch den Bildschirm. Aquaticy prüft
   jedes Bild und schreibt es neu: nur PNG, JPEG, GIF, WebP und BMP, ohne Metadaten wie GPS.
-- 20 Minuten nach der letzten Nachricht wird die virtual machine gelöscht.
 
 Der **User mode** (Ultra) macht daraus einen kleinen Desktop mit Internet. Aquaticy sieht den
 Bildschirm, klickt und tippt wie ein Mensch. Absenden, Kaufen und Löschen nur nach deinem Ja.
-Passwörter, Zahlungsdaten, Captchas und „Alle akzeptieren“ fasst Aquaticy nie an. Einmal nötig
-(Betreiber):
+Passwörter, Zahlungsdaten, Captchas und „Alle akzeptieren“ fasst Aquaticy nie an.
 
-```bash
-docker build -f docker/workshop-desktop.Dockerfile -t aquaticy-werkstatt-desktop:local .
-```
+Das Abbild für Internet und User mode baut Aquaticy beim ersten Mal im Chat selbst (5 bis 20
+Minuten) und erneuert es, wenn Programme dazukommen. Von Hand:
+`docker build -f docker/workshop-desktop.Dockerfile -t aquaticy-werkstatt-desktop:local .`
 
 ---
 
@@ -1511,6 +1530,7 @@ ein, als Umgebungsvariable. Konten sehen und ändern sie nicht.
 | `AQUATICY_VM_IDLE_MINUTES` | virtual machine löschen nach Minuten Ruhe | `20` |
 | `AQUATICY_ANSWER_CHECK` | Ai-guard prüft Antworten bei aktiven Rechts-Leitplanken | `true` |
 | `AQUATICY_GITHUB_TOKEN` | Token des GitHub-Add-ons | – |
+| `AQUATICY_DRIVE_KEY` | Schlüssel für [Aquaticy Drive](#aquaticy-drive), ohne Konten | – |
 | `AQUATICY_SIGNAL_CLI` | Pfad zu signal-cli (Signal direkt koppeln, ohne virtual machine) | im Suchpfad |
 | `AQUATICY_GOOGLE` / `AQUATICY_GOOGLE_WRITE` | Gmail und Kalender lesen / ändern | `false` |
 | `AQUATICY_GOOGLE_DIRECT` | auf Befehl ohne Rückfrage ändern, braucht `AQUATICY_GOOGLE_WRITE` | `false` |

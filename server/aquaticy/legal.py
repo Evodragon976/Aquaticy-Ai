@@ -94,6 +94,14 @@ schicken nur das Nötige an den jeweiligen Dienst: den Ort, den Suchbegriff, die
 Land und Jahr.
 Die Einstellungsseite zeigt die aktive Auswahl. Für externe Anbieter gelten zusätzlich deren
 eigene Datenschutzhinweise.</p>
+<p><strong>Aquaticy Drive:</strong> Aquaticy greift nur auf dein Drive zu, wenn du es verbindest:
+für deine Fragen im Chat und für den Stand in den Einstellungen. Es holt dann die Liste deiner
+Dateien und die Dateien, um die es geht. Dein Drive-Passwort bekommt es nie. Den Schlüssel aus Drive
+speichert dein Konto verschlüsselt und schickt ihn nur an die Adresse deines Drives.
+Fragst du ein Sprachmodell, gehen Namen und Text der Dateien an den Anbieter des Modells. Bei
+Aquaticy Standard und Max bleiben sie auf dem Server. Fotos sieht sich das Bildmodell an, wie bei
+angehängten Fotos. In Drive speichert Aquaticy nur nach deinem Ja. „Trennen“ löscht den Schlüssel in
+Aquaticy. Ungültig wird er, wenn du Aquaticy auch in Drive trennst.</p>
 <p><strong>Spracheingabe:</strong> Tippst du auf das Mikrofon, erkennt dein Browser das
 Gesprochene, nicht Aquaticy. Die meisten Browser schicken die Aufnahme dafür an ihren
 Hersteller (Chrome: Google, Edge: Microsoft, Safari: Apple); kann der Browser es auf dem

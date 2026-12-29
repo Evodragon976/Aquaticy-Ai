@@ -143,6 +143,7 @@ PROTECTED: dict[str, str] = {
     "AQUATICY_VM_DESKTOP_IMAGE": "welches Abbild der User mode benutzt",
     "AQUATICY_VM_IMAGE": "welches Abbild die virtual machine benutzt",
     "AQUATICY_GITHUB_TOKEN": "mit welchem Zugang ich GitHub lese",
+    "AQUATICY_DRIVE_KEY": "welches Aquaticy Drive verbunden ist",
     "AQUATICY_ADDONS": (
         "welche Add-ons installiert, eingeschaltet und angemeldet sind (GitHub, "
         "WhatsApp, Signal, Blender, Wetter, Feeds)"
@@ -166,6 +167,7 @@ PROTECTED_ALIASES: dict[str, str] = {
     "AQUATICY_VM_LOKALES_NETZ": "AQUATICY_VM_LAN",
     "AQUATICY_DESKTOP": "AQUATICY_VM_USER_MODE",
     "AQUATICY_GITHUB": "AQUATICY_GITHUB_TOKEN",
+    "AQUATICY_DRIVE": "AQUATICY_DRIVE_KEY",
     "AQUATICY_ADDON": "AQUATICY_ADDONS",
     "AQUATICY_ADD_ONS": "AQUATICY_ADDONS",
     "AQUATICY_ERWEITERUNGEN": "AQUATICY_ADDONS",

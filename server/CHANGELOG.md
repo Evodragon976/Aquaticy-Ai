@@ -3,6 +3,38 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 20.4.0 Server:** Aquaticy greift direkt auf dein Aquaticy Drive zu: finden, lesen, holen
+und speichern, mit jedem Modell.
+
+*Aquaticy Drive*
+
+- **Verbinden:** In Drive „App verbinden“ anklicken, den Schlüssel kopieren und unter Einstellungen →
+  Aquaticy Drive einfügen. Drive muss dafür im Internet laufen, zum Beispiel auf Vercel.
+- **Finden und lesen:** „Was liegt in meinem Drive?“, „Fasse den Mietvertrag aus meinem Drive
+  zusammen“, „Wie hoch ist die Kaution?“. Das geht mit jedem Modell, auch mit Standard und Max.
+  Passen mehrere Dateien, fragt Aquaticy nach.
+- **Holen:** „Hol mir rechnung.pdf aus Drive“. Rät Drive bei einer Datei zur Vorsicht, etwa bei
+  einem Programm, entscheidest du.
+- **Speichern:** „Speichere das in meinem Drive“ oder „Schreib eine Kündigung als PDF und speichere
+  sie in meinem Drive“. Nur nach deinem Ja. Löschen, ändern und teilen kann Aquaticy dort nichts.
+
+*Sicherheit*
+
+- **Der Schlüssel** liegt verschlüsselt in deinem Konto und geht nur an dein Drive. Umleitungen
+  folgt Aquaticy nie. Jedes Konto verbindet sein eigenes Drive.
+- **Schlüssel im Chat:** Schreibst du ihn aus Versehen in den Chat, entfernt Aquaticy ihn sofort.
+  Kein Modell sieht ihn, und er steht auch nicht im Verlauf.
+- **Nach Dateien aus Drive** fragt Aquaticy, bevor es im Netz sucht. Das gilt auch, wenn du
+  den Chat später wieder öffnest.
+- **Nach privaten GitHub-Inhalten** galt diese Rückfrage bisher nicht mehr, sobald du den Chat
+  geschlossen und wieder geöffnet hattest. Jetzt schon.
+
+*Behoben*
+
+- „Mach aus preise.csv eine Tabelle“ hielt den Punkt im Dateinamen für das Satzende.
+- „Mach daraus eine PDF“ nannte die Datei manchmal „Beginn Dateianhang …“.
+- Sprachmodelle hielten einen Vermerk von Aquaticy für einen Angriff und warnten davor.
+
 **Neu in 20.3.0 Server:** Aquaticy legt Dateien direkt in den Chat: PDF, Word, Excel, Python und
 jede andere Textdatei. Und es schließt eine Lücke beim Datenschutz: Angehängte Dateien bleiben
 bei Aquaticy Standard und Max jetzt wirklich privat.

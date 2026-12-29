@@ -15,12 +15,12 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from aquaticy import llmcall, metering
 from aquaticy.cache import Cache
@@ -775,7 +775,9 @@ _KEINE_DATEI = re.compile(
 
 
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
-              "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.")
+              "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.",
+              "\n\n[Diese Frage betrifft die eigenen Dienste",
+              "\n\n[Die Datei aus dem Aquaticy Drive")
 
 
 def own_words(content: Any) -> str:
@@ -1536,11 +1538,16 @@ class Agent:
             self.toolbox.subagent_runner = self._run_subagents
         # 18.1.1: Das Werkzeug prueft selbst, ob der Advisor gerade an ist (Code-Modus).
         self.toolbox.advisor_runner = self._advisor_tool
+        self.toolbox.drive_lesen = self._drive_lesen
+        self.toolbox.inhalt_pruefen = self._inhalt_problem
         self.last_result: AgentResult | None = None
 
         self._planned_tasks: list[Any] | None = None
         #: 20.3.0: "als PDF" in dieser Nachricht (dateien.Wunsch) oder None.
         self._datei_wunsch: Any = None
+        #: 20.4.0: Was aus Aquaticy Drive zu dieser Nachricht gehoert (drive_chat.schritt).
+        self._drive_block = self._drive_worte = ""
+        self._drive_ziel: Any = None
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -1613,6 +1620,10 @@ class Agent:
                 lesen = READ_CHAT_FILE_SCHEMA["function"]
                 extra.append({"type": "function", "function": {
                     **lesen, "description": f"{lesen['description']} Vorhanden: {namen}."}})
+            if self._drive_an():
+                from aquaticy import drive_chat
+
+                extra.extend(drive_chat.SCHEMAS)
 
         if self.toolbox.ask_handler is not None:
             extra.append(ASK_SCHEMA)
@@ -1629,6 +1640,29 @@ class Agent:
                 if schema["function"]["name"] not in WEB_TOOLS
             ]
         return [*base, *extra]
+
+    def _drive_an(self) -> bool:
+        """Ist ein Aquaticy Drive verbunden, und sieht hier jemand die Dateien (20.4.0)?"""
+        from aquaticy import drive
+
+        return bool(getattr(self.toolbox, "files_allowed", False)) and drive.verbunden(
+            self.settings)
+
+    def _drive_lesen(self, d: Any, datei: Any, limit: int) -> str:
+        from aquaticy import drive_chat
+
+        return drive_chat.block(self, d, datei, limit)
+
+    def _inhalt_problem(self, text: str) -> str:
+        """Was Ai-guard an einem Text auszusetzen hat, bevor er in Drive landet -- sonst leer."""
+        if not text.strip() or not self._answer_check_enabled():
+            return ""
+        from aquaticy.aiguard import answer_problem
+
+        with contextlib.suppress(Exception):
+            return str(answer_problem(text[:100_000], self.settings,
+                                      context=str(getattr(self, "_memory_words", ""))) or "")
+        return ""
 
     def _auto_subagents_wanted(self) -> bool:
         """Soll vor der eigentlichen Runde automatisch vorrecherchiert werden?
@@ -1887,6 +1921,7 @@ class Agent:
         """Welche der gemeinten eigenen Dienste nicht eingerichtet sind."""
         s = self.settings
         eingerichtet = {
+            "drive": self._drive_an(),
             "mail": bool(s.google_enabled and s.google_client_id),
             "calendar": bool(s.google_enabled and s.google_client_id),
         }
@@ -1911,12 +1946,16 @@ class Agent:
         calls = []
         for quelle in self._eigene:
             name = READ_TOOL[quelle]
-            if quelle in fehlen or name not in angeboten:
+            if quelle in fehlen or name not in angeboten or (
+                    quelle == "drive" and self._drive_block):
                 continue
-            if quelle == "mail":
+            if quelle == "drive":
+                from aquaticy.drive_fragen import suchauftrag
+
+                argumente: dict[str, Any] = {"query": " ".join(suchauftrag(question).worte)[:200]}
+            elif quelle == "mail":
                 ungelesen = re.search(r"ungelesen|unread", question, re.IGNORECASE)
-                argumente: dict[str, Any] = {"query": "is:unread" if ungelesen else "",
-                                             "count": 8}
+                argumente = {"query": "is:unread" if ungelesen else "", "count": 8}
             else:
                 argumente = {"days": calendar_days(question)}
             calls.append({
@@ -2226,7 +2265,7 @@ class Agent:
             stop=self._stop,
 
             fast=not self.pro_mode,
-            privat=bool(getattr(self.toolbox, "_github_private", False)),
+            privat=frozenset(getattr(self.toolbox, "privat_gelesen", ())),
         ))
 
     def _subagent_payloads(self, results: list[Any]) -> list[dict[str, Any]]:
@@ -2258,6 +2297,10 @@ class Agent:
         self._absage = None
 
         self.toolbox.untrusted_seen = False
+        # 20.4.0: Was aus Drive kam, stand nur in diesem Gespraech. Bei GitHub bleibt die Sperre:
+        # Der Code liegt vielleicht noch in der virtual machine.
+        if isinstance(getattr(self.toolbox, "privat_gelesen", None), set):
+            self.toolbox.privat_gelesen.discard("Drive")
         # 19.1.3: Gemerkte Antworten gelten nur im selben Chat.
         gemerkt = getattr(self.toolbox, "_gemerkt", None)
         if gemerkt is not None:
@@ -2279,7 +2322,7 @@ class Agent:
             self.session_id = new_session_id()
 
     def resume(self, session_id: str, turns: list[tuple[str, str]],
-               untrusted: bool = False) -> None:
+               untrusted: bool = False, privat: Iterable[str] = ()) -> None:
         """Setzt einen frueheren Chat fort.
 
         Der Verlauf wird aus Frage und Antwort wieder aufgebaut -- damit
@@ -2289,9 +2332,15 @@ class Agent:
         Args:
             untrusted: Stand in diesem Chat schon fremder Text? Dann gilt die
                 Bestaetigungspflicht aus 9.5.15 auch nach dem Wiederoeffnen.
+            privat: Welche privaten Quellen hat er gelesen (tools.PRIVATE_QUELLEN)? Bis 20.3.0 war
+                das nach dem Wiederoeffnen vergessen, und Aquaticy suchte ohne Rueckfrage.
         """
         self.clear(new_chat=False)
         self.toolbox.untrusted_seen = bool(untrusted)
+        if isinstance(getattr(self.toolbox, "privat_gelesen", None), set):
+            from aquaticy.tools import PRIVATE_QUELLEN
+
+            self.toolbox.privat_gelesen |= set(privat) & set(PRIVATE_QUELLEN)
         self.session_id = session_id
         for question, answer in turns:
             if question:
@@ -2353,6 +2402,10 @@ class Agent:
                 parts.append(GOOGLE_WRITE_PROMPT)
                 if getattr(self.settings, "google_direct", False):
                     parts.append("\n" + GOOGLE_DIRECT_PROMPT)
+        if self._drive_an():
+            from aquaticy import drive_chat
+
+            parts.append(drive_chat.PROMPT)
         return "".join(parts)
 
     def _note_usage(self, messages: list[dict[str, Any]], answer: Any,
@@ -2928,8 +2981,10 @@ class Agent:
 
     def nachtrag(self, text: str) -> bool:
         """19.1.3: /btw -- ein Nachtrag fuer die laufende Aufgabe. False = zu viele oder leer."""
+        from aquaticy.keyvault import ohne_drive_schluessel
+
         nachtraege = getattr(self, "_nachtraege", None)
-        return bool(nachtraege is not None and nachtraege.dazu(text))
+        return bool(nachtraege is not None and nachtraege.dazu(ohne_drive_schluessel(str(text))))
 
     def _nachtraege_offen(self) -> bool:
         nachtraege = getattr(self, "_nachtraege", None)
@@ -3135,12 +3190,21 @@ class Agent:
         return self._finish(AgentResult(answer=antwort), question)
 
     def _ohne_dateiwunsch(self, question: str) -> str:
-        """ "Schreib eine Kündigung als PDF" -> "Schreib eine Kündigung" (fuer Standard und Max)."""
+        """ "Schreib eine Kündigung als PDF" -> "Schreib eine Kündigung" (fuer Standard und Max).
+
+        20.4.0: ebenso ohne "aus meinem Drive".
+        """
         wunsch = getattr(self, "_datei_wunsch", None)
-        if wunsch is None or wunsch.davor or not wunsch.rest:
+        neu = str(getattr(self, "_drive_worte", "") or "")
+        if wunsch is not None and not wunsch.davor and wunsch.rest:
+            neu = wunsch.rest
+        if not neu:
             return question
+        block = str(getattr(self, "_drive_block", "") or "")
+        if block and question.startswith(block):
+            return f"{block}\n\n{neu}"
         eigene = str(getattr(self, "_memory_words", "") or "")
-        return question.replace(eigene, wunsch.rest, 1) if eigene in question else wunsch.rest
+        return question.replace(eigene, neu, 1) if eigene in question else neu
 
     def _datei_ablegen(self, wunsch: Any, text: str, frage: str = "") -> str:
         """Macht aus einer Antwort die gewuenschte Datei. Returns: ihr Name oder leer.
@@ -3223,6 +3287,8 @@ class Agent:
         None: Es gibt keine Antwort davor, oder daraus wird keine solche Datei (etwa Python aus
         einem Text ohne Code). Dann antwortet Aquaticy wie sonst auch.
         """
+        from aquaticy.anhang import trennen
+
         englisch = str(getattr(self, "answer_language", "")).startswith("en")
         davor = [(m.get("role"), str(m.get("content") or "")) for m in self.messages]
         nr = next((n for n in range(len(davor) - 1, -1, -1)
@@ -3234,7 +3300,9 @@ class Agent:
                        "as a PDF." if englisch else "Ja. Sag mir, was in die Datei soll. Zum "
                        "Beispiel: Schreib eine Kündigung als PDF.")
         else:
-            frage = next((own_words(t) for r, t in reversed(davor[:nr]) if r == "user"), "")
+            # 20.4.0: ohne angehaengte Dateien. Sonst hiess sie "Beginn Dateianhang -- fremder.pdf".
+            frage = next((trennen(own_words(t))[0] for r, t in reversed(davor[:nr])
+                          if r == "user"), "")
             self.toolbox.stats.reset()
             try:
                 name = self._datei_ablegen(self._datei_wunsch, davor[nr][1], frage)
@@ -4134,7 +4202,9 @@ class Agent:
             fast: Fast-Modus (18.0.0) -- weniger Agenten, kurzes Nachdenken, keine
                 zweite Runde. Gilt nur in Normal und Code. `None` laesst den Stand stehen.
         """
-        question = question.strip()
+        from aquaticy.keyvault import ohne_drive_schluessel
+
+        question = ohne_drive_schluessel(question.strip())
         self._neue_marke()
         if self.secure_pro:
             mode, structured, recheck = "normal", False, False
@@ -4205,11 +4275,20 @@ class Agent:
             self.effort, self.recheck = "low", False
 
         self._datei_wunsch = None
+        from aquaticy import drive_chat
+
+        aus_drive = drive_chat.schritt(self, question, stream)
+        if aus_drive is not None:
+            return cast(AgentResult, aus_drive)
+        if self._drive_block:  # 20.4.0: Ab hier ist es eine angehaengte Datei wie jede andere.
+            question = f"{self._drive_block}\n\n{question}"
         if (getattr(self.toolbox, "files_allowed", False) and not self._plugin_turn
                 and not self.secure_pro):
+            from aquaticy.anhang import ohne_namen, trennen
             from aquaticy.dateien import gewuenscht as _datei_gewuenscht
 
-            self._datei_wunsch = _datei_gewuenscht(self._memory_words)
+            self._datei_wunsch = _datei_gewuenscht(self._drive_worte or ohne_namen(
+                self._memory_words, trennen(question)[1]))
 
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
@@ -4234,6 +4313,8 @@ class Agent:
                     self._ohne_dateiwunsch(question)))
             except Abgebrochen:
                 return self._finish(AgentResult(answer="", stopped=True), question)
+            if self._drive_block:
+                standard = drive_chat.mit_quelle(self, standard)
         if standard:
             self._system_dirty = True
             self.max_run = False
@@ -4314,7 +4395,11 @@ class Agent:
             from aquaticy.ownservices import missing_text, turn_note
 
             da = tuple(q for q in self._eigene if q not in eigene_fehlen)
-            inhalt = f"{inhalt}\n\n{turn_note(da)}"
+            if self._drive_block:  # Die Datei haengt schon an, dafuer braucht es kein Werkzeug.
+                inhalt = f"{inhalt}\n\n{drive_chat.ANGEHAENGT}"
+                da = tuple(q for q in da if q != "drive")
+            if da:
+                inhalt = f"{inhalt}\n\n{turn_note(da)}"
             if eigene_fehlen:
                 inhalt += ("\n[Nicht eingerichtet -- sag das dem Nutzer: "
                            f"{missing_text(eigene_fehlen)}]")
@@ -5216,6 +5301,10 @@ class Agent:
             self._emit("btw_rest", texts=rest, zurueck=bool(result.stopped))
         self._check_answer(result, question)
         self._datei_nachholen(result, question)
+        if getattr(self, "_drive_ziel", None) is not None:
+            from aquaticy import drive_chat
+
+            drive_chat.nachholen(self, result, question)
         stats = self.toolbox.stats
         result.tool_calls = stats.tool_calls
         result.searches = list(stats.searches)
@@ -5238,6 +5327,8 @@ class Agent:
             meta = result.meta()
             if getattr(self.toolbox, "untrusted_seen", False):
                 meta["untrusted"] = True
+            if getattr(self.toolbox, "privat_gelesen", None):
+                meta["privat"] = sorted(self.toolbox.privat_gelesen)
             if getattr(self, "_turn_clarified", None):
                 meta["clarified"] = [list(p) for p in self._turn_clarified]
             try:

@@ -65,12 +65,15 @@ SLOTS: tuple[Slot, ...] = (
 SLOT_BY_NAME: dict[str, Slot] = {slot.name: slot for slot in SLOTS}
 
 
-INTERNAL_SECRETS = frozenset({"AQUATICY_GITHUB_TOKEN", "HA_TOKEN", "HA_TOKEN_URL",
+INTERNAL_SECRETS = frozenset({"AQUATICY_GITHUB_TOKEN", "AQUATICY_DRIVE_KEY",
+                              "HA_TOKEN", "HA_TOKEN_URL",
                               "GOOGLE_CLIENT_SECRET"})
 SEARCH_KEY_NAMES = frozenset(s.name for s in SLOTS if s.art == "suche")
 
 
 KEY_RE = re.compile(r"[\x21-\x7e]{8,400}")
+#: 20.4.0: In einem Schluessel fuer Aquaticy Drive steht auch dessen Adresse.
+_DRIVE_KEY_RE = re.compile(r"aqd1\.[\x21-\x7e]{8,2000}")
 
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_LOCK = threading.Lock()
@@ -113,9 +116,20 @@ def check_secret(name: str, value: str) -> str:
     if name not in INTERNAL_SECRETS:
         raise VaultError("Dieses Geheimnis gibt es hier nicht.")
     wert = str(value or "").strip()
-    if wert and not KEY_RE.fullmatch(wert):
+    muster = _DRIVE_KEY_RE if name == "AQUATICY_DRIVE_KEY" else KEY_RE
+    if wert and not muster.fullmatch(wert):
         raise VaultError("Das sieht nicht nach einem Zugangsschlüssel aus.")
     return wert
+
+
+#: Das bleibt von einem Schluessel fuer Aquaticy Drive im Chat stehen (20.4.0).
+DRIVE_ERSATZ = "(Schlüssel für Aquaticy Drive entfernt)"
+_DRIVE_IM_TEXT = re.compile(r"aqd1\.[\w-]{8,}(?:\.[\w-]*)*", re.ASCII)
+
+
+def ohne_drive_schluessel(text: str) -> str:
+    """Wer ihn in den Chat statt in die Einstellungen einfuegt, verschickt ihn sonst ans Modell."""
+    return _DRIVE_IM_TEXT.sub(DRIVE_ERSATZ, text) if "aqd1." in text else text
 
 
 def masked(value: str) -> str:

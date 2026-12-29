@@ -501,7 +501,7 @@ def test_run_phases_and_step_tags_have_english() -> None:
         assert name in en, name
     marken = set(re.findall(r'(?:step|trace)\([a-zA-Z_]+, "(\[[^"\]]+\])"', _ui()))
     assert len(marken) >= 40
-    gleich = {"[Master]", "[Desktop]", "[AI Council]", "[Ai-guard]", "[Skip]", "[Mail]",
+    gleich = {"[Master]", "[Desktop]", "[AI Council]", "[Ai-guard]", "[Skip]", "[Mail]", "[Drive]",
               "[virtual machine]", "[Limit]", "[Code]", "[Pro]"}
     assert sorted(m for m in marken - gleich if m not in en) == []
 

@@ -1,4 +1,4 @@
-# Aquaticy AI 20.3.0 Server
+# Aquaticy AI 20.4.0 Server
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser,
@@ -91,6 +91,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Dateien im Chat** (seit 20.3.0): „Schreib eine Kündigung als PDF“ oder „Mach daraus eine
   Word-Datei“. Auch Excel, Python und jede andere Textdatei. Siehe
   [Dateien im Chat](#dateien-im-chat).
+- **Aquaticy Drive** (seit 20.4.0): dein eigener Speicher für Dateien. Aquaticy liest dort und
+  speichert neue. Siehe [Aquaticy Drive](#aquaticy-drive).
 - Chats durchsuchen, umbenennen und exportieren (HTML, Markdown, CSV).
 
 **Extras**
@@ -124,7 +126,7 @@ und installiert nur den Server – die normale Ausgabe bleibt draußen.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Server)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install-server.sh | sh
-aquaticy --version            # 20.3.0 Server
+aquaticy --version            # 20.4.0 Server
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell und Suche
 aquaticy setup
@@ -571,6 +573,22 @@ Doppelklick startet.
 PDFs gehen in allen Sprachen mit lateinischer, griechischer oder kyrillischer Schrift. Für
 andere Schriften nimm Word. Die Schriften in den PDFs sind frei, ihre Lizenzen stehen in
 [`aquaticy/schriften/LIZENZEN.txt`](aquaticy/schriften/LIZENZEN.txt).
+
+### Aquaticy Drive
+
+[Aquaticy Drive](https://github.com/Evodragon976/aquaticy-drive) ist dein eigener Speicher für
+Dateien. Verbunden (seit 20.4.0, ab Drive 1.1.0) sieht Aquaticy im Chat dort nach, mit jedem Modell:
+
+- **Finden und lesen:** „Was liegt in meinem Drive?“, „Fasse den Mietvertrag aus meinem Drive
+  zusammen“. Gesucht wird in den Namen. Passen mehrere Dateien, fragt Aquaticy nach.
+- **Holen und umwandeln:** „Hol mir preise.csv aus Drive“, „Mach daraus eine Excel-Tabelle“.
+- **Speichern:** „Speichere das in meinem Drive“, nur nach deinem Ja. Löschen kann es dort nichts.
+- **Verbinden:** In Drive unter „Einstellungen“ auf „App verbinden“ klicken, den Schlüssel kopieren
+  und unter **Einstellungen → Aquaticy Drive** einfügen. Er liegt verschlüsselt in deinem Konto.
+- **Wo Drive läuft:** im Internet, zum Beispiel auf Vercel. Ein Drive, das nur auf deinem Rechner
+  läuft, sieht der Server nicht. Dafür nimm [Aquaticy](../README.md) auf demselben Rechner.
+- **Privat:** Mit einem Sprachmodell geht der Text an dessen Anbieter, mit Standard und Max nicht.
+  Danach fragt Aquaticy, bevor es im Netz sucht.
 
 ---
 
@@ -1079,6 +1097,7 @@ du auch in der Weboberfläche ein.
 | `AQUATICY_LEGAL_GUARD` | Rechts-Leitplanken (abschaltbar nur mit Ultra) | `true` |
 | `AQUATICY_ANSWER_CHECK` | Ai-guard prüft Antworten bei aktiven Rechts-Leitplanken | `true` |
 | `AQUATICY_GITHUB_TOKEN` | Token des GitHub-Add-ons | – |
+| `AQUATICY_DRIVE_KEY` | Schlüssel für [Aquaticy Drive](#aquaticy-drive), ohne Konten | – |
 | `AQUATICY_GOOGLE` / `AQUATICY_GOOGLE_WRITE` | Gmail und Kalender lesen / ändern | `false` |
 | `AQUATICY_GOOGLE_DIRECT` | auf Befehl ohne Rückfrage ändern, braucht `AQUATICY_GOOGLE_WRITE` | `false` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | eigene Google-Anwendung | – |

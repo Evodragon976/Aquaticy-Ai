@@ -834,6 +834,18 @@ UNTRUSTED_SOURCES = frozenset({
 })
 
 
+#: Was hierueber kommt, stammt aus dem Aquaticy Drive des Nutzers: privat und zugleich fremd.
+DRIVE_QUELLEN = frozenset({"drive_files", "drive_read", "drive_get"})
+UNTRUSTED_SOURCES |= DRIVE_QUELLEN
+
+#: 20.4.0: Nach diesen Quellen fragt Aquaticy vor jeder oeffentlichen Suche ("Nach ...", "... wurden
+#: gelesen", englisch). Der Name steht auch im Verlauf, damit es nach dem Wiederoeffnen gilt.
+PRIVATE_QUELLEN: dict[str, tuple[str, str, str]] = {
+    "Drive": ("Dateien aus dem Drive", "Dateien aus deinem Drive", "Files from your Drive were"),
+    "GitHub": ("privaten GitHub-Inhalten", "Private GitHub-Inhalte", "Private GitHub content was"),
+}
+
+
 CONFIRM_AFTER_UNTRUSTED: dict[str, str] = {
     "ha_call": "im Haus etwas schalten",
     "change_setting": "eine Einstellung ändern",
@@ -1271,7 +1283,16 @@ class Toolbox:
         self._secure_sources: set[str] = set()
         self._secure_dns: set[str] = set()
         self._secure_dns_full = False
-        self._github_private = False
+        #: Private Quellen, die in diesem Gespraech gelesen wurden: "GitHub", "Drive". Danach
+        #: braucht jede oeffentliche Suche ein Ja (``_leak_gate``).
+        self.privat_gelesen: set[str] = set()
+        # 20.4.0, Aquaticy Drive (drive_chat.py): Bytes der Dateien an dieser Nachricht, gelesene
+        # Texte, ob schon nach dem Speichern gefragt wurde. Die beiden Aufrufe setzt der Agent.
+        self.angehaengt: dict[str, bytes] = {}
+        self.drive_texte: dict[str, str] = {}
+        self.drive_gefragt = False
+        self.drive_lesen: Callable[[Any, Any, int], str] | None = None
+        self.inhalt_pruefen: Callable[[str], str] | None = None
 
         self.untrusted_seen = False
 
@@ -2148,6 +2169,16 @@ class Toolbox:
         return self._after_untrusted(name, payload)
 
     @property
+    def _github_private(self) -> bool:
+        """So hiess es bis 20.3.0, als es nur GitHub gab."""
+        return "GitHub" in getattr(self, "privat_gelesen", ())
+
+    @_github_private.setter
+    def _github_private(self, wert: bool) -> None:
+        quellen = set(getattr(self, "privat_gelesen", ()))
+        self.privat_gelesen = quellen | {"GitHub"} if wert else quellen - {"GitHub"}
+
+    @property
     def untrusted_seen(self) -> bool:
         """Steht fremder Text im Gespraech? Auch der eigene Kalender zaehlt dazu."""
         return bool(getattr(self, "_untrusted_hard", False)
@@ -2171,6 +2202,8 @@ class Toolbox:
                 and (payload.get("privat") is True or any(
                     r.get("privat") is True for r in payload.get("repos", [])))):
             self._github_private = True
+        if name in DRIVE_QUELLEN and isinstance(payload, dict) and not payload.get("error"):
+            self.privat_gelesen.add("Drive")
         if name.startswith("secure_") and isinstance(payload, dict):
             self.remember_secure_dns(payload)
         if name not in UNTRUSTED_SOURCES or not isinstance(payload, dict):
@@ -2237,19 +2270,21 @@ class Toolbox:
 
         if not getattr(self, "untrusted_seen", False):
             return None
-        if getattr(self, "_github_private", False) and (
+        quellen = sorted(getattr(self, "privat_gelesen", ()))
+        if quellen and (
                 name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual",
                                                      "screenshot_page"}):
             import json
 
             data = json.dumps(arguments, ensure_ascii=False)
+            nach, gelesen, read = PRIVATE_QUELLEN[quellen[0]]
             if len(data) > 2000 or self.ask_handler is None:
-                return {"error": "Nach privaten GitHub-Inhalten braucht öffentliche Recherche "
-                                 "eine persönliche Bestätigung.", "skipped_reason": "private_data"}
-            refusal = self._confirm("Private GitHub-Inhalte wurden gelesen. Diese öffentliche "
+                return {"error": f"Nach {nach} braucht öffentliche Recherche eine persönliche "
+                                 "Bestätigung.", "skipped_reason": "private_data"}
+            refusal = self._confirm(f"{gelesen} wurden gelesen. Diese öffentliche "
                                     f"Anfrage an {name} erlauben? Prüfe, ob sie Code oder private "
                                     f"Angaben enthält:\n{data}",
-                                    en="Private GitHub content was read. Allow this public "
+                                    en=f"{read} read. Allow this public "
                                        f"request to {name}? Check whether it contains code or "
                                        f"private data:\n{data}")
             if refusal:
@@ -2414,6 +2449,10 @@ class Toolbox:
             return self.create_file(arguments)
         if name == "read_chat_file":
             return self.read_chat_file(str(arguments.get("filename") or ""))
+        if name.startswith("drive_"):
+            from aquaticy import drive_chat
+
+            return drive_chat.werkzeug(self, name, arguments)
         if name == "remember":
             return self.remember(text=str(arguments.get("text", "")))
         if name == "save_memory":

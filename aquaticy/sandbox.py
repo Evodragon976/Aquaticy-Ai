@@ -103,15 +103,40 @@ VM_SIZES: dict[str, dict[str, int]] = {
 }
 
 
-BLENDER_TIMEOUT = 90
+BLENDER_TIMEOUT = 300
 
 
 PID_LIMIT = 256
 FILE_LIMIT = 512
 
 
-COMMAND_TIMEOUT = 30
-MAX_TIMEOUT = 120
+#: 20.4.0, auf Wunsch des Nutzers: Ein Befehl endet erst nach drei Minuten. Vorher waren es 30
+#: Sekunden, hoechstens zwei Minuten -- ein git-Klon mit Unterprojekten blieb so halb liegen, und
+#: der Bau danach scheiterte an Dateien, die fehlten.
+COMMAND_TIMEOUT = 180
+#: Grosse Downloads und langes Kompilieren: Das Modell darf mehr verlangen, aber nie mehr als das.
+MAX_TIMEOUT = 600
+#: Diese Befehle laden oder bauen. Ein zu knapp gewaehltes Zeitlimit hinterliesse halbe Sachen.
+_LANGSAM = re.compile(
+    r"\bgit\s+(?:-\S+\s+)*(?:clone|submodule|fetch|pull|lfs)\b"
+    r"|\bpip3?\s+(?:install|download)\b"
+    r"|\b(?:npm|pnpm|yarn)\s+(?:i|ci|install|add|run\s+build|build)\b|\bu?fbt\b|\bscons\b"
+    r"|\b(?:cargo|go|dotnet)\s+(?:build|install|get|restore|test)\b|\b(?:make|cmake|ninja|mvn)\b"
+    r"|\bgradlew?\b|\b(?:apt|apt-get|conda|mamba)\s+(?:\S+\s+)*(?:install|update|create)\b"
+    r"|\b(?:platformio|pio|west|idf\.py|poetry|uv)\b"
+    r"|\b(?:curl|wget)\b[^|;&]*\bhttps?://(?!localhost\b|127\.|0\.0\.0\.0|\[::1\])",
+    re.IGNORECASE)
+
+
+def frist(command: str, timeout: int = 0) -> int:
+    """So viele Sekunden bekommt ein Befehl: was verlangt ist, sonst drei Minuten.
+
+    Downloads und Bauen bekommen nie weniger als drei Minuten.
+    """
+    wunsch = int(timeout or COMMAND_TIMEOUT)
+    if _LANGSAM.search(command or ""):
+        wunsch = max(wunsch, COMMAND_TIMEOUT)
+    return max(1, min(wunsch, MAX_TIMEOUT))
 
 
 MAX_OUTPUT = 8000
@@ -136,6 +161,11 @@ RUN_AS = "1000:1000"
 
 
 DESKTOP_IMAGE = "aquaticy-werkstatt-desktop:local"
+#: 20.4.0: Stand des Desktop-Abbilds. Dieselbe Zahl steht als Label im Rezept
+#: (docker/workshop-desktop.Dockerfile). Kommen dort Programme dazu, beide hochzaehlen.
+DESKTOP_STAND = "2"
+#: Scheitert das Erneuern (kein Internet), versucht Aquaticy es erst nach dieser Zeit wieder.
+ERNEUERN_PAUSE = 3600.0
 
 
 DESKTOP_PID_LIMIT = 1024
@@ -174,6 +204,13 @@ MAX_SHOT_BYTES = 5 * 1024 * 1024
 
 class SandboxUnavailable(RuntimeError):
     """Es gibt keine belastbare Abschottung auf diesem Rechner."""
+
+
+class Gestoppt(SandboxUnavailable):
+    """Der Nutzer hat "Stopp" gedrueckt, waehrend ein Befehl lief oder das Abbild entstand."""
+
+    def __init__(self) -> None:
+        super().__init__("Vom Nutzer gestoppt.")
 
 
 @dataclass(frozen=True)
@@ -269,13 +306,16 @@ class _Rohr:
 
 
 def _runs_capped(
-    binary: str, *args: str, timeout: float = 8.0
+    binary: str, *args: str, timeout: float = 8.0, stop: threading.Event | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Fuehrt einen virtual-machine-Befehl mit begrenzten Empfangspuffern aus.
 
     Die Begrenzung muss hier am Host-Rohr liegen: ein Container-Speicherlimit
     verhindert nicht, dass sein Client beliebig viel Ausgabe in Aquaticys
     Hauptprozess puffert.
+
+    Raises:
+        Gestoppt: *stop* wurde gesetzt, bevor der Befehl fertig war.
     """
     command = [binary, *args]
     stdout, stderr = _Rohr(MAX_OUTPUT * 2), _Rohr(MAX_OUTPUT)
@@ -288,16 +328,26 @@ def _runs_capped(
     ]
     for reader in readers:
         reader.start()
-    abgelaufen = False
+    abgelaufen = gestoppt = False
+    ende = time.monotonic() + timeout
     try:
-        process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        abgelaufen = True
-        process.kill()
-        process.wait()
+        while True:
+            rest = ende - time.monotonic()
+            try:
+                process.wait(timeout=max(0.0, min(rest, 0.25 if stop is not None else rest)))
+                break
+            except subprocess.TimeoutExpired:
+                gestoppt = stop is not None and stop.is_set()
+                abgelaufen = not gestoppt and time.monotonic() >= ende
+                if gestoppt or abgelaufen:
+                    process.kill()
+                    process.wait()
+                    break
     finally:
         for reader in readers:
             reader.join()
+    if gestoppt:
+        raise Gestoppt
     if abgelaufen:
         # 20.2.5: mit dem, was bis dahin ausgegeben wurde. Vorher war es weg.
         raise subprocess.TimeoutExpired(command, timeout, output=stdout.text(),
@@ -438,6 +488,8 @@ class RunResult:
     seconds: float
     timed_out: bool = False
     truncated: bool = False
+    #: 20.4.0: Was abgebrochen wurde, fuer den Hinweis in ``as_dict``.
+    command: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -448,9 +500,15 @@ class RunResult:
         }
         if self.timed_out:
             payload["note"] = (
-                "Abgebrochen: der Befehl lief länger als erlaubt. Lass ihn "
-                "kürzer laufen oder teile ihn auf."
+                f"Abgebrochen nach {round(self.seconds)} Sekunden: der Befehl lief länger als "
+                "erlaubt. Was er angefangen hat, ist unvollständig, auch wenn der Ordner schon da "
+                f"ist. Starte ihn mit timeout={MAX_TIMEOUT} noch einmal oder teile ihn auf."
             )
+            if re.search(r"\bgit\b", self.command):
+                payload["note"] += (
+                    " Nach einem halben git-Klon fehlen Unterprojekte: Lösch den Ordner und klone "
+                    "neu (mit --depth 1 --shallow-submodules), oder hol sie nach mit "
+                    "'git submodule update --init --recursive --force --depth 1'.")
         if self.truncated:
             payload["truncated"] = True
         return payload
@@ -513,6 +571,8 @@ BUILD_TIMEOUT = 3600
 DESKTOP_HELPERS = ("aquaticy-desktop", "aquaticy-netz", "aquaticy-addons")
 
 _BUILD_LOCK = threading.Lock()
+#: Vor diesem Zeitpunkt (``time.monotonic``) versucht Aquaticy das Erneuern nicht noch einmal.
+_erneuern_ab = 0.0
 
 
 def short_name_problem(text: str) -> bool:
@@ -556,7 +616,8 @@ def missing_image_text(runtime: Runtime, image: str) -> str:
     if image == DESKTOP_IMAGE:
         return (
             f"Das Desktop-Abbild '{image}' gibt es auf diesem Rechner noch nicht. Aquaticy "
-            "baut es beim Installieren eines Add-ons selbst. Von Hand, im Ordner des "
+            "baut es selbst, sobald du im Chat die virtual machine mit Internet benutzt oder ein "
+            "Add-on installierst. Von Hand, im Ordner des "
             f"Projekts: '{runtime.binary} build -f docker/workshop-desktop.Dockerfile "
             f"-t {image} .'"
         )
@@ -567,7 +628,7 @@ def missing_image_text(runtime: Runtime, image: str) -> str:
     )
 
 
-def build_desktop_image(runtime: Runtime) -> None:
+def build_desktop_image(runtime: Runtime, stop: threading.Event | None = None) -> None:
     """Baut das Desktop-Abbild aus docker/workshop-desktop.Dockerfile (12.6.6 Luna).
 
     Gebaut wird aus einem kleinen, eigenen Ordner: das Rezept und die drei
@@ -575,6 +636,7 @@ def build_desktop_image(runtime: Runtime) -> None:
 
     Raises:
         SandboxUnavailable: Wenn das Rezept fehlt oder das Bauen scheitert.
+        Gestoppt: *stop* wurde gesetzt, bevor das Abbild fertig war.
     """
     gefunden = desktop_recipe()
     if gefunden is None:
@@ -591,9 +653,10 @@ def build_desktop_image(runtime: Runtime) -> None:
         shutil.copy2(rezept, ziel)
         for name in DESKTOP_HELPERS:
             shutil.copy2(hilfen / name, wurzel / "docker" / "desktop" / name)
+        befehl = (runtime.binary, "build", "-f", str(ziel), "-t", DESKTOP_IMAGE, str(wurzel))
         try:
-            gebaut = _runs(runtime.binary, "build", "-f", str(ziel), "-t", DESKTOP_IMAGE,
-                           str(wurzel), timeout=BUILD_TIMEOUT)
+            gebaut = (_runs(*befehl, timeout=BUILD_TIMEOUT) if stop is None
+                      else _runs_capped(*befehl, timeout=BUILD_TIMEOUT, stop=stop))
         except subprocess.TimeoutExpired as exc:
             raise SandboxUnavailable(
                 "Das Bauen des Desktop-Abbilds dauert zu lange (über eine Stunde). Prüfe die "
@@ -629,17 +692,91 @@ def ensure_image(runtime: Runtime, image: str, *, build: bool = False,
     raise SandboxUnavailable(missing_image_text(runtime, image))
 
 
+def _desktop_label(runtime: Runtime, name: str) -> str | None:
+    """Ein Label des Desktop-Abbilds; leer, wenn es fehlt, und None ohne Abbild."""
+    inspected = _runs(runtime.binary, "image", "inspect", "--format",
+                      '{{index .Config.Labels "org.aquaticy.' + name + '"}}', DESKTOP_IMAGE)
+    if inspected.returncode != 0:
+        return None
+    wert = inspected.stdout.strip()
+    return "" if wert == "<no value>" else wert
+
+
 def ensure_ssh_image(runtime: Runtime) -> None:
     def ready() -> bool:
-        inspected = _runs(runtime.binary, "image", "inspect", "--format",
-                          '{{index .Config.Labels "org.aquaticy.openssh"}}', DESKTOP_IMAGE)
-        return inspected.returncode == 0 and inspected.stdout.strip() == "1"
+        return _desktop_label(runtime, "openssh") == "1"
 
     if ready():
         return
     with _BUILD_LOCK:
         if not ready():
             build_desktop_image(runtime)
+
+
+@contextlib.contextmanager
+def _bau_sperre(melden: Any, stop: threading.Event | None) -> Iterator[None]:
+    """Es baut immer nur einer. Wer wartet, sagt das -- und "Stopp" beendet auch das Warten."""
+    gemeldet = False
+    while not _BUILD_LOCK.acquire(timeout=0.25):
+        if stop is not None and stop.is_set():
+            raise Gestoppt
+        if not gemeldet:
+            gemeldet = True
+            melden("wartet")
+    try:
+        if stop is not None and stop.is_set():
+            raise Gestoppt
+        yield
+    finally:
+        _BUILD_LOCK.release()
+
+
+def renew_desktop_image(runtime: Runtime, melden: Any = None,
+                        stop: threading.Event | None = None) -> bool:
+    """Baut das Desktop-Abbild, wenn es fehlt oder ihm neue Programme fehlen (20.4.0).
+
+    Abbilder von frueher haben weder git noch curl oder pip. Klappt das Erneuern nicht, laeuft
+    die virtual machine mit dem alten Abbild weiter: besser als gar nicht.
+
+    Args:
+        melden: Wird mit "fehlt" oder "alt" gerufen, danach mit "fertig" oder "gescheitert";
+            mit "wartet", solange schon jemand anders baut.
+
+    Returns:
+        True, wenn gebaut wurde.
+
+    Raises:
+        SandboxUnavailable: Es gibt gar kein Abbild, und das Bauen scheitert.
+        Gestoppt: *stop* wurde gesetzt, bevor das Abbild fertig war.
+    """
+    global _erneuern_ab
+    melden = melden or (lambda stand: None)
+
+    def lage() -> str:
+        stand = _desktop_label(runtime, "stand")
+        if stand is None:
+            return "" if image_present(runtime, DESKTOP_IMAGE) else "fehlt"
+        return "alt" if stand != DESKTOP_STAND and time.monotonic() >= _erneuern_ab else ""
+
+    if not lage():
+        return False
+    with _bau_sperre(melden, stop):
+        was = lage()
+        if not was:
+            return False
+        melden(was)
+        try:
+            build_desktop_image(runtime, stop)
+        except Gestoppt:
+            raise
+        except (SandboxUnavailable, OSError, subprocess.SubprocessError):
+            if was == "fehlt":
+                raise
+            _erneuern_ab = time.monotonic() + ERNEUERN_PAUSE
+            melden("gescheitert")
+            return False
+        melden("fertig")
+        return True
 
 
 def ensure_addon_volume(runtime: Runtime, volume: str, image: str) -> None:
@@ -763,6 +900,22 @@ class Sandbox:
         with contextlib.suppress(Exception):
             self.on_event(event, payload)
 
+    def abbild_vorbereiten(self, stop: threading.Event | None = None) -> None:
+        """Baut oder erneuert das Desktop-Abbild, bevor die virtual machine startet (20.4.0).
+
+        Das ruft der Chat: Nur er zeigt an, warum es dauert, und hat einen Stopp-Knopf.
+
+        Raises:
+            SandboxUnavailable: Es gibt kein Abbild, und das Bauen scheitert.
+            Gestoppt: Der Nutzer hat waehrend des Bauens gestoppt.
+        """
+        if self.image != DESKTOP_IMAGE or self.alive:
+            return
+        runtime = self.runtime or find_runtime()
+        if runtime is not None:
+            renew_desktop_image(
+                runtime, lambda stand: self._emit("vm_image", stand=stand), stop)
+
     def ensure(self) -> str:
         """Startet die virtual machine, falls sie nicht schon laeuft.
 
@@ -864,6 +1017,8 @@ class Sandbox:
             timeout=120,
         )
         if prepared.returncode != 0:
+            if not image_present(runtime, self.image):
+                raise SandboxUnavailable(missing_image_text(runtime, self.image))
             raise SandboxUnavailable(
                 "Die virtual machine ließ sich nicht vorbereiten: " + prepared.stderr.strip()[:300]
             )
@@ -912,7 +1067,8 @@ class Sandbox:
             "--workdir", WORKDIR,
 
             "--env", "HOME=" + WORKDIR,
-            "--env", "PATH=/usr/local/bin:/usr/bin:/bin",
+            # Programme aus "pip install" zuletzt: Sie duerfen keins des Systems verdecken.
+            "--env", f"PATH=/usr/local/bin:/usr/bin:/bin:{WORKDIR}/.local/bin",
             "--env", "LANG=C.UTF-8",
             "--env", "PYTHONDONTWRITEBYTECODE=1",
 
@@ -1139,16 +1295,22 @@ class Sandbox:
         found = _runs(runtime.binary, "inspect", "--format", "{{.State.Running}}", self._name)
         return found.returncode == 0 and found.stdout.strip() == "true"
 
-    def run(self, command: str, timeout: int = COMMAND_TIMEOUT) -> RunResult:
+    def run(self, command: str, timeout: int = 0,
+            stop: threading.Event | None = None) -> RunResult:
         """Fuehrt *command* in der virtual machine aus.
 
         Der Befehl geht als Argument an die Laufzeit, nie durch eine Shell auf
         diesem Rechner -- interpretiert wird er erst drinnen.
+
+        Args:
+            timeout: Sekunden, siehe :func:`frist`.
+            stop: Wird diese Marke gesetzt, endet der Befehl sofort (20.4.0). Vorher lief er nach
+                "Stopp" bis zu seinem Zeitlimit weiter und hielt die naechste Frage auf.
         """
         command = (command or "").strip()
         if not command:
             raise ValueError("Ohne Befehl gibt es nichts zu tun.")
-        limit = max(1, min(int(timeout or COMMAND_TIMEOUT), MAX_TIMEOUT))
+        limit = frist(command, timeout)
         name = self.ensure()
         runtime = self.runtime
         assert runtime is not None
@@ -1164,10 +1326,10 @@ class Sandbox:
         self._emit("vm_run", command=command[:200])
         started = time.monotonic()
 
-        stop = threading.Event()
+        gemessen = threading.Event()
         waechter = None
         if not self._quota_ok:
-            waechter = threading.Thread(target=self._watch_disk, args=(stop,), daemon=True)
+            waechter = threading.Thread(target=self._watch_disk, args=(gemessen,), daemon=True)
             waechter.start()
         try:
             with self._arbeitet():
@@ -1176,7 +1338,7 @@ class Sandbox:
                     "exec", "--user", RUN_AS, "--workdir", WORKDIR, name,
                     "sh", "-c", command,
 
-                    timeout=limit + 5,
+                    timeout=limit + 5, stop=stop,
                 )
             out, cut_out = _cut(done.stdout)
             err, cut_err = _cut(done.stderr, MAX_OUTPUT // 2)
@@ -1198,9 +1360,14 @@ class Sandbox:
                 seconds=time.monotonic() - started,
                 timed_out=True,
                 truncated=cut_out or cut_err,
+                command=command,
             )
+        except Gestoppt:
+            self._kill_processes()
+            result = RunResult(exit_code=130, stdout="", stderr="Vom Nutzer gestoppt.",
+                               seconds=time.monotonic() - started)
         finally:
-            stop.set()
+            gemessen.set()
             if waechter is not None:
                 waechter.join(timeout=5)
         self.touch()

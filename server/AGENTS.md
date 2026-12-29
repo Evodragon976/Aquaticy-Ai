@@ -70,6 +70,12 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     `schriften/` (für PDFs, mit Lizenzen). Alles ohne fremde Pakete. Der Server gibt sie nur als
     Anhang aus (`web._anhang`), nie zum Anzeigen. `Toolbox.files_allowed` ist nur im Browser und
     im Terminal an.
+  - Aquaticy Drive (seit 20.4.0, News 1.6.0): `drive.py` (Schlüssel, Verbindung; nur die Adresse im
+    Schlüssel, nie eine Umleitung), `drive_fragen.py` (versteht „aus meinem Drive“, findet Dateien),
+    `drive_chat.py` (Ablauf ohne Modell und Werkzeuge für Sprachmodelle). In Aquaticy mit Ultra auch
+    `http://localhost` (`config.DRIVE_LOKAL`), in Server und News nie.
+    Speichern in Drive fragt immer (`sicher=True`). Was aus Drive kam, ist fremd und privat:
+    `Toolbox.privat_gelesen`. Tests: `tests/drive_nachbau.py` antwortet wie das echte Drive.
   - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
     von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
     `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.

@@ -273,7 +273,10 @@ _MUSTER = {"home": _HAUS, "storage": _LAGER, "calendar": _KALENDER, "mail": _MAI
 
 READ_TOOL = {"home": "ha_states", "storage": "storage_browse", "calendar": "calendar_events",
              "mail": "mail_search"}
+#: 20.4.0: Aquaticy Drive erkennt drive_fragen.py, darum steht es nicht in SOURCES.
+READ_TOOL["drive"] = "drive_files"
 TOOLS = {
+    "drive": frozenset({"drive_files", "drive_read", "drive_get", "drive_save"}),
     "home": frozenset({"ha_states", "ha_call"}),
     "storage": frozenset({"storage_find", "storage_browse", "storage_add", "storage_edit"}),
     "calendar": frozenset({"calendar_events", "calendar_add", "calendar_edit"}),
@@ -283,17 +286,17 @@ TOOLS = {
 
 NAMES = {
     "de": {"home": "Home Assistant", "storage": "die Lagerverwaltung",
-           "calendar": "dein Kalender", "mail": "dein Postfach"},
+           "calendar": "dein Kalender", "mail": "dein Postfach", "drive": "dein Aquaticy Drive"},
     "en": {"home": "Home Assistant", "storage": "the storage manager",
-           "calendar": "your calendar", "mail": "your mailbox"},
+           "calendar": "your calendar", "mail": "your mailbox", "drive": "your Aquaticy Drive"},
 }
 
 
 WHERE = {
     "de": {"home": "Zuhause & Netz", "storage": "Zuhause & Netz",
-           "calendar": "Gmail & Kalender", "mail": "Gmail & Kalender"},
+           "calendar": "Gmail & Kalender", "mail": "Gmail & Kalender", "drive": "Aquaticy Drive"},
     "en": {"home": "Home & network", "storage": "Home & network",
-           "calendar": "Gmail & Calendar", "mail": "Gmail & Calendar"},
+           "calendar": "Gmail & Calendar", "mail": "Gmail & Calendar", "drive": "Aquaticy Drive"},
 }
 
 

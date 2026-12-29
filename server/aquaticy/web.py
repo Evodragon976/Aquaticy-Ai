@@ -37,12 +37,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from aquaticy import INTERNAL, VERSION_LABEL, __version__, botguard, webview, zeichensatz
+from aquaticy import INTERNAL, VERSION_LABEL, __version__, botguard, webview
 from aquaticy import zeit as deutsche_zeit
+from aquaticy.anhang import MAX_FILE_CHARS, kopf_gekuerzt, safe_name
+from aquaticy.anhang import block as datei_block
 from aquaticy.auth import Account, AuthStore, KdfBusy, RateLimiter, pro_code_for
 from aquaticy.cache import CHAT_KINDS, Cache, chat_kind_of
 from aquaticy.config import (
     DEFAULT_ENV_PATH,
+    DRIVE_KEY_NAME,
+    DRIVE_LOKAL,
     SEARCH_BACKEND_KEYS,
     Settings,
     api_key_name_for,
@@ -386,9 +390,6 @@ MAX_BODY_BYTES = MAX_UPLOAD_BYTES * MAX_UPLOADS * 4 // 3 + 1_000_000
 REQUEST_READ_TIMEOUT = 30.0
 
 
-IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
-
-
 BLOCKED_UPLOAD_SUFFIXES = frozenset({
     ".php", ".php2", ".php3", ".php4", ".php5", ".php6", ".php7", ".php8", ".phtml",
     ".pht", ".phps", ".phar",
@@ -419,45 +420,7 @@ def blocked_upload(name: str) -> bool:
 _UPLOAD_TRENNER = re.compile(r"[.\s;:%$\x00-\x1f\x7f]+")
 
 
-_IMAGE_MAGIC = (
-    (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
-    (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"BM", "image/bmp"),
-)
-
-
-def image_mime(data: bytes) -> str:
-    """Die Bildart laut den ersten Bytes -- "" fuer alles, was kein Bild ist.
-
-    Zaehlt statt der Angabe des Browsers: Die laesst sich beliebig faelschen
-    (Fund 9.5.18: ein PNG mit "image/gif" wurde als .gif abgelegt).
-    """
-    head = bytes(data[:16])
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image/webp"
-    return next((mime for magie, mime in _IMAGE_MAGIC if head.startswith(magie)), "")
-
-
-def looks_like_image(data: bytes) -> bool:
-    """Beginnt *data* wirklich wie ein PNG, JPEG, GIF, WebP oder BMP?"""
-    return bool(image_mime(data))
-
-
 KEEP_UPLOADS = 50
-
-
-MAX_FILE_CHARS = 20_000
-
-
-def _gekuerzt(text: str, limit: int) -> str:
-    """Der Hinweis im Kopf eines Anhangs, wenn nur sein Anfang ins Gespraech passt.
-
-    20.2.4: Vorher fehlte er. Das Modell hielt die ersten 20.000 Zeichen fuer die ganze Datei
-    und antwortete "steht nicht drin" oder zaehlte zu wenige Zeilen.
-    """
-    if len(text) <= limit:
-        return ""
-    return (f", gekürzt: nur die ersten {limit:,} von {len(text):,} Zeichen"
-            .replace(",", ".").replace(".", ",", 1))
 
 
 def cookie_wert(kopf: str, name: str) -> str:
@@ -474,23 +437,6 @@ def cookie_wert(kopf: str, name: str) -> str:
             wert = wert.strip()
             gefunden = wert[1:-1] if len(wert) > 1 and wert[0] == wert[-1] == '"' else wert
     return gefunden
-
-
-def datei_text(data: bytes) -> str | None:
-    """Der Text einer hochgeladenen Datei -- `None`, wenn es keine Textdatei ist.
-
-    20.2.4: auch UTF-16 (Windows-Editor, PowerShell) und Windows-1252. So speichert Excel in
-    Deutschland eine CSV; mit einem Umlaut darin hiess es vorher "kein Text".
-    """
-    if data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
-        with contextlib.suppress(UnicodeDecodeError):
-            text = data.decode("utf-8-sig").strip()
-            # 20.2.5: Ein tar-Archiv aus Textdateien ist gueltiges UTF-8 -- voller Nullbytes.
-            return None if "\0" in text else text
-        steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
-        if steuer or 127 in data:
-            return None  # Bild, Archiv, Programm ...
-    return zeichensatz.lesen(data, "text/plain").strip()
 
 
 TOKEN: str = ""
@@ -1026,6 +972,12 @@ def _chat_untrusted(entries: list[Any]) -> bool:
     return False
 
 
+def _chat_privat(entries: list[Any]) -> set[str]:
+    """Private Quellen, die in diesem Chat gelesen wurden (20.4.0): "GitHub", "Drive"."""
+    return {str(q) for entry in entries
+            for q in (getattr(entry, "meta", None) or {}).get("privat") or ()}
+
+
 def _files_of(entry: Any) -> list[dict[str, Any]]:
     """Die Dateien einer Antwort, wie sie im Verlauf stehen (aquaticy/dateien.py)."""
     liste = (getattr(entry, "meta", None) or {}).get("files")
@@ -1034,18 +986,24 @@ def _files_of(entry: Any) -> list[dict[str, Any]]:
             if isinstance(f, dict) and f.get("id") and f.get("name")]
 
 
-def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool) -> None:
-    """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt."""
+def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool,
+            privat: set[str] | None = None) -> None:
+    """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt.
+
+    *privat*: private Quellen, die noch nicht im Verlauf stehen (Wechsel mitten im Chat).
+    """
     import inspect
 
     # Ins Gespraech des Modells gehoeren hoechstens die letzten 100 -- angezeigt werden alle.
     turns = [(entry.question, entry.answer) for entry in entries[-100:]]
     try:
-        kennt = "untrusted" in inspect.signature(agent.resume).parameters
+        parameter = inspect.signature(agent.resume).parameters
     except (TypeError, ValueError):
-        kennt = False
-    if kennt:
-        agent.resume(session_id, turns, untrusted=untrusted)
+        parameter = {}  # type: ignore[assignment]
+    if "untrusted" in parameter:
+        quellen = _chat_privat(entries) | (privat or set())
+        agent.resume(session_id, turns, untrusted=untrusted,
+                     **({"privat": quellen} if "privat" in parameter else {}))
     else:
         agent.resume(session_id, turns)
         toolbox = getattr(agent, "toolbox", None)
@@ -1167,6 +1125,12 @@ def _profile_settings(profile: Path, plan: str, account: Account | None = None) 
     except Exception:
         settings.github_token = ""
 
+    # 20.4.0: Nur der eigene Schluessel. Sonst laese jedes Konto das Drive des Betreibers.
+    settings.drive_key = ""
+    settings.drive_lokal = DRIVE_LOKAL and plan == "ultra"
+    with contextlib.suppress(Exception):
+        settings.drive_key = tresor.secret(DRIVE_KEY_NAME)
+
     for name, attr in (("GOOGLE_CLIENT_SECRET", "google_client_secret"),):
         with contextlib.suppress(Exception):
             alt = raw.get(name, "").strip()
@@ -1261,6 +1225,7 @@ class ChatSession:
         self._carry_over = ""
 
         self._carry_untrusted = False
+        self._carry_privat: set[str] = set()
 
         self._owner = self
         self._chat_lock = threading.RLock()
@@ -1408,9 +1373,11 @@ class ChatSession:
                 if self._carry_over:
                     weiter, self._carry_over = self._carry_over, ""
                     vorher_fremd, self._carry_untrusted = self._carry_untrusted, False
+                    vorher_privat, self._carry_privat = self._carry_privat, set()
                     with contextlib.suppress(Exception):
                         entries = cache.chat_history(weiter)
-                        _resume(agent, weiter, entries, vorher_fremd or _chat_untrusted(entries))
+                        _resume(agent, weiter, entries, vorher_fremd or _chat_untrusted(entries),
+                                vorher_privat)
                 self._agent = agent
             return self._agent
 
@@ -1490,6 +1457,8 @@ class ChatSession:
 
                 self._carry_untrusted = bool(getattr(
                     getattr(self._agent, "toolbox", None), "untrusted_seen", False))
+                self._carry_privat = set(getattr(
+                    getattr(self._agent, "toolbox", None), "privat_gelesen", ()) or ())
                 with contextlib.suppress(Exception):
                     self._agent.close()
             self._agent = None
@@ -1597,6 +1566,7 @@ class ChatSession:
                     agent.toolbox.on_event = agent.on_event
 
                     agent.toolbox.on_settings_changed = self._settings_dirty
+                    agent.toolbox.angehaengt = {}
                     agent.set_ask_handler(self._ask_browser)
                     agent._agent_limit_override = agents
                     agent.stopp_vorab = lambda: self._stopp
@@ -1672,6 +1642,7 @@ class ChatSession:
                     agent.on_event = None
                     agent.toolbox.on_event = None
                     agent.toolbox.on_settings_changed = None
+                    agent.toolbox.angehaengt = {}
                     if self._reload_after:
                         self._reload_after = False
                         reload_after = True
@@ -1773,21 +1744,29 @@ class ChatSession:
                 )
                 continue
             emit("upload", {"name": name, "bytes": len(data)})
+            self._fuer_drive(agent, name, data)
             blocks.append(self._one_attachment(agent, name, data))
         return "\n\n".join(blocks)
 
 
+    def _fuer_drive(self, agent: Any, name: str, data: bytes) -> None:
+        """20.4.0: "Speichere das in meinem Drive" braucht die Datei selbst, nicht nur den Text."""
+        box = getattr(agent, "toolbox", None)
+        if box is None or not self.settings().drive_key:
+            return
+        from aquaticy import drive
+
+        if not drive.verbunden(self.settings()):
+            return
+        stamm, endung, nummer = Path(name).stem, Path(name).suffix, 1
+        while name in box.angehaengt:  # Fotos vom iPhone heissen alle "image.jpg".
+            nummer += 1
+            name = f"{stamm}-{nummer}{endung}"
+        box.angehaengt[name] = data
+
     def _one_attachment(self, agent: Any, name: str, data: bytes) -> str:
-        """Liest eine einzelne Datei aus -- je nach Art auf ihrem eigenen Weg."""
-        suffix = Path(name).suffix.lower()
-
-        limit = min(MAX_FILE_CHARS, agent.blob_limit()) if hasattr(agent, "blob_limit") else (
-            MAX_FILE_CHARS
-        )
-
-        if suffix in IMAGE_TYPES:
-            if not looks_like_image(data):
-                return f"[Bild {name}: keine gültige Bilddatei – nicht angenommen]"
+        """Liest eine einzelne Datei aus (aquaticy/anhang.py). Bilder sieht das Vision-Modell an."""
+        def bild() -> str:
             try:
                 path = self._store(name, data)
             except (OSError, ValueError) as exc:
@@ -1798,41 +1777,10 @@ class ChatSession:
                 return f"[Bild {name}: konnte nicht angesehen werden – {exc}]"
             return f"[Bild {name}] Darauf ist zu sehen:\n{description}"
 
-        if suffix == ".pdf":
-            from aquaticy.fetch import pdf_lesen
-
-            pdf = pdf_lesen(data)
-            if pdf.passwort:
-                return f"[PDF {name}: hat ein Passwort – ohne das Passwort nicht lesbar]"
-            if not pdf.text:
-                return (
-                    f"[PDF {name}: kein Text enthalten – vermutlich ein Scan. "
-                    "Gescannte Seiten kann Aquaticy AI nicht lesen.]"
-                )
-            head = f"[PDF {name}" + (f", Titel: {pdf.titel}" if pdf.titel else "")
-            if pdf.gelesen < pdf.seiten:
-                head += f", gelesen sind nur die ersten {pdf.gelesen} von {pdf.seiten} Seiten"
-            return f"{head}{_gekuerzt(pdf.text, limit)}]\n{pdf.text[:limit]}"
-
-        # 20.3.0: Word, Excel, PowerPoint, OpenOffice, EPUB, RTF und E-Mails.
-        from aquaticy import dokumente
-
-        if dokumente.lesbar(name, data):
-            try:
-                dok = dokumente.oeffnen(name, data)
-            except dokumente.NichtLesbar as exc:
-                return f"[Anhang {name}: {exc}]"
-            fakten = "\n".join(f"{k}: {w}" for k, w in dok.fakten[:8])
-            inhalt = f"{fakten}\n\n{dok.text}".strip()
-            rest = " (nur der Anfang)" if dok.gekuerzt else ""
-            return f"[{dok.was} {name}{rest}{_gekuerzt(inhalt, limit)}]\n{inhalt[:limit]}"
-
-        text = datei_text(data)
-        if text is None:
-            return f"[Anhang {name}: kein Text und kein bekanntes Bildformat]"
-        if not text:
-            return f"[Anhang {name}: leer]"
-        return f"[Datei {name}{_gekuerzt(text, limit)}]\n{text[:limit]}"
+        limit = min(MAX_FILE_CHARS, agent.blob_limit()) if hasattr(agent, "blob_limit") else (
+            MAX_FILE_CHARS
+        )
+        return datei_block(name, data, limit, bild)
 
     def _store(self, name: str, data: bytes) -> Path:
         """Legt eine hochgeladene Datei ab -- das Vision-Modell braucht einen Pfad."""
@@ -2847,6 +2795,42 @@ def _forget_model_key(session: Any, provider: str) -> None:
     linked.save(session.settings().data_dir, provider, None)
 
 
+def drive_view(live: bool = False) -> dict[str, Any]:
+    """Die Karte "Aquaticy Drive" in den Einstellungen (20.4.0). Nie mit dem Schluessel."""
+    from aquaticy import drive
+
+    session = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+    return {"ok": True, **drive.ansicht(session.settings(), live),
+            "gast": bool(getattr(session.account, "guest", False))}
+
+
+def drive_action(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Aquaticy Drive verbinden oder trennen. Gespeichert wird nur ein Schluessel, der gilt."""
+    from aquaticy import drive
+    from aquaticy.keyvault import VaultError
+
+    session = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+    if getattr(session.account, "guest", False):
+        # Ein Gast ist nach dem Schliessen weg, sein Schluessel bliebe liegen.
+        return {"ok": False, "error": GAST_NUR_KONTO}, 403
+    aktion = str(payload.get("action") or "")
+    if aktion not in ("link", "unlink"):
+        return {"ok": False, "error": "Unbekannte Aktion."}, 400
+    if aktion == "link" and not KEY_TEST_LIMIT.allow(
+            getattr(session.account, "id", "") or "lokal"):
+        return {"ok": False, "error": "Das waren zu viele Versuche. Versuch es in einer "
+                                      "Minute noch einmal."}, 429
+    settings = session.settings()
+    try:
+        stand = (drive.verbinden(settings, payload.get("key")) if aktion == "link"
+                 else drive.trennen(settings))
+    except (drive.DriveFehler, VaultError, OSError, ValueError) as exc:
+        return {"ok": False, "error": scrub_error(str(exc)),
+                "error_en": scrub_error(str(getattr(exc, "en", "") or exc))}, 400
+    session.reload()
+    return {"ok": True, **stand, "gast": False}, 200
+
+
 def linked_action(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
     """Schluessel eines Modell-Add-ons: verknuepfen, aktualisieren, entfernen.
 
@@ -3194,25 +3178,6 @@ def installed_version() -> str:
 
     installiert = installed_label()
     return installiert if installiert and installiert != VERSION_LABEL else ""
-
-
-def safe_name(name: str) -> str:
-    """Macht aus einem hochgeladenen Namen einen, der gefahrlos auf die Platte darf.
-
-    Der Name kommt vom Browser und damit von aussen: "../../.ssh/authorized_keys"
-    waere sonst ein gueltiger Ablageort.
-    """
-    # 20.2.5: NFC -- der Mac schickt "ü" als u und Punkte, daraus wurde "U_bersicht.pdf".
-    name = Path(unicodedata.normalize("NFC", name).replace("\\", "/")).name
-    cleaned = "".join(
-        character if character.isalnum() or character in "-_. " else "_" for character in name
-    ).strip(". ")
-    # 20.2.5: Die Endung bleibt, auch wenn der Name zu lang ist. Ohne ".pdf" galt ein PDF als
-    # "kein Text und kein bekanntes Bildformat".
-    endung = Path(cleaned).suffix
-    if len(cleaned) > 80 and 1 < len(endung) <= 12:
-        return cleaned[:80 - len(endung)].rstrip(". ") + endung
-    return cleaned[:80].rstrip(". ") or "datei"
 
 
 def same_secret(candidate: str, secret: str) -> bool:
@@ -3837,6 +3802,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_ui()
         elif route in LEGAL_ROUTES:
             self._send(200, legal_page(route), "text/html; charset=utf-8")
+        elif route == "/api/drive":
+            self._json(drive_view("live" in parse_qs(urlsplit(self.path).query)))
         elif route == "/api/linked":
             self._json(linked_view(SESSION.current()))
         elif route == "/api/plugins":
@@ -4271,6 +4238,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": geaendert})
         elif route in ACCOUNT_ROUTES:
             self._account_action(route, self._read_json(limit=AUTH_BODY_BYTES))
+        elif route == "/api/drive":
+            antwort, status = drive_action(self._read_json(limit=AUTH_BODY_BYTES))
+            self._json(antwort, status)
         elif route == "/api/linked":
             antwort, status = linked_action(self._read_json(limit=AUTH_BODY_BYTES))
             self._json(antwort, status)
@@ -5155,11 +5125,14 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                 )
                 return
         payload = self._read_json()
-        message, gekuerzt = str(payload.get("message", "")).strip(), ""
+        from aquaticy.keyvault import ohne_drive_schluessel
+
+        # 20.4.0: Hier zuerst, sonst saehen ihn noch der Ai-guard und die Liste der Laeufe.
+        message, gekuerzt = ohne_drive_schluessel(str(payload.get("message", "")).strip()), ""
         if len(message) > MAX_MESSAGE_CHARS:
             # 20.2.5: Vorher fehlte das Ende still -- das Modell hielt den Anfang fuer alles.
             grenze, laenge = MAX_MESSAGE_CHARS - 200, len(message)
-            gekuerzt = _gekuerzt(message, grenze).removeprefix(", ")
+            gekuerzt = kopf_gekuerzt(message, grenze).removeprefix(", ")
             message = f"{message[:grenze]}\n\n[Nachricht {gekuerzt}]"
         raw = payload.get("attachments")
         attachments = (

@@ -244,7 +244,7 @@ def test_harmless_names_pass(name: str) -> None:
 
 
 def test_the_image_type_comes_from_the_bytes_not_the_browser() -> None:
-    from aquaticy.web import image_mime
+    from aquaticy.anhang import image_mime
 
     assert image_mime(b"\x89PNG\r\n\x1a\n" + b"0" * 8) == "image/png"
     assert image_mime(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"

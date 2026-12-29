@@ -7,9 +7,14 @@ Wikipedia und an Suchmaschinen. Was dieses Modul liest, geht nie ins Netz.
 
 from __future__ import annotations
 
+import contextlib
 import re
+import unicodedata
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any, NamedTuple
 
+from aquaticy import zeichensatz
 from aquaticy.injection import bloecke
 
 MAX_DATEIEN = 20
@@ -170,6 +175,19 @@ def suchworte(frage: str, neu: bool = False) -> list[str]:
         and not (davor in ("wie", "how") and w in _WIE)))
 
 
+def ohne_namen(worte: str, dateien: list[Datei]) -> str:
+    """ "Mach aus preise.csv eine Tabelle" -> "Mach aus Datei eine Tabelle" (20.4.0).
+
+    Vorher galt der Name der angehaengten Datei als Name der neuen, oder der Punkt darin trennte
+    den Satz: Statt der Excel-Tabelle kam nur eine Suche in der Datei.
+    """
+    for datei in dateien:
+        if len(datei.name) > 3:
+            worte = re.sub(rf"(?<![\w.]){re.escape(datei.name)}(?!\w)", "Datei", worte,
+                           flags=re.IGNORECASE)
+    return worte
+
+
 def nur_umwandeln(frage: str) -> bool:
     """ "Mach daraus (eine PDF)", "Wandle die Datei um" -- und sonst nichts."""
     return set(_worte(frage)) <= _UMWANDELN
@@ -316,3 +334,133 @@ def umgewandelt(datei: Datei, ende: str) -> str:
 
 __all__ = ["Datei", "fliesstext", "frueher", "meint_datei", "nur_umwandeln", "ohne_inhalt",
            "reihen", "suchen", "suchworte", "trennen", "umgewandelt", "zaun", "zeilenweise"]
+
+
+# -- Lesen -----------------------------------------------------------------------------------------
+# Seit 20.4.0 hier statt in web.py: Dateien aus Aquaticy Drive nehmen denselben Weg.
+
+#: So viel Text einer Datei kommt hoechstens ins Gespraech.
+MAX_FILE_CHARS = 20_000
+
+
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+_IMAGE_MAGIC = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"BM", "image/bmp"),
+)
+
+
+def image_mime(data: bytes) -> str:
+    """Die Bildart laut den ersten Bytes -- "" fuer alles, was kein Bild ist.
+
+    Zaehlt statt der Angabe des Browsers: Die laesst sich beliebig faelschen
+    (Fund 9.5.18: ein PNG mit "image/gif" wurde als .gif abgelegt).
+    """
+    head = bytes(data[:16])
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return next((mime for magie, mime in _IMAGE_MAGIC if head.startswith(magie)), "")
+
+
+def looks_like_image(data: bytes) -> bool:
+    """Beginnt *data* wirklich wie ein PNG, JPEG, GIF, WebP oder BMP?"""
+    return bool(image_mime(data))
+
+
+def kopf_gekuerzt(text: str, limit: int) -> str:
+    """Der Hinweis im Kopf eines Anhangs, wenn nur sein Anfang ins Gespraech passt.
+
+    20.2.4: Vorher fehlte er. Das Modell hielt die ersten 20.000 Zeichen fuer die ganze Datei
+    und antwortete "steht nicht drin" oder zaehlte zu wenige Zeilen.
+    """
+    if len(text) <= limit:
+        return ""
+    return (f", gekürzt: nur die ersten {limit:,} von {len(text):,} Zeichen"
+            .replace(",", ".").replace(".", ",", 1))
+
+
+def datei_text(data: bytes) -> str | None:
+    """Der Text einer hochgeladenen Datei -- `None`, wenn es keine Textdatei ist.
+
+    20.2.4: auch UTF-16 (Windows-Editor, PowerShell) und Windows-1252. So speichert Excel in
+    Deutschland eine CSV; mit einem Umlaut darin hiess es vorher "kein Text".
+    """
+    if data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        with contextlib.suppress(UnicodeDecodeError):
+            text = data.decode("utf-8-sig").strip()
+            # 20.2.5: Ein tar-Archiv aus Textdateien ist gueltiges UTF-8 -- voller Nullbytes.
+            return None if "\0" in text else text
+        steuer = sum(1 for b in data if b < 32 and b not in (9, 10, 12, 13, 27))
+        if steuer or 127 in data:
+            return None  # Bild, Archiv, Programm ...
+    return zeichensatz.lesen(data, "text/plain").strip()
+
+
+def safe_name(name: str) -> str:
+    """Macht aus einem hochgeladenen Namen einen, der gefahrlos auf die Platte darf.
+
+    Der Name kommt vom Browser und damit von aussen: "../../.ssh/authorized_keys"
+    waere sonst ein gueltiger Ablageort.
+    """
+    # 20.2.5: NFC -- der Mac schickt "ü" als u und Punkte, daraus wurde "U_bersicht.pdf".
+    name = Path(unicodedata.normalize("NFC", name).replace("\\", "/")).name
+    cleaned = "".join(
+        character if character.isalnum() or character in "-_. " else "_" for character in name
+    ).strip(". ")
+    # 20.2.5: Die Endung bleibt, auch wenn der Name zu lang ist. Ohne ".pdf" galt ein PDF als
+    # "kein Text und kein bekanntes Bildformat".
+    endung = Path(cleaned).suffix
+    if len(cleaned) > 80 and 1 < len(endung) <= 12:
+        return cleaned[:80 - len(endung)].rstrip(". ") + endung
+    return cleaned[:80].rstrip(". ") or "datei"
+
+
+def block(name: str, data: bytes, limit: int, bild: Callable[[], str]) -> str:
+    """Eine Datei als Text fuer das Gespraech: "[PDF Rechnung.pdf]", darunter ihr Inhalt.
+
+    Args:
+        name: Schon durch ``safe_name``. Eine Klammer im Namen beendete sonst den Kopf zu frueh.
+        bild: Beschreibt die Datei, wenn sie ein Bild ist. Returns: der ganze Text dafuer.
+    """
+    suffix = Path(name).suffix.lower()
+    if suffix in IMAGE_TYPES:
+        if not looks_like_image(data):
+            return f"[Bild {name}: keine gültige Bilddatei – nicht angenommen]"
+        return bild()
+
+    if suffix == ".pdf":
+        from aquaticy.fetch import pdf_lesen
+
+        pdf = pdf_lesen(data)
+        if pdf.passwort:
+            return f"[PDF {name}: hat ein Passwort – ohne das Passwort nicht lesbar]"
+        if not pdf.text:
+            return (
+                f"[PDF {name}: kein Text enthalten – vermutlich ein Scan. "
+                "Gescannte Seiten kann Aquaticy AI nicht lesen.]"
+            )
+        head = f"[PDF {name}" + (f", Titel: {pdf.titel}" if pdf.titel else "")
+        if pdf.gelesen < pdf.seiten:
+            head += f", gelesen sind nur die ersten {pdf.gelesen} von {pdf.seiten} Seiten"
+        return f"{head}{kopf_gekuerzt(pdf.text, limit)}]\n{pdf.text[:limit]}"
+
+    # 20.3.0: Word, Excel, PowerPoint, OpenOffice, EPUB, RTF und E-Mails.
+    from aquaticy import dokumente
+
+    if dokumente.lesbar(name, data):
+        try:
+            dok = dokumente.oeffnen(name, data)
+        except dokumente.NichtLesbar as exc:
+            return f"[Anhang {name}: {exc}]"
+        fakten = "\n".join(f"{k}: {w}" for k, w in dok.fakten[:8])
+        inhalt = f"{fakten}\n\n{dok.text}".strip()
+        rest = " (nur der Anfang)" if dok.gekuerzt else ""
+        return f"[{dok.was} {name}{rest}{kopf_gekuerzt(inhalt, limit)}]\n{inhalt[:limit]}"
+
+    text = datei_text(data)
+    if text is None:
+        return f"[Anhang {name}: kein Text und kein bekanntes Bildformat]"
+    if not text:
+        return f"[Anhang {name}: leer]"
+    return f"[Datei {name}{kopf_gekuerzt(text, limit)}]\n{text[:limit]}"

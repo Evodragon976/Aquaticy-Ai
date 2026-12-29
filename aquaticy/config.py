@@ -273,6 +273,15 @@ OHNE_MODELL_IDS = (STANDARD_MODEL_ID, MAX_MODEL_ID)
 
 GENERIC_KEY_NAME = "AQUATICY_API_KEY"
 
+#: 20.4.0: Darf ein verbundenes Drive auf diesem Rechner laufen (http://localhost)? Nur in
+#: Aquaticy selbst und nur mit Ultra: Auf einem Server zeigte "localhost" auf den Server.
+DRIVE_LOKAL = True
+#: So heisst der Schluessel in der .env (ohne Konten) und im Schluesselbund eines Kontos.
+DRIVE_KEY_NAME = "AQUATICY_DRIVE_KEY"
+#: Wo man in dieser Ausgabe Aquaticy Drive verbindet (deutsch, englisch).
+DRIVE_WO = ("in den Einstellungen unter „Aquaticy Drive“",
+            "in Settings under “Aquaticy Drive”")
+
 
 def api_key_name_for(model: str) -> str:
     """Name der Umgebungsvariable, in der der Key fuer *model* erwartet wird.
@@ -474,6 +483,10 @@ class Settings:
     ha_token: str = ""
 
     github_token: str = ""
+
+    #: Der Schluessel aus Aquaticy Drive samt Adresse (aquaticy/drive.py). Leer: nicht verbunden.
+    drive_key: str = ""
+    drive_lokal: bool = DRIVE_LOKAL
 
     ha_control: bool = False
 
@@ -707,6 +720,8 @@ class Settings:
         werte = {self.api_keys.get(n, "") for n in namen} | {self.search_keys.get(n, "")
                                                              for n in namen}
         werte |= {_env_str(n) for n in namen if n}
+        # Der Schluessel fuer Drive nennt auch die Adresse. Geheim ist die Marke darin.
+        werte.update((self.drive_key, self.drive_key.split(".", 2)[-1]))
         werte.update((self.ha_token, self.github_token, self.google_client_secret,
                       self.memory_key))
         return sorted(w for w in werte if w and len(w) >= 8)
@@ -943,6 +958,7 @@ def get_settings() -> Settings:
         ha_url=_env_str("AQUATICY_HA_URL"),
         ha_token=_env_str("HA_TOKEN") or _env_str("AQUATICY_HA_TOKEN"),
         github_token=_env_str("AQUATICY_GITHUB_TOKEN"),
+        drive_key=_env_str(DRIVE_KEY_NAME),
         ha_control=_env_bool("AQUATICY_HA_CONTROL", False),
         ha_direct=_env_bool("AQUATICY_HA_DIRECT", False),
         memory_enabled=_env_bool("AQUATICY_MEMORY", True),

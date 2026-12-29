@@ -63,7 +63,18 @@ RUN apt-get update \
 
 RUN id -u 1000 >/dev/null 2>&1 || useradd --uid 1000 --create-home werkstatt
 
+# 20.4.0: Werkzeuge fuer Code. Ohne git lud das Modell Projekte als ZIP. Darin fehlen die
+# Unterprojekte (submodules), und der Bau brach ab. Eigene Schicht: Der grosse Teil oben bleibt
+# im Zwischenspeicher, wenn Aquaticy ein altes Abbild erneuert.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        git curl wget unzip zip bzip2 file patch make python3-pip python3-venv \
+    && rm -rf /var/lib/apt/lists/*
 
+# Ubuntu sperrt "pip install" fuer das System. Hier gibt es nur diese eine Wegwerf-Maschine, und
+# das System ist nur lesbar: pip legt alles unter /work/.local ab.
+ENV PIP_BREAK_SYSTEM_PACKAGES=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 COPY docker/desktop/aquaticy-desktop /usr/local/bin/aquaticy-desktop
 COPY docker/desktop/aquaticy-netz /usr/local/sbin/aquaticy-netz
@@ -73,5 +84,8 @@ RUN chmod 0755 /usr/local/bin/aquaticy-desktop /usr/local/bin/aquaticy-addons \
 
 LABEL org.aquaticy.werkstatt="desktop"
 LABEL org.aquaticy.openssh="1"
+# Dieselbe Zahl steht in aquaticy/sandbox.py (DESKTOP_STAND). Kommen Programme dazu, beide
+# hochzaehlen: Dann erneuert Aquaticy vorhandene Abbilder einmal.
+LABEL org.aquaticy.stand="2"
 USER 1000
 WORKDIR /work

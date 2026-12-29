@@ -1180,7 +1180,7 @@ def run_subagents(
     budget: int = 0,
     strong_model: str = "",
     fast: bool = False,
-    privat: bool = False,
+    privat: bool | frozenset[str] = False,
 ) -> list[SubagentResult]:
     """Bearbeitet *tasks* nebenlaeufig und gibt die Ergebnisse in Reihenfolge zurueck.
 
@@ -1239,9 +1239,11 @@ def run_subagents(
         enable_browser=settings.enable_playwright,
     )
     boxes = [Toolbox(settings, cache=cache, fetcher=shared_fetcher) for _ in clean]
-    if privat:
+    # 20.4.0: auch nach Dateien aus Drive. True heisst wie bisher: GitHub.
+    quellen = {"GitHub"} if privat is True else set(privat or ())
+    if quellen:
         for box in boxes:
-            box._github_private = True
+            box.privat_gelesen |= quellen
             box.untrusted_seen = True
 
     shared_domains: set[str] = set()
@@ -1263,10 +1265,10 @@ def run_subagents(
         if on_event:
             on_event("check", {"task": result.task})
         box = Toolbox(settings, cache=cache, fetcher=shared_fetcher)
-        if privat:
+        if quellen:
             # 20.2.5: Auch der Pruefer bekommt den Schutz. Sein Auftrag enthaelt, was der
             # Kollege gefunden hat -- vorher suchte er damit ohne Rueckfrage oeffentlich.
-            box._github_private = True
+            box.privat_gelesen |= quellen
             box.untrusted_seen = True
         box.avoid_domains = shared_domains
         box.claim_sources = True

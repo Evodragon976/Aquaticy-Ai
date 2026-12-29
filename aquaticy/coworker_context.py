@@ -72,6 +72,7 @@ def relevant_context(cw: Any, store: Any, settings: Any) -> str:
 
         secret_values = [str(getattr(settings, key, "") or "") for key in (
             "ha_token", "api_key", "storage_token", "google_client_secret", "github_token",
+            "drive_key",
             "memory_key", "nvidia_nim_api_key", "mistral_api_key", "search_api_key")]
         secrets_method = getattr(settings, "secrets", None)
         if callable(secrets_method):

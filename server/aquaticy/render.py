@@ -469,6 +469,9 @@ class ChatRenderer:
         self.console.print(Text.assemble(("  [Messenger] ", "bold yellow"),
                                          (f"Nachricht über {name} gesendet", "white")))
 
+    def _on_drive(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Drive]", f"{payload.get('action')} {payload.get('detail') or ''}".strip())
+
     def _on_file(self, payload: dict[str, Any]) -> None:
         self._zeile("[Datei]", str(payload.get("name") or ""))  # 20.3.0
 

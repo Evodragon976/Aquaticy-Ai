@@ -102,8 +102,9 @@ def test_settings_are_grouped() -> None:
     # 16.0.0 (Aquaticy-Test): ohne Mitlesen, Auslastung, Zuhause & Netz, VM und Messenger;
     # Add-ons und Secure Pro (nur Fragen) haben eigene Abschnitte.
     # 16.0.2 (Aquaticy-Test): ohne Gemeinsames Lernen und ohne Helfer & Grenzen.
-    assert legenden == ["Konto", "Nutzung", "Speicher", "Ort &amp; Sprache", "Suche",
-                        "Gmail &amp; Kalender", "Add-ons", "Secure Pro", "Dev settings"]
+    # 20.4.0: "Aquaticy Drive" ist neu.
+    assert legenden == ["Konto", "Nutzung", "Speicher", "Aquaticy Drive", "Ort &amp; Sprache",
+                        "Suche", "Gmail &amp; Kalender", "Add-ons", "Secure Pro", "Dev settings"]
 
     def abschnitt(legende: str) -> str:
         start = formular.index(f"<legend>{legende}</legend>")

@@ -1183,7 +1183,9 @@ VM_RUN_SCHEMA: dict[str, Any] = {
                 },
                 "timeout": {
                     "type": "integer",
-                    "description": "Sekunden, hoechstens 120. Standard 30.",
+                    "description": "Sekunden, hoechstens 600. Ohne Angabe 180. Nimm 600 fuer "
+                                   "grosse Downloads, git clone mit Unterprojekten und langes "
+                                   "Kompilieren.",
                 },
             },
             "required": ["command"],
@@ -1321,7 +1323,7 @@ BLENDER_SCHEMA: dict[str, Any] = {
                 "timeout": {
                     "type": "integer",
                     "description": (
-                        "Sekunden, hoechstens 120. Standard 90 -- Rendern braucht "
+                        "Sekunden, hoechstens 600. Standard 300 -- Rendern braucht "
                         "laenger als ein gewoehnlicher Befehl."
                     ),
                 },
@@ -1364,6 +1366,18 @@ UNTRUSTED_SOURCES = frozenset({
     "secure_status", "secure_scan", "secure_inspect", "secure_advisories", "secure_read_advisory",
     "secure_devices", "secure_findings", "secure_ssh", "secure_defend", "secure_nmap",
 })
+
+
+#: Was hierueber kommt, stammt aus dem Aquaticy Drive des Nutzers: privat und zugleich fremd.
+DRIVE_QUELLEN = frozenset({"drive_files", "drive_read", "drive_get"})
+UNTRUSTED_SOURCES |= DRIVE_QUELLEN
+
+#: 20.4.0: Nach diesen Quellen fragt Aquaticy vor jeder oeffentlichen Suche ("Nach ...", "... wurden
+#: gelesen", englisch). Der Name steht auch im Verlauf, damit es nach dem Wiederoeffnen gilt.
+PRIVATE_QUELLEN: dict[str, tuple[str, str, str]] = {
+    "Drive": ("Dateien aus dem Drive", "Dateien aus deinem Drive", "Files from your Drive were"),
+    "GitHub": ("privaten GitHub-Inhalten", "Private GitHub-Inhalte", "Private GitHub content was"),
+}
 
 
 CONFIRM_AFTER_UNTRUSTED: dict[str, str] = {
@@ -2163,7 +2177,18 @@ class Toolbox:
         self._secure_sources: set[str] = set()
         self._secure_dns: set[str] = set()
         self._secure_dns_full = False
-        self._github_private = False
+        #: Private Quellen, die in diesem Gespraech gelesen wurden: "GitHub", "Drive". Danach
+        #: braucht jede oeffentliche Suche ein Ja (``_leak_gate``).
+        self.privat_gelesen: set[str] = set()
+        # 20.4.0, Aquaticy Drive (drive_chat.py): Bytes der Dateien an dieser Nachricht, gelesene
+        # Texte, ob schon nach dem Speichern gefragt wurde. Die beiden Aufrufe setzt der Agent.
+        self.angehaengt: dict[str, bytes] = {}
+        self.drive_texte: dict[str, str] = {}
+        self.drive_gefragt = False
+        self.drive_lesen: Callable[[Any, Any, int], str] | None = None
+        #: Die Abbruch-Marke der laufenden Frage. "Stopp" beendet damit auch einen VM-Befehl.
+        self.stopp_marke: Callable[[], Any] | None = None
+        self.inhalt_pruefen: Callable[[str], str] | None = None
         self._secure_checks = 0
         self._secure_nmaps = 0
 
@@ -3133,8 +3158,11 @@ class Toolbox:
             ),
         }
 
-    def _sandbox(self) -> Any:
-        """Die gemeinsame virtual machine -- gebaut beim ersten Zugriff."""
+    def _sandbox(self, stop: Any = None) -> Any:
+        """Die gemeinsame virtual machine -- gebaut beim ersten Zugriff.
+
+        *stop*: Marke fuer "Stopp", solange noch keine Frage laeuft (Anhaenge, web.py).
+        """
         from aquaticy import sandbox as werkstatt
 
         if getattr(self, "review_mode", False):
@@ -3148,6 +3176,9 @@ class Toolbox:
             self._sandbox_box = werkstatt.shared(self.settings, on_event=self._emit_pair)
         else:
             self._sandbox_box.on_event = self._emit_pair
+        vorbereiten = getattr(self._sandbox_box, "abbild_vorbereiten", None)
+        if vorbereiten is not None:
+            vorbereiten(stop or self._stopp_marke())
         return self._sandbox_box
 
     def _ssh_sandbox(self) -> Any:
@@ -3167,7 +3198,7 @@ class Toolbox:
 
     def vm_run(self, command: str, timeout: int = 0) -> dict[str, Any]:
         """Fuehrt einen Befehl in der virtual machine aus."""
-        from aquaticy.sandbox import COMMAND_TIMEOUT, SandboxUnavailable
+        from aquaticy.sandbox import SandboxUnavailable
 
         review = getattr(self, "review_mode", False)
         if review:
@@ -3178,7 +3209,7 @@ class Toolbox:
             timeout = min(max(1, int(timeout or 20)), 20)
         try:
             box = self._sandbox()
-            result = box.run(command, timeout=int(timeout or COMMAND_TIMEOUT))
+            result = box.run(command, timeout=int(timeout or 0), stop=self._stopp_marke())
         except SandboxUnavailable as exc:
             return {"error": str(exc)}
         except ValueError as exc:
@@ -3190,6 +3221,10 @@ class Toolbox:
         if _GIT_NACH_AUSSEN.search(command or ""):
             payload["hinweis"] = self._github_weg()
         return payload
+
+    def _stopp_marke(self) -> Any:
+        """Die Abbruch-Marke der laufenden Frage (setzt der Agent). Jede Frage hat ihre eigene."""
+        return self.stopp_marke() if self.stopp_marke is not None else None
 
     def _github_weg(self) -> str:
         """19.0.2: Wie Dateien aus der VM zu GitHub kommen -- oder warum gerade nicht.
@@ -3495,7 +3530,7 @@ class Toolbox:
             )
             result = box.run(
                 f"{programm} --background --python {shlex.quote(pfad)}",
-                timeout=int(timeout or BLENDER_TIMEOUT),
+                timeout=int(timeout or BLENDER_TIMEOUT), stop=self._stopp_marke(),
             )
         except SandboxUnavailable as exc:
             return {"error": str(exc)}
@@ -3578,6 +3613,16 @@ class Toolbox:
         return self._after_untrusted(name, payload)
 
     @property
+    def _github_private(self) -> bool:
+        """So hiess es bis 20.3.0, als es nur GitHub gab."""
+        return "GitHub" in getattr(self, "privat_gelesen", ())
+
+    @_github_private.setter
+    def _github_private(self, wert: bool) -> None:
+        quellen = set(getattr(self, "privat_gelesen", ()))
+        self.privat_gelesen = quellen | {"GitHub"} if wert else quellen - {"GitHub"}
+
+    @property
     def untrusted_seen(self) -> bool:
         """Steht fremder Text im Gespraech? Auch der eigene Kalender zaehlt dazu."""
         return bool(getattr(self, "_untrusted_hard", False)
@@ -3601,6 +3646,8 @@ class Toolbox:
                 and (payload.get("privat") is True or any(
                     r.get("privat") is True for r in payload.get("repos", [])))):
             self._github_private = True
+        if name in DRIVE_QUELLEN and isinstance(payload, dict) and not payload.get("error"):
+            self.privat_gelesen.add("Drive")
         if name.startswith("secure_") and isinstance(payload, dict):
             self.remember_secure_dns(payload)
         if name not in UNTRUSTED_SOURCES or not isinstance(payload, dict):
@@ -3665,6 +3712,10 @@ class Toolbox:
             hart.extend(self._secure_dns)
         return injection.private_terms(texte, hart)
 
+    def _vm_mit_netz(self) -> bool:
+        return any(getattr(self.settings, wahl, False)
+                   for wahl in ("vm_internet", "vm_lan", "vm_user_mode"))
+
     def _leak_gate(self, name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
         """Nach fremdem Text: keine privaten Angaben nach aussen ohne Zustimmung.
 
@@ -3677,21 +3728,40 @@ class Toolbox:
 
         if not getattr(self, "untrusted_seen", False):
             return None
-        if getattr(self, "_github_private", False) and (
+        quellen = sorted(getattr(self, "privat_gelesen", ()))
+        zeilen = injection.netz_zeilen(name, arguments) if (
+            "Drive" in quellen and self._vm_mit_netz()) else []
+        if zeilen:
+            # 20.4.0: Eine praeparierte Datei koennte das Modell bitten, andere Dateien aus Drive
+            # mit curl zu verschicken. Der Mensch sieht genau die Zeilen, die ins Netz gehen.
+            if self.ask_handler is None:
+                return {"error": "Nach Dateien aus dem Drive darf die virtual machine nur mit "
+                                 "einer persönlichen Bestätigung ins Internet.",
+                        "skipped_reason": "private_data"}
+            stelle = "\n".join(zeilen)
+            refusal = self._confirm(
+                "Dateien aus deinem Drive wurden gelesen. Jetzt will Aquaticy in der virtual "
+                f"machine etwas mit dem Internet machen. Erlauben?\n{stelle}",
+                art="privat_nach_aussen", sicher=True,
+                en="Files from your Drive were read. Now Aquaticy wants to use the internet in "
+                   f"the virtual machine. Allow it?\n{stelle}")
+            return {"error": refusal, "skipped_reason": "private_data"} if refusal else None
+        if quellen and (
                 name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual",
                                                      "screenshot_page", "satellite_image",
                                                      "webcams_near"}):
             import json
 
             data = json.dumps(arguments, ensure_ascii=False)
+            nach, gelesen, read = PRIVATE_QUELLEN[quellen[0]]
             if len(data) > 2000 or self.ask_handler is None:
-                return {"error": "Nach privaten GitHub-Inhalten braucht öffentliche Recherche "
-                                 "eine persönliche Bestätigung.", "skipped_reason": "private_data"}
+                return {"error": f"Nach {nach} braucht öffentliche Recherche eine persönliche "
+                                 "Bestätigung.", "skipped_reason": "private_data"}
             refusal = self._confirm(
-                "Private GitHub-Inhalte wurden gelesen. Diese öffentliche "
+                f"{gelesen} wurden gelesen. Diese öffentliche "
                 f"Anfrage an {name} erlauben? Prüfe, ob sie Code oder private "
                 f"Angaben enthält:\n{data}", art="privat_nach_aussen", sicher=True,
-                en=("Private GitHub content was read. Allow this public request to "
+                en=(f"{read} read. Allow this public request to "
                     f"{name}? Check whether it contains code or private data:\n{data}"))
             if refusal:
                 return {"error": refusal, "skipped_reason": "private_data"}
@@ -4036,6 +4106,10 @@ class Toolbox:
             return self.vm_send_file(str(arguments.get("path") or ""))
         if name == "read_chat_file":
             return self.read_chat_file(str(arguments.get("filename") or ""))
+        if name.startswith("drive_"):
+            from aquaticy import drive_chat
+
+            return drive_chat.werkzeug(self, name, arguments)
         if name == "remember":
             return self.remember(text=str(arguments.get("text", "")))
         if name == "save_memory":

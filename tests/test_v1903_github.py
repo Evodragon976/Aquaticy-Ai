@@ -140,7 +140,7 @@ def test_a_folder_from_another_repo_is_not_pushed_here(github, monkeypatch) -> N
 
 
 class _Lauf:
-    def run(self, command: str, timeout: int = 0) -> Any:
+    def run(self, command: str, timeout: int = 0, stop: Any = None) -> Any:
         from aquaticy.sandbox import RunResult
 
         return RunResult(128, "", "fatal: could not read Username for 'https://github.com'",

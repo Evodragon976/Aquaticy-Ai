@@ -147,6 +147,21 @@ class ChatRenderer:
             )
         )
 
+    def _on_vm_image(self, payload: dict[str, Any]) -> None:
+        """20.4.0: Aquaticy baut oder erneuert das Abbild -- das dauert, also steht es da."""
+        self._flush_reading()
+        text = {
+            "fehlt": "wird eingerichtet. Das dauert einmal 5 bis 20 Minuten.",
+            "alt": "bekommt neue Programme (git, curl, pip). Das dauert einmal ein paar Minuten.",
+            "wartet": "wird noch eingerichtet.",
+            "fertig": "ist eingerichtet.",
+            "gescheitert": "Neue Programme ließen sich nicht laden. Es geht mit dem alten Stand "
+                           "weiter.",
+        }.get(str(payload.get("stand")))
+        if text:
+            self.console.print(Text.assemble(("  [virtual machine] ", "bold cyan"),
+                                             (text, "white")))
+
     def _on_model_auto(self, payload: dict[str, Any]) -> None:
         """Automatische Modellwahl (Dev settings): welches Modell, warum."""
         self._flush_reading()
@@ -520,6 +535,9 @@ class ChatRenderer:
         name = "Signal" if payload.get("messenger") == "signal" else "WhatsApp"
         self.console.print(Text.assemble(("  [Messenger] ", "bold yellow"),
                                          (f"Nachricht über {name} gesendet", "white")))
+
+    def _on_drive(self, payload: dict[str, Any]) -> None:
+        self._zeile("[Drive]", f"{payload.get('action')} {payload.get('detail') or ''}".strip())
 
     def _on_file(self, payload: dict[str, Any]) -> None:
         self._zeile("[Datei]", str(payload.get("name") or ""))  # 20.3.0

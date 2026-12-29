@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from aquaticy import web
+from aquaticy import anhang, web
 from aquaticy.agent import AgentResult
 from aquaticy.cache import Cache
 from aquaticy.config import Settings
@@ -3710,8 +3710,8 @@ def test_the_chat_refuses_a_php_attachment(client) -> None:
 
 
 def test_a_fake_image_is_not_accepted() -> None:
-    assert web.looks_like_image(b"\x89PNG\r\n\x1a\n" + b"0" * 20)
-    assert web.looks_like_image(b"\xff\xd8\xff\xe0" + b"0" * 20)
-    assert web.looks_like_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ")
-    assert not web.looks_like_image(b"<?php system($_GET['c']); ?>")
-    assert not web.looks_like_image(b"<svg onload=alert(1)>")
+    assert anhang.looks_like_image(b"\x89PNG\r\n\x1a\n" + b"0" * 20)
+    assert anhang.looks_like_image(b"\xff\xd8\xff\xe0" + b"0" * 20)
+    assert anhang.looks_like_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ")
+    assert not anhang.looks_like_image(b"<?php system($_GET['c']); ?>")
+    assert not anhang.looks_like_image(b"<svg onload=alert(1)>")

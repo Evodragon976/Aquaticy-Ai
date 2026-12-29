@@ -6,7 +6,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from aquaticy import web
+from aquaticy import anhang, web
 from tests.test_web import json_request, port, raw_request, session, web_settings  # noqa: F401
 
 SEITEN = ["/", "/index.html", *sorted(web.LEGAL_ROUTES)]
@@ -70,9 +70,9 @@ def test_the_cookie_reader_only_takes_whole_names() -> None:
 def test_one_broken_byte_does_not_garble_an_attached_text() -> None:
     """Aus Aquaticy Drive uebernommen: vorher stand ueberall "GrÃ¼ÃŸe"."""
     text = "Grüße aus München, schöne Straße. " * 3
-    assert "Grüße aus München" in (web.datei_text(text.encode() + b"\xff") or "")
-    assert "Grüße aus München" in (web.datei_text(text.encode("cp1252")) or "")
-    assert web.datei_text(b"\xff\xd8\xff\xe0\x00\x10JFIF") is None
+    assert "Grüße aus München" in (anhang.datei_text(text.encode() + b"\xff") or "")
+    assert "Grüße aus München" in (anhang.datei_text(text.encode("cp1252")) or "")
+    assert anhang.datei_text(b"\xff\xd8\xff\xe0\x00\x10JFIF") is None
 
 
 @pytest.mark.parametrize("eingabe", ["http://[?state=x&code=y", "https://[domain]/google?state=x"])

@@ -249,6 +249,15 @@ OHNE_MODELL_IDS = (STANDARD_MODEL_ID, MAX_MODEL_ID)
 
 GENERIC_KEY_NAME = "AQUATICY_API_KEY"
 
+#: 20.4.0: Darf ein verbundenes Drive auf diesem Rechner laufen (http://localhost)? Hier nie:
+#: "localhost" waere der Server selbst, und jedes Konto koennte seine inneren Dienste abfragen.
+DRIVE_LOKAL = False
+#: So heisst der Schluessel in der .env (ohne Konten) und im Schluesselbund eines Kontos.
+DRIVE_KEY_NAME = "AQUATICY_DRIVE_KEY"
+#: Wo man in dieser Ausgabe Aquaticy Drive verbindet (deutsch, englisch).
+DRIVE_WO = ("in den Einstellungen unter „Aquaticy Drive“",
+            "in Settings under “Aquaticy Drive”")
+
 
 def api_key_name_for(model: str) -> str:
     """Name der Umgebungsvariable, in der der Key fuer *model* erwartet wird.
@@ -430,6 +439,10 @@ class Settings:
     parallel_calls: int = 0
 
     github_token: str = ""
+
+    #: Der Schluessel aus Aquaticy Drive samt Adresse (aquaticy/drive.py). Leer: nicht verbunden.
+    drive_key: str = ""
+    drive_lokal: bool = DRIVE_LOKAL
 
     google_direct: bool = False
 
@@ -652,6 +665,8 @@ class Settings:
         werte = {self.api_keys.get(n, "") for n in namen} | {self.search_keys.get(n, "")
                                                              for n in namen}
         werte |= {_env_str(n) for n in namen if n}
+        # Der Schluessel fuer Drive nennt auch die Adresse. Geheim ist die Marke darin.
+        werte.update((self.drive_key, self.drive_key.split(".", 2)[-1]))
         werte.update((self.github_token, self.google_client_secret,
                       self.memory_key))
         return sorted(w for w in werte if w and len(w) >= 8)
@@ -859,6 +874,7 @@ def get_settings() -> Settings:
         rpm=max(0, _env_int("AQUATICY_RPM", 0)),
         parallel_calls=max(0, _env_int("AQUATICY_PARALLEL_CALLS", 0)),
         github_token=_env_str("AQUATICY_GITHUB_TOKEN"),
+        drive_key=_env_str(DRIVE_KEY_NAME),
         memory_enabled=_env_bool("AQUATICY_MEMORY", True),
         memory_key=_env_str("AQUATICY_MEMORY_KEY"),
         accounts=_env_bool("AQUATICY_ACCOUNTS", False),

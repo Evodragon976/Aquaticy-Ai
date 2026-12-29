@@ -532,7 +532,8 @@ def test_settings_are_grouped() -> None:
     legenden = re.findall(r"<legend>(.*?)</legend>", formular)
     # 15.8.9: ohne Mitlesen. 16.0.0: "Ort & Sprache" (jetzt unter Konto, eigenes Fenster) und
     # "Helfer & Grenzen" (entfernt) sind keine Abschnitte mehr.
-    assert legenden == ["Konto", "Nutzung", "Speicher", "Gemeinsames Lernen",
+    # 20.4.0: "Aquaticy Drive" ist neu.
+    assert legenden == ["Konto", "Nutzung", "Speicher", "Aquaticy Drive", "Gemeinsames Lernen",
                         "Auslastung · Ultra", "Suche",
                         "Gmail &amp; Kalender", "Zuhause &amp; Netz",
                         "virtual machine", "Messenger", "Dev settings"]

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from aquaticy import metering, probe, web
+from aquaticy import anhang, metering, probe, web
 from aquaticy.auth import AuthStore
 from aquaticy.keyvault import VaultError, check_key
 from aquaticy.quota import Quota, QuotaExceeded
@@ -59,8 +59,8 @@ def test_an_archive_of_text_files_is_not_a_text_file() -> None:
         eintrag = tarfile.TarInfo("a.txt")
         eintrag.size = 5
         archiv.addfile(eintrag, io.BytesIO(b"hallo"))
-    assert web.datei_text(kiste.getvalue()) is None
-    assert web.datei_text("grün\n".encode()) == "grün"
+    assert anhang.datei_text(kiste.getvalue()) is None
+    assert anhang.datei_text("grün\n".encode()) == "grün"
 
 
 def test_a_long_name_keeps_its_ending() -> None:
