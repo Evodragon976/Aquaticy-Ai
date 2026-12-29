@@ -116,25 +116,19 @@ FILE_LIMIT = 512
 COMMAND_TIMEOUT = 180
 #: Grosse Downloads und langes Kompilieren: Das Modell darf mehr verlangen, aber nie mehr als das.
 MAX_TIMEOUT = 600
-#: Diese Befehle laden oder bauen. Ein zu knapp gewaehltes Zeitlimit hinterliesse halbe Sachen.
-_LANGSAM = re.compile(
-    r"\bgit\s+(?:-\S+\s+)*(?:clone|submodule|fetch|pull|lfs)\b"
-    r"|\bpip3?\s+(?:install|download)\b"
-    r"|\b(?:npm|pnpm|yarn)\s+(?:i|ci|install|add|run\s+build|build)\b|\bu?fbt\b|\bscons\b"
-    r"|\b(?:cargo|go|dotnet)\s+(?:build|install|get|restore|test)\b|\b(?:make|cmake|ninja|mvn)\b"
-    r"|\bgradlew?\b|\b(?:apt|apt-get|conda|mamba)\s+(?:\S+\s+)*(?:install|update|create)\b"
-    r"|\b(?:platformio|pio|west|idf\.py|poetry|uv)\b"
-    r"|\b(?:curl|wget)\b[^|;&]*\bhttps?://(?!localhost\b|127\.|0\.0\.0\.0|\[::1\])",
-    re.IGNORECASE)
+#: "python app.py & curl ...": Nicht jede Laufzeit kommt zurueck, solange im Hintergrund noch etwas
+#: laeuft. Nur dort gilt auch eine kuerzere Frist.
+_HINTERGRUND = re.compile(r"(?<![&>|])&(?=\s|$)")
 
 
 def frist(command: str, timeout: int = 0) -> int:
-    """So viele Sekunden bekommt ein Befehl: was verlangt ist, sonst drei Minuten.
+    """So viele Sekunden bekommt ein Befehl aus dem Chat: mindestens drei Minuten, hoechstens zehn.
 
-    Downloads und Bauen bekommen nie weniger als drei Minuten.
+    Sprachmodelle verlangen gern zu wenig. Ein halber Download oder Bau hilft niemandem, und wer
+    nicht warten will, hat den Stopp-Knopf.
     """
     wunsch = int(timeout or COMMAND_TIMEOUT)
-    if _LANGSAM.search(command or ""):
+    if not _HINTERGRUND.search(command or ""):
         wunsch = max(wunsch, COMMAND_TIMEOUT)
     return max(1, min(wunsch, MAX_TIMEOUT))
 
@@ -1303,14 +1297,14 @@ class Sandbox:
         diesem Rechner -- interpretiert wird er erst drinnen.
 
         Args:
-            timeout: Sekunden, siehe :func:`frist`.
+            timeout: Sekunden, ohne Angabe drei Minuten. Fuer den Chat siehe :func:`frist`.
             stop: Wird diese Marke gesetzt, endet der Befehl sofort (20.4.0). Vorher lief er nach
                 "Stopp" bis zu seinem Zeitlimit weiter und hielt die naechste Frage auf.
         """
         command = (command or "").strip()
         if not command:
             raise ValueError("Ohne Befehl gibt es nichts zu tun.")
-        limit = frist(command, timeout)
+        limit = max(1, min(int(timeout or COMMAND_TIMEOUT), MAX_TIMEOUT))
         name = self.ensure()
         runtime = self.runtime
         assert runtime is not None

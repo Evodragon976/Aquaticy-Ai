@@ -580,7 +580,7 @@ Dateien. Verbunden (seit 20.4.0, ab Drive 1.1.0) sieht Aquaticy im Chat dort nac
 - **Wo Drive läuft:** auf Vercel, oder mit Ultra auch auf dem Rechner, auf dem Aquaticy läuft. Den
   Rechner bei dir zu Hause sieht Aquaticy von woanders nicht.
 - **Privat:** Mit einem Sprachmodell geht der Text an dessen Anbieter, mit Standard und Max nicht.
-  Danach fragt Aquaticy, bevor es im Netz sucht oder die virtual machine ins Internet geht.
+  Danach fragt es vor jeder Suche im Netz und wenn ein VM-Befehl nach Internet aussieht.
 
 ---
 

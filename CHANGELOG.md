@@ -24,16 +24,19 @@ Befehlen drei Minuten Zeit und kann jetzt auch git, curl und pip.
   folgt Aquaticy nie. Jedes Konto verbindet sein eigenes Drive.
 - **Schlüssel im Chat:** Schreibst du ihn aus Versehen in den Chat, entfernt Aquaticy ihn sofort.
   Kein Modell sieht ihn, und er steht auch nicht im Verlauf.
-- **Nach Dateien aus Drive** fragt Aquaticy, bevor es im Netz sucht oder die virtual machine ins
-  Internet geht. Das gilt auch, wenn du den Chat später wieder öffnest.
+- **Nach Dateien aus Drive** fragt Aquaticy, bevor es im Netz sucht. In der virtual machine fragt
+  es, wenn ein Befehl nach Internet aussieht, und zeigt ihn dir ganz. Das gilt auch, wenn du den
+  Chat später wieder öffnest.
 - **Nach privaten GitHub-Inhalten** galt diese Rückfrage bisher nicht mehr, sobald du den Chat
   geschlossen und wieder geöffnet hattest. Jetzt schon.
+- **Rückfragen** zeigen Befehle und Code jetzt Zeile für Zeile. Vorher lief alles zu einem Absatz
+  zusammen.
 
 *Virtual machine*
 
-- **Drei Minuten:** Ein Befehl endet jetzt erst nach drei Minuten, große Downloads und langes Bauen
-  nach zehn. Vorher waren es 30 Sekunden. Halbe Downloads blieben liegen, und danach scheiterte
-  der Rest.
+- **Drei Minuten:** Jeder Befehl bekommt jetzt mindestens drei Minuten, große Downloads und langes
+  Bauen bis zu zehn. Vorher war oft nach 30 Sekunden Schluss. Halbe Downloads blieben liegen, und
+  danach scheiterte der Rest.
 - **git, curl und pip:** Die virtual machine mit Internet hatte bisher nichts davon. Aquaticy
   erneuert dein Abbild beim nächsten Start selbst und zeigt dir das an.
 - **Flipper Zero:** Aquaticy baut Apps jetzt mit uFBT, dem Werkzeug des Herstellers, und legt dir

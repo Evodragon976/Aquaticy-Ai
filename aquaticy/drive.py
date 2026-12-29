@@ -29,6 +29,9 @@ from aquaticy.dateien import DateiFehler, name_sauber
 AB_VERSION = (1, 1, 0)
 #: Groessere Dateien holt Aquaticy nicht ganz, es liest nur ihren Text.
 MAX_HOLEN = 25_000_000
+#: In so grossen Teilen holt Aquaticy eine Datei. So liegt sie auch in Drive, und Vercel laesst je
+#: Antwort nur 4,5 MB sicher durch.
+JE_TEIL = 4 * 1024 * 1024
 #: So viele Dateien hat ein Drive hoechstens.
 MAX_DATEIEN = 5000
 HIER = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -355,8 +358,24 @@ class Drive:
             grenze = hoechstens // 1_000_000
             raise DriveFehler(f"{datei.name} ist zu groß (höchstens {grenze} MB).",
                               f"{datei.name} is too big ({grenze} MB at most).")
-        return self._ruf("GET", f"/api/datei/{datei.id}" + ("?trotzdem=1" if trotzdem else ""),
-                         frist=90.0, hoechstens=hoechstens)
+        weg = f"/api/datei/{datei.id}" + ("?trotzdem=1" if trotzdem else "")
+
+        def ruf(**kopf: str) -> bytes:
+            return self._ruf("GET", weg, kopf=kopf, frist=90.0, hoechstens=hoechstens)
+        if datei.groesse <= JE_TEIL:
+            return ruf()
+        daten = bytearray()
+        while len(daten) < datei.groesse:
+            von, bis = len(daten), min(len(daten) + JE_TEIL, datei.groesse) - 1
+            teil: bytes = self._mehrmals(lambda v=von, b=bis: ruf(Range=f"bytes={v}-{b}"), 2)
+            if not daten and len(teil) == datei.groesse:
+                return teil  # Unterwegs hat jemand die Bitte um einen Teil ueberhoert.
+            if len(teil) != bis - von + 1:
+                raise DriveFehler(f"{datei.name} kam nicht vollständig an. Versuch es gleich noch "
+                                  "einmal.", f"{datei.name} did not arrive completely. Try again "
+                                  "in a moment.", "netz")
+            daten += teil
+        return bytes(daten)
 
     # -- Speichern --------------------------------------------------------------------------------
 

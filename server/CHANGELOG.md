@@ -28,6 +28,8 @@ und speichern, mit jedem Modell.
   den Chat später wieder öffnest.
 - **Nach privaten GitHub-Inhalten** galt diese Rückfrage bisher nicht mehr, sobald du den Chat
   geschlossen und wieder geöffnet hattest. Jetzt schon.
+- **Rückfragen** zeigen Befehle und Code jetzt Zeile für Zeile. Vorher lief alles zu einem Absatz
+  zusammen.
 
 *Behoben*
 

@@ -378,19 +378,47 @@ _NETZ = re.compile(
     re.IGNORECASE)
 
 
-def netz_zeilen(name: str, arguments: dict[str, Any]) -> list[str]:
-    """Was dieser Aufruf aus der virtual machine ins Internet schickt (20.4.0), Zeile fuer Zeile.
+#: 20.4.0: In der virtual machine zaehlt auch, was ganz ohne Adresse ins Internet geht.
+_NETZ_VM = re.compile(
+    _NETZ.pattern
+    + r"|\bgit\b[^\n|;&]{0,120}?\b(?:clone|push|pull|fetch|ls-remote|remote|submodule)\b"
+    r"|\b(?:pip3?|pipx|uv|npm|pnpm|yarn|gem|cargo|go|apt|apt-get|conda)\b[^\n|;&]{0,80}?"
+    r"\b(?:install|add|get|update|upgrade|download|fetch|publish|create|ci)\b"
+    r"|/dev/(?:tcp|udp)/|\b(?:npx|socat|sftp|lftp|rclone|aria2c|nslookup|dig|s_client)\b"
+    r"|\b(?:httpx|aiohttp|ftplib|smtplib|imaplib|poplib|telnetlib|paramiko|websockets?|axios)\b"
+    r"|\b(?:import|from)\s+socket\b|\bnet\.(?:connect|socket)\b|\bhttps?\.(?:get|request)\b",
+    re.IGNORECASE)
+#: Nur ein Name in Zeichnungen und Word-Dateien. Dahin baut niemand eine Verbindung auf.
+_NAMENSRAUM = re.compile(r"https?://(?:www\.w3\.org|schemas\.openxmlformats\.org)/[\w./#-]*",
+                         re.IGNORECASE)
 
-    Am Bildschirm der virtual machine gilt alles, was Aquaticy tippt oder oeffnet: Vorn kann eine
-    Webseite sein. Bei Befehlen und Code zaehlen die Zeilen, die nach Netz aussehen.
+
+def netz_text(name: str, arguments: dict[str, Any]) -> str:
+    """Was dieser Aufruf in der virtual machine tut, wenn er nach Internet aussieht -- sonst "".
+
+    Immer der ganze Text: In einem Ausschnitt fehlte das Ziel, wenn es weit hinten oder in einer
+    anderen Zeile steht (``U=...`` und darunter ``curl $U``). Am Bildschirm der virtual machine gilt
+    alles, was Aquaticy tippt oder oeffnet: Vorn kann eine Webseite sein.
     """
-    if name in ("desktop_type", "desktop_open"):
-        text = " ".join(str(arguments.get(feld) or "") for feld in OUTBOUND[name])
-        return [" ".join(text.split())[:300]] if text.strip() else []
-    if name not in ("vm_run", "vm_write", "blender_run"):
-        return []
-    code = "\n".join(str(arguments.get(feld) or "") for feld in OUTBOUND[name])
-    return [zeile.strip()[:200] for zeile in code.splitlines() if _NETZ.search(zeile)][:10]
+    if name not in ("vm_run", "vm_write", "blender_run", "desktop_type", "desktop_open"):
+        return ""
+    text = "\n".join(str(arguments.get(feld) or "") for feld in OUTBOUND[name])
+    if name.startswith("desktop_") or _NETZ_VM.search(_NAMENSRAUM.sub("", text)):
+        return zum_zeigen(text)
+    return ""
+
+
+def netz_zeilen(text: str) -> list[str]:
+    """Die Zeilen darin, die nach Internet aussehen. Sie stehen in einer langen Frage zuerst."""
+    return [z.strip() for z in text.splitlines() if _NETZ_VM.search(_NAMENSRAUM.sub("", z))]
+
+
+def zum_zeigen(text: str) -> str:
+    """Alles, was in *text* steht, fuer eine Rueckfrage. Unsichtbares und Leerraum schieben sonst
+    das Wichtige aus dem Blick."""
+    sauber = re.sub(r"[\x00-\x08\x0e-\x1b\x7f]", "", clean_text(text))
+    zeilen = (re.sub(r"[^\S\n]{9,}", " " * 8, z.rstrip()) for z in sauber.splitlines())
+    return "\n".join(z for z in zeilen if z.strip())
 
 
 SEARCHES: dict[str, tuple[str, ...]] = {

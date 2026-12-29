@@ -36,6 +36,7 @@ class DriveNachbau:
         self.ordner: list[dict[str, str]] = []
         self.anfragen: list[str] = []
         self.wirte: set[str] = set()
+        self.bereiche: list[str] = []  # "bytes=0-4194303", wenn nur ein Teil gefragt war
         #: Diese Wege antworten anders als sonst: {"/api/liste": [httpx.Response(503)]}, der Reihe
         #: nach. Danach kommt wieder die echte Antwort.
         self.statt: dict[str, list[httpx.Response | Exception]] = {}
@@ -98,7 +99,8 @@ class DriveNachbau:
         if weg == "/api/lesen":
             return self._lesen(json.loads(anfrage.content))
         if treffer := re.fullmatch(r"/api/datei/([0-9a-f]{24})", weg):
-            return self._holen(treffer[1], anfrage.url.params.get("trotzdem") == "1")
+            return self._holen(treffer[1], anfrage.url.params.get("trotzdem") == "1",
+                               anfrage.headers.get("Range", ""))
         if weg.startswith("/api/hochladen/") and self.rechte == "speichern":
             return self._hochladen(weg.rpartition("/")[2], anfrage)
         return _fehler(403, "Das darf diese App nicht.")
@@ -115,14 +117,18 @@ class DriveNachbau:
         return httpx.Response(200, json={"abschnitte": [{"titel": "", "text": text}],
                                          "hinweis": ""})
 
-    def _holen(self, kennung: str, trotzdem: bool) -> httpx.Response:
+    def _holen(self, kennung: str, trotzdem: bool, bereich: str) -> httpx.Response:
         datei = next((d for d in self.dateien if d["id"] == kennung), None)
         if datei is None:
             return _fehler(404, "Diese Datei gibt es nicht mehr.")
         if datei["stufe"] != "sauber" and not trotzdem:
             return _fehler(409, "Ai-guard rät zur Vorsicht. Bestätige das Herunterladen in der "
                                 "App.")
-        return httpx.Response(200, content=self.inhalte[kennung])
+        inhalt = self.inhalte[kennung]
+        if treffer := re.fullmatch(r"bytes=(\d+)-(\d+)", bereich):
+            self.bereiche.append(bereich)
+            return httpx.Response(206, content=inhalt[int(treffer[1]):int(treffer[2]) + 1])
+        return httpx.Response(200, content=inhalt)
 
     def _hochladen(self, was: str, anfrage: httpx.Request) -> httpx.Response:
         if was == "start":

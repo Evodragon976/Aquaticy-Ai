@@ -22,7 +22,9 @@ from rich.console import Console
 from aquaticy import sandbox
 from aquaticy.agent import FLIPPER_HINT, Agent, own_words
 from aquaticy.cache import Cache
+from aquaticy.config import Settings
 from aquaticy.render import ChatRenderer
+from aquaticy.tools import Toolbox
 from tests.test_sandbox import FakeRun, box  # noqa: F401
 
 ORDNER = Path(__file__).resolve().parent.parent
@@ -30,22 +32,18 @@ DOCKER = sandbox.Runtime("docker", "docker", "Docker")
 
 
 @pytest.mark.parametrize(("befehl", "verlangt", "sekunden"), [
-    ("python loesung.py", 0, 180), ("python loesung.py", 5, 5), ("sleep 1", 900, 600),
+    ("python loesung.py", 0, 180), ("python loesung.py", 5, 180), ("sleep 1", 900, 600),
     ("git clone --recursive https://github.com/x/y fw", 30, 180),
-    ("cd fw && git submodule update --init --recursive", 0, 180),
-    ("git clone https://x/y", 600, 600),
-    ("python3 -m pip install --user ufbt", 60, 180), ("python3 -m ufbt", 120, 180),
-    ("./fbt fap_garagentor", 60, 180), ("make -j2", 20, 180), ("npm ci", 30, 180),
-    ("curl -LO https://example.org/gross.zip", 30, 180),
-    # Ein eigener Server, den man nur kurz fragt, soll nicht drei Minuten haengen.
-    ("python app.py & sleep 1; curl http://localhost:8000/", 10, 10), ("npm start", 15, 15),
-    ("git status", 10, 10), ("echo makellos", 5, 5)])
-def test_a_command_gets_three_minutes(befehl: str, verlangt: int, sekunden: int) -> None:
+    ("git clone https://x/y", 600, 600), ("bash bauen.sh", 60, 180), ("make 2>&1 | tail", 20, 180),
+    ("cd fw && ./fbt fap_garagentor", 60, 180), ("curl 'https://x.example/?a=1&b=2'", 30, 180),
+    # Neben einem eigenen Server im Hintergrund gilt auch weniger: Er endet nicht von selbst.
+    ("python app.py & sleep 1; curl http://localhost:8000/", 10, 10), ("python app.py &", 0, 180)])
+def test_a_command_gets_at_least_three_minutes(befehl: str, verlangt: int, sekunden: int) -> None:
     assert sandbox.frist(befehl, verlangt) == sekunden
 
 
 def test_three_minutes_reach_the_container(
-        box: tuple[sandbox.Sandbox, FakeRun],  # noqa: F811
+        box: tuple[sandbox.Sandbox, FakeRun], settings: Settings,  # noqa: F811
         monkeypatch: pytest.MonkeyPatch) -> None:
     fristen: list[float] = []
 
@@ -53,9 +51,16 @@ def test_three_minutes_reach_the_container(
         fristen.append(timeout)
         return subprocess.CompletedProcess([binary, *args], 0, "ok", "")
     monkeypatch.setattr(sandbox, "_runs_capped", lauf)
-    box[0].run("python lang.py")
-    box[0].run("git clone --recursive https://example.org/fw", timeout=30)
-    assert fristen == [185, 185]
+    kasten = Toolbox(settings, cache=None)
+    monkeypatch.setattr(kasten, "_sandbox", lambda stop=None: box[0])
+    kasten.call("vm_run", {"command": "python lang.py"})
+    kasten.call("vm_run", {"command": "bash bauen.sh", "timeout": 30})
+    kasten.call("vm_run", {"command": "bash bauen.sh", "timeout": 600})
+    assert fristen == [185, 185, 605], "das Sprachmodell kann nur mehr verlangen, nie weniger"
+    kasten.review_mode = True  # type: ignore[attr-defined]
+    kasten.vm_run("pytest -q", 600)
+    box[0].run("rm -f a", timeout=30)
+    assert fristen[3:] == [25, 35], "Prüfläufe und eigene Handgriffe bleiben kurz"
 
 
 def test_a_cancelled_clone_says_that_parts_are_missing(

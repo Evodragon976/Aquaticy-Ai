@@ -649,7 +649,8 @@ ausfuehren kannst.
 - `vm_write(path, text)` -- Datei anlegen (unter /work).
 - `vm_run(command, timeout)` -- Shell-Befehl ausfuehren, Ausgabe kommt zurueck. Nach 180 \
 Sekunden endet er, mit `timeout` nach hoechstens 600. Wurde er abgebrochen, ist halb fertig, \
-was er geladen oder gebaut hat: hol es neu, statt damit weiterzubauen.
+was er geladen oder gebaut hat: hol es neu, statt damit weiterzubauen. Was nicht von selbst \
+endet (ein Server), startest du mit `&` oder mit `timeout 10 ...`.
 - `vm_read(path)` -- Datei wieder auslesen.
 - `blender_run(script, filename, timeout)` -- ein bpy-Skript headless in \
 Blender ausfuehren: 3D-Modelle bauen, Szenen einrichten, rendern. Nur da, \

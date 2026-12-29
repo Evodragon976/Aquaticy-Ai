@@ -307,6 +307,32 @@ def test_a_risky_file_needs_a_yes_and_a_big_one_stays(dort: DriveNachbau) -> Non
             d.holen(gross._replace(groesse=5), 2000)
 
 
+def test_a_big_file_comes_in_parts(dort: DriveNachbau, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vercel laesst je Antwort nur 4,5 MB sicher durch."""
+    assert drive.JE_TEIL <= 4_500_000
+    monkeypatch.setattr(drive, "JE_TEIL", 1000)
+    monkeypatch.setattr(drive.time, "sleep", lambda s: None)
+    daten = os.urandom(2500)
+    weg = f"/api/datei/{dort.datei('gross.zip', daten, stufe='vorsicht')}"
+    dort.datei("genau.bin", daten[:1000])
+    with _offen() as d:
+        genau, gross = d.liste().dateien
+        assert d.holen(genau) == daten[:1000] and dort.bereiche == [], "eine kleine kommt am Stück"
+        assert d.holen(gross, trotzdem=True) == daten
+        teile = ["bytes=0-999", "bytes=1000-1999", "bytes=2000-2499"]
+        assert dort.bereiche == teile
+
+        dort.statt[weg] = [httpx.Response(503)]
+        assert d.holen(gross, trotzdem=True) == daten, "ein Aussetzer kostet nur einen Teil"
+        dort.statt[weg] = [httpx.Response(200, content=daten)]
+        assert d.holen(gross, trotzdem=True) == daten, "auch wenn alles auf einmal kommt"
+        dort.statt[weg] = [httpx.Response(206, content=daten[:400])]
+        with pytest.raises(DriveFehler, match="nicht vollständig"):
+            d.holen(gross, trotzdem=True)
+        with pytest.raises(DriveFehler, match="Vorsicht"):
+            d.holen(gross)
+
+
 def test_text_and_the_reason_why_there_is_none(dort: DriveNachbau) -> None:
     dort.datei("Notiz.txt", "Milch")
     dort.datei("foto.bin", bytes(range(256)))

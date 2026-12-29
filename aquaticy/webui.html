@@ -486,7 +486,10 @@ body.denken .trace.think .txt{white-space:pre-wrap;word-break:break-word;
 .ask-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);
   animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.ask-q{font:400 calc(19px * var(--fs))/1.45 var(--serif);margin:12px 0 16px}
+.ask-q{font:400 calc(19px * var(--fs))/1.45 var(--serif);margin:12px 0 16px;white-space:pre-line}
+.ask-text{margin:-4px 0 16px;padding:10px 12px;max-height:min(42vh,24rem);overflow:auto;
+  overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);
+  border:1px solid var(--line-2);border-radius:11px;font:400 calc(12.5px * var(--fs))/1.5 var(--mono)}
 .ask-opts{display:flex;flex-direction:column;gap:7px}
 .ask-opts:empty{display:none}
 .ask-opt{background:var(--surface);border:1px solid var(--line-2);border-radius:11px;
@@ -506,7 +509,8 @@ body.denken .trace.think .txt{white-space:pre-wrap;word-break:break-word;
 
 .askcard{border-left:2px solid var(--accent);padding:2px 0 2px 12px;margin:2px 0 16px;
   font-size:calc(13.5px * var(--fs));color:var(--text-2)}
-.askcard .q{font-weight:600;color:var(--text)}
+.askcard .q{font-weight:600;color:var(--text);white-space:pre-line;overflow-wrap:anywhere;
+  max-height:12em;overflow:auto}
 .askcard .given{color:var(--accent-text);margin-top:2px}
 
 
@@ -1899,6 +1903,7 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="ask-head"><span class="ask-dot"></span>Aquaticy hat eine Frage
       <span class="ask-count" id="ask-count" hidden></span></div>
     <div class="ask-q" id="ask-q"></div>
+    <pre class="ask-text" id="ask-text" tabindex="0" role="region" aria-labelledby="ask-q" hidden></pre>
     <div class="ask-opts" id="ask-opts"></div>
     <label class="ask-free">
       <span class="lbl">Oder selbst schreiben</span>
@@ -4603,7 +4608,13 @@ function openAsk(bubble, question, options, index, total){
   askBox.querySelector(".ask-sheet").classList.remove("wartet");
   $("#ask-skip").disabled = $("#ask-send").disabled = false;
 
-  $("#ask-q").textContent = question;
+  // 20.4.0: Vor einem Ja sieht man den ganzen Befehl, Zeile fuer Zeile.
+  const [frage, ...rest] = String(question).split("\n");
+  const inhalt = options?.join() === "ja,nein" ? rest.join("\n").trim() : "";
+  $("#ask-q").textContent = inhalt ? frage : question;
+  $("#ask-text").textContent = inhalt;
+  $("#ask-text").hidden = !inhalt;
+  $("#ask-text").scrollTop = 0;
   const box = $("#ask-opts");
   box.innerHTML = "";
   (options || []).forEach(option => {
@@ -4619,7 +4630,8 @@ function openAsk(bubble, question, options, index, total){
   field.value = "";
   openOverlay(askBox);
 
-  setTimeout(() => (options?.length ? box.firstElementChild : field).focus(), 40);
+  // Ohne preventScroll rutschte bei einer langen Frage ihr Anfang aus dem Blick.
+  setTimeout(() => (options?.length ? box.firstElementChild : field).focus({ preventScroll: true }), 40);
 }
 
 async function finishAsk(text, quiet){

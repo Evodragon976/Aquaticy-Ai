@@ -1183,9 +1183,10 @@ VM_RUN_SCHEMA: dict[str, Any] = {
                 },
                 "timeout": {
                     "type": "integer",
-                    "description": "Sekunden, hoechstens 600. Ohne Angabe 180. Nimm 600 fuer "
+                    "description": "Sekunden, 180 bis 600. Ohne Angabe 180. Nimm 600 fuer "
                                    "grosse Downloads, git clone mit Unterprojekten und langes "
-                                   "Kompilieren.",
+                                   "Kompilieren. Was nicht von selbst endet (ein Server), "
+                                   "startest du mit & oder mit 'timeout 10 ...'.",
                 },
             },
             "required": ["command"],
@@ -1323,7 +1324,7 @@ BLENDER_SCHEMA: dict[str, Any] = {
                 "timeout": {
                     "type": "integer",
                     "description": (
-                        "Sekunden, hoechstens 600. Standard 300 -- Rendern braucht "
+                        "Sekunden, 180 bis 600. Standard 300 -- Rendern braucht "
                         "laenger als ein gewoehnlicher Befehl."
                     ),
                 },
@@ -1378,6 +1379,11 @@ PRIVATE_QUELLEN: dict[str, tuple[str, str, str]] = {
     "Drive": ("Dateien aus dem Drive", "Dateien aus deinem Drive", "Files from your Drive were"),
     "GitHub": ("privaten GitHub-Inhalten", "Private GitHub-Inhalte", "Private GitHub content was"),
 }
+
+
+#: So viel Text zeigt eine Rueckfrage hoechstens. Gekuerzt wird nie: Sonst sagt der Mensch Ja zu
+#: etwas, das er nicht sieht.
+MAX_GEZEIGT = 20_000
 
 
 CONFIRM_AFTER_UNTRUSTED: dict[str, str] = {
@@ -3198,7 +3204,7 @@ class Toolbox:
 
     def vm_run(self, command: str, timeout: int = 0) -> dict[str, Any]:
         """Fuehrt einen Befehl in der virtual machine aus."""
-        from aquaticy.sandbox import SandboxUnavailable
+        from aquaticy.sandbox import SandboxUnavailable, frist
 
         review = getattr(self, "review_mode", False)
         if review:
@@ -3209,7 +3215,8 @@ class Toolbox:
             timeout = min(max(1, int(timeout or 20)), 20)
         try:
             box = self._sandbox()
-            result = box.run(command, timeout=int(timeout or 0), stop=self._stopp_marke())
+            result = box.run(command, timeout=timeout if review else frist(command, timeout),
+                             stop=self._stopp_marke())
         except SandboxUnavailable as exc:
             return {"error": str(exc)}
         except ValueError as exc:
@@ -3510,7 +3517,7 @@ class Toolbox:
         """
         import shlex
 
-        from aquaticy.sandbox import BLENDER_TIMEOUT, SandboxUnavailable
+        from aquaticy.sandbox import BLENDER_TIMEOUT, SandboxUnavailable, frist
 
         name = (filename or "design.py").strip() or "design.py"
         if not name.endswith(".py"):
@@ -3530,7 +3537,7 @@ class Toolbox:
             )
             result = box.run(
                 f"{programm} --background --python {shlex.quote(pfad)}",
-                timeout=int(timeout or BLENDER_TIMEOUT), stop=self._stopp_marke(),
+                timeout=frist("", timeout or BLENDER_TIMEOUT), stop=self._stopp_marke(),
             )
         except SandboxUnavailable as exc:
             return {"error": str(exc)}
@@ -3716,6 +3723,39 @@ class Toolbox:
         return any(getattr(self.settings, wahl, False)
                    for wahl in ("vm_internet", "vm_lan", "vm_user_mode"))
 
+    def _vm_ins_netz(self, text: str) -> str:
+        """Fragt, bevor die virtual machine nach Dateien aus Drive ins Internet geht (20.4.0).
+
+        Eine praeparierte Datei koennte das Modell bitten, andere Dateien mit curl zu verschicken.
+        Der Mensch sieht darum immer alles, was laeuft. Was dafuer zu lang ist, laeuft nicht.
+
+        Returns: leer nach einem Ja, sonst der Grund dagegen.
+        """
+        from aquaticy import injection
+
+        if self.ask_handler is None:
+            return ("Nach Dateien aus dem Drive darf die virtual machine nur mit einer "
+                    "persönlichen Bestätigung ins Internet.")
+        if len(text) > MAX_GEZEIGT:
+            return ("Nach Dateien aus dem Drive sieht der Nutzer alles, was in der virtual machine "
+                    f"ins Internet geht. Das hier ist dafür zu lang ({len(text)} Zeichen, "
+                    f"höchstens {MAX_GEZEIGT}). Leg den Teil mit dem Internet in eine eigene kurze "
+                    "Datei oder einen eigenen Befehl.")
+        alle, netz = text.count("\n") + 1, injection.netz_zeilen(text)
+        deutsch = english = text
+        if alle > 12 and 0 < len(netz) <= alle // 2:
+            oben = "\n".join(netz)
+            deutsch = (f"Diese Zeilen sehen nach Internet aus:\n{oben}\n\n"
+                       f"Alles zusammen, {alle} Zeilen:\n{text}")
+            english = (f"These lines look like internet access:\n{oben}\n\n"
+                       f"Everything, {alle} lines:\n{text}")
+        return self._confirm(
+            "Dateien aus deinem Drive wurden gelesen. Jetzt will Aquaticy in der virtual machine "
+            f"etwas mit dem Internet machen. Prüfe, was wohin geht. Erlauben?\n{deutsch}",
+            art="privat_nach_aussen", sicher=True,
+            en="Files from your Drive were read. Now Aquaticy wants to use the internet in the "
+               f"virtual machine. Check what goes where. Allow it?\n{english}")
+
     def _leak_gate(self, name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
         """Nach fremdem Text: keine privaten Angaben nach aussen ohne Zustimmung.
 
@@ -3729,23 +3769,12 @@ class Toolbox:
         if not getattr(self, "untrusted_seen", False):
             return None
         quellen = sorted(getattr(self, "privat_gelesen", ()))
-        zeilen = injection.netz_zeilen(name, arguments) if (
-            "Drive" in quellen and self._vm_mit_netz()) else []
-        if zeilen:
-            # 20.4.0: Eine praeparierte Datei koennte das Modell bitten, andere Dateien aus Drive
-            # mit curl zu verschicken. Der Mensch sieht genau die Zeilen, die ins Netz gehen.
-            if self.ask_handler is None:
-                return {"error": "Nach Dateien aus dem Drive darf die virtual machine nur mit "
-                                 "einer persönlichen Bestätigung ins Internet.",
-                        "skipped_reason": "private_data"}
-            stelle = "\n".join(zeilen)
-            refusal = self._confirm(
-                "Dateien aus deinem Drive wurden gelesen. Jetzt will Aquaticy in der virtual "
-                f"machine etwas mit dem Internet machen. Erlauben?\n{stelle}",
-                art="privat_nach_aussen", sicher=True,
-                en="Files from your Drive were read. Now Aquaticy wants to use the internet in "
-                   f"the virtual machine. Allow it?\n{stelle}")
-            return {"error": refusal, "skipped_reason": "private_data"} if refusal else None
+        text = injection.netz_text(name, arguments) if (
+            "Drive" in quellen and self._vm_mit_netz()) else ""
+        dagegen = self._vm_ins_netz(text) if text else ""
+        if dagegen:
+            return {"error": dagegen, "skipped_reason": "private_data"}
+        # Nach einem Ja geht es unten weiter: Steckt eine private Angabe darin, nennt Aquaticy sie.
         if quellen and (
                 name in injection.SEARCHES or name in {"fetch_page", "inspect_public_visual",
                                                      "screenshot_page", "satellite_image",
