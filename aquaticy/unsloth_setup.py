@@ -27,6 +27,7 @@ in einem eigenen Prozess weiter, wenn man Aquaticy schliesst, und jede Oberflaec
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import platform
@@ -63,8 +64,10 @@ BRAUCHT = ("UNSLOTH_STUDIO_HOME", "UNSLOTH_NO_TORCH", "UNSLOTH_SKIP_AUTOSTART")
 
 #: So lange darf die Einrichtung hoechstens dauern (langsames Netz).
 FRIST_SEKUNDEN = 3 * 3600
-#: So viel muss auf der Platte frei sein: rund 2 GB Programm und dazu ein erstes Modell.
+#: So viel muss auf der Platte frei sein: rund 2 GB Programm und dazu ein erstes Modell. Liegt das
+#: Programm schon da (Aktualisieren, zweiter Versuch), reicht der Platz fuer die neuen Pakete.
 PLATZ_GB = 8
+PLATZ_NOCHMAL_GB = 3
 #: Mit weniger Arbeitsspeicher laedt Aquaticy das Programm nicht von selbst. Ohne Grafikkarte
 #: liegt das ganze Bildmodell darin, schon der Teil fuer die Sprache hat rund 8 GB. Die Werte
 #: liegen knapp unter 8 und 16: So viel meldet ein Rechner, der "8 GB" oder "16 GB" hat.
@@ -112,6 +115,9 @@ SCHRITTE: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"unsloth studio installed", "Fast fertig …"),
     ))
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+#: So melden Linux, macOS und Windows (auch ein deutsches) eine volle Festplatte.
+_VOLL = re.compile(r"no space left on device|disk quota exceeded|not enough space on the disk|"
+                   r"nicht genug speicherplatz auf dem datentr", re.IGNORECASE)
 
 _prozess_lock = threading.Lock()
 
@@ -195,9 +201,9 @@ def umgebung(data_dir: Path | str, **extra: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------
 
 def frei_gb(ordner: Path) -> float | None:
-    while not ordner.exists() and ordner.parent != ordner:
-        ordner = ordner.parent
     try:
+        while not ordner.exists() and ordner.parent != ordner:
+            ordner = ordner.parent
         return shutil.disk_usage(ordner).free / 1e9
     except OSError:
         return None
@@ -225,9 +231,10 @@ def hindernis(data_dir: Path | str, *, von_selbst: bool = False) -> str:
     elif not (shutil.which("curl") or shutil.which("wget")):
         return "Es fehlt: curl. Installiere es und starte die Einrichtung noch einmal."
     frei = frei_gb(wurzel(data_dir))
-    if frei is not None and frei < PLATZ_GB:
+    noetig = PLATZ_GB if python_programm(data_dir) is None else PLATZ_NOCHMAL_GB
+    if frei is not None and frei < noetig:
         return (f"Zu wenig Platz auf der Festplatte: {frei:.0f} GB sind frei, "
-                f"{PLATZ_GB} GB sollten es sein.")
+                f"{noetig} GB sollten es sein.")
     if von_selbst:
         from aquaticy.local_model import gpu_vram_gb, total_memory_gb
 
@@ -524,6 +531,17 @@ def _studio_beenden(data_dir: Path | str) -> None:
         _rufen(data_dir, "studio", "stop", sekunden=60)
 
 
+def _schreibfehler(exc: OSError) -> SetupFehler:
+    """Was beim Schreiben schiefging -- in Worten, nie mit dem Namen aus dem Programm (21.0.1)."""
+    if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
+        return SetupFehler("Die Festplatte ist voll. Schaffe Platz und starte die Einrichtung "
+                           "noch einmal.")
+    if isinstance(exc, PermissionError):
+        return SetupFehler("Aquaticy darf in seinem Datenordner nicht schreiben. Vielleicht "
+                           "gehört er einem anderen Benutzer.")
+    return SetupFehler(f"Die Einrichtung ist gescheitert ({exc.strerror or exc}).")
+
+
 def einrichten(data_dir: Path | str, melden: Callable[[str], None] | None = None,
                client: Any = None) -> str:
     """Richtet Unsloth Studio ein (oder aktualisiert es) und wartet, bis es fertig ist.
@@ -537,7 +555,7 @@ def einrichten(data_dir: Path | str, melden: Callable[[str], None] | None = None
         if not frei:
             raise SetupFehler("Unsloth wird gerade schon eingerichtet.")
         _stopp_datei(data_dir).unlink(missing_ok=True)
-        seit, letzter = time.time(), ""
+        seit, letzter, voll = time.time(), "", False
 
         def schritt(text: str) -> None:
             nonlocal letzter
@@ -555,6 +573,8 @@ def einrichten(data_dir: Path | str, melden: Callable[[str], None] | None = None
         _marke(data_dir).unlink(missing_ok=True)
 
         def zeile(text: str) -> None:
+            nonlocal voll
+            voll = voll or _VOLL.search(text) is not None
             letzte.append(text)
             del letzte[:-12]
             for muster, meldung in SCHRITTE:
@@ -568,8 +588,12 @@ def einrichten(data_dir: Path | str, melden: Callable[[str], None] | None = None
         except (SetupFehler, OSError) as exc:
             abbruch = _stopp_datei(data_dir).exists()
             _stopp_datei(data_dir).unlink(missing_ok=True)
-            fehler = exc if isinstance(exc, SetupFehler) else SetupFehler(
-                f"Die Einrichtung ist gescheitert ({exc.strerror or type(exc).__name__}).")
+            if not isinstance(exc, SetupFehler):
+                fehler = _schreibfehler(exc)
+            elif voll and not abbruch:  # So stand es in der Ausgabe des Skripts.
+                fehler = _schreibfehler(OSError(errno.ENOSPC, ""))
+            else:
+                fehler = exc
             if not vorher or not _laeuft_noch(data_dir, vorher):
                 _merke(data_dir, fehler=str(fehler), abgebrochen=abbruch)
                 raise fehler from exc

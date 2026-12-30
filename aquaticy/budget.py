@@ -51,10 +51,12 @@ CLEANUP_TO = 0.7
 
 MEASURE_SECONDS = 3.0
 
-#: Ordner, die nicht zum Profil zaehlen: ``users`` gehoert anderen Konten, die anderen beiden
-#: sind Programme und Modelle. 21.0.0: Unsloth Studio hat rund 2 GB -- mitgezaehlt waere jedes
-#: Profil sofort voll.
-NICHT_GEZAEHLT = frozenset({"users", "voice-models", "unsloth"})
+#: Ordner, die nicht zum Profil zaehlen. ``users`` gehoert anderen Konten, ``cluster`` dem Verbund
+#: (samt Sicherung der frueheren Daten). Der Rest sind Programme und Modelle, die Aquaticy selbst
+#: geholt hat. Das betrifft das Terminal: Sein Profil ist der ganze Datenordner. 21.0.1: Dort
+#: machten Programme den Speicher voll, und Aquaticy loeschte dafuer alte Bilder und Uploads.
+NICHT_GEZAEHLT = frozenset({"users", "cluster", "voice-models", "unsloth", "llama.cpp",
+                            "signal-cli", "cloudflared"})
 
 _messungen: dict[str, tuple[float, int]] = {}
 _lock = threading.Lock()

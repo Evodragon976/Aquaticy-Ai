@@ -1,4 +1,4 @@
-# Aquaticy AI 21.0.0
+# Aquaticy AI 21.0.1
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -144,7 +144,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.0.0
+aquaticy --version            # 21.0.1
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -982,8 +982,10 @@ Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und
   Personen. Ein vorhandenes Bild verändern kann Aquaticy nicht.
 - **Privat:** Bilder und Videos liegen verschlüsselt bei deinem Chat und gehen mit ihm. In der Datei
   steht, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
-- **Eigener Ordner:** Ein Unsloth Studio, das du selbst installiert hast (`~/.unsloth`), bleibt, wie es
-  ist. Modelle liegen im Ordner von Hugging Face (`~/.cache/huggingface`).
+- **Wo es liegt:** Das Programm liegt in `~/.aquaticy/unsloth`, die Modelle im Ordner von Hugging Face
+  (`~/.cache/huggingface`). Halte für den Anfang rund 15 GB frei. Sollen die Modelle auf eine andere
+  Festplatte, trag `HF_HOME=/dein/ordner` in die `.env` ein. Ein Unsloth Studio, das du selbst
+  installiert hast (`~/.unsloth`), bleibt, wie es ist.
 - **Von Hand:** `aquaticy install-unsloth` richtet es ein oder aktualisiert es, `--remove` löscht es
   wieder. `AQUATICY_UNSLOTH=0` schaltet alles ab.
 

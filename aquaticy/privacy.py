@@ -143,8 +143,13 @@ def is_sealed_file(data: bytes) -> bool:
     return bytes(data[: len(FILE_MAGIC)]) == FILE_MAGIC
 
 
-def write_private(path: Path | str, data: bytes, profile: Path | str) -> None:
-    """Schreibt eine Datei eines Profils verschluesselt (Name als Zusatzdaten)."""
+def write_private(path: Path | str, data: bytes, profile: Path | str, *,
+                  zaehlt: bool = True) -> None:
+    """Schreibt eine Datei eines Profils verschluesselt (Name als Zusatzdaten).
+
+    Mit ``zaehlt=False`` gilt die Grenze von 400 MB nicht (21.0.1): fuer Dateien, die der
+    Installation gehoeren und keinem Konto, etwa der Zugang zu Unsloth Studio.
+    """
     from aquaticy import budget
     from aquaticy.memory import secure_file
 
@@ -156,7 +161,7 @@ def write_private(path: Path | str, data: bytes, profile: Path | str) -> None:
     with budget.writing(profile):
         previous = ziel.stat().st_size if ziel.exists() else 0
         growth = max(0, len(encrypted) - previous)
-        if growth:
+        if growth and zaehlt:
             budget.ensure_room(profile, growth)
         descriptor, name = tempfile.mkstemp(prefix=".aquaticy-private-", dir=ziel.parent)
         os.close(descriptor)

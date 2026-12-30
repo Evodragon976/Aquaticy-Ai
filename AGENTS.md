@@ -100,6 +100,9 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     Rechtsprüfer, auch bei Standard und Max. Kann niemand prüfen, entsteht kein Bild.
     Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
     `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
+  - `budget.py` begrenzt jedes Konto auf 400 MB. Im Terminal ist der ganze Datenordner das Profil:
+    Lädt Aquaticy ein Programm dorthin, kommt der Ordner in `budget.NICHT_GEZAEHLT`. Dateien der
+    Installation schreibt `privacy.write_private(..., zaehlt=False)` (21.0.1: „StorageFull“).
   - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
     von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
     `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.

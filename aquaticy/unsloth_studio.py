@@ -127,6 +127,20 @@ def anzeigename(modell: str) -> str:
     return re.sub(r"[-_.]?GGUF$", "", modell.rsplit("/", 1)[-1], flags=re.IGNORECASE) or modell
 
 
+def modell_ordner() -> Path:
+    """Der Ordner der Modelle. Ohne eigene Angabe ist das ``~/.cache/huggingface/hub``.
+
+    21.0.1: Bis 21.0.0 zaehlte nur ``HF_HOME``. Lagen die Modelle mit einem der anderen Namen auf
+    einer zweiten Festplatte, pruefte Aquaticy den Platz auf der falschen.
+    """
+    fest = os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
+    if fest:
+        return Path(fest).expanduser()
+    daheim = os.environ.get("HF_HOME") or Path(
+        os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache", "huggingface")
+    return Path(daheim).expanduser() / "hub"
+
+
 def _grund(antwort: Any) -> str:
     """Studios Fehlermeldung in einem Satz -- ohne Pfade dieses Rechners."""
     try:
@@ -193,11 +207,19 @@ class Studio:
         return {k: str(v) for k, v in wert.items()} if isinstance(wert, dict) else {}
 
     def _zugang_merken(self, passwort: str, schluessel: str) -> None:
+        """Legt den Zugang ab. Klappt das nicht, laeuft Studio trotzdem: Der naechste Start legt
+        dann einen neuen an.
+
+        21.0.1: Er zaehlt nicht zu den 400 MB eines Kontos. Der Ordner hier ist der ganze
+        Datenordner, und darin liegen auch Programme und Sicherungen. War er groesser, scheiterte
+        an diesen paar Bytes die Einrichtung ("StorageFull").
+        """
         from aquaticy.privacy import write_private
 
-        write_private(self._zugang_datei,
-                      json.dumps({"passwort": passwort, "schluessel": schluessel}).encode(),
-                      self.data_dir)
+        with contextlib.suppress(OSError, ValueError):  # ValueError: Der Ordner ist ein Verweis
+            write_private(self._zugang_datei,
+                          json.dumps({"passwort": passwort, "schluessel": schluessel}).encode(),
+                          self.data_dir, zaehlt=False)
 
     def katalog(self) -> dict[str, Any]:
         """Der zuletzt gelesene Katalog: ``{"modelle": [...], "gpu": ..., ...}`` -- ohne Start."""
@@ -625,8 +647,7 @@ class Studio:
             raise StudioFehler(PASST_NICHT.get(str(plan.get("incompatible_code") or "")) or
                                f"Dieses Modell läuft hier nicht. Unsloth Studio meldet: {grund}")
         braucht = float(plan.get("total_bytes") or 0) / 1e9  # nur, was noch fehlt
-        ziel = Path(os.environ.get("HF_HOME") or Path.home())
-        frei = setup.frei_gb(ziel)
+        frei = setup.frei_gb(modell_ordner())
         if braucht and frei is not None and frei < braucht + 1:
             raise StudioFehler(f"Zu wenig Platz auf der Festplatte: Es fehlen noch "
                                f"{braucht:.0f} GB vom Modell, frei sind {frei:.0f} GB.")

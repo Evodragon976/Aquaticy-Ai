@@ -3,6 +3,20 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.0.1:** Unsloth Studio lässt sich jetzt auch einrichten, wenn in Aquaticys Ordner schon
+viel liegt.
+
+- **„Die Einrichtung ist gescheitert (StorageFull)“ ist behoben.** An deiner Festplatte lag das nicht.
+  Aquaticy hat eine eigene Grenze von 400 MB für deine Chats und Dateien, und hier zählte sie auch
+  Programme mit. Nach dem Aktualisieren macht Aquaticy die Einrichtung beim nächsten Start von selbst
+  fertig.
+- **Im Terminal** zählen geladene Programme wie llama.cpp und signal-cli nicht mehr zu deinem Speicher.
+  Vorher konnte Aquaticy ihretwegen alte Bilder und Uploads löschen.
+- **Ist die Festplatte wirklich voll,** steht das jetzt so da, nicht als Name eines Fehlers.
+- **Ist dein Speicher in Aquaticy voll,** erfährst du es vor dem Bild und nicht erst nach dem Rechnen.
+- Für einen zweiten Versuch und zum Aktualisieren reichen 3 GB freier Platz. Vorher waren es 8.
+- Liegen deine Modelle mit `HF_HUB_CACHE` auf einer anderen Festplatte, prüft Aquaticy den Platz dort.
+
 **Neu in 21.0.0:** Aquaticy erstellt wieder Bilder, und jetzt auch kurze Videos, auf deinem eigenen
 Rechner.
 

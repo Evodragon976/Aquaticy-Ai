@@ -54,6 +54,11 @@ EN: dict[str, str] = {
     "unsloth.ai ist nicht erreichbar.": "unsloth.ai can't be reached.",
     "Abgebrochen.": "Cancelled.",
     "Die Einrichtung hat zu lange gedauert.": "The setup took too long.",
+    "Die Festplatte ist voll. Schaffe Platz und starte die Einrichtung noch einmal.":
+        "The disk is full. Free up some space and start the setup again.",
+    "Aquaticy darf in seinem Datenordner nicht schreiben. Vielleicht gehört er einem anderen "
+    "Benutzer.":
+        "Aquaticy may not write to its data folder. Maybe it belongs to another user.",
     "Unsloth wird gerade schon eingerichtet.": "Unsloth is already being set up.",
     "Unsloth Studio ist installiert, startet aber nicht.":
         "Unsloth Studio is installed but does not start.",

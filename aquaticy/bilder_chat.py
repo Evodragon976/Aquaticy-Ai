@@ -78,6 +78,9 @@ VIDEO_SCHEMA: dict[str, Any] = {
 }
 
 WERKZEUGE = {"create_image": "bild", "create_video": "video"}
+#: So viel Platz muss im Speicher des Kontos vorher frei sein. Wie gross die Datei wird, zeigt sich
+#: erst danach.
+PLATZ = 3_000_000
 
 
 # ---------------------------------------------------------------------------------------------
@@ -407,6 +410,7 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     Aufgerufen nur aus ``Toolbox._call``: Dort liefen :func:`vorab` und die Rechtspruefung schon.
     """
     from aquaticy import unsloth_studio as us
+    from aquaticy.budget import StorageFull, ensure_room
     from aquaticy.media import save_ai_media
 
     art, text = WERKZEUGE[name], _text(arguments)
@@ -433,6 +437,10 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             zuletzt = gesehen
             box._emit("bild", art=art, **stand)
 
+    try:
+        ensure_room(box.settings.data_dir, PLATZ)  # sonst rechnet er minutenlang umsonst
+    except StorageFull as exc:
+        return _gescheitert(box, art, exc)
     studio = us.studio(box.settings.data_dir)
     modell = studio.wahl(art)
     box._emit("bild", art=art, phase="start", modell=us.anzeigename(modell), detail=text[:160])
