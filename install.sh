@@ -61,6 +61,10 @@ cd "$ZIEL"
 uv tool install --force --reinstall -c constraints.txt .
 # Auf dem Mac (zsh) liegt ~/.local/bin oft nicht im PATH -- dann traegt uv ihn ein.
 command -v aquaticy >/dev/null 2>&1 || uv tool update-shell || true
+# 21.0.0: Bilder und Videos. Richtet Unsloth Studio ein (rund 2 GB, ohne Verwalterrechte). Geht
+# das hier nicht, laeuft Aquaticy trotzdem. Ohne Unsloth: AQUATICY_UNSLOTH=0 sh install.sh
+programm="$(command -v aquaticy || echo "$(uv tool dir --bin 2>/dev/null)/aquaticy")"
+"$programm" install-unsloth --auto </dev/null || true
 echo "Fertig. Starte mit: aquaticy setup"
 aquaticy --version || echo "Öffne ein neues Terminal, falls aquaticy noch nicht gefunden wird." \
   "Hilft das nicht, führe aus: uv tool update-shell"

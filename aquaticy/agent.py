@@ -1929,6 +1929,9 @@ class Agent:
                 from aquaticy import drive_chat
 
                 extra.extend(drive_chat.SCHEMAS)
+            from aquaticy import bilder_chat
+
+            extra.extend(bilder_chat.schemas(self.settings))  # 21.0.0
         if self.toolbox.coworker_creator is not None:
             from aquaticy.tools import COWORKER_CREATE_SCHEMA
 
@@ -4097,6 +4100,12 @@ class Agent:
         Das Modell dieses Durchlaufs (Pro und Code: das staerkste, sonst das
         gewaehlte oder automatisch gewaehlte) und, im Code-Modus, das Code-Modell.
         """
+        if self._standard_model():
+            # 21.0.0: Standard und Max sind keine Sprachmodelle. Fuer die Pruefung (etwa vor einem
+            # Bild) nimmt Aquaticy eines aus Ollama auf diesem Rechner -- nie eines im Netz.
+            from aquaticy.system import local_judge
+
+            return [m for m in (local_judge(self.settings),) if m]
         modelle = [self.active_model]
         if clean_mode(self.mode) == "code":
             modelle.append(str(getattr(self.settings, "code_model", "") or ""))
@@ -4921,6 +4930,14 @@ class Agent:
                 # es besser und hat dafuer create_file.
                 self._datei_wunsch = None
 
+        from aquaticy import bilder_chat
+
+        try:
+            gemalt = bilder_chat.schritt(self, question, stream, self._datei_antwort_fertig)
+        except Abgebrochen:
+            return self._finish(AgentResult(answer="", stopped=True), question)
+        if gemalt is not None:  # 21.0.0: "Erstelle ein Bild von ..."
+            return cast(AgentResult, gemalt)
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
             standard = self._memory_answer(question)
@@ -6121,6 +6138,12 @@ class Agent:
             self.toolbox.chat_files.pop(str(eintrag.get("name") or ""), None)
         if getattr(self.toolbox.stats, "files", None):
             self.toolbox.stats.files.clear()
+        from aquaticy.media import delete_snapshot
+
+        for bild in list(self.toolbox.stats.visuals):  # 21.0.0: auch selbst erstellte Bilder
+            if isinstance(bild, dict) and bild.get("kind") == "erstellt":
+                delete_snapshot(self.settings.data_dir, str(bild.get("media_id") or ""))
+                self.toolbox.stats.visuals.remove(bild)
         self._datei_wunsch = None  # Sonst wuerde die Absage zur gewuenschten Datei.
 
     def _finish(self, result: AgentResult, question: str = "") -> AgentResult:

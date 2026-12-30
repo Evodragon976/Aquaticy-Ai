@@ -1,4 +1,4 @@
-"""Automatische Modellwahl und entfernte Bilderstellung (12.2.1 Sol).
+"""Automatische Modellwahl und entfernte Bilderstellung (12.2.1 Sol; 21.0.0: test_v2100_bilder).
 
 Die Wahl kommt ohne Modellaufruf aus -- also laesst sie sich ohne Attrappe
 fuer ein Modell pruefen. Entfernte Bildanbieter duerfen nicht mehr aufgerufen werden.

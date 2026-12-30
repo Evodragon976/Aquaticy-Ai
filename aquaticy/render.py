@@ -95,6 +95,7 @@ class ChatRenderer:
         self._fetch_count = 0
         self._skips: list[str] = []
         self._streaming_answer = False
+        self._bild_stand: tuple[str, int] = ("", 0)
 
     def handle(self, event: str, payload: dict[str, Any]) -> None:
         handler = getattr(self, f"_on_{event}", None)
@@ -440,6 +441,38 @@ class ChatRenderer:
     def _zeile(self, marke: str, text: str) -> None:
         self._flush_reading()
         self.console.print(Text.assemble((f"  {marke} ", "bold cyan"), (text, "white")))
+
+    def _on_bild(self, payload: dict[str, Any]) -> None:
+        """21.0.0: Ein Bild oder Video entsteht. Das dauert, also steht da, was gerade geschieht.
+
+        Studio meldet zweimal je Sekunde. Eine neue Zeile gibt es nur bei etwas Neuem und nach
+        jedem Viertel.
+        """
+        phase, film = str(payload.get("phase") or ""), payload.get("art") == "video"
+        marke = "[Video]" if film else "[Bild]"
+        if phase == "start":
+            self._bild_stand = ("", 0)
+            self._zeile(marke, f"{payload.get('modell', '')}: "
+                               f"{shorten(str(payload.get('detail') or ''), 70)}")
+            return
+        fertig, gesamt = int(payload.get("geladen") or 0), int(payload.get("gesamt") or 0)
+        stand = (phase, 4 * fertig // gesamt if gesamt else 0)
+        if stand == self._bild_stand:
+            return
+        self._bild_stand = stand
+        gb = f"{fertig / 1e9:.1f} von {gesamt / 1e9:.1f} GB".replace(".", ",")
+        text = {
+            "warten": "wartet, bis das vorige fertig ist",
+            "starten": "startet Unsloth Studio",
+            "suchen": "sucht das Modell",
+            "laden": f"lädt das Modell: {gb}" if gesamt else "lädt das Modell",
+            "vorbereiten": "macht das Modell bereit",
+            "rechnen": "rechnet" if not gesamt else f"{fertig} %" if film
+                       else f"Schritt {fertig} von {gesamt}",
+            "fertig": "ist fertig",
+        }.get(phase)
+        if text:
+            self._zeile(marke, text)
 
     def _on_btw_done(self, payload: dict[str, Any]) -> None:
         """19.1.3: /btw -- ob der Nachtrag uebernommen wurde."""
@@ -790,13 +823,15 @@ def print_products(console: Console, products: list[Product], show_images: bool 
 
 
 #: 19.0.0: Diese Bilder liegen nur im eigenen Bilderordner -- es gibt keine Adresse dafuer.
-EIGENE_BILDER = frozenset({"quanten", "vm_bild", "screenshot", "desktop"})
+EIGENE_BILDER = frozenset({"quanten", "vm_bild", "screenshot", "desktop", "erstellt"})
 
 
 def print_visuals(console: Console, visuals: list[dict[str, str]],
                   data_dir: Any = None) -> None:
     """Zeigt geprüfte öffentliche Bilder und eigene Grafiken (seit 19.0.0) im Terminal."""
     for visual in visuals[:6]:
+        if visual.get("mime_type") == "video/mp4":
+            continue  # 21.0.0: Ein Video zeigt kein Terminal. Es liegt in ./exports.
         if visual.get("kind") in EIGENE_BILDER and visual.get("media_id"):
             titel = ohne_steuerzeichen(str(visual.get("title") or "Bild"))[:100]
             geladen = None

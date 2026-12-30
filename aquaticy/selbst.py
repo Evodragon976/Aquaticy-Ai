@@ -218,8 +218,9 @@ def _texte(thema: str, name: str, englisch: bool) -> str:
                         "I only open public targets.",
             "programmieren": "No, I can't write code – I only pick existing sentences. I can "
                              "give tips: ask “How do I learn programming?”." + zusatz,
-            "bilder": "No, I can't make images – I only work with text and numbers. I can "
-                      "show a satellite or camera picture if you ask for one." + zusatz,
+            "bilder": "Not by myself: I can't make images – I only work with text and numbers. "
+                      "Unsloth Studio does it for me, in the chat in the browser and in the "
+                      "terminal. I can also show a satellite or camera picture." + zusatz,
             "uebersetzen": "Only from a fixed list: ask “How do you say thank you in Spanish?”. "
                            "I can't translate free text – that takes a language model. I "
                            "understand German and English questions.",
@@ -283,9 +284,9 @@ def _texte(thema: str, name: str, englisch: bool) -> str:
                     "Quellen. Ich öffne nur öffentliche Ziele.",
         "programmieren": "Nein, Code schreiben kann ich nicht – ich wähle nur vorhandene Sätze "
                          "aus. Tipps gebe ich gern: Frag „Wie lerne ich Programmieren?“." + zusatz,
-        "bilder": "Nein, Bilder erstellen kann ich nicht – ich arbeite nur mit Text und Zahlen. "
-                  "Ein Satelliten- oder Kamerabild kann ich zeigen, wenn du eines möchtest."
-                  + zusatz,
+        "bilder": "Selbst nicht: Bilder erstellen kann ich nicht – ich arbeite nur mit Text und "
+                  "Zahlen. Das macht Unsloth Studio für mich, im Chat im Browser und im Terminal. "
+                  "Auch ein Satelliten- oder Kamerabild kann ich zeigen." + zusatz,
         "uebersetzen": "Nur aus einer festen Liste: Frag „Was heißt Danke auf Spanisch?“. Freien "
                        "Text übersetzen kann ich nicht – dafür braucht man ein Sprachmodell. "
                        "Deutsche und englische Fragen verstehe ich.",

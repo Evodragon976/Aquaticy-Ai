@@ -1,0 +1,967 @@
+"""Unsloth Studio ansteuern: starten, Modell laden, Bild oder Video erstellen (21.0.0).
+
+Alles laeuft auf dem eigenen Rechner. Was dabei gilt:
+
+* **Nur bei Bedarf.** Studio startet, wenn jemand ein Modell waehlt oder ein Bild will, und endet
+  nach :data:`LEERLAUF_SEKUNDEN` ohne Arbeit. So bleibt der Grafikspeicher frei. Endet Aquaticy,
+  endet Studio mit (``unsloth_waechter.py``).
+* **Nur fuer diesen Rechner.** Studio lauscht auf 127.0.0.1, auf einem Port, den das System
+  waehlt. Er steht auf Studios eigener Ausgabe -- so spricht Aquaticy nie mit einem fremden
+  Programm. Studios Werkzeuge (Websuche, Code ausfuehren) und der Cloudflare-Tunnel sind aus.
+* **Mit Schluessel.** Beim ersten Start legt Aquaticy ein zufaelliges Passwort und damit einen
+  Schluessel an. Beides liegt verschluesselt in ``<Datenordner>/unsloth/zugang.json``.
+* **Nur bekannte Modelle.** Geladen wird nur, was in Studios eigenem Katalog steht -- nie eine
+  beliebige Adresse.
+* **Nichts bleibt liegen.** Fertige Bilder und Videos holt Aquaticy ab und loescht sie in Studio.
+  Verschluesselt liegen sie dann in Aquaticy, beim Chat.
+
+Ein Auftrag laeuft gleichzeitig. :meth:`Studio.bild` und :meth:`Studio.video` hoeren auf
+*abbruch* und sagen dem Rechner dann wirklich Bescheid, statt im Hintergrund weiterzurechnen.
+"""
+
+from __future__ import annotations
+
+import atexit
+import contextlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess  # nosec B404 -- startet nur das eigene Studio, ohne Shell
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from aquaticy import unsloth_setup as setup
+from aquaticy.unsloth_texte import Meldung
+
+#: So lange darf Studio ohne Arbeit laufen.
+LEERLAUF_SEKUNDEN = 10 * 60
+#: Der erste Start laedt viele Pakete -- auf langsamen Platten dauert das.
+START_SEKUNDEN = 240.0
+#: Ein Modell laden: der groesste Teil ist der einmalige Download.
+LADE_SEKUNDEN = 6 * 3600.0
+#: Ein Bild auf einem Rechner ohne Grafikkarte kann lange dauern, ein Video erst recht.
+BILD_SEKUNDEN = 45 * 60.0
+VIDEO_SEKUNDEN = 3 * 3600.0
+#: So lange wartet ein zweiter Auftrag auf den ersten.
+WARTE_SEKUNDEN = 30 * 60.0
+#: So lange darf Studio nach "Abbrechen" noch zu Ende rechnen. Danach beendet Aquaticy es.
+STOPP_SEKUNDEN = 30.0
+#: Danach gehoert ein Werk in Studios Ordner zu keinem Auftrag mehr -- laenger rechnet keiner.
+RESTE_SEKUNDEN = 4 * 3600.0
+
+MAX_BILD = 40 * 1024 * 1024
+MAX_VIDEO = 150 * 1024 * 1024
+MAX_BESCHREIBUNG = 2_000
+
+BENUTZER = "unsloth"
+MODELL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+DATEI_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ /-]{0,199}\.gguf$", re.IGNORECASE)
+
+#: "bild" und "video" bei Aquaticy -- und wie Studio sie nennt.
+WEGE = {"bild": "images", "video": "video"}
+KATALOG_ART = {"image": "bild", "video": "video"}
+#: Modelle, die ein vorhandenes Bild veraendern. Aus einer Beschreibung machen sie nichts.
+NUR_BEARBEITEN = re.compile(r"edit|kontext|layered|inpaint|fill|upscal|control", re.IGNORECASE)
+#: Was Aquaticy vorschlaegt -- das erste, das der Katalog kennt.
+EMPFOHLEN = {
+    "bild": ("unsloth/Z-Image-Turbo-GGUF", "unsloth/Qwen-Image-2.1-Turbo-GGUF",
+             "unsloth/FLUX.1-schnell-GGUF"),
+    "video": ("unsloth/Wan2.2-TI2V-5B-GGUF", "unsloth/LTX-2.5-GGUF", "unsloth/LTX-2.3-GGUF"),
+}
+
+#: Warum ein Modell hier nicht laeuft -- zu Studios festen Kennungen.
+PASST_NICHT = {
+    "needs_pytorch": "Dieses Modell braucht PyTorch. Das richtet Aquaticy nicht ein. Wähle ein "
+                     "anderes Modell.",
+    "no-engine-package": "Für dieses System gibt es noch kein Programm, das Bilder rechnet.",
+    "unified-memory-load": "Der Speicher dieses Rechners reicht für dieses Modell nicht. Wähle "
+                           "ein kleineres.",
+}
+
+FORMATE = ("quadrat", "quer", "hoch")
+#: Seitenlaengen in Vielfachen von 64: Das nimmt jedes Modell im Katalog.
+GROESSEN: dict[str, tuple[int, int]] = {
+    "quadrat": (1024, 1024), "quer": (1344, 768), "hoch": (768, 1344)}
+#: Ohne Grafikkarte kleiner: Ein Viertel der Pixel ist rund ein Viertel der Zeit.
+GROESSEN_CPU: dict[str, tuple[int, int]] = {
+    "quadrat": (512, 512), "quer": (640, 384), "hoch": (384, 640)}
+
+Fortschritt = Callable[[dict[str, Any]], None]
+Abbruch = Callable[[], bool]
+
+
+class StudioFehler(Meldung):
+    """Es ging nicht -- der Text ist fuer Menschen gedacht."""
+
+
+class Abgebrochen(StudioFehler):
+    """Der Nutzer hat abgebrochen."""
+
+
+class Beschaeftigt(StudioFehler):
+    """Es laeuft schon ein Auftrag."""
+
+
+@dataclass(frozen=True)
+class Werk:
+    """Ein fertiges Bild oder Video."""
+
+    art: str
+    daten: bytes
+    mime: str
+    modell: str
+    breite: int
+    hoehe: int
+    sekunden: float = 0.0
+
+
+def anzeigename(modell: str) -> str:
+    """``unsloth/Z-Image-Turbo-GGUF`` -> ``Z-Image-Turbo``: der Name, unter dem man es kennt."""
+    return re.sub(r"[-_.]?GGUF$", "", modell.rsplit("/", 1)[-1], flags=re.IGNORECASE) or modell
+
+
+def _grund(antwort: Any) -> str:
+    """Studios Fehlermeldung in einem Satz -- ohne Pfade dieses Rechners."""
+    try:
+        wert = antwort.json()
+    except ValueError:
+        wert = {}
+    detail: Any = wert.get("detail") if isinstance(wert, dict) else ""
+    if not detail and isinstance(wert, dict):
+        fehler = wert.get("error")
+        detail = fehler.get("message") if isinstance(fehler, dict) else fehler
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("error") or ""
+    return meldung(detail) or f"Fehler {antwort.status_code}"
+
+
+def meldung(text: Any) -> str:
+    """Macht aus einer Meldung von Studio eine kurze Zeile ohne Pfade."""
+    zeile = " ".join(str(text or "").split())
+    zeile = re.sub(r"(?:[A-Za-z]:)?[\\/](?:[^\\/\s'\"]+[\\/])+", "…/", zeile)
+    return zeile if len(zeile) <= 300 else zeile[:299] + "…"
+
+
+def _still(_: dict[str, Any]) -> None:
+    pass
+
+
+def _nie() -> bool:
+    return False
+
+
+class Studio:
+    """Das eine Unsloth Studio dieser Installation."""
+
+    def __init__(self, data_dir: Path | str) -> None:
+        self.ordner = setup.wurzel(data_dir)
+        self.data_dir = self.ordner.parent
+        self._lock = threading.RLock()
+        self._arbeit = threading.Lock()
+        self._prozess: subprocess.Popen[bytes] | None = None
+        self._client: Any = None
+        self._uhr: threading.Timer | None = None
+        self._geprueft: set[tuple[str, str]] = set()
+        self.vorbereitung = Vorbereitung(self)
+
+    # -- Zugang und Katalog (Dateien) ----------------------------------------------------------
+
+    @property
+    def _zugang_datei(self) -> Path:
+        return self.ordner / "zugang.json"
+
+    @property
+    def _katalog_datei(self) -> Path:
+        return self.ordner / "modelle.json"
+
+    def _zugang(self) -> dict[str, str]:
+        """Passwort und Schluessel. Leer, wenn es keine gibt oder sie nicht mehr aufgehen."""
+        from aquaticy.memory import CipherError
+        from aquaticy.privacy import read_private
+
+        try:
+            wert = json.loads(read_private(self._zugang_datei, self.data_dir))
+        except (OSError, ValueError, CipherError):
+            return {}
+        return {k: str(v) for k, v in wert.items()} if isinstance(wert, dict) else {}
+
+    def _zugang_merken(self, passwort: str, schluessel: str) -> None:
+        from aquaticy.privacy import write_private
+
+        write_private(self._zugang_datei,
+                      json.dumps({"passwort": passwort, "schluessel": schluessel}).encode(),
+                      self.data_dir)
+
+    def katalog(self) -> dict[str, Any]:
+        """Der zuletzt gelesene Katalog: ``{"modelle": [...], "gpu": ..., ...}`` -- ohne Start."""
+        return setup.json_lesen(self._katalog_datei)
+
+    def modelle(self, art: str) -> list[dict[str, Any]]:
+        return [m for m in self.katalog().get("modelle") or []
+                if isinstance(m, dict) and m.get("art") == art]
+
+    def wahl(self, art: str) -> str:
+        """Das Modell, das der Mensch fuer "bild" oder "video" ausgesucht hat -- sonst ""."""
+        wert = str(setup.json_lesen(self.ordner / "wahl.json").get(art) or "")
+        return wert if art in WEGE and MODELL_RE.fullmatch(wert) else ""
+
+    def waehlen(self, art: str, modell: str) -> None:
+        """Merkt sich die Auswahl. Leer: aus. Raises: StudioFehler bei einem fremden Modell."""
+        if art not in WEGE:
+            raise StudioFehler("Das gibt es nicht.")
+        kennung = str(modell or "").strip()
+        if kennung and not self.bekannt(art, kennung):
+            raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
+        datei = self.ordner / "wahl.json"
+        try:
+            setup.json_schreiben(datei, {**setup.json_lesen(datei), art: kennung})
+        except OSError as exc:
+            raise StudioFehler("Die Auswahl ließ sich nicht speichern.") from exc
+
+    def bekannt(self, art: str, modell: str) -> bool:
+        """Steht *modell* fuer *art* im Katalog? Nur dann laedt Aquaticy es."""
+        return bool(MODELL_RE.fullmatch(modell)) and \
+            modell in {str(m.get("id")) for m in self.modelle(art)}
+
+    # -- Prozess -------------------------------------------------------------------------------
+
+    def laeuft(self) -> bool:
+        prozess = self._prozess
+        return self._client is not None and prozess is not None and prozess.poll() is None
+
+    @contextlib.contextmanager
+    def ruhe(self) -> Iterator[None]:
+        """Zum Aktualisieren und Entfernen: Studio ist beendet, und kein Auftrag beginnt.
+
+        Das Laden eines Modells bricht dafuer ab. Ein Bild oder Video, auf das jemand wartet, geht
+        vor. Raises: Beschaeftigt.
+        """
+        self.vorbereitung.abbrechen()
+        if not self._arbeit.acquire(timeout=10):
+            raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es später "
+                               "noch einmal.")
+        try:
+            self.stoppen()
+            yield
+        finally:
+            self._arbeit.release()
+
+    def starten(self, abbruch: Abbruch = _nie) -> None:
+        """Startet Studio, wenn es nicht laeuft, und meldet sich an. Raises: StudioFehler."""
+        with self._lock:
+            if self.laeuft():
+                self._uhr_stellen()
+                return
+            if setup.stand(self.data_dir)["laeuft"]:  # auch, wenn sie gerade erst anlaeuft
+                raise StudioFehler("Unsloth Studio wird gerade eingerichtet. Danach geht es los.")
+            if not setup.eingerichtet(self.data_dir):
+                raise StudioFehler("Unsloth Studio ist noch nicht eingerichtet.")
+            self._starten(abbruch)
+
+    def erstes_mal(self) -> None:
+        """Nach der Einrichtung: einmal starten, anmelden, den Katalog lesen und beenden.
+
+        So stehen die Modelle in den Einstellungen, bevor jemand sie sucht -- und Aquaticy weiss,
+        dass das Programm auf diesem Rechner wirklich laeuft. Raises: StudioFehler.
+        """
+        with self._lock:
+            try:
+                self._starten(_nie)
+            finally:
+                self.stoppen()
+        if not self.katalog().get("modelle"):
+            raise StudioFehler("Unsloth Studio nennt keine Modelle.")
+
+    def _starten(self, abbruch: Abbruch) -> None:
+        with self._lock:
+            self._aufraeumen()
+            self._reste_loeschen()
+            zugang = self._zugang()
+            for versuch in range(2):
+                neu = not zugang.get("passwort")
+                if neu:
+                    # Ohne Passwort kommt niemand mehr hinein -- dann beginnt Studios Anmeldung
+                    # von vorn. Bilder oder Modelle gehen dabei nicht verloren.
+                    shutil.rmtree(setup.studio_ordner(self.data_dir) / "auth", ignore_errors=True)
+                    zugang = {"passwort": secrets.token_urlsafe(32), "schluessel": ""}
+                self._hochfahren(zugang["passwort"] if neu else "", abbruch)
+                if self._anmelden(zugang):
+                    break
+                self._beenden()
+                if versuch:
+                    raise StudioFehler("Die Anmeldung bei Unsloth Studio klappt nicht.")
+                zugang = {}
+            self._katalog_holen()
+            self._uhr_stellen()
+
+    def _hochfahren(self, passwort: str, abbruch: Abbruch) -> None:
+        import httpx
+
+        python = setup.python_programm(self.data_dir)
+        if python is None:
+            raise StudioFehler("Unsloth Studio ist noch nicht eingerichtet.")
+        umgebung = setup.umgebung(self.data_dir)
+        if passwort:
+            umgebung["UNSLOTH_STUDIO_PASSWORD"] = passwort
+        befehl = [str(python), "-I", "-X", "utf8", "-m", "unsloth_cli", "studio",
+                  "-H", "127.0.0.1", "-p", "0", "--api-only", "--disable-tools",
+                  "--no-cloudflare", "--silent"]
+        extra: dict[str, Any] = {}
+        if os.name == "nt":  # pragma: no cover - nur unter Windows
+            extra["creationflags"] = 0x08000000 | 0x00000200
+        else:
+            extra["start_new_session"] = True
+        waechter = Path(__file__).with_name("unsloth_waechter.py")
+        try:
+            prozess = subprocess.Popen(  # nosec B603
+                [sys.executable, "-I", str(waechter), str(self.ordner / "studio.log"), *befehl],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=umgebung, cwd=self.ordner, **extra)
+        except OSError as exc:
+            raise StudioFehler("Unsloth Studio startet nicht.") from exc
+        self._prozess = prozess
+        port = self._port(prozess, abbruch)
+        self._client = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False,
+                                    follow_redirects=False, timeout=60)
+
+    def _port(self, prozess: subprocess.Popen[bytes], abbruch: Abbruch) -> int:
+        """Wartet, bis Studio seinen Port nennt."""
+        gefunden: list[int] = []
+        bereit = threading.Event()
+
+        def lesen() -> None:
+            for zeile in prozess.stdout or ():
+                treffer = re.fullmatch(rb"PORT=(\d{1,5})\s*", zeile)
+                if treffer:
+                    gefunden.append(int(treffer.group(1)))
+                    bereit.set()
+            bereit.set()  # Studio ist zu Ende
+
+        threading.Thread(target=lesen, daemon=True, name="aquaticy-unsloth-port").start()
+        ende = time.monotonic() + START_SEKUNDEN
+        while not bereit.wait(0.25):
+            if abbruch():
+                self._beenden()
+                raise Abgebrochen("Abgebrochen.")
+            if time.monotonic() > ende:
+                self._beenden()
+                raise StudioFehler("Unsloth Studio braucht zu lange zum Starten.")
+        if not gefunden:
+            self._beenden()
+            raise StudioFehler("Unsloth Studio startet nicht. Der Grund steht im Protokoll "
+                               "studio.log im Ordner unsloth.")
+        return gefunden[0]
+
+    def _anmelden(self, zugang: dict[str, str]) -> bool:
+        """Meldet Aquaticy an. ``False``: Passwort und Schluessel gelten nicht mehr."""
+        schluessel = zugang.get("schluessel", "")
+        if schluessel:
+            self._client.headers["Authorization"] = f"Bearer {schluessel}"
+            if self._ruf("GET", "/api/inference/images/status").status_code != 401:
+                return True
+            del self._client.headers["Authorization"]
+        antwort = self._ruf("POST", "/api/auth/login",
+                            json={"username": BENUTZER, "password": zugang["passwort"]})
+        if antwort.status_code != 200:
+            return False
+        marke = str(antwort.json().get("access_token") or "")
+        antwort = self._ruf("POST", "/api/auth/api-keys", json={"name": "Aquaticy"},
+                            headers={"Authorization": f"Bearer {marke}"})
+        schluessel = str(antwort.json().get("key") or "") if antwort.status_code == 200 else ""
+        if not schluessel:
+            return False
+        self._client.headers["Authorization"] = f"Bearer {schluessel}"
+        self._zugang_merken(zugang["passwort"], schluessel)
+        return True
+
+    def _aufraeumen(self) -> None:
+        """Wirft die Reste eines Laufs weg, der schon zu Ende ist."""
+        if self._prozess is not None:
+            self._beenden()
+
+    def _reste_loeschen(self) -> None:
+        """Endete Aquaticy mitten in einem Auftrag, liegt das Werk noch in Studio -- samt
+        Beschreibung. Juengere Dateien bleiben: Vielleicht rechnet ein zweites Aquaticy (im
+        Terminal) gerade daran.
+        """
+        alt = time.time() - RESTE_SEKUNDEN
+        for name in ("images", "videos"):
+            for datei in (setup.studio_ordner(self.data_dir) / name).rglob("*"):
+                with contextlib.suppress(OSError):
+                    if not datei.is_dir() and datei.lstat().st_mtime < alt:
+                        datei.unlink()
+
+    def _beenden(self) -> None:
+        client, prozess = self._client, self._prozess
+        self._client = self._prozess = None
+        self._geprueft.clear()
+        if client is not None:
+            with contextlib.suppress(Exception):
+                client.close()
+        if prozess is None:
+            return
+        with contextlib.suppress(OSError):
+            if prozess.stdin is not None:
+                prozess.stdin.close()  # Der Waechter beendet Studio, sobald die Leitung zu ist.
+        try:
+            prozess.wait(timeout=25)
+        except subprocess.TimeoutExpired:  # pragma: no cover - der Waechter haengt
+            prozess.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                prozess.wait(timeout=5)
+        with contextlib.suppress(OSError, ValueError):
+            if prozess.stdout is not None:
+                prozess.stdout.close()
+
+    def stoppen(self) -> None:
+        """Beendet Studio und gibt den Grafikspeicher frei."""
+        with self._lock:
+            if self._uhr is not None:
+                self._uhr.cancel()
+                self._uhr = None
+            self._beenden()
+
+    def _uhr_stellen(self) -> None:
+        """Stellt die Uhr fuer den Leerlauf neu. Sie gibt es nur, solange Studio laeuft."""
+        with self._lock:
+            if self._uhr is not None:
+                self._uhr.cancel()
+                self._uhr = None
+            if not self.laeuft():
+                return
+            uhr = threading.Timer(LEERLAUF_SEKUNDEN, self._leerlauf)
+            uhr.daemon = True
+            uhr.name = "aquaticy-unsloth-leerlauf"
+            uhr.start()
+            self._uhr = uhr
+
+    def _leerlauf(self) -> None:
+        if not self._arbeit.acquire(blocking=False):
+            self._uhr_stellen()
+            return
+        try:
+            self.stoppen()
+        finally:
+            self._arbeit.release()
+
+    # -- Rufe ----------------------------------------------------------------------------------
+
+    def _ruf(self, methode: str, pfad: str, **angaben: Any) -> Any:
+        """Ein Aufruf an Studio. Raises: StudioFehler, wenn es nicht antwortet."""
+        import httpx
+
+        client = self._client
+        if client is None:
+            raise StudioFehler("Unsloth Studio läuft nicht mehr.")
+        try:
+            return client.request(methode, pfad, **angaben)
+        except (httpx.HTTPError, RuntimeError) as exc:
+            raise self._keine_antwort(isinstance(exc, httpx.TimeoutException)) from exc
+
+    def _keine_antwort(self, zu_langsam: bool) -> StudioFehler:
+        """Haengt Studio nur, oder gibt es es nicht mehr?
+
+        Bricht die Leitung, ist Studio meist gerade abgestuerzt (kein Speicher mehr). Bis der
+        Waechter das gemeldet hat, vergeht ein Moment -- ohne ihn abzuwarten, spraeche der naechste
+        Auftrag mit einem Programm, das es nicht mehr gibt.
+        """
+        prozess = self._prozess
+        if prozess is not None and not zu_langsam:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                prozess.wait(timeout=3)
+        if self.laeuft():
+            return StudioFehler("Unsloth Studio antwortet nicht.")
+        return StudioFehler("Unsloth Studio ist unerwartet zu Ende. Vielleicht reicht der "
+                            "Speicher nicht.")
+
+    def _json_ruf(self, methode: str, pfad: str, **angaben: Any) -> dict[str, Any]:
+        antwort = self._ruf(methode, pfad, **angaben)
+        if antwort.status_code >= 400:
+            raise StudioFehler(f"Unsloth Studio meldet: {_grund(antwort)}")
+        try:
+            wert = antwort.json()
+        except ValueError:
+            wert = None
+        if not isinstance(wert, dict):
+            raise StudioFehler("Unsloth Studio hat unerwartet geantwortet.")
+        return wert
+
+    def _katalog_holen(self) -> None:
+        """Merkt sich, welche Modelle es gibt und was dieser Rechner kann."""
+        try:
+            roh = self._json_ruf("GET", "/api/inference/media/catalog").get("models") or []
+            geraet = self._json_ruf("GET", "/api/system/hardware")
+        except StudioFehler:
+            return  # der alte Katalog bleibt
+        modelle: list[dict[str, Any]] = []
+        for eintrag in roh if isinstance(roh, list) else []:
+            if not isinstance(eintrag, dict):
+                continue
+            kennung, art = str(eintrag.get("id") or ""), KATALOG_ART.get(str(eintrag.get("kind")))
+            familie = str(eintrag.get("family") or "")
+            if art is None or not MODELL_RE.fullmatch(kennung) or \
+                    NUR_BEARBEITEN.search(f"{familie} {kennung}"):
+                continue
+            modelle.append({"id": kennung, "art": art, "name": anzeigename(kennung)})
+        for art, kandidaten in EMPFOHLEN.items():
+            bekannt = {m["id"]: m for m in modelle if m["art"] == art}
+            bester = next((k for k in kandidaten if k in bekannt), "")
+            if bester:
+                bekannt[bester]["empfohlen"] = True
+        gpu = geraet.get("gpu") if isinstance(geraet.get("gpu"), dict) else {}
+        werte = {
+            "zeit": time.time(), "modelle": modelle,
+            "gpu": str((gpu or {}).get("gpu_name") or "")[:120],
+            "vram": float((gpu or {}).get("vram_total_gb") or 0),
+            # "device_backend" fragt PyTorch, und das gibt es hier nicht: Da steht auch mit
+            # Grafikkarte "cpu". Videos gibt es dagegen genau dann, wenn eine Karte rechnet.
+            "beschleunigt": bool(geraet.get("video_supported"))
+            or str(geraet.get("device_backend") or "cpu") != "cpu",
+            "video": bool(geraet.get("video_supported")),
+        }
+        if modelle:
+            with contextlib.suppress(OSError):
+                setup.json_schreiben(self._katalog_datei, werte)
+
+    # -- Modell laden --------------------------------------------------------------------------
+
+    def _datei(self, modell: str) -> str:
+        """Welche Fassung (Quantisierung) des Modells zu diesem Rechner passt."""
+        gemerkt = self.katalog_dateien().get(modell, "")
+        antwort = self._ruf("GET", "/api/hub/gguf-variants", params={"repo_id": modell},
+                            timeout=60)
+        if antwort.status_code >= 400:
+            if gemerkt:
+                return gemerkt  # ohne Netz: die Datei, die schon einmal lief
+            raise StudioFehler("Das Modell lässt sich gerade nicht finden. Prüfe die "
+                               "Internetverbindung.")
+        wert = antwort.json()
+        varianten = [v for v in wert.get("variants") or [] if isinstance(v, dict)
+                     and DATEI_RE.fullmatch(str(v.get("filename") or ""))
+                     and ".." not in str(v.get("filename"))]
+        namen = {str(v["filename"]): v for v in varianten}
+        if gemerkt in namen and namen[gemerkt].get("downloaded"):
+            return gemerkt
+        vorgabe = str(wert.get("default_variant") or "")
+        for name, eintrag in namen.items():
+            if vorgabe and vorgabe in (name, str(eintrag.get("quant") or "")):
+                return name
+        if not namen:
+            raise StudioFehler("Dieses Modell hat keine Datei, die Aquaticy laden kann.")
+        geladen = [n for n, v in namen.items() if v.get("downloaded")]
+        return (geladen or sorted(namen, key=lambda n: _naehe(namen[n])))[0]
+
+    @property
+    def _dateien_datei(self) -> Path:
+        return self.ordner / "dateien.json"
+
+    def katalog_dateien(self) -> dict[str, str]:
+        """Welche Datei eines Modells schon einmal lief: ``{Modell: Dateiname}``."""
+        return {k: str(v) for k, v in setup.json_lesen(self._dateien_datei).items()
+                if MODELL_RE.fullmatch(k) and DATEI_RE.fullmatch(str(v))}
+
+    def _geladen(self, art: str) -> dict[str, Any]:
+        return self._json_ruf("GET", f"/api/inference/{WEGE[art]}/status")
+
+    def laden(self, art: str, modell: str, fortschritt: Fortschritt = _still,
+              abbruch: Abbruch = _nie) -> dict[str, Any]:
+        """Sorgt dafuer, dass *modell* bereit ist. Beim ersten Mal laedt Studio es aus dem Netz.
+
+        *fortschritt* bekommt ``{"phase", "geladen", "gesamt"}``. Returns: Studios Stand.
+        Raises: StudioFehler, Abgebrochen.
+        """
+        kennung = str(modell or "").strip()
+        if not kennung:
+            raise StudioFehler("Es ist noch kein Modell für Bilder ausgewählt." if art == "bild"
+                               else "Es ist noch kein Modell für Videos ausgewählt.")
+        fortschritt({"phase": "starten", "geladen": 0, "gesamt": 0})
+        self.starten(abbruch)
+        if not self.bekannt(art, kennung):
+            raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
+        if art == "video" and not self.katalog().get("video"):
+            raise StudioFehler("Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder "
+                               "einen Mac mit Apple-Chip. Aquaticy findet hier keine.")
+        stand = self._geladen(art)
+        if stand.get("loaded") and kennung in (stand.get("repo_id"), stand.get("display_repo_id")):
+            return stand
+        fortschritt({"phase": "suchen", "geladen": 0, "gesamt": 0})
+        datei = self._datei(kennung)
+        koerper = {"model_path": kennung, "gguf_filename": datei, "model_kind": "gguf"}
+        self._platz_pruefen(art, koerper, kennung)
+        if abbruch():
+            raise Abgebrochen("Abgebrochen.")
+        marke = "aquaticy-" + secrets.token_hex(12)
+        self._json_ruf("POST", f"/api/inference/{WEGE[art]}/load",
+                       json={**koerper, "load_token": marke}, timeout=300)
+        try:
+            self._auf_laden_warten(art, fortschritt, abbruch)
+        except BaseException:
+            with contextlib.suppress(StudioFehler):
+                self._ruf("POST", f"/api/inference/{WEGE[art]}/unload",
+                          json={"expected_load_id": marke}, timeout=60)
+            raise
+        stand = self._geladen(art)
+        if not stand.get("loaded"):
+            raise StudioFehler("Das Modell ließ sich nicht laden.")
+        with contextlib.suppress(OSError):
+            setup.json_schreiben(self._dateien_datei, {**self.katalog_dateien(), kennung: datei})
+        return stand
+
+    def _platz_pruefen(self, art: str, koerper: dict[str, str], modell: str) -> None:
+        """Passt das Modell zu diesem Rechner und auf die Platte?"""
+        if (art, modell) in self._geprueft:
+            return
+        plan = self._json_ruf("POST", f"/api/inference/{WEGE[art]}/download-plan", json=koerper,
+                              timeout=120)
+        grund = meldung(plan.get("incompatible_reason"))
+        if grund:
+            raise StudioFehler(PASST_NICHT.get(str(plan.get("incompatible_code") or "")) or
+                               f"Dieses Modell läuft hier nicht. Unsloth Studio meldet: {grund}")
+        braucht = float(plan.get("total_bytes") or 0) / 1e9  # nur, was noch fehlt
+        ziel = Path(os.environ.get("HF_HOME") or Path.home())
+        frei = setup.frei_gb(ziel)
+        if braucht and frei is not None and frei < braucht + 1:
+            raise StudioFehler(f"Zu wenig Platz auf der Festplatte: Es fehlen noch "
+                               f"{braucht:.0f} GB vom Modell, frei sind {frei:.0f} GB.")
+        self._geprueft.add((art, modell))
+
+    def _auf_laden_warten(self, art: str, fortschritt: Fortschritt, abbruch: Abbruch) -> None:
+        ende = time.monotonic() + LADE_SEKUNDEN
+        leer = 0
+        while True:
+            if abbruch():
+                raise Abgebrochen("Abgebrochen.")
+            if time.monotonic() > ende:
+                raise StudioFehler("Das Laden des Modells dauert zu lange.")
+            wert = self._json_ruf("GET", f"/api/inference/{WEGE[art]}/load-progress")
+            phase = wert.get("phase")
+            if phase == "error":
+                raise StudioFehler(_lade_fehler(meldung(wert.get("error"))))
+            if phase == "ready":
+                return
+            leer = leer + 1 if phase is None else 0
+            if leer >= 4:  # nichts mehr im Gang: Der Stand sagt, ob es geklappt hat
+                return
+            geladen = wert.get("bytes_downloaded", wert.get("downloaded_bytes"))
+            gesamt = wert.get("bytes_total", wert.get("expected_bytes"))
+            fortschritt({"phase": "laden" if phase == "downloading" else "vorbereiten",
+                         "geladen": int(geladen or 0), "gesamt": int(gesamt or 0)})
+            time.sleep(0.5)
+
+    def entladen(self, art: str) -> None:
+        """Nimmt das Modell aus dem Grafikspeicher -- damit das Sprachmodell wieder Platz hat."""
+        if self.laeuft():
+            with contextlib.suppress(StudioFehler):
+                self._ruf("POST", f"/api/inference/{WEGE[art]}/unload", json={}, timeout=60)
+
+    # -- Auftraege -----------------------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def _auftrag(self, fortschritt: Fortschritt, abbruch: Abbruch) -> Iterator[None]:
+        """Ein Auftrag gleichzeitig -- fuer Bilder, Videos und das Laden zusammen."""
+        ende = time.monotonic() + WARTE_SEKUNDEN
+        while not self._arbeit.acquire(timeout=0.25):
+            if abbruch():
+                raise Abgebrochen("Abgebrochen.")
+            if time.monotonic() > ende:
+                raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es "
+                                   "später noch einmal.")
+            fortschritt({"phase": "warten", "geladen": 0, "gesamt": 0})
+        try:
+            yield
+        finally:
+            self._arbeit.release()
+            self._uhr_stellen()
+
+    def vorbereiten(self, art: str, modell: str, fortschritt: Fortschritt = _still,
+                    abbruch: Abbruch = _nie) -> str:
+        """Laedt das Modell gleich nach der Auswahl -- nicht erst beim ersten Bild.
+
+        Returns: warum die Grafikkarte nicht mitrechnet (etwa ein alter Treiber), sonst "".
+        """
+        with self._auftrag(fortschritt, abbruch):
+            stand = self.laden(art, modell, fortschritt, abbruch)
+        grund = meldung(stand.get("processor_notice"))
+        return ("Die Grafikkarte rechnet nicht mit, deshalb dauert es länger. Unsloth Studio "
+                f"meldet: {grund}") if grund else ""
+
+    def bild(self, beschreibung: str, modell: str, format_: str = "quadrat",
+             fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie) -> Werk:
+        """Erstellt ein Bild. Raises: StudioFehler, Abgebrochen, Beschaeftigt."""
+        text = _beschreibung(beschreibung)
+        with self._auftrag(fortschritt, abbruch):
+            stand = self.laden("bild", modell, fortschritt, abbruch)
+            schnell = self.katalog().get("beschleunigt") and not stand.get("processor_notice")
+            groessen = GROESSEN if schnell else GROESSEN_CPU
+            breite, hoehe = groessen.get(format_, groessen["quadrat"])
+            wert = self._erzeugen(
+                {"prompt": text, "width": breite, "height": hoehe}, fortschritt, abbruch)
+            bilder = wert.get("images")
+            erstes = bilder[0] if isinstance(bilder, list) and bilder else {}
+            kennung = str(erstes.get("id") or "") if isinstance(erstes, dict) else ""
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", kennung):
+                raise StudioFehler("Unsloth Studio hat kein Bild geliefert.")
+            pfad = f"/api/inference/images/gallery/{kennung}"
+            try:
+                daten = self._holen(pfad + "/file", MAX_BILD)
+            finally:
+                with contextlib.suppress(StudioFehler):
+                    self._ruf("DELETE", pfad)
+            if not daten.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise StudioFehler("Unsloth Studio hat kein Bild geliefert.")
+            return Werk("bild", daten, "image/png", anzeigename(modell), breite, hoehe)
+
+    def _erzeugen(self, koerper: dict[str, Any], fortschritt: Fortschritt,
+                  abbruch: Abbruch) -> dict[str, Any]:
+        """Studio antwortet erst, wenn das Bild fertig ist. Daneben laeuft der Fortschritt."""
+        ergebnis: dict[str, Any] = {}
+        fertig = threading.Event()
+
+        def rufen() -> None:
+            try:
+                ergebnis["wert"] = self._json_ruf("POST", "/api/inference/images/generate",
+                                                  json=koerper, timeout=BILD_SEKUNDEN)
+            except BaseException as exc:
+                ergebnis["fehler"] = exc
+            finally:
+                fertig.set()
+
+        threading.Thread(target=rufen, daemon=True, name="aquaticy-unsloth-bild").start()
+        gestoppt = 0.0
+        while not fertig.wait(0.5):
+            if not gestoppt and abbruch():
+                gestoppt = time.monotonic()
+                self._stopp("images")
+            elif gestoppt:
+                if time.monotonic() - gestoppt > STOPP_SEKUNDEN:
+                    self.stoppen()  # rechnet trotzdem weiter: dann das ganze Programm beenden
+                    break
+            else:
+                with contextlib.suppress(StudioFehler):
+                    stand = self._json_ruf("GET", "/api/inference/images/generate-progress",
+                                           timeout=10)
+                    if stand.get("active"):
+                        fortschritt({"phase": "rechnen", "geladen": int(stand.get("step") or 0),
+                                     "gesamt": int(stand.get("total_steps") or 0)})
+        if gestoppt or abbruch():
+            raise Abgebrochen("Abgebrochen.")
+        if "fehler" in ergebnis:
+            raise ergebnis["fehler"]
+        return dict(ergebnis["wert"])
+
+    def _stopp(self, weg: str) -> None:
+        with contextlib.suppress(StudioFehler):
+            self._ruf("POST", f"/api/inference/{weg}/generate/cancel", timeout=30)
+
+    def video(self, beschreibung: str, modell: str, format_: str = "quer", sekunden: float = 0,
+              fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie) -> Werk:
+        """Erstellt ein kurzes Video. Raises: StudioFehler, Abgebrochen, Beschaeftigt."""
+        text = _beschreibung(beschreibung)
+        with self._auftrag(fortschritt, abbruch):
+            stand = self.laden("video", modell, fortschritt, abbruch)
+            vorgaben = stand.get("defaults") if isinstance(stand.get("defaults"), dict) else {}
+            koerper: dict[str, Any] = {"prompt": text}
+            groesse = _video_groesse(vorgaben or {}, format_)
+            if groesse:
+                koerper["size"] = f"{groesse[0]}x{groesse[1]}"
+            dauer = _video_dauer(vorgaben or {}, sekunden)
+            if dauer:
+                koerper["seconds"] = f"{dauer:g}"
+            auftrag = self._json_ruf("POST", "/v1/videos", json=koerper, timeout=300)
+            kennung = str(auftrag.get("id") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", kennung):
+                raise StudioFehler("Unsloth Studio hat das Video nicht angenommen.")
+            try:
+                auftrag = self._auf_video_warten(auftrag, kennung, fortschritt, abbruch)
+                daten = self._holen(f"/v1/videos/{kennung}/content", MAX_VIDEO)
+            except BaseException:
+                self._stopp("video")
+                raise
+            finally:
+                with contextlib.suppress(StudioFehler):
+                    self._ruf("DELETE", f"/v1/videos/{kennung}")
+            if daten[4:8] != b"ftyp":
+                raise StudioFehler("Unsloth Studio hat kein Video geliefert.")
+            masse = re.fullmatch(r"(\d{2,5})x(\d{2,5})", str(auftrag.get("size") or ""))
+            breite, hoehe = (int(masse.group(1)), int(masse.group(2))) if masse else (0, 0)
+            with contextlib.suppress(ValueError):
+                dauer = float(auftrag.get("seconds") or dauer)
+            return Werk("video", daten, "video/mp4", anzeigename(modell), breite, hoehe, dauer)
+
+    def _auf_video_warten(self, auftrag: dict[str, Any], kennung: str, fortschritt: Fortschritt,
+                          abbruch: Abbruch) -> dict[str, Any]:
+        ende = time.monotonic() + VIDEO_SEKUNDEN
+        while auftrag.get("status") not in ("completed", "failed"):
+            if abbruch():
+                raise Abgebrochen("Abgebrochen.")
+            if time.monotonic() > ende:
+                raise StudioFehler("Das Video dauert zu lange. Aquaticy hat es abgebrochen.")
+            fortschritt({"phase": "rechnen", "geladen": int(auftrag.get("progress") or 0),
+                         "gesamt": 100})
+            time.sleep(1.0)
+            auftrag = self._json_ruf("GET", f"/v1/videos/{kennung}")
+        if auftrag.get("status") == "failed":
+            fehler = auftrag.get("error")
+            grund = meldung(fehler.get("message") if isinstance(fehler, dict) else fehler)
+            raise StudioFehler("Das Video ist nicht gelungen."
+                               + (f" Unsloth Studio meldet: {grund}" if grund else ""))
+        return auftrag
+
+    def _holen(self, pfad: str, grenze: int) -> bytes:
+        """Laedt eine Datei aus Studio -- hoechstens *grenze* Bytes."""
+        import httpx
+
+        client = self._client
+        if client is None:
+            raise StudioFehler("Unsloth Studio läuft nicht mehr.")
+        teile: list[bytes] = []
+        gesamt = 0
+        try:
+            with client.stream("GET", pfad, timeout=300) as antwort:
+                if antwort.status_code != 200:
+                    raise StudioFehler("Unsloth Studio gibt das Ergebnis nicht heraus.")
+                for stueck in antwort.iter_bytes():
+                    gesamt += len(stueck)
+                    if gesamt > grenze:
+                        raise StudioFehler("Das Ergebnis ist zu groß für den Chat.")
+                    teile.append(stueck)
+        except (httpx.HTTPError, RuntimeError) as exc:
+            if isinstance(exc, StudioFehler):
+                raise
+            raise self._keine_antwort(isinstance(exc, httpx.TimeoutException)) from exc
+        return b"".join(teile)
+
+
+def _naehe(variante: dict[str, Any]) -> tuple[int, int]:
+    """Ohne Vorschlag von Studio: Q4_K_M zuerst, dann die uebrigen Q4 -- ein guter Mittelweg."""
+    name = str(variante.get("quant") or variante.get("filename") or "").upper()
+    rang = 0 if "Q4_K_M" in name else 1 if "Q4" in name else 2
+    return rang, int(variante.get("size_bytes") or 0)
+
+
+def _lade_fehler(grund: str) -> str:
+    klein = grund.lower()
+    if any(w in klein for w in ("connect", "resolve", "timed out", "proxyerror", "offline",
+                                "network", "max retries")):
+        return "Das Modell lässt sich gerade nicht laden. Prüfe die Internetverbindung."
+    if "memory" in klein:
+        return f"Der Speicher reicht für dieses Modell nicht. Unsloth Studio meldet: {grund}"
+    return "Das Modell ließ sich nicht laden." + (f" Unsloth Studio meldet: {grund}"
+                                                  if grund else "")
+
+
+def _beschreibung(text: str) -> str:
+    sauber = " ".join(str(text or "").split())
+    if not sauber:
+        raise StudioFehler("Beschreibe kurz, was zu sehen sein soll.")
+    if len(sauber) > MAX_BESCHREIBUNG:
+        raise StudioFehler(f"Die Beschreibung ist zu lang. Höchstens {MAX_BESCHREIBUNG} Zeichen "
+                           "gehen.")
+    return sauber
+
+
+def _video_groesse(vorgaben: dict[str, Any], format_: str) -> tuple[int, int] | None:
+    """Die erste Groesse, die das Modell anbietet und die zum Format passt."""
+    paare: list[tuple[int, int]] = []
+    for eintrag in vorgaben.get("resolution_presets") or []:
+        with contextlib.suppress(TypeError, ValueError, IndexError):
+            paare.append((int(eintrag[0]), int(eintrag[1])))
+    if not paare:
+        return None
+    passt = {"quer": lambda b, h: b > h, "hoch": lambda b, h: h > b,
+             "quadrat": lambda b, h: b == h}.get(format_, lambda b, h: b > h)
+    return next((p for p in paare if passt(*p)), paare[0])
+
+
+def _video_dauer(vorgaben: dict[str, Any], sekunden: float) -> float:
+    """Die angebotene Dauer, die dem Wunsch am naechsten kommt. 0 = Vorgabe des Modells."""
+    angebot = sorted({float(s) for s in vorgaben.get("duration_presets") or []
+                      if isinstance(s, (int, float)) and 0 < s <= 60})
+    if not sekunden or sekunden <= 0:
+        return 0.0
+    if not angebot:
+        return max(1.0, min(float(sekunden), 10.0))
+    return min(angebot, key=lambda s: (abs(s - sekunden), s))
+
+
+class Vorbereitung:
+    """Laedt ein Modell im Hintergrund, sobald es ausgesucht ist -- mit Stand fuer die Seite."""
+
+    def __init__(self, studio_: Studio) -> None:
+        self._studio = studio_
+        self._lock = threading.Lock()
+        self._stopp = threading.Event()
+        self._stand: dict[str, Any] = {"laeuft": False}
+
+    def starten(self, art: str, modell: str) -> None:
+        """Beginnt zu laden. Laeuft schon ein Laden, hoert es auf: Es gilt die letzte Auswahl."""
+        with self._lock:
+            self._stopp.set()
+            stopp = self._stopp = threading.Event()
+            self._stand = {"laeuft": True, "art": art, "modell": modell, "phase": "starten",
+                           "geladen": 0, "gesamt": 0, "fertig": False, "fehler": "",
+                           "hinweis": ""}
+
+        def melden(**werte: Any) -> None:
+            with self._lock:
+                if self._stopp is stopp:  # sonst gilt schon eine neuere Auswahl
+                    self._stand.update(werte)
+
+        def arbeit() -> None:
+            try:
+                hinweis = self._studio.vorbereiten(art, modell, lambda s: melden(**s),
+                                                   stopp.is_set)
+                melden(laeuft=False, fertig=True, phase="", hinweis=hinweis)
+            except Abgebrochen:
+                melden(laeuft=False, phase="")
+            except StudioFehler as exc:
+                melden(laeuft=False, phase="", fehler=str(exc))
+            except Exception:  # pragma: no cover - der Stand bleibt nie auf "laeuft" stehen
+                melden(laeuft=False, phase="", fehler="Das Modell ließ sich nicht laden.")
+
+        threading.Thread(target=arbeit, daemon=True, name="aquaticy-unsloth-laden").start()
+
+    def abbrechen(self) -> None:
+        """Hoert auf zu laden und vergisst, was war (auch ein altes "ist bereit")."""
+        with self._lock:
+            self._stopp.set()
+            self._stand = {"laeuft": False}
+
+    def zustand(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._stand)
+
+
+# ---------------------------------------------------------------------------------------------
+# Eines je Installation
+# ---------------------------------------------------------------------------------------------
+
+_studios: dict[str, Studio] = {}
+_studios_lock = threading.Lock()
+
+
+def studio(data_dir: Path | str) -> Studio:
+    schluessel = str(setup.wurzel(data_dir))
+    with _studios_lock:
+        if schluessel not in _studios:
+            _studios[schluessel] = Studio(data_dir)
+        return _studios[schluessel]
+
+
+def stoppe_alle() -> None:
+    """Beim Ende von Aquaticy: Studio beenden, bevor der Prozess geht."""
+    with _studios_lock:
+        alle = list(_studios.values())
+    for eines in alle:
+        if eines._prozess is not None:
+            eines.stoppen()
+
+
+atexit.register(stoppe_alle)

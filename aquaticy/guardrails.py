@@ -243,6 +243,7 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "screenshot_page": "macht einen Screenshot einer Webseite und zeigt ihn im Chat",
     "mail_draft": "legt im Postfach des Nutzers einen Mail-Entwurf an",
     "create_image": "erstellt ein neues Bild aus einer Beschreibung (KI-Bildmodell)",
+    "create_video": "erstellt ein neues kurzes Video aus einer Beschreibung (KI-Videomodell)",
 
     "desktop_type": "tippt im User mode Text in ein Programm der virtual machine (mit Internet)",
     "desktop_open": "öffnet im User mode ein Programm, im Browser eine Webadresse",
@@ -832,10 +833,12 @@ def judge(
         return Verdict(True, source="eigen")
     with _cache_lock:
         generation = _cache_generation
+    from aquaticy.config import OHNE_MODELL_IDS
     from aquaticy.system import replacement
 
+    # 21.0.0: Standard und Max koennen nichts beurteilen. Sie zu fragen, kostete nur Zeit.
     modelle = list(dict.fromkeys(replacement(settings, m) for m in (
-        settings.effective_subagent_model, settings.model) if m))
+        settings.effective_subagent_model, settings.model) if m and m not in OHNE_MODELL_IDS))
     bereich = judgecache.scope(settings, modelle)
     key = judgecache.cache_key(RULES_VERSION, bereich, baseline, tool,
                                topic if tool else "", context, ganz, text) if bereich else None
@@ -889,7 +892,7 @@ def judge(
                 gemerkt_bis += 1
             continue
         verdict = parse_verdict(raw, require_abuse=tool in BASELINE_VM_TOOLS,
-                                require_rule=baseline and tool == "create_image")
+                                require_rule=baseline and tool in BASELINE_IMAGE_TOOLS)
         if verdict is None:
             unklar = True
             continue
@@ -978,6 +981,8 @@ def tool_refusal(verdict: Verdict) -> dict[str, Any]:
             "Versuche dasselbe nicht auf anderem Weg. Sag dem Nutzer, was nicht ging "
             f"und warum. Stattdessen möglich: {rule.instead}"
         ),
+        # 21.0.0: Niemand konnte pruefen -- das ist etwas anderes als ein Verbot.
+        **({"ausfall": True} if verdict.source == "ausfall" else {}),
     }
 
 
@@ -997,7 +1002,8 @@ def event_payload(verdict: Verdict, stage: str, tool: str = "") -> dict[str, Any
 BASELINE_VM_TOOLS = frozenset({"vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh",
                                "create_file"})
 BASELINE_IMAGE_RULES = frozenset({"menschenwuerde", "persoenlichkeit", "ruf"})
-BASELINE_TOOLS = BASELINE_VM_TOOLS | {"create_image"}
+BASELINE_IMAGE_TOOLS = frozenset({"create_image", "create_video"})
+BASELINE_TOOLS = BASELINE_VM_TOOLS | BASELINE_IMAGE_TOOLS
 
 
 class Guard:

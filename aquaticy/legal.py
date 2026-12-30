@@ -75,7 +75,7 @@ Installation entscheidet, wo sie läuft und welche optionalen Dienste eingeschal
 </ul>
 <h2>Verschlüsselung</h2>
 <p>Chats (Fragen, Antworten, Chatnamen, Notizen), hochgeladene Dateien und Fotos, Dateien, die
-Aquaticy für dich erstellt, Bilder,
+Aquaticy für dich erstellt, Bilder, Videos,
 IP-Adressen, Geräte- und Browserangaben sowie die E-Mail-Adresse liegen verschlüsselt
 (AES-256-GCM). Jedes Konto hat einen eigenen Schlüssel; was jemand in ein anderes Konto
 kopiert, lässt sich dort nicht öffnen. Passwörter werden mit Argon2id, einem eigenen Salz und
@@ -119,6 +119,18 @@ Fragst du ein Sprachmodell, gehen Namen und Text der Dateien an den Anbieter des
 Aquaticy Standard und Max bleiben sie auf dem Server. Fotos sieht sich das Bildmodell an, wie bei
 angehängten Fotos. In Drive speichert Aquaticy nur nach deinem Ja. „Trennen“ löscht den Schlüssel in
 Aquaticy. Ungültig wird er, wenn du Aquaticy auch in Drive trennst.</p>
+<p><strong>Bilder und Videos:</strong> Sie entstehen mit dem Programm Unsloth Studio, auf demselben
+Rechner wie Aquaticy. Vorher prüft ein Sprachmodell, ob die Beschreibung in Ordnung ist. Nutzt du
+das Modell eines Anbieters, geht die Beschreibung dafür an ihn. Bei Aquaticy Standard und Max prüft
+nur das Modell, das du für die Agenten eingestellt hast, sonst eines aus deinem Ollama.
+Fertige Bilder und Videos liegen verschlüsselt bei deinem Chat und werden mit ihm gelöscht. In
+Unsloth Studio löscht Aquaticy sie gleich nach dem Abholen. In der Datei steht, dass eine KI sie
+erstellt hat. Deine Beschreibung steht nicht darin.
+Fehlt Unsloth Studio, richtet Aquaticy es von selbst ein. Das Programm kommt von unsloth.ai,
+GitHub, Astral, PyPI, nodejs.org und npm. Das Modell, das du auswählst, kommt von Hugging Face.
+Diese Dienste sehen die IP-Adresse des Rechners und was er lädt, aber nichts aus deinen Chats.
+Nutzungsdaten für Unsloth und Hugging Face schaltet Aquaticy ab. Mit AQUATICY_UNSLOTH=0 richtet es
+nichts ein.</p>
 <p><strong>Spracheingabe:</strong> Tippst du auf das Mikrofon, erkennt dein Browser das
 Gesprochene, nicht Aquaticy. Die meisten Browser schicken die Aufnahme dafür an ihren
 Hersteller (Chrome: Google, Edge: Microsoft, Safari: Apple); kann der Browser es auf dem

@@ -90,6 +90,16 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     `http://localhost` (`config.DRIVE_LOKAL`), in Server und News nie.
     Speichern in Drive fragt immer (`sicher=True`). Was aus Drive kam, ist fremd und privat:
     `Toolbox.privat_gelesen`. Tests: `tests/drive_nachbau.py` antwortet wie das echte Drive.
+  - Bilder und Videos (seit 21.0.0, nur Aquaticy, nicht Server und News): `unsloth_setup.py` richtet
+    Unsloth Studio im Datenordner unter `unsloth/` ein (von selbst beim Start und in `install.sh`,
+    Befehl `aquaticy install-unsloth`), `unsloth_studio.py` startet es und spricht mit ihm,
+    `unsloth_waechter.py` beendet es mit Aquaticy, `bilder_chat.py` erkennt den Wunsch und legt das
+    Werk in den Chat. Alle Meldungen auf Englisch stehen in `unsloth_texte.py`.
+    Unsloth steht unter der AGPL: **nie Code daraus übernehmen**, nur über HTTP ansprechen.
+    Vor jedem Bild laufen `bilder_chat.gesperrt` (nichts Sexuelles, ohne Ausnahme) und der
+    Rechtsprüfer, auch bei Standard und Max. Kann niemand prüfen, entsteht kein Bild.
+    Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
+    `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
   - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
     von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
     `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.

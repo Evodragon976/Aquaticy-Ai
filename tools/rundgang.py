@@ -342,6 +342,7 @@ def starte_server(agent: FakeAgent) -> int:
     """Startet die Oberflaeche mit dem gestellten Agenten."""
     os.environ.setdefault("AQUATICY_DATA_DIR", tempfile.mkdtemp(prefix="rundgang-"))
     os.environ.setdefault("AQUATICY_MODEL", "mistral/mistral-large-latest")
+    os.environ.setdefault("AQUATICY_UNSLOTH", "0")  # 21.0.0: Kein Rundgang laedt nebenbei 2 GB.
     # 18.0.0: Aquaticy-Ai hat genau ein Konto. Der Rundgang legt es mit dem Einrichtungscode
     # an und meldet sich danach nur noch an (mehrere Konten gibt es nur in Aquaticy-Server).
     from aquaticy import linked, web
@@ -906,8 +907,8 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
                    "und der Fuss ist erreichbar")
         log.pruefe(pg.is_visible("#btn-aufwand") and pg.is_visible("#btn-weitere"),
                    "Aufwand und Weitere Einstellungen sind erreichbar")
-        log.pruefe(pg.locator("#btn-imagemode").count() == 0,
-                   "keine Bilderstellung im Modellmenü")
+        log.pruefe(pg.locator("#btn-imagemode").count() == 0 and pg.is_visible("#btn-medien"),
+                   "statt des alten Bild-Modus steht dort „Bilder und Videos“")
 
         modell = pg.locator("#btn-model").bounding_box()
         senden = pg.locator("#send").bounding_box()
@@ -949,6 +950,23 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
         pg.wait_for_timeout(300)
         log.pruefe(not pg.is_visible("#win-weitere"), "ein Klick daneben schließt es")
 
+        # 21.0.0: Bilder und Videos -- der Menuepunkt fuehrt genau zu diesem Abschnitt.
+        menue(pg)
+        pg.click("#btn-medien")
+        pg.wait_for_selector("#modelbox.open", state="visible")
+        warte_auf_text(pg, "#medien-stand", "AQUATICY_UNSLOTH=0")
+        pg.wait_for_timeout(400)
+        log.pruefe(pg.evaluate("""() => {
+            const r = document.querySelector("#sec-medien").getBoundingClientRect();
+            const k = document.querySelector("#modelbox .sheet")
+              .getBoundingClientRect();
+            return r.height > 0 && r.top >= k.top && r.bottom <= k.bottom; }"""),
+            "„Bilder und Videos“ öffnet das Fenster gleich an der richtigen Stelle")
+        log.pruefe(pg.is_disabled("#medien-bild") and not pg.is_visible("#medien-los"),
+                   "ist es abgeschaltet, lässt sich dort nichts starten")
+        foto("04d-bilder-und-videos")
+        pg.click("#model-close")
+        pg.wait_for_selector("#modelbox.open", state="hidden")
 
         menue(pg)
         pg.click("#picker-settings")

@@ -1,4 +1,9 @@
-"""12.2.1 Sol: entfernte Bilderstellung und Modellkonfiguration nur im Chat."""
+"""12.2.1 Sol: entfernte Bilderstellung und Modellkonfiguration nur im Chat.
+
+Seit 21.0.0 erstellt Aquaticy wieder Bilder -- mit Unsloth Studio auf dem eigenen Rechner und nur,
+wenn dafuer ein Modell ausgesucht ist (tests/test_v2100_bilder.py). Was hier steht, gilt weiter:
+Der alte Modus und der Weg ueber die Anbieter bleiben weg.
+"""
 from __future__ import annotations
 
 import inspect

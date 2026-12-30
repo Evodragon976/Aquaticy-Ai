@@ -292,6 +292,7 @@ def setup_command(
     _einzelkonto_einrichten(get_settings())
     _vm_beim_start(get_settings())
     _messenger_beim_start(get_settings())
+    _unsloth_beim_start(get_settings())
     if run_background:
         web_command(port=8765, host="", lan=True, open_browser=True, token="", background=True)
 
@@ -1230,6 +1231,7 @@ def web_command(
 
     _vm_beim_start(settings)
     _messenger_beim_start(settings)
+    _unsloth_beim_start(settings)
 
     _ollama_beim_start(settings)
     import time as _time
@@ -1985,6 +1987,65 @@ def _messenger_beim_start(settings: Any) -> None:
             nein.write_text("WhatsApp und Signal beim Start nicht einrichten.\n", encoding="utf-8")
 
 
+def _unsloth_beim_start(settings: Any) -> None:
+    """Beim ersten Start nach Installation oder Upgrade: Unsloth Studio einrichten (21.0.0).
+
+    Anders als bei Podman und libmagic ohne Rueckfrage: So will es der Nutzer, und es braucht
+    keine Verwalterrechte. Es laeuft in einem eigenen Prozess weiter -- Aquaticy startet sofort.
+    Nach einem Fehler, nach "Abbrechen" und nach "Entfernen" siehe unsloth_setup.faellig.
+    """
+    from aquaticy import unsloth_setup
+
+    try:
+        gestartet = unsloth_setup.beim_start(settings.data_dir)
+    except Exception:
+        return
+    if gestartet:
+        console.print("[green]Bilder und Videos:[/green] Aquaticy richtet im Hintergrund Unsloth "
+                      "Studio ein (rund 2 GB). [dim]Danach wählst du in der Oberfläche ein "
+                      f"Modell. Abschalten: {unsloth_setup.SCHALTER}=0[/dim]")
+
+
+@app.command("install-unsloth")
+def install_unsloth_command(
+    auto: bool = typer.Option(False, "--auto", help="Nur einrichten, wenn es noch fehlt und "
+                                                    "dieser Rechner es schafft."),
+    remove: bool = typer.Option(False, "--remove", help="Unsloth Studio wieder löschen."),
+) -> None:
+    """Richtet Unsloth Studio ein: Damit erstellt Aquaticy Bilder und Videos."""
+    from aquaticy import unsloth_setup
+
+    load_env()
+    data_dir = get_settings().data_dir
+    try:
+        if remove:
+            unsloth_setup.entfernen(data_dir)
+            console.print("Unsloth Studio ist gelöscht. Geladene Modelle liegen noch im Ordner "
+                          "von Hugging Face (~/.cache/huggingface).")
+            return
+        if auto and not unsloth_setup.faellig(data_dir):
+            grund = "" if unsloth_setup.abgeschaltet() or unsloth_setup.eingerichtet(data_dir) \
+                else unsloth_setup.hindernis(data_dir, von_selbst=True)
+            if grund:
+                console.print(f"[yellow]Bilder und Videos:[/yellow] {_roh(grund)}")
+                if not unsloth_setup.hindernis(data_dir):  # nur zu wenig Speicher
+                    console.print("[dim]Trotzdem versuchen: aquaticy install-unsloth[/dim]")
+            return
+        console.print("[bold]Unsloth Studio einrichten[/bold] [dim](für Bilder und Videos, rund "
+                      "2 GB, ein paar Minuten)[/dim]")
+        version = unsloth_setup.einrichten(
+            data_dir, lambda schritt: console.print(f"  [dim]{_roh(schritt)}[/dim]"))
+    except unsloth_setup.SetupFehler as exc:
+        console.print(f"[yellow]Nicht eingerichtet.[/yellow] {_roh(str(exc))}")
+        console.print("[dim]Noch einmal: aquaticy install-unsloth[/dim]")
+        raise typer.Exit(code=1) from exc
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Unterbrochen.[/yellow] Beim nächsten Start macht Aquaticy weiter.")
+        raise typer.Exit(code=1) from None
+    console.print(f"[green]Bereit:[/green] Unsloth Studio {_roh(version)}. Wähle in der "
+                  "Oberfläche unter „Bilder und Videos“ ein Modell.")
+
+
 def _ollama_beim_start(settings: Any) -> list[str]:
     """Beim Start von `aquaticy web`: was hat Ollama gerade? (11.3.0 Luna)
 
@@ -2498,6 +2559,7 @@ HELP_TEXT = """\
   aquaticy install-vm           Podman für die virtual machine einrichten
   aquaticy account              Dein Konto: anlegen oder Passwort neu setzen
   aquaticy install-messenger    WhatsApp und Signal direkt verbinden (ohne virtual machine)
+  aquaticy install-unsloth      Bilder und Videos einrichten (--remove löscht es wieder)
   aquaticy export               Recherchen exportieren
   aquaticy cluster              Server-Verbund: Anfrage annehmen (Code vom Master) oder no
   aquaticy website              eigene Domain: Stand, setup, remove
@@ -2600,22 +2662,42 @@ def _dateien_ablegen(agent: Any, result: Any) -> None:
         datei = dateien.laden(agent.settings.data_dir, eintrag.get("id"))
         if datei is None:
             continue
-        name, daten = datei
-        ordner, stamm, punkt = Path("exports"), Path(name).stem, Path(name).suffix
-        try:
-            ordner.mkdir(exist_ok=True)
-            for nummer in range(1, 1000):
-                ziel = ordner / (name if nummer == 1 else f"{stamm}-{nummer}{punkt}")
-                try:
-                    with ziel.open("xb") as neu:
-                        neu.write(daten)
-                    break
-                except FileExistsError:
-                    continue
-        except OSError as exc:
-            console.print(f"[yellow]Nicht gespeichert. {_schreibfehler(exc)}[/yellow]")
+        _in_exports(datei[0], datei[1], "Datei")
+
+
+def _in_exports(name: str, daten: bytes, was: str) -> None:
+    """Schreibt nach ``./exports`` -- mit einer Nummer, wenn es den Namen schon gibt."""
+    ordner, stamm, punkt = Path("exports"), Path(name).stem, Path(name).suffix
+    try:
+        ordner.mkdir(exist_ok=True)
+        for nummer in range(1, 1000):
+            ziel = ordner / (name if nummer == 1 else f"{stamm}-{nummer}{punkt}")
+            try:
+                with ziel.open("xb") as neu:
+                    neu.write(daten)
+                break
+            except FileExistsError:
+                continue
+    except OSError as exc:
+        console.print(f"[yellow]Nicht gespeichert. {_schreibfehler(exc)}[/yellow]")
+        return
+    console.print(f"[green]{was}:[/green] {_roh(ziel)}")
+
+
+def _erstelltes_ablegen(agent: Any, result: Any) -> None:
+    """21.0.0: Erstellte Bilder und Videos landen im Terminal auch in ``./exports``."""
+    from aquaticy.media import load_snapshot
+
+    for bild in getattr(result, "visuals", None) or ():
+        if bild.get("kind") != "erstellt":
             continue
-        console.print(f"[green]Datei:[/green] {_roh(ziel)}")
+        geladen = load_snapshot(agent.settings.data_dir, str(bild.get("media_id") or ""))
+        if geladen is None:
+            continue
+        film = geladen[1] == "video/mp4"
+        ende = str(bild["media_id"]).rpartition(".")[2]
+        _in_exports(f"aquaticy-ki-{'video' if film else 'bild'}.{ende}", geladen[0],
+                    "Video" if film else "Bild")
 
 
 def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
@@ -2645,6 +2727,7 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
         print_visuals(console, result.visuals,
                       getattr(getattr(agent, "settings", None), "data_dir", None))
     _dateien_ablegen(agent, result)
+    _erstelltes_ablegen(agent, result)
     console.print()
     return result
 
@@ -2806,6 +2889,7 @@ def chat_command(
 
         threading.Thread(target=_preload_llm, daemon=True).start()
         console.print(_banner(settings))
+        _unsloth_beim_start(settings)
         if prefix:
             with _nur_diese_antwort(agent, renderer):
                 result = _run_turn(agent, renderer, prefix, stream, show_images)

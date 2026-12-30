@@ -602,6 +602,24 @@ def strongest_model(settings: Any, purpose: str = "work") -> str:
     return beste[0]["id"] if beste else ""
 
 
+def local_judge(settings: Any) -> str:
+    """Das groesste Sprachmodell in Ollama auf diesem Rechner -- "" ohne eines (21.0.0).
+
+    Fuer die Rechtspruefung vor einem Bild, wenn Aquaticy Standard oder Max antwortet. Nur lokal:
+    Wer ohne Sprachmodell arbeitet, soll seine Worte nicht ungefragt bei einem Anbieter finden.
+    """
+    from aquaticy.local_model import installed_models, model_size_gb
+
+    base = ollama_base(settings)
+    try:
+        namen = [n for n in installed_models(base) if not re.search(
+            r"embed|bge-|minilm|rerank", n, re.IGNORECASE)]
+        groesse = {n: model_size_gb(n, base) or 0.0 for n in namen}
+    except Exception:
+        return ""
+    return f"ollama_chat/{max(namen, key=lambda n: (groesse[n], n))}" if namen else ""
+
+
 def fast_model(settings: Any) -> str:
     """Das schnelle kleine Modell -- fuer Vorpruefung, Planung und Agenten.
 

@@ -1346,7 +1346,7 @@ WORK_TOOLS: dict[str, str] = {
     "holidays": "suche",
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
     "vm_write": "datei", "vm_read": "datei", "vm_files": "datei", "vm_show_image": "datei",
-    "vm_send_file": "datei",
+    "vm_send_file": "datei", "create_image": "datei", "create_video": "datei",
     "screenshot_page": "seite",
     "desktop_look": "desktop", "desktop_click": "desktop", "desktop_type": "desktop",
     "desktop_key": "desktop", "desktop_open": "desktop", "desktop_scroll": "desktop",
@@ -2053,6 +2053,7 @@ class ToolStats:
 
     vm_calls: int = 0
     addon_calls: int = 0
+    images_created: int = 0
     #: 20.3.0: Dateien dieser Antwort (dateien.ablegen).
     files: list[dict[str, Any]] = field(default_factory=list)
 
@@ -2076,6 +2077,7 @@ class ToolStats:
             + self.settings_changed
             + self.vm_calls
             + self.addon_calls
+            + self.images_created
             + len(self.files)
         )
 
@@ -2090,6 +2092,7 @@ class ToolStats:
         self.sources.clear()
         self.learning_pages.clear()
         self.research_pages.clear()
+        self.images_created = 0
         self.calculations = 0
         self.notes_saved = 0
         self.questions = 0
@@ -4032,6 +4035,12 @@ class Toolbox:
         """Fuehrt den Tool-Call *name* mit *arguments* aus."""
         if name.startswith("secure_"):
             return self.secure_tool(name, arguments)
+        if name in ("create_image", "create_video"):
+            from aquaticy import bilder_chat
+
+            vorab = bilder_chat.vorab(self, name, arguments)
+            if vorab is not None:
+                return vorab
         if self.guard is not None and name in SENSITIVE_TOOLS:
             verdict = self.guard.check_call(name, arguments)
             if verdict.abuse:
@@ -4129,6 +4138,10 @@ class Toolbox:
         if name == "vm_show_image":
             return self.vm_show_image(str(arguments.get("path") or ""),
                                       str(arguments.get("title") or ""))
+        if name in ("create_image", "create_video"):
+            from aquaticy import bilder_chat
+
+            return bilder_chat.erstellen(self, name, arguments)
         if name == "create_file":
             return self.create_file(arguments)
         if name == "vm_send_file":

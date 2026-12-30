@@ -51,6 +51,11 @@ CLEANUP_TO = 0.7
 
 MEASURE_SECONDS = 3.0
 
+#: Ordner, die nicht zum Profil zaehlen: ``users`` gehoert anderen Konten, die anderen beiden
+#: sind Programme und Modelle. 21.0.0: Unsloth Studio hat rund 2 GB -- mitgezaehlt waere jedes
+#: Profil sofort voll.
+NICHT_GEZAEHLT = frozenset({"users", "voice-models", "unsloth"})
+
 _messungen: dict[str, tuple[float, int]] = {}
 _lock = threading.Lock()
 
@@ -75,7 +80,7 @@ class StorageFull(OSError):
 
 
 def _dateien(data_dir: Path) -> list[Path]:
-    """Alle Dateien eines Profils. Der Ordner ``users`` gehoert anderen Konten.
+    """Alle Dateien eines Profils -- ohne :data:`NICHT_GEZAEHLT`.
 
     20.2.5: os.walk statt rglob. Loescht ein Coworker oder die virtual machine waehrend der
     Messung einen Ordner, brach rglob mit FileNotFoundError ab -- und mit ihm das Speichern,
@@ -84,7 +89,7 @@ def _dateien(data_dir: Path) -> list[Path]:
     gefunden: list[Path] = []
     for wurzel, ordner, namen in os.walk(data_dir, followlinks=False):
         if Path(wurzel) == data_dir:
-            ordner[:] = [o for o in ordner if o not in {"users", "voice-models"}]
+            ordner[:] = [o for o in ordner if o not in NICHT_GEZAEHLT]
         for name in namen:
             pfad = Path(wurzel, name)
             with contextlib.suppress(OSError):

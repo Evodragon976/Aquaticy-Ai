@@ -52,4 +52,11 @@ Set-Location $Ziel
 # 20.1.0: mit den getesteten Versionen (wie das Auto-Update) -- sonst nimmt uv die neuesten.
 Lauf uv tool install --force --reinstall -c constraints.txt .
 Lauf uv tool update-shell
+# 21.0.0: Bilder und Videos. Richtet Unsloth Studio ein (rund 2 GB, ohne Verwalterrechte). Geht
+# das hier nicht, laeuft Aquaticy trotzdem. Ohne Unsloth: $env:AQUATICY_UNSLOTH = "0"
+$programm = Get-Command aquaticy -ErrorAction SilentlyContinue
+$programm = if ($programm) { $programm.Source } else {
+  Join-Path (& uv tool dir --bin) "aquaticy.exe" }
+try { & $programm install-unsloth --auto } catch {
+  Write-Host "Bilder und Videos richtet Aquaticy beim ersten Start ein." }
 Write-Host "Fertig. Öffne eine neue PowerShell und starte mit: aquaticy setup"

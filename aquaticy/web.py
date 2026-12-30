@@ -5158,6 +5158,85 @@ def quantisieren_starten(settings: Settings, daten: dict[str, Any]) -> dict[str,
     return {"ok": True, **stand}
 
 
+def unsloth_stand(session: Any) -> dict[str, Any]:
+    """GET /api/unsloth (21.0.0): Einrichtung, Modelle und Auswahl fuer Bilder und Videos.
+
+    Wie Secure Pro nur fuer den Besitzer: Es ist ein Programm auf seinem Rechner.
+    """
+    if not host_feature_owner(session):
+        return {"ok": True, "erlaubt": False}
+    from aquaticy import unsloth_setup, unsloth_studio
+    from aquaticy.unsloth_texte import englisch
+
+    data_dir = get_settings().data_dir
+    studio = unsloth_studio.studio(data_dir)
+    einrichtung, laden = unsloth_setup.stand(data_dir), studio.vorbereitung.zustand()
+    for stand in (einrichtung, laden):
+        stand.update({f"{name}_en": englisch(stand[name])
+                      for name in ("schritt", "fehler", "hindernis", "hinweis")
+                      if stand.get(name)})
+    katalog = studio.katalog() if einrichtung["eingerichtet"] else {}
+    return {
+        "ok": True, "erlaubt": True, "einrichtung": einrichtung,
+        "modelle": {art: studio.modelle(art) if katalog else [] for art in unsloth_studio.WEGE},
+        "wahl": {art: studio.wahl(art) for art in unsloth_studio.WEGE},
+        "laden": laden,
+        "gpu": str(katalog.get("gpu") or ""), "vram": float(katalog.get("vram") or 0),
+        "beschleunigt": bool(katalog.get("beschleunigt")), "video": bool(katalog.get("video")),
+    }
+
+
+def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
+    """POST /api/unsloth: einrichten, abbrechen, entfernen, waehlen. Raises: RuntimeError."""
+    from aquaticy import unsloth_setup, unsloth_studio
+
+    data_dir = get_settings().data_dir
+    studio = unsloth_studio.studio(data_dir)
+    aktion = str(daten.get("action") or "")
+    if aktion in ("einrichten", "waehlen") and unsloth_setup.abgeschaltet():
+        raise unsloth_setup.SetupFehler("Bilder und Videos sind abgeschaltet (AQUATICY_UNSLOTH=0).")
+    if aktion == "einrichten":
+        grund = unsloth_setup.hindernis(data_dir)
+        if grund:
+            raise unsloth_setup.SetupFehler(grund)
+        with studio.ruhe():
+            unsloth_setup.im_hintergrund(data_dir)
+    elif aktion == "abbrechen":
+        if not unsloth_setup.abbrechen(data_dir):
+            studio.vorbereitung.abbrechen()
+    elif aktion == "entfernen":
+        with studio.ruhe():
+            unsloth_setup.entfernen(data_dir)
+    elif aktion == "waehlen":
+        art, modell = str(daten.get("art") or ""), str(daten.get("modell") or "").strip()
+        studio.waehlen(art, modell)
+        if modell:
+            studio.vorbereitung.starten(art, modell)
+        elif studio.vorbereitung.zustand().get("art") == art:
+            studio.vorbereitung.abbrechen()
+    else:
+        raise unsloth_setup.SetupFehler("Unbekannte Aktion.")
+    return unsloth_stand(session)
+
+
+def video_bereich(kopf: str, laenge: int) -> tuple[int, int] | None:
+    """Der gewuenschte Ausschnitt aus ``Range: bytes=a-b`` -- oder None: das ganze Video.
+
+    Raises: ValueError, wenn der Ausschnitt hinter dem Ende liegt (dann gilt 416).
+    """
+    treffer = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", kopf.strip())
+    if treffer is None or not (treffer.group(1) or treffer.group(2)):
+        return None
+    if not treffer.group(1):  # die letzten n Bytes
+        anfang, ende = max(0, laenge - int(treffer.group(2))), laenge - 1
+    else:
+        anfang = int(treffer.group(1))
+        ende = min(int(treffer.group(2) or laenge - 1), laenge - 1)
+    if anfang > ende:
+        raise ValueError("Der Ausschnitt liegt hinter dem Ende.")
+    return anfang, ende
+
+
 class Handler(BaseHTTPRequestHandler):
     """Sehr kleiner Router -- eine Handvoll Endpunkte."""
 
@@ -5633,6 +5712,28 @@ class Handler(BaseHTTPRequestHandler):
         self._flush_headers()
         self.end_headers()
         self._inhalt(body)
+
+    def _video(self, daten: bytes) -> None:
+        """21.0.0: Ein Video aus dem Chat, auf Wunsch in Stuecken.
+
+        Safari spielt ohne Antwort 206 gar nichts ab, und ueberall sonst liesse sich nicht spulen.
+        """
+        try:
+            bereich = video_bereich(self.headers.get("Range") or "", len(daten))
+        except ValueError:
+            self._send(416, b"", "video/mp4")
+            return
+        self.send_response(200 if bereich is None else 206)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        if bereich is not None:
+            self.send_header("Content-Range", f"bytes {bereich[0]}-{bereich[1]}/{len(daten)}")
+            daten = daten[bereich[0]:bereich[1] + 1]
+        self.send_header("Content-Length", str(len(daten)))
+        self.send_header("Cache-Control", "no-store")
+        self._flush_headers()
+        self.end_headers()
+        self._inhalt(daten)
 
     def _anhang(self, name: str, daten: bytes, hinweis: str = "") -> None:
         """Reicht eine Datei heraus -- immer als Anhang, nie zum Anzeigen im Browser."""
@@ -6143,6 +6244,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"error": "Dieses Bild ist nicht mehr vorhanden."}, 404)
                     return
                 data, mime = gespeichert
+                if mime == "video/mp4":
+                    self._video(data)
+                    return
                 self._send(200, data, mime)
                 return
             target = (query.get("url") or [""])[0].strip()
@@ -6347,6 +6451,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(ui_state().read())
         elif route == "/api/quantize":
             self._json(quantisieren_stand(SESSION.settings()))
+        elif route == "/api/unsloth":
+            self._json(unsloth_stand(SESSION.current() if isinstance(SESSION, SessionProxy)
+                                     else SESSION))
         elif route == "/api/models":
             from aquaticy.system import available_models
 
@@ -6796,6 +6903,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(quantisieren_starten(SESSION.settings(), self._read_json()))
             except QuantError as exc:
                 self._json({"ok": False, "error": str(exc)}, 409)
+        elif route == "/api/unsloth":
+            sitzung = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+            from aquaticy.unsloth_texte import Meldung
+
+            if not host_feature_owner(sitzung):
+                nein = Meldung("Das kann nur der Besitzer.")
+                self._json({"ok": False, "error": str(nein), "error_en": nein.en}, 403)
+                return
+            try:
+                self._json(unsloth_tun(sitzung, self._read_json()))
+            except Meldung as exc:  # SetupFehler und StudioFehler
+                self._json({"ok": False, "error": str(exc), "error_en": exc.en}, 409)
         elif route == "/api/config":
             try:
                 written = save_values(self._read_json())

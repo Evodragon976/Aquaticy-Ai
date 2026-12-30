@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
 
@@ -14,8 +14,10 @@ MIME_EXTENSIONS = {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+    # 21.0.0: Videos gibt es nur von Aquaticy selbst (Marke -ki) -- nie hochgeladen.
+    "video/mp4": ".mp4",
 }
-MEDIA_ID = re.compile(r"^[0-9]{13}-[0-9a-f]{16}(?:-fest|-ki)?\.(?:jpg|png|webp|gif)$")
+MEDIA_ID = re.compile(r"^[0-9]{13}-[0-9a-f]{16}(?:(?:-fest|-ki)?\.(?:jpg|png|webp|gif)|-ki\.mp4)$")
 MAX_SNAPSHOTS = 200
 
 
@@ -114,7 +116,7 @@ def save_snapshot(
 
     mime = str(content_type or "").split(";", 1)[0].lower()
     extension = MIME_EXTENSIONS.get(mime)
-    if not extension or not content:
+    if not extension or not content or (extension == ".mp4" and not ai):
         raise ValueError("Nicht unterstütztes oder leeres Bild.")
     directory = _directory(data_dir)
     if keep and sum(1 for n in _names(directory) if KEEP_MARK in n) >= MAX_KEPT:
@@ -133,6 +135,94 @@ def save_snapshot(
     _rotate(directory, lambda n: KEEP_MARK not in n and AI_MARK not in n, MAX_SNAPSHOTS)
     _rotate(directory, lambda n: AI_MARK in n, MAX_AI_IMAGES)
     return media_id
+
+
+def save_ai_media(data_dir: Path | str, content: bytes, content_type: str) -> tuple[str, str]:
+    """Legt ein Bild oder Video ab, das Aquaticy erstellt hat (21.0.0). Returns: Kennung, Typ.
+
+    Unsloth Studio steckt die ganze Beschreibung, das Modell und alle Einstellungen in die Datei.
+    Wer das Bild weitergibt, soll das nicht mitgeben: Es kommt heraus. Dafuer steht darin, dass
+    eine KI es erstellt hat -- fuer Menschen und fuer Programme (:data:`_KI_XMP`).
+
+    Raises:
+        ValueError: kein lesbares Bild oder Video. StorageFull: Der Speicher ist voll.
+    """
+    if content_type == "video/mp4":
+        sauber = _video_saeubern(content)
+        return save_snapshot(data_dir, sauber, content_type, ai=True), content_type
+    sauber, mime, _, _ = reencode_image(content)
+    if mime == "image/png":
+        sauber = _als_ki_markieren(sauber)
+    return save_snapshot(data_dir, sauber, mime, ai=True), mime
+
+
+KI_VERMERK = "Aquaticy (KI-erstellt / AI-generated)"
+#: "Von einer KI erstellt", wie es der Presseverband IPTC fuer alle Programme festgelegt hat.
+_KI_XMP = (
+    '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
+    '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description '
+    'rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" '
+    'xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" '
+    f'xmp:CreatorTool="{KI_VERMERK}"><Iptc4xmpExt:DigitalSourceType>'
+    "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    "</Iptc4xmpExt:DigitalSourceType></rdf:Description></rdf:RDF></x:xmpmeta>"
+    '<?xpacket end="r"?>').encode()
+#: Unter dieser Nummer steht XMP in einer MP4-Datei.
+_XMP_NUMMER = bytes.fromhex("be7acfcb97a942e89c71999491e3afac")
+
+
+def _als_ki_markieren(png: bytes) -> bytes:
+    """Schreibt "KI-erstellt" in die PNG-Datei selbst -- so bleibt es beim Weitergeben dabei."""
+    import zlib
+
+    stuecke = b""
+    for art, inhalt in ((b"tEXt", b"Software\0" + KI_VERMERK.encode()),
+                        (b"iTXt", b"XML:com.adobe.xmp" + bytes(5) + _KI_XMP)):
+        stuecke += len(inhalt).to_bytes(4, "big") + art + inhalt
+        stuecke += zlib.crc32(art + inhalt).to_bytes(4, "big")
+    return png[:33] + stuecke + png[33:]  # gleich nach dem Kopf (Signatur 8 + IHDR 25)
+
+
+def _kaesten(daten: bytearray, anfang: int, ende: int) -> Iterator[tuple[bytes, int, int, int]]:
+    """Die Kaesten, aus denen ein MP4-Video besteht: Art, Beginn, Beginn des Inhalts, Ende.
+
+    Raises: ValueError, wenn die Laengen nicht aufgehen (etwa bei einer halben Datei).
+    """
+    while anfang < ende:
+        laenge, inhalt = int.from_bytes(daten[anfang:anfang + 4], "big"), anfang + 8
+        if laenge == 1:  # Die lange Fassung steht dahinter.
+            laenge, inhalt = int.from_bytes(daten[inhalt:inhalt + 8], "big"), anfang + 16
+        elif laenge == 0:  # Der Kasten reicht bis zum Ende.
+            laenge = ende - anfang
+        if inhalt > anfang + laenge or anfang + laenge > ende:
+            raise ValueError("Das ist kein lesbares Video.")
+        yield bytes(daten[anfang + 4:anfang + 8]), anfang, inhalt, anfang + laenge
+        anfang += laenge
+
+
+def _video_saeubern(mp4: bytes) -> bytes:
+    """Nimmt alle Angaben aus einem Video und schreibt "KI-erstellt" ans Ende.
+
+    Die Angaben werden mit Nullen ueberschrieben, nicht herausgeschnitten: So liegt alles andere
+    noch genau da, wo das Video es erwartet.
+    """
+    daten = bytearray(mp4)
+    oben = list(_kaesten(daten, 0, len(daten)))
+    if not oben or oben[0][0] != b"ftyp" or b"moov" not in [art for art, *_ in oben]:
+        raise ValueError("Das ist kein lesbares Video.")
+    offen = list(oben)
+    while offen:
+        art, anfang, inhalt, ende = offen.pop()
+        if art in (b"udta", b"meta", b"uuid"):
+            daten[anfang + 4:anfang + 8] = b"free"
+            daten[inhalt:ende] = bytes(ende - inhalt)
+        elif art in (b"moov", b"trak"):
+            offen.extend(_kaesten(daten, inhalt, ende))
+    _, anfang, _, ende = oben[-1]
+    if not any(daten[anfang:anfang + 4]):  # "bis zum Ende" gilt nicht mehr: Es kommt etwas dazu.
+        daten[anfang:anfang + 4] = (ende - anfang).to_bytes(4, "big")
+    vermerk = _XMP_NUMMER + _KI_XMP
+    return bytes(daten) + (len(vermerk) + 8).to_bytes(4, "big") + b"uuid" + vermerk
 
 
 def _names(directory: Path) -> list[str]:

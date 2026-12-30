@@ -3,6 +3,39 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.0.0:** Aquaticy erstellt wieder Bilder, und jetzt auch kurze Videos, auf deinem eigenen
+Rechner.
+
+*Bilder und Videos*
+
+- **Schreib einfach „Erstelle ein Bild von einem Leuchtturm im Sturm“** oder „Erstelle ein Video von
+  Wellen am Strand“. Du brauchst kein Konto und keinen Schlüssel. Das Rechnen übernimmt das Programm
+  Unsloth Studio.
+- **Aquaticy richtet Unsloth Studio von selbst ein,** beim Installieren oder beim ersten Start nach dem
+  Aktualisieren. Das sind rund 2 GB und ein paar Minuten, ohne Verwalterrechte.
+- **Du wählst nur noch ein Modell:** im Chat im Modellmenü unter „Bilder und Videos“, eins für Bilder
+  und eins für Videos. Aquaticy lädt es dann, mit Fortschritt und zum Abbrechen.
+- **Während es entsteht,** zeigt der Chat den Stand. „Stopp“ hält auch die Grafikkarte an.
+- Im Terminal landen Bilder und Videos im Ordner `exports`.
+- **Mit jedem Modell im Chat.** Standard und Max brauchen für die Prüfung der Beschreibung ein
+  Sprachmodell: das für die Agenten oder eins aus deinem Ollama. Gibt es keins, sagen sie das.
+- **Ohne Grafikkarte** braucht es 16 GB Arbeitsspeicher. Ein Bild dauert dann mehrere Minuten und wird
+  kleiner. Videos gehen nur mit Grafikkarte oder auf einem Mac mit Apple-Chip.
+
+*Sicherheit und Datenschutz*
+
+- **Nacktheit und Sexuelles gehen nie,** auch nicht mit abgeschalteten Leitplanken.
+- In der Datei steht, dass eine KI sie erstellt hat, auch für andere Programme lesbar. Deine
+  Beschreibung nimmt Aquaticy heraus.
+- Bilder und Videos liegen verschlüsselt bei deinem Chat und werden mit ihm gelöscht.
+- Unsloth Studio läuft nur für diesen Rechner und nur, solange du es brauchst. Es sieht keinen deiner
+  Schlüssel. Ein Unsloth Studio, das du selbst installiert hast, bleibt, wie es ist.
+
+*Von Hand*
+
+- `aquaticy install-unsloth` richtet es ein oder aktualisiert es, `--remove` löscht es wieder.
+  `AQUATICY_UNSLOTH=0` schaltet alles ab.
+
 **Neu in 20.4.1:** Rund 80 Fehler behoben, die meisten bei Dateien, in Tabellen, in deinem Drive und
 in der Anzeige des Chats.
 

@@ -1,4 +1,4 @@
-# Aquaticy AI 20.4.1
+# Aquaticy AI 21.0.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -39,6 +39,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - [Add-ons](#add-ons)
 - [Virtual machine und User mode](#virtual-machine-und-user-mode)
 - [Quantenrechnen](#quantenrechnen)
+- [Bilder und Videos](#bilder-und-videos)
 - [Speicher](#speicher)
 - [Coworker](#coworker)
 - [Gmail und Kalender](#gmail-und-kalender)
@@ -111,7 +112,9 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Eigene Dienste zuerst:** Fragst du nach deinen Mails, Terminen, Lichtern oder deinem
   Lager, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
-- **KI-Bilder** und **automatische Modellwahl**.
+- **Bilder und Videos** (seit 21.0.0): „Erstelle ein Bild von …“. Sie entstehen auf deinem eigenen
+  Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
+- **Automatische Modellwahl:** auf Wunsch für jede Nachricht das passende Modell.
 - **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
   das H₂-Molekül mit VQE. Die Grafik erscheint im Chat. Alles läuft auf deinem Rechner, ohne
   Konto und ohne Anmeldung. Siehe [Quantenrechnen](#quantenrechnen).
@@ -141,7 +144,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 20.4.0
+aquaticy --version            # 21.0.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -163,6 +166,7 @@ aquaticy web
 | + Seiten mit echtem Browser | 2 Kerne | 2 GB | 2 GB |
 | + virtual machine (Code-Modus, Add-ons) | 2 Kerne | 4 GB | 10 GB |
 | Lokales Modell mit Ollama | 4 Kerne | 8 GB (GPU empfohlen) | 10 GB |
+| Bilder erstellen (Videos nur mit GPU) | 4 Kerne | 16 GB, mit NVIDIA-GPU 8 GB | 10 bis 25 GB |
 | Großes Modell, auf mehrere Server verteilt | je Server 4 Kerne | zusammen etwa Modellgröße + 15 % | Modell auf dem Master |
 
 `aquaticy setup` fragt:
@@ -177,12 +181,8 @@ aquaticy web
 Aquaticy testet alles, bevor es speichert. Die Einstellungen liegen in
 `~/.config/aquaticy/.env` und sind nur für dich lesbar.
 
-Schon zu Beginn von `aquaticy setup` wird Ollama gesucht und bei Bedarf installiert.
-Installationsschritte werden angezeigt und bestätigt; `aquaticy setup --yes`
-bestätigt diese Schritte vorab und wählt bei lokalen Modellen die Empfehlung.
-Die Fragen zu Anbieter, Suche und allgemeinen Einstellungen bleiben interaktiv.
-`aquaticy setup --no-ollama` erhält die Einrichtung für reinen Cloudbetrieb.
-Der Python-Paketmanager selbst startet keine Installation mit Verwalterrechten.
+`aquaticy setup` sucht zuerst Ollama und installiert es bei Bedarf, jeden Schritt nach deinem Ja.
+`--yes` sagt vorab Ja und nimmt bei lokalen Modellen die Empfehlung, `--no-ollama` lässt Ollama weg.
 
 Eine einzelne Frage ohne Chat:
 
@@ -424,6 +424,7 @@ aquaticy install-model          # lokales Modell einrichten
 aquaticy install-vm             # Podman für die virtual machine einrichten
 aquaticy install-messenger      # WhatsApp und Signal direkt verbinden (ohne virtual machine)
 aquaticy install-browser        # echter Browser für schwierige Seiten
+aquaticy install-unsloth        # Bilder und Videos einrichten oder aktualisieren (--remove löscht)
 aquaticy account                # dein Konto: anlegen, Passwort neu setzen
 aquaticy google                 # Gmail und Kalender verbinden (--aendern: auch schreiben)
 aquaticy connect-ha             # Home Assistant verbinden
@@ -462,13 +463,10 @@ Beim Start stehen alle Adressen im Terminal.
 Recherche läuft weiter. Auf dem Handy liegt die Seitenleiste hinter ☰, Fenster füllen den
 ganzen Bildschirm.
 
-**Code-Chats für sich (seit 13.0.0 Luna).** Ein Chat ist entweder ein Code-Chat oder ein
-Chat für Normal und Pro – wie bei Claude. Ein Klick auf **Code** zeigt links nur die
-Code-Chats und beginnt einen neuen Code-Chat. Normal und Pro zeigen die anderen Chats; jeder
-trägt ein Schild „Normal“ oder „Pro“. Zwischen Normal und Pro wechselst du im selben Chat.
-Zwischen Code und Normal/Pro nicht: Dafür beginnt ein neuer Chat. Öffnest du einen Chat aus
-der Liste, stellt sich der Modus darauf ein. Auch der Server mischt nichts: Eine Code-Frage in
-einem Normal-Chat (oder umgekehrt) lehnt er ab.
+**Code-Chats für sich.** Ein Klick auf **Code** zeigt links nur die Code-Chats und beginnt einen
+neuen. Normal und Pro zeigen die anderen Chats, mit dem Schild „Normal“ oder „Pro“. Zwischen Normal
+und Pro wechselst du im selben Chat, für Code beginnt ein neuer. Öffnest du einen Chat aus der
+Liste, stellt sich der Modus darauf ein.
 
 **Spracheingabe.** Tipp auf 🎤 und sprich. Sobald du aufhörst, geht das Gesagte als Frage los;
 nochmal tippen beendet das Zuhören, Esc bricht ab. Die Sprache erkennt dein Browser, nicht
@@ -477,25 +475,17 @@ Edge: Microsoft, Safari: Apple); kann er es auf dem Gerät, nutzt Aquaticy das. 
 nur den erkannten Text. Vor der ersten Nutzung steht dieser Hinweis da. Geht nur über https oder
 auf dem eigenen Rechner (localhost), nicht in Firefox.
 
-**Weg und wieder da.** Eine Anfrage läuft auf dem Server, nicht im Browser. Du kannst die App
-verlassen, das Handy sperren oder den Tab schließen. Kommst du zurück, hängt sich die Seite
-wieder an. Ist die Antwort inzwischen fertig, öffnet sich ihr Chat mit der ganzen Antwort,
-auch nach Stunden (bis zu einer Woche, solange der Server läuft). Abgebrochen wird nur mit
-Stopp oder beim Wechsel in einen anderen Chat.
+**Weg und wieder da.** Eine Anfrage läuft auf dem Server weiter, auch wenn du die App verlässt, das
+Handy sperrst oder den Tab schließt. Kommst du zurück, hängt sich die Seite wieder an oder öffnet
+den Chat mit der fertigen Antwort (bis zu einer Woche lang, solange der Server läuft). Abgebrochen
+wird nur mit Stopp oder beim Wechsel in einen anderen Chat.
 
-**Nachfragen statt raten.** Fehlt etwas, ohne das Aquaticy raten müsste (der Ort bei etwas
-Örtlichem, der Zeitraum, das Budget, welches von mehreren gleichnamigen Dingen gemeint ist),
-fragt es in einem Fenster nach. Im Denken- und Pro-Modus geschieht das vor der Recherche:
-erst die Frage, dann suchen die Agenten mit deiner Antwort.
+**Nachfragen statt raten.** Fehlt der Ort, der Zeitraum, das Budget oder welches von mehreren
+gleichnamigen Dingen gemeint ist, fragt Aquaticy in einem Fenster nach, im Denken- und Pro-Modus vor
+der Recherche. Deine Antwort gilt für den ganzen Chat, auch nach dem Wiederöffnen.
 
-**Was du im Chat klärst, gilt im Chat.** Fragt Aquaticy nach (etwa nach dem Ort) und du
-antwortest im Fenster, merkt es sich die Antwort für alle weiteren Fragen in diesem Chat,
-auch nach dem Wiederöffnen. Ein neuer Chat beginnt ohne sie.
-
-**Gezielte Fragen bekommen die gezielte Antwort.** Fragst du nach einer bestimmten Angabe
-(welche Filme laufen, Speisekarte, Öffnungszeiten, Abfahrten, Preise, Konzerte), sucht
-Aquaticy genau diese Angabe auf den Seiten der Orte. Nur Namen und Bewertungen reichen nicht:
-Fehlt die Angabe und wurde keine Seite gelesen, geht die Antwort einmal zurück.
+**Gezielte Fragen bekommen die gezielte Antwort.** Fragst du nach Filmen, Speisekarte, Öffnungszeiten,
+Abfahrten, Preisen oder Konzerten, sucht Aquaticy genau das auf den Seiten der Orte.
 
 **Während Aquaticy arbeitet,** stehen nur wenige Zeilen da („Denken“, „Websuche“ …). Ein Klick
 zeigt, was darin passiert ist. Fehler und Sperren bleiben sichtbar. „↻ Erneut versuchen“ stellt
@@ -507,15 +497,13 @@ die Frage noch einmal.
   Öffnen neu; `aquaticy web` zeigt beim Start, welche Modelle Ollama hat, und startet Ollama,
   wenn das eingestellte Modell lokal ist.
 - **Kontextfenster** (nur lokale Modelle): Ein Regler unter der Liste stellt ein, wie viel vom
-  Gespräch das Modell auf einmal überblickt. Daneben steht, wie viel Arbeitsspeicher das kostet.
-  Bei bekanntem Aufbau begrenzt Aquaticy ein eingestelltes Fenster auf höchstens 5 GB
-  Kontextspeicher. Fehlen Modellangaben, gilt höchstens der Standard von 16.384 Tokens;
-  der tatsächliche Speicherbedarf ist dann unbekannt. Der Expertenwert `0` überlässt das
-  Fenster weiterhin Ollama und unterliegt dieser Begrenzung nicht. Die Auswahl zeigt das
-  ausdrücklich als „Ollama-Standard“. Modellgewichte kommen zum Kontextspeicher hinzu.
-- **Modelle und Verbindungen:** Die Modellauswahl gibt es ausschließlich im Chat. Über den
-  gleichnamigen Knopf im Modellmenü richtest du Haupt-, Vision-, Helfer- und Code-Modell
-  sowie die eigene Modelladresse ein. Anbieter-Schlüssel bleiben im jeweiligen Add-on.
+  Gespräch das Modell auf einmal überblickt. Daneben steht, wie viel Arbeitsspeicher das kostet:
+  höchstens 5 GB, dazu kommt das Modell selbst. Kennt Aquaticy den Aufbau des Modells nicht, sind es
+  höchstens 16.384 Tokens. `0` („Ollama-Standard“) überlässt das Fenster Ollama, ohne diese Grenze.
+- **Modelle und Verbindungen:** Hier richtest du Haupt-, Vision-, Helfer- und Code-Modell sowie die
+  eigene Modelladresse ein. Anbieter-Schlüssel bleiben im jeweiligen Add-on.
+- **Bilder und Videos:** je ein Modell für Bilder und für Videos. Siehe
+  [Bilder und Videos](#bilder-und-videos).
 - **⚡ Aufwand:** Denktiefe Low, Medium oder High und die Zahl der Helfer (Normal und Code
   1–12, Pro 1–50).
 - **⚙ Weitere Einstellungen:** Websuche, Webcams und Satellitenbilder, Denken, Strukturieren,
@@ -532,10 +520,8 @@ Ultra darf, trägt ein 🔒.
   **Dev settings** (Ultra). Bei **Secure Pro** (unter Zuhause & Netz) stehen der Schalter und
   ein Knopf, der das Fenster mit den Einstellungen öffnet.
 
-**Auf dem Handy** wird die Kopfzeile nach dem Senden mit einer kurzen Animation kompakter.
-„Infos“ klappt Ortsfilter und Chat-Status wieder auf. Seitenleiste, Einstellungen und neuer
-Chat bleiben erreichbar; die Tasten behalten ihre mindestens 44 Pixel große Trefferfläche.
-Ein neuer Chat zeigt die volle Kopfzeile. Bei reduzierter Bewegung entfällt die Animation.
+**Auf dem Handy** wird die Kopfzeile nach dem Senden kompakter. „Infos“ klappt Ortsfilter und
+Chat-Status wieder auf.
 
 **Design** (links unten): Hell, Dunkel oder wie das System. Standard, Schlicht oder eigene
 Farben. Dazu Schriftgröße, **Auto-Scroll** (an: der Chat läuft beim Schreiben mit, aus: er
@@ -657,20 +643,10 @@ Kontensystem für mehrere Nutzer mehr, keine Gäste und keine Tarife. Das alles 
   dem Einrichtungscode oder `aquaticy account` an. Ein altes `AQUATICY_ACCOUNTS=true` in der
   `.env` schaltet nichts mehr ein. Alte Gastkonten löscht Aquaticy nach höchstens 12 Stunden.
 
-**Gleichzeitige Chats mit Ollama.** Mehrere Chats können gleichzeitig Fragen stellen
-und Antworten empfangen; im Test sind es zehn offene Antwortstreams.
-Ein Stopp gilt nur für den ausgewählten Chat. Weitere Fragen im selben Chat warten auf
-dessen laufende Antwort. Bei 32 laufenden oder wartenden Anfragen in einem Chat kommt
-eine Meldung statt weiterer Hintergrundarbeit. Andere Chats bleiben nutzbar.
-
-Seit **12.9.9 Terra** ändern Setup und Modellinstallation keine laufenden Ollama-Dienste.
-Die Frage zum Einrichten des Parallelbetriebs entfällt. Ein laufender Dienst wird weiterverwendet.
-Wenn Aquaticy einen eigenen Ollama-Prozess startet, bleiben dessen lokale Adresse und
-Parallelverarbeitung erhalten. Zusätzliche Anfragen warten in Ollamas Warteschlange.
-Die tatsächliche Rechenleistung hängt von Modell, RAM und GPU ab.
-Entfernte Modellserver werden nicht umkonfiguriert.
-
-Schlägt Installation oder Start fehl, meldet Setup den Fehler und lädt kein Modell herunter.
+**Mehrere Chats gleichzeitig.** Jeder Chat arbeitet für sich, auch mit Ollama. Ein Stopp gilt nur für
+den Chat, den du gerade siehst. Weitere Fragen im selben Chat warten auf die laufende Antwort,
+höchstens 32 auf einmal. Wie schnell das geht, hängt von Modell, Arbeitsspeicher und Grafikkarte ab.
+Läuft Ollama schon, stellt Aquaticy daran nichts um, auch nicht auf einem anderen Rechner.
 
 **Nutzung.** Unter *Einstellungen → Nutzung* stehen deine Token: heute, die letzten 7 Tage und
 insgesamt. Das eine Konto ist Ultra und hat keine Grenze.
@@ -939,7 +915,7 @@ der nächsten virtual machine.
 - **Podman wird mit eingerichtet.** Fehlt Podman oder Docker, bietet `aquaticy web` beim Start
   an, Podman zu installieren (Linux: Paketmanager mit sudo, macOS: Homebrew, Windows: winget;
   dazu die Podman-Maschine). Jeder Befehl wird vorher gezeigt. Nach einem Nein fragt es nicht
-  wieder; `aquaticy install-vm` holt es jederzeit nach. Aus dem Browser lässt sich nichts
+  wieder; `aquaticy install-vm` holt es jederzeit nach. Aus dem Browser lässt sich Podman nicht
   installieren – das entscheidet, wer am Rechner sitzt.
 - Angehängte Dateien liegen unter `eingang`. Alles Erstellte kannst du herunterladen.
 - **Bilder im Chat** (seit 19.0.0): Speichert dein Programm ein Bild unter `/work`, etwa ein
@@ -980,6 +956,36 @@ pip install "aquaticy[quantum]"
 
 Ohne Qiskit rechnet ein eingebauter Simulator dasselbe, mit denselben Grenzen. Aquaticy lädt nie
 `qiskit_ibm_runtime` und fragt nie nach einem Token.
+
+---
+
+## Bilder und Videos
+
+Aquaticy erstellt Bilder und kurze Videos auf deinem eigenen Rechner (seit 21.0.0). Das macht das
+Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und keinen Schlüssel.
+
+1. **Einrichten** macht Aquaticy von selbst: beim Installieren oder beim ersten Start nach dem
+   Aktualisieren. Das sind rund 2 GB und ein paar Minuten, ohne Verwalterrechte.
+2. **Modell wählen:** im Chat im Modellmenü auf **Bilder und Videos**. Aquaticy lädt es dann aus dem
+   Internet, oft 5 bis 20 GB.
+3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“ oder „Erstelle ein
+   Video von Wellen am Strand“. Im Terminal landen Bilder und Videos im Ordner `exports`.
+
+- **Dein Rechner:** Schnell geht es mit einer Grafikkarte von NVIDIA, AMD oder Intel oder auf einem Mac
+  mit Apple-Chip. Ohne sie braucht es 16 GB Arbeitsspeicher, ein Bild dauert mehrere Minuten und wird
+  kleiner, und Videos gehen gar nicht. Im Container geht beides nicht.
+- **Zu wenig Speicher?** Dann richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du
+  es trotzdem versuchen.
+- **Mit jedem Modell im Chat.** Vorher prüft ein Sprachmodell die Beschreibung. Aquaticy Standard und
+  Max sind keines: Sie nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
+- **Nie erlaubt** sind Nacktheit und Sexuelles. Dazu gelten die Rechts-Leitplanken, etwa bei echten
+  Personen. Ein vorhandenes Bild verändern kann Aquaticy nicht.
+- **Privat:** Bilder und Videos liegen verschlüsselt bei deinem Chat und gehen mit ihm. In der Datei
+  steht, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
+- **Eigener Ordner:** Ein Unsloth Studio, das du selbst installiert hast (`~/.unsloth`), bleibt, wie es
+  ist. Modelle liegen im Ordner von Hugging Face (`~/.cache/huggingface`).
+- **Von Hand:** `aquaticy install-unsloth` richtet es ein oder aktualisiert es, `--remove` löscht es
+  wieder. `AQUATICY_UNSLOTH=0` schaltet alles ab.
 
 ---
 
@@ -1389,15 +1395,9 @@ Je Anbieter wählt Aquaticy das passende Modell:
 | Helfer, Planung | `mistral-small-latest` | `nvidia/nvidia-nemotron-nano-9b-v2` |
 | Code-Modus | `codestral-latest` | `qwen/qwen2.5-coder-32b-instruct` |
 
-Hat ein Anbieter ein Modell abgeschaltet (Antwort „410 Gone“), merkt Aquaticy sich das. Die
-Beobachtung gilt nur für das betroffene Konto mit seinem Schlüssel und Endpunkt; Fehler
-eines Kontos sperren keine Modelle anderer Konten. Der Ersatz greift auch bei automatischer
-Modellwahl sowie im Pro- und Code-Modus. Ist eine bekannte Anbieterliste leer oder enthält
-sie keine verbleibenden nutzbaren Modelle, werden keine unbestätigten Standardmodelle ergänzt.
-Die Modellwahl zeigt nur noch, was der Anbieter dem Konto beim Einrichten des Add-ons genannt
-hat, bei NVIDIA die Nemotron-Modelle zuerst. Ein abgeschaltetes Modell ersetzt Aquaticy durch
-eines aus dieser Liste. NVIDIA hat `meta/llama-3.3-70b-instruct` und `meta/llama-3.1-8b-instruct`
-am 26.08.2026 abgeschaltet.
+Die Modellwahl zeigt nur, was der Anbieter deinem Konto beim Einrichten des Add-ons genannt hat, bei
+NVIDIA die Nemotron-Modelle zuerst. Schaltet ein Anbieter ein Modell ab (Antwort „410 Gone“), merkt
+Aquaticy sich das für dein Konto und nimmt ein anderes aus dieser Liste, in jedem Modus.
 
 ```bash
 aquaticy --model mistral/mistral-large-latest
@@ -1528,6 +1528,7 @@ ein, als Umgebungsvariable. Konten sehen und ändern sie nicht.
 | `AQUATICY_VM_LAN` | virtual machine auch ins lokale Netz (Ultra) | `false` |
 | `AQUATICY_VM_DESKTOP_IMAGE` | Abbild für den User mode | `aquaticy-werkstatt-desktop:local` |
 | `AQUATICY_VM_IDLE_MINUTES` | virtual machine löschen nach Minuten Ruhe | `20` |
+| `AQUATICY_UNSLOTH` | `0`: [Bilder und Videos](#bilder-und-videos) aus, nichts wird eingerichtet | an |
 | `AQUATICY_ANSWER_CHECK` | Ai-guard prüft Antworten bei aktiven Rechts-Leitplanken | `true` |
 | `AQUATICY_GITHUB_TOKEN` | Token des GitHub-Add-ons | – |
 | `AQUATICY_DRIVE_KEY` | Schlüssel für [Aquaticy Drive](#aquaticy-drive), ohne Konten | – |
@@ -1560,14 +1561,8 @@ Daten liegen unter `~/.aquaticy/` (Konten in `accounts.sqlite3`, je Konto ein Or
 
 ## Konten verwalten (Betreiber)
 
-```bash
-aquaticy account               # dein Konto anlegen oder Passwort neu setzen
-aquaticy list                  # Konten, auch ältere aus Fassungen vor 18.0.0
-aquaticy ultra-code            # Einrichtungscode für dein Konto
-aquaticy ban "name"            # Konto sperren (auch per IP-Adresse)
-aquaticy unban "name"          # Sperre aufheben
-aquaticy remove "name"         # Konto samt Daten löschen
-```
+Die Befehle `account`, `list`, `ultra-code`, `ban`, `unban` und `remove` stehen unter
+[Alle Befehle](#alle-befehle).
 
 ---
 

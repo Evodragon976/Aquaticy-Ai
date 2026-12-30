@@ -357,6 +357,10 @@ body:not(.start) .hint{display:none}
   overflow:hidden;min-width:0}
 .result-card img{display:block;width:100%;height:180px;object-fit:contain;background:var(--surface-2)}
 .result-card.visual img{object-fit:cover}
+/* 21.0.0: Was Aquaticy erstellt hat, zeigt die Karte ganz -- nicht nur einen Ausschnitt. */
+.result-card.erstellt{grid-column:1/-1;max-width:34rem}
+.result-card.erstellt img,.result-card.erstellt video{display:block;width:100%;height:auto;
+  max-height:70vh;object-fit:contain;background:var(--surface-2)}
 .result-card .body{padding:11px 13px}
 .result-card .title{font-weight:600;line-height:1.35;color:var(--text)}
 .result-card .meta{font-size:calc(12.5px * var(--fs));color:var(--text-2);margin-top:5px;line-height:1.45}
@@ -1712,6 +1716,8 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="picker-actions">
       <button type="button" class="picker-act" id="btn-aufwand">
         <span><b>Aufwand</b></span><span class="why">Denktiefe und Zahl der Agenten</span></button>
+      <button type="button" class="picker-act" id="btn-medien">
+        <span><b>Bilder und Videos</b></span><span class="why">Modell zum Erstellen wählen</span></button>
       <button type="button" class="picker-act" id="btn-weitere">
         <span><b>Weitere Einstellungen</b></span><span class="why">virtual machine, Suche, Strukturieren
           und mehr</span></button>
@@ -2293,6 +2299,29 @@ html.vv,html.vv body{height:var(--app-h)}
         <div class="actions section">
           <span class="note" id="model-note"></span>
           <button type="button" class="btn primary" id="save-model">Modell speichern</button>
+        </div>
+      </fieldset>
+
+      <fieldset id="sec-medien" hidden><legend>Bilder und Videos</legend>
+        <p class="lead">Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner. Das macht das
+          Programm Unsloth Studio. Wähle nur noch ein Modell.</p>
+        <div class="row">
+          <label><span class="lbl">Modell für Bilder
+            <span class="why">Schreib dann im Chat: „Erstelle ein Bild von …“</span></span>
+            <select id="medien-bild" data-art="bild"><option value="">Aus</option></select></label>
+          <label><span class="lbl">Modell für Videos
+            <span class="why" id="medien-video-why">Schreib dann im Chat: „Erstelle ein Video
+              von …“</span></span>
+            <select id="medien-video" data-art="video"><option value="">Aus</option></select></label>
+        </div>
+        <p class="note">Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis
+          20 GB.</p>
+        <div class="note" id="medien-stand" role="status" aria-live="polite"></div>
+        <div class="inline" id="medien-lauf" hidden><div class="meter"><span></span></div></div>
+        <div class="actions section">
+          <button type="button" class="btn danger" id="medien-weg" hidden>Unsloth entfernen</button>
+          <button type="button" class="btn" id="medien-stopp" hidden>Abbrechen</button>
+          <button type="button" class="btn primary" id="medien-los" hidden>Jetzt einrichten</button>
         </div>
       </fieldset>
 
@@ -3042,7 +3071,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "20.4.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.0.0";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4139,6 +4168,15 @@ function resultImage(url, alt, mediaId = ""){
   image.addEventListener("error", () => image.remove());
   return image;
 }
+// 21.0.0: Ein Video, das Aquaticy erstellt hat -- nur aus dem eigenen Ordner.
+function eigenesVideo(id, titel){
+  if (!/^[0-9]{13}-[0-9a-f]{16}-ki\.mp4$/.test(id)) return null;
+  const film = document.createElement("video");
+  film.controls = true; film.loop = true; film.playsInline = true; film.preload = "metadata";
+  film.setAttribute("aria-label", titel);
+  film.src = "/api/media?id=" + encodeURIComponent(id);
+  return film;
+}
 function sourceLink(raw, label){
   const safe = safeHttpUrl(raw);
   if (!safe) return null;
@@ -4160,21 +4198,25 @@ function renderResultMedia(bubble, products = [], visuals = []){
     if (["desktop", "erstellt", "quanten", "vm_bild"].includes(visual?.kind)){
       const erstellt = visual.kind === "erstellt", quanten = visual.kind === "quanten";
       const vmBild = visual.kind === "vm_bild";
-      const standard = erstellt ? "KI-Bild" : quanten ? sp("Quanten-Grafik", "Quantum chart")
+      const film = erstellt && visual.mime_type === "video/mp4";
+      const standard = film ? "KI-Video" : erstellt ? "KI-Bild"
+        : quanten ? sp("Quanten-Grafik", "Quantum chart")
         : vmBild ? sp("Bild aus der virtual machine", "Image from the virtual machine")
         : "Bildschirm der virtual machine";
       const id = String(visual.media_id || "");
       if (!id || seen.has(id)) return; seen.add(id);
-      const image = resultImage("", visual.caption || visual.title || standard, id);
+      const image = film ? eigenesVideo(id, visual.caption || standard)
+        : resultImage("", visual.caption || visual.title || standard, id);
       if (!image) return;
-      const card = document.createElement("article"); card.className = "result-card visual";
+      const card = document.createElement("article");
+      card.className = "result-card visual" + (erstellt ? " erstellt" : "");
       card.appendChild(image);
       const body = document.createElement("div"); body.className = "body";
       const title = document.createElement("div"); title.className = "title";
       title.textContent = visual.title || standard; body.appendChild(title);
       if ((erstellt || quanten || vmBild) && visual.caption){
         const text = document.createElement("div"); text.className = "meta";
-        text.textContent = (erstellt ? "KI-erstellt · " : quanten
+        text.textContent = (erstellt ? sp("KI-erstellt · ", "AI-generated · ") : quanten
           ? sp("Gerechnet: ", "Computed: ") : "") + visual.caption;
         body.appendChild(text);
       }
@@ -4183,7 +4225,7 @@ function renderResultMedia(bubble, products = [], visuals = []){
         holen.className = "source holen"; holen.textContent = sp("Herunterladen", "Download");
         holen.href = "/api/media?id=" + encodeURIComponent(id);
         holen.download = (quanten ? "aquaticy-quanten" : vmBild ? "aquaticy-vm-bild"
-          : "aquaticy-ki-bild") + id.slice(id.lastIndexOf("."));
+          : film ? "aquaticy-ki-video" : "aquaticy-ki-bild") + id.slice(id.lastIndexOf("."));
         body.appendChild(holen);
       }
       card.appendChild(body); grid.appendChild(card);
@@ -4317,7 +4359,7 @@ function step(box, tag, text, kind){
 const WICHTIGE_SCHRITTE = new Set(["[Fehler]", "[Limit]", "[Ai-guard]", "[Verbindung]",
   "[Abgebrochen]", "[Weiter]", "[Rechtsrahmen]", "[Schutz]"]);
 const PHASEN = { think: "Denken", web: "Websuche", code: "Code ausführen",
-  bild: "Bild ansehen", rechnen: "Rechnen", agenten: "Agenten arbeiten", pruefen: "Prüfen",
+  bild: "Bild ansehen", malen: "Erstellen", rechnen: "Rechnen", agenten: "Agenten arbeiten", pruefen: "Prüfen",
   netz: "Netzwerk", haus: "Smart Home", mail: "E-Mail", termine: "Kalender", lager: "Lager",
   erinnern: "Erinnern", modell: "Modell laden", work: "Arbeiten" };
 
@@ -4347,6 +4389,7 @@ function phaseVon(tag, text){
     case "[Karte]": return "web";
     case "[virtual machine]": case "[Desktop]": return "code";
     case "[Bild]": return "bild";
+    case "[Erstellt]": return "malen";
     case "[Rechne]": return "rechnen";
     case "[Teile]": case "[Master]": case "[Nachrunde]": return "agenten";
     case "[Prüfer]": case "[Gegenprobe]": return "pruefen";
@@ -4920,6 +4963,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
 
 
   let answer = "", reading = null, readCount = 0, planning = null, thoughtLine = null;
+  let malZeile = null;  // 21.0.0: die Zeile zum Bild, das gerade entsteht
   let laufId = "";
   let completed = false;
   const renderer = streamRenderer(bubble, () => answer, () => view === chatView);
@@ -5322,6 +5366,23 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
           speichert: sp("speichert ", "saves "),
         }[ev.action];
         if (tat) step(steps, "[Drive]", tat + (ev.detail || ""));
+        break;
+      }
+      case "bild": {  // 21.0.0: Bild oder Video entsteht gerade
+        const film = ev.art === "video";
+        const wo = medienPhase(ev);
+        if (ev.phase === "start" || !malZeile?.isConnected)
+          malZeile = step(steps, "[Erstellt]", "", "");
+        malZeile.querySelector(".txt").textContent = ev.phase === "fehler"
+          ? sp(ev.detail || "", ev.detail_en || ev.detail || "")
+          : [ev.modell || "", wo].filter(Boolean).join(": ");
+        malZeile.classList.toggle("warn", ev.phase === "fehler");
+        const kopf = steps._ablauf?.phase;
+        if (kopf?.art === "malen")
+          kopf.name.textContent = (film ? sp("Video erstellen", "Creating a video")
+            : sp("Bild erstellen", "Creating an image"))
+            + (wo && ev.phase !== "fertig" ? " · " + wo : "");
+        if (ev.phase === "fertig" || ev.phase === "fehler") malZeile = null;
         break;
       }
       case "upload": case "file":
@@ -7244,6 +7305,28 @@ const EN = {
 "Aufwand": "Effort",
 "Denktiefe und Zahl der Agenten": "Thinking depth and number of agents",
 "Weitere Einstellungen": "More settings",
+"Bilder und Videos": "Images and videos",
+"Modell zum Erstellen wählen": "Pick a model to create them",
+"Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.": "Aquaticy creates images and short videos on your computer. The program Unsloth Studio does that. All you do is pick a model.",
+"Modell für Bilder": "Model for images",
+"Modell für Videos": "Model for videos",
+"Schreib dann im Chat: „Erstelle ein Bild von …“": "Then write in the chat: “Create an image of …”",
+"Schreib dann im Chat: „Erstelle ein Video von …“": "Then write in the chat: “Create a video of …”",
+"Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis 20 GB.": "The first time, Aquaticy downloads the model from the internet. It is often 5 to 20 GB.",
+"Unsloth entfernen": "Remove Unsloth",
+"Unsloth entfernen?": "Remove Unsloth?",
+"Aquaticy löscht Unsloth Studio aus seinem Ordner. Geladene Modelle bleiben im Ordner von Hugging Face liegen.": "Aquaticy deletes Unsloth Studio from its folder. Downloaded models stay in the Hugging Face folder.",
+"Unsloth aktualisieren": "Update Unsloth",
+"Jetzt einrichten": "Set up now",
+"Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.": "Videos need a graphics card from NVIDIA, AMD or Intel, or a Mac with an Apple chip.",
+"Abgeschaltet mit AQUATICY_UNSLOTH=0.": "Switched off with AQUATICY_UNSLOTH=0.",
+"Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten.": "Aquaticy is setting up Unsloth Studio. This takes a few minutes.",
+"Unsloth Studio ist entfernt.": "Unsloth Studio is removed.",
+"Unsloth Studio ist noch nicht eingerichtet.": "Unsloth Studio is not set up yet.",
+"Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.": "Aquaticy finds no graphics card. An image then takes several minutes.",
+"KI-Video": "AI video",
+"Erstellen": "Creating",
+"[Erstellt]": "[Creates]",
 "virtual machine, Suche, Strukturieren und mehr": "virtual machine, search, structuring and more",
 "Dateien anhängen": "Attach files",
 "Keine Verbindung — Aquaticy macht von selbst weiter, sobald das Netz wieder da ist.": "No connection — Aquaticy carries on by itself as soon as the network is back.",
@@ -8097,6 +8180,7 @@ function setSprache(wanted, { merken = true } = {}){
   });
   paintSprache();
   if (wechsel) drawRecents();
+  if (wechsel) medienLaden();  // 21.0.0: zeichnet den Abschnitt neu, wenn das Fenster offen ist
   if (wechsel && document.body.classList.contains("start")) greet();
 }
 document.querySelectorAll("#langs .tmode").forEach(button =>
@@ -8875,6 +8959,157 @@ $("#picker-agent-model").addEventListener("change", async () => {
 function closeModelSettings(){
   closeOverlay(modelOverlay, () => $("#btn-model").focus({preventScroll:true}));
 }
+// 21.0.0: Bilder und Videos mit Unsloth Studio (aquaticy/unsloth_setup.py, unsloth_studio.py).
+// Fragt nur nach, solange etwas läuft, das Fenster offen und die Seite sichtbar ist.
+let medienTimer = 0, medienLaeuft = false, medienNr = 0;
+function medienPhase(d){
+  const gb = n => (n / 1e9).toLocaleString(sprache === "en" ? "en" : "de",
+    { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  switch (d.phase){
+    case "warten": return sp("wartet, bis das vorige fertig ist", "waits for the previous one");
+    case "start": case "starten": return sp("startet", "starting");
+    case "suchen": return sp("sucht das Modell", "looking for the model");
+    case "laden": return d.gesamt
+      ? sp(`lädt ${gb(d.geladen)} von ${gb(d.gesamt)} GB`, `downloads ${gb(d.geladen)} of ${gb(d.gesamt)} GB`)
+      : sp("lädt das Modell", "downloads the model");
+    case "vorbereiten": return sp("macht das Modell bereit", "gets the model ready");
+    case "rechnen": return !d.gesamt ? sp("rechnet", "computing")
+      : d.art === "video" ? sp(`${d.geladen} %`, `${d.geladen}%`)
+      : sp(`Schritt ${d.geladen} von ${d.gesamt}`, `step ${d.geladen} of ${d.gesamt}`);
+    case "fertig": return sp("fertig", "done");
+    default: return "";
+  }
+}
+const medienName = id => String(id || "").split("/").pop().replace(/[-_.]?GGUF$/i, "");
+function medienWahl(auswahl, modelle, aktuell){
+  const neu = modelle.map(m =>
+    [m.name + (m.empfohlen ? sp(" (empfohlen)", " (recommended)") : ""), m.id]);
+  if (aktuell && !neu.some(([, id]) => id === aktuell)) neu.push([medienName(aktuell), aktuell]);
+  if (auswahl.dataset.stand !== JSON.stringify(neu)){  // sonst klappte eine offene Liste zu
+    auswahl.dataset.stand = JSON.stringify(neu);
+    auswahl.length = 1;
+    for (const [name, id] of neu) auswahl.add(new Option(name, id));
+  }
+  if (auswahl.value !== (aktuell || "")) auswahl.value = aktuell || "";
+}
+// Schreibt nur, wenn sich etwas geändert hat: Ein Bildschirmleser liest sonst alles neu vor.
+function medienStand(text, art = "", schritt = ""){
+  const stand = $("#medien-stand"), zeilen = [enOderDe(text), schritt].filter(Boolean);
+  stand.className = "note" + (art ? " " + art : "");
+  if (stand.dataset.text === zeilen.join("\n")) return;
+  stand.dataset.text = zeilen.join("\n");
+  stand.replaceChildren(...zeilen.map(zeile => {
+    const div = document.createElement("div");
+    div.textContent = zeile;
+    return div;
+  }));
+}
+function medienZeigen(d, meldung = ""){
+  const feld = $("#sec-medien"), lauf = $("#medien-lauf");
+  feld.hidden = !d.erlaubt;
+  clearTimeout(medienTimer);
+  if (!d.erlaubt) return;
+  const e = d.einrichtung || {}, l = d.laden || {}, da = !!e.eingerichtet;
+  medienWahl($("#medien-bild"), d.modelle?.bild || [], d.wahl?.bild);
+  medienWahl($("#medien-video"), d.modelle?.video || [], d.wahl?.video);
+  $("#medien-bild").disabled = !da || e.laeuft || !e.an;
+  $("#medien-video").disabled = !da || e.laeuft || !e.an || !d.video;
+  $("#medien-video-why").textContent = da && !d.video
+    ? "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip."
+    : "Schreib dann im Chat: „Erstelle ein Video von …“";
+  const name = medienName(l.modell);
+  let text = meldung, art = meldung ? "bad" : "";
+  if (!text){
+    if (!e.an) text = "Abgeschaltet mit AQUATICY_UNSLOTH=0.";
+    else if (e.laeuft) text = "Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten.";
+    else if (da && l.laeuft) text = name + ": " + medienPhase(l);
+    else if (da && l.fehler){ text = sp(l.fehler, l.fehler_en || l.fehler); art = "bad"; }
+    else if (da && l.fertig){
+      text = name + sp(" ist bereit.", " is ready.")
+        + (l.hinweis ? " " + sp(l.hinweis, l.hinweis_en || l.hinweis) : "");
+      art = l.hinweis ? "" : "ok";
+    }
+    // Auch, wenn Unsloth da ist: Dann ist ein Aktualisieren gescheitert.
+    else if (e.fehler){ text = sp(e.fehler, e.fehler_en || e.fehler); art = "bad"; }
+    else if (e.hindernis){ text = sp(e.hindernis, e.hindernis_en || e.hindernis); art = "bad"; }
+    else if (!da) text = e.entfernt ? "Unsloth Studio ist entfernt."
+      : "Unsloth Studio ist noch nicht eingerichtet.";
+    else if (!d.beschleunigt)
+      text = "Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.";
+    else text = "Unsloth Studio " + e.version + sp(" ist bereit.", " is ready.")
+      + (d.gpu ? ` ${d.gpu}${d.vram ? `, ${Math.round(d.vram)} GB` : ""}.` : "");
+  }
+  // Die Zahlen beim Laden ändern sich ständig: Vorgelesen wird erst das Ergebnis.
+  $("#medien-stand").setAttribute("aria-live", l.laeuft ? "off" : "polite");
+  medienStand(text, art, e.laeuft ? sp(e.schritt, e.schritt_en || e.schritt) : "");
+  medienLaeuft = !!(e.laeuft || l.laeuft);
+  const teil = l.laeuft && l.phase === "laden" && l.gesamt ? l.geladen / l.gesamt : 0;
+  lauf.hidden = !teil;
+  lauf.querySelector("span").style.width = Math.round(100 * Math.min(1, teil)) + "%";
+  const los = $("#medien-los");
+  los.hidden = !e.an || medienLaeuft || (!da && !!e.hindernis);
+  los.className = da ? "btn" : "btn primary";
+  los.textContent = da ? "Unsloth aktualisieren" : e.fehler ? "Noch einmal versuchen"
+    : "Jetzt einrichten";
+  $("#medien-stopp").hidden = !medienLaeuft;
+  $("#medien-weg").hidden = !da || medienLaeuft;
+  if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
+}
+async function medienLaden(){
+  clearTimeout(medienTimer);
+  if (document.hidden || !modelOverlay.classList.contains("open")) return;
+  const nr = medienNr;
+  let d;
+  try { d = await holeDaten("/api/unsloth"); }
+  catch {  // Es läuft trotzdem weiter -- gleich noch einmal nachsehen.
+    if (medienLaeuft) medienTimer = setTimeout(medienLaden, 5000);
+    return;
+  }
+  if (nr === medienNr) medienZeigen(d);  // sonst gilt schon eine neuere Auswahl
+}
+async function medienTun(daten){
+  const nr = ++medienNr, feld = $("#sec-medien"), drin = feld.contains(document.activeElement);
+  for (const id of ["#medien-los", "#medien-stopp", "#medien-weg"]) $(id).disabled = true;
+  let d = null, meldung = "";
+  try {
+    const res = await api("/api/unsloth", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(daten)
+    });
+    d = await res.json().catch(() => null);
+    if (!res.ok || !d?.ok){
+      meldung = nutzerFehler(sp(d?.error, d?.error_en || d?.error)); d = null;
+    }
+  } catch { meldung = FEHLER_VERBINDUNG; }
+  for (const id of ["#medien-los", "#medien-stopp", "#medien-weg"]) $(id).disabled = false;
+  if (nr !== medienNr) return;  // Mit den Pfeiltasten kommt schon die nächste Auswahl.
+  if (!d) try { d = await holeDaten("/api/unsloth"); } catch {}
+  if (d) medienZeigen(d, meldung); else medienStand(meldung, "bad");
+  // Der gedrückte Knopf ist jetzt oft weg: Der Fokus bleibt trotzdem hier im Abschnitt.
+  if (drin && !feld.contains(document.activeElement)) medienFokus();
+}
+function medienFokus(){
+  ["#medien-bild", "#medien-los", "#medien-stopp"].map(id => $(id))
+    .find(x => !x.disabled && !x.hidden)?.focus({ preventScroll: true });
+}
+for (const id of ["#medien-bild", "#medien-video"])
+  $(id).addEventListener("change", event =>
+    medienTun({ action: "waehlen", art: event.target.dataset.art, modell: event.target.value }));
+$("#medien-los").addEventListener("click", () => medienTun({ action: "einrichten" }));
+$("#medien-stopp").addEventListener("click", () => medienTun({ action: "abbrechen" }));
+$("#medien-weg").addEventListener("click", async () => {
+  if (await frage("Unsloth entfernen?", "Aquaticy löscht Unsloth Studio aus seinem Ordner. Geladene "
+      + "Modelle bleiben im Ordner von Hugging Face liegen.", "Entfernen"))
+    medienTun({ action: "entfernen" });
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) medienLaden(); });
+$("#btn-medien").addEventListener("click", async () => {
+  await openModelSettings();
+  const feld = $("#sec-medien");
+  await medienLaden();
+  if (feld.hidden) return;
+  feld.scrollIntoView({ block: "start" });
+  medienFokus();
+});
 async function openModelSettings(){
   closePicker();
   try {
@@ -8892,6 +9127,7 @@ async function openModelSettings(){
     eigeneModelleZeigen();
     openOverlay(modelOverlay);
     $("#model-close").focus({preventScroll:true});
+    medienLaden();
   } catch (error){ hinweis(nutzerFehler(error.message)); }
 }
 modelForm.addEventListener("submit", e => { e.preventDefault(); $("#save-model").click(); });

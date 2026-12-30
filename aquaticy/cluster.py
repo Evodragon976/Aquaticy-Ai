@@ -133,7 +133,9 @@ SHARED_DB = "accounts.sqlite3"
 _ROOT_SKIP = re.compile(r"^(aquaticy\.sqlite3|accounts\.sqlite3)(-wal|-shm|-journal)?$|\.tmp$"
                         r"|^addons\.json$")
 
-_NODE_LOCAL = frozenset({"cluster", "addons.json"})
+#: Was beim Beitritt auf diesem Server bleibt. 21.0.0: Unsloth Studio gehoert zu diesem Rechner
+#: und haengt an seinem Ordner -- verschoben liefe es nicht mehr.
+_NODE_LOCAL = frozenset({"cluster", "addons.json", "unsloth"})
 _USER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _NODE_RE = re.compile(r"^[0-9a-f]{16,64}$")
 _SQLITE_SUFFIXES = (".sqlite3", ".sqlite", ".db")

@@ -8,6 +8,9 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("AQUATICY_KDF", "schnell")
+# 21.0.0: Kein Test richtet nebenbei Unsloth Studio ein (2 GB). Wer es prueft, schaltet es mit dem
+# Nachbau ein (tests/unsloth_nachbau.py).
+os.environ.setdefault("AQUATICY_UNSLOTH", "0")
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
