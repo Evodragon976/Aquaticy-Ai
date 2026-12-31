@@ -10,7 +10,7 @@ _os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
 __version__ = "21.0.2"
 
 
-__codename__ = ""
+__codename__ = "Stable"
 
 
 __stage__ = ""

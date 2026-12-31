@@ -3,6 +3,22 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.0.2 Stable:** Bilder und Videos laufen zuverlässiger. Das sind die Ergebnisse der
+Fehlersuche nach 21.0.2.
+
+- **„Noch einmal versuchen“ wirkt sofort,** auch wenn du gerade erst etwas nachinstalliert hast. Vorher
+  blieben Videos gesperrt, bis Unsloth Studio von selbst neu startete.
+- **Langsames Internet:** Beim ersten Mal lädt Unsloth Studio sein Bildprogramm, rund 150 MB. Aquaticy
+  wartet jetzt darauf und gibt nicht mehr nach fünf Minuten auf. „Abbrechen“ wirkt auch dabei.
+- **Ein kurzer Aussetzer** bricht keinen Download und kein Video mehr ab.
+- **Du bestellst ein Bild, während das Modell noch lädt?** Im Chat steht jetzt, wie weit es ist. Vorher
+  stand da nur „wartet“, und nach 30 Minuten kam ein Fehler.
+- **Ollama macht Platz auf der Grafikkarte,** wenn du ein Modell für Bilder oder Videos auswählst.
+- **Vor dem Download steht jetzt da:** Ein Sprachmodell prüft jede Beschreibung. Mit Standard und Max
+  brauchst du dafür zum Beispiel ein Modell in Ollama.
+- **Nach einem Update** sieht Aquaticy neu nach, was deine Grafikkarte kann.
+- Drei Texte, die in der englischen Oberfläche deutsch blieben, sind übersetzt.
+
 **Neu in 21.0.2:** Modelle für Bilder und Videos lassen sich jetzt auch laden, wenn deinem Linux
 eine kleine Bibliothek fehlt.
 

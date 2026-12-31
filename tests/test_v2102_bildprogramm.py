@@ -35,6 +35,8 @@ from tests.unsloth_nachbau import (
 )
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="Der Nachbau ist ein sh-Skript")
+#: macOS reicht LD_LIBRARY_PATH nicht durch /bin/sh -- und braucht die Kopie auch nie.
+nur_linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Nur Linux")
 STARTET_NICHT = "Das Bildprogramm von Unsloth Studio startet nicht. "
 DOES_NOT_START = "Unsloth Studio's image program does not start. "
 
@@ -103,6 +105,7 @@ def _fehler(data_dir: Path, art: str = "bild", modell: str = BILD) -> us.StudioF
 # -- Der Fehler selbst ------------------------------------------------------------------------
 
 
+@nur_linux
 @pytest.mark.parametrize(("art", "modell"), [("bild", BILD), ("video", VIDEO)])
 def test_a_model_loads_although_linux_lacks_the_library(tmp_path, ohne_gomp, art, modell) -> None:
     _llama(tmp_path)
@@ -110,6 +113,7 @@ def test_a_model_loads_although_linux_lacks_the_library(tmp_path, ohne_gomp, art
     assert stand["fertig"] and not stand["fehler"], stand
 
 
+@nur_linux
 def test_after_many_failed_tries_it_simply_works(tmp_path, ohne_gomp) -> None:
     """So sah es beim Nutzer aus: Studio hat das Programm gesperrt, auch ueber Neustarts hinaus."""
     for _ in range(3):
@@ -128,7 +132,7 @@ def test_after_many_failed_tries_it_simply_works(tmp_path, ohne_gomp) -> None:
 # -- Hat Linux die Bibliothek? ----------------------------------------------------------------
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Fragt den Lader von Linux")
+@nur_linux
 def test_linux_itself_says_whether_it_is_missing(tmp_path, monkeypatch) -> None:
     """Ohne Nachbau, mit dem echten Lader: einmal da, einmal nicht, einmal nur als Kopie da."""
     ctypes.CDLL("libm.so.6")
@@ -163,6 +167,7 @@ def test_no_answer_counts_as_there(monkeypatch) -> None:
 # -- Die Kopie --------------------------------------------------------------------------------
 
 
+@nur_linux
 @pytest.mark.parametrize("vorher", ["", "/opt/eigenes", "/opt/eigenes:/opt/zwei"])
 def test_the_own_search_path_stays_in_front(tmp_path, monkeypatch, ohne_gomp, vorher) -> None:
     """Ein leerer Eintrag hiesse "der aktuelle Ordner" -- den gibt es nie."""
@@ -262,7 +267,7 @@ def test_the_reason_may_be_cut_anywhere(tmp_path, paketverwaltung, laenge) -> No
     """Je laenger der Pfad, desto weniger bleibt vom Grund: "libgomp.so.1: cannot open )"."""
     einbauen(tmp_path)
     paketverwaltung("apt-get")
-    grund = f"{'x' * 300}: {OHNE_GOMP}"[:laenge]
+    grund = f"{'x' * 293}/sd-cli: {OHNE_GOMP}"[:laenge]
     (tmp_path / "unsloth" / "studio.log").write_text(json.dumps({"event": (
         f"the cpu stable-diffusion.cpp build cannot start on this PC ({grund}); it is "
         "downloaded again after an update")}) + "\n", encoding="utf-8")
@@ -342,7 +347,7 @@ def test_after_an_update_the_card_counts_again(tmp_path, monkeypatch) -> None:
     _fehler(tmp_path)
     studio = us.Studio(tmp_path)
     assert not studio.katalog()["beschleunigt"] and not studio.katalog()["video"]
-    monkeypatch.setattr(us, "__version__", "99.0.0")
+    monkeypatch.setattr(us, "VERSION_LABEL", f"{us.VERSION_LABEL} und neuer")  # nur der Name
     assert studio.katalog()["beschleunigt"] and studio.katalog()["video"]
     _fehler(tmp_path)  # Jetzt hat auch die neue Fassung nachgesehen.
     assert not studio.katalog()["beschleunigt"] and not studio.katalog()["video"]
@@ -351,7 +356,7 @@ def test_after_an_update_the_card_counts_again(tmp_path, monkeypatch) -> None:
 def test_without_a_card_an_update_does_not_invent_one(tmp_path, monkeypatch) -> None:
     einbauen(tmp_path, gpu=False)
     assert _waehlen(tmp_path)["fertig"]
-    monkeypatch.setattr(us, "__version__", "99.0.0")
+    monkeypatch.setattr(us, "VERSION_LABEL", "99.0.0")
     assert not us.Studio(tmp_path).katalog()["beschleunigt"]
     assert "Aquaticy findet hier keine." in str(_fehler(tmp_path, "video", VIDEO))
 
@@ -387,3 +392,169 @@ def test_the_settings_do_not_deny_the_card(offen) -> None:  # noqa: F811
             "Minuten.")
         assert pg.inner_text("#medien-video-why") == (
             "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos.")
+
+
+# -- 21.0.2 Stable ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("art", "modell"), [("bild", BILD), ("video", VIDEO)])
+def test_installing_the_library_helps_at_once(tmp_path, monkeypatch, ohne_gomp, art,
+                                              modell) -> None:
+    """Ein und dasselbe Aquaticy: Fehler, "apt install" im Terminal, "Noch einmal versuchen".
+
+    Vorher sah Aquaticy nur beim Start von Studio nach. Videos blieben gesperrt, bis Studio zehn
+    Minuten Ruhe hatte -- und jeder neue Versuch stellte die Uhr zurueck.
+    """
+    assert "libgomp.so.1" in str(_waehlen(tmp_path, art, modell)["fehler"])
+    studio = us.Studio(tmp_path)  # Studio hat das Programm gesperrt, schon beim Start
+    try:
+        for _ in range(2):
+            with pytest.raises(us.StudioFehler, match="libgomp"):
+                studio.laden(art, modell)
+        monkeypatch.setattr(setup, "linux_fehlt", lambda bibliothek, umgebung: False)
+        verhalten(tmp_path, gomp_fehlt=False)
+        assert studio.laden(art, modell)["loaded"]
+        assert studio.katalog()["beschleunigt"] and studio.katalog()["video"]
+    finally:
+        studio.stoppen()
+
+
+def test_an_error_of_another_kind_keeps_studio_running(tmp_path) -> None:
+    einbauen(tmp_path, ladefehler="CUDA out of memory")
+    studio = us.Studio(tmp_path)
+    try:
+        with pytest.raises(us.StudioFehler, match="Speicher reicht"):
+            studio.laden("bild", BILD)
+        assert studio.laeuft()
+    finally:
+        studio.stoppen()
+
+
+def test_only_the_image_program_counts(tmp_path) -> None:
+    """In Studios Protokoll stehen auch andere Programme."""
+    einbauen(tmp_path)
+    (tmp_path / "unsloth" / "studio.log").write_text(
+        "llama-server: error while loading shared libraries: libanders.so.2: cannot open\n",
+        encoding="utf-8")
+    fehler = us.Studio(tmp_path)._bildprogramm_fehler(us.StudioFehler(GESPERRT))
+    assert "libanders" not in str(fehler)
+
+
+def test_a_new_name_of_the_same_number_is_a_new_version(tmp_path, monkeypatch) -> None:
+    """"21.0.2" und "21.0.2 Stable": Eine gescheiterte Einrichtung bekommt eine neue Chance."""
+    with pytest.raises(setup.SetupFehler):
+        setup.einrichten(tmp_path, client=_client(vorher="echo kaputt; exit 3"))
+    assert not setup.faellig(tmp_path)
+    monkeypatch.setattr("aquaticy.VERSION_LABEL", "21.0.2 und neuer")
+    assert setup.faellig(tmp_path)
+
+
+def test_the_first_download_of_the_program_can_be_cancelled(tmp_path) -> None:
+    """Beim ersten Mal holt Studio beim Laden sein Bildprogramm. Bei langsamem Netz dauert das."""
+    einbauen(tmp_path, bestellzeit=30)
+    studio, seit = us.Studio(tmp_path), time.monotonic()
+    phasen: list[str] = []
+    try:
+        with pytest.raises(us.Abgebrochen):
+            studio.laden("bild", BILD, lambda stand: phasen.append(stand["phase"]),
+                         lambda: "vorbereiten" in phasen)
+        assert time.monotonic() - seit < 25, "nicht erst, wenn alles geladen ist"
+        assert not studio.laeuft(), "sonst laedt Studio danach noch das ganze Modell"
+        verhalten(tmp_path, bestellzeit=0)
+        assert studio.laden("bild", BILD)["loaded"]
+    finally:
+        studio.stoppen()
+
+
+def test_a_slow_answer_is_awaited(tmp_path) -> None:
+    einbauen(tmp_path, bestellzeit=1.5)
+    assert _waehlen(tmp_path)["fertig"] and us.PROGRAMM_SEKUNDEN >= 1800
+
+
+@pytest.mark.parametrize(("aussetzer", "klappt"), [(us.AUSSETZER - 1, True), (99, False)])
+def test_a_dropout_does_not_end_a_download(tmp_path, aussetzer, klappt) -> None:
+    einbauen(tmp_path, aussetzer=aussetzer)
+    stand = _waehlen(tmp_path)
+    assert bool(stand["fertig"]) is klappt and bool(stand["fehler"]) is not klappt
+
+
+def test_a_dropout_does_not_end_a_video(tmp_path) -> None:
+    einbauen(tmp_path)
+    studio = us.Studio(tmp_path)
+    try:
+        studio.laden("video", VIDEO)
+        gefragt = len(rufe(tmp_path, "/load-progress"))
+        verhalten(tmp_path, rechenzeit=2, aussetzer=gefragt + 3)
+        assert studio.video("Wellen", VIDEO).daten[4:8] == b"ftyp"
+    finally:
+        studio.stoppen()
+
+
+@pytest.mark.parametrize("belegt", [True, False])
+def test_a_local_model_makes_room_first(tmp_path, belegt) -> None:
+    """Wer im Chat Ollama benutzt und dann ein Bildmodell waehlt: Beide wollen auf die Karte."""
+    einbauen(tmp_path, ladezeit=1.0)
+    studio, geraeumt = us.Studio(tmp_path), []
+
+    def platz() -> bool:
+        geraeumt.append(len(rufe(tmp_path, "/images/load-progress")))
+        return belegt
+
+    try:
+        studio.vorbereitung.starten("bild", BILD, platz)
+        ende = time.monotonic() + 20
+        while studio.vorbereitung.zustand()["laeuft"]:
+            assert time.monotonic() < ende
+            time.sleep(0.05)
+        assert studio.vorbereitung.zustand()["fertig"]
+        assert geraeumt and geraeumt[0] == 0, "schon vor dem Laden"
+        assert bool(studio._geladen("bild")["loaded"]) is not belegt, "danach ist die Karte frei"
+    finally:
+        studio.stoppen()
+
+
+def test_a_wish_during_the_download_sees_how_far_it_is(tmp_path, monkeypatch) -> None:
+    """Modell gewaehlt und gleich ein Bild bestellt: Vorher stand da nur "wartet" -- und nach einer
+    halben Stunde ein Fehler, obwohl der Download noch lief."""
+    monkeypatch.setattr(us, "WARTE_SEKUNDEN", 0.6)
+    einbauen(tmp_path, ladezeit=2.5)
+    studio, gesehen = us.Studio(tmp_path), []
+    try:
+        studio.vorbereitung.starten("bild", BILD)
+        ende = time.monotonic() + 15
+        while studio.vorbereitung.zustand().get("phase") != "laden":
+            assert time.monotonic() < ende
+            time.sleep(0.02)
+        werk = studio.bild("ein Fuchs", BILD, fortschritt=lambda s: gesehen.append(dict(s)))
+        assert werk.daten.startswith(b"\x89PNG")
+        wartend = [s for s in gesehen if s["phase"] == "laden"]
+        assert wartend and wartend[0]["gesamt"] == 8_000_000_000
+        assert wartend[-1]["geladen"] > wartend[0]["geladen"]
+    finally:
+        studio.stoppen()
+
+
+def test_choosing_a_model_makes_room_on_the_card(monkeypatch, tmp_path) -> None:
+    """Der Weg ueber die Oberflaeche: Die Auswahl gibt Ollama Bescheid."""
+    from types import SimpleNamespace
+
+    from aquaticy import bilder_chat, web
+
+    einbauen(tmp_path)
+    einstellungen = SimpleNamespace(data_dir=tmp_path)
+    monkeypatch.setattr(web, "get_settings", lambda: einstellungen)
+    monkeypatch.setattr(web, "host_feature_owner", lambda sitzung: True)
+    geraeumt: list[object] = []
+    monkeypatch.setattr(bilder_chat, "ollama_frei", lambda s: geraeumt.append(s) or False)
+    studio = us.studio(tmp_path)
+    try:
+        studio.starten()
+        web.unsloth_tun(None, {"action": "waehlen", "art": "bild", "modell": BILD})
+        ende = time.monotonic() + 20
+        while studio.vorbereitung.zustand()["laeuft"]:
+            assert time.monotonic() < ende
+            time.sleep(0.05)
+        assert studio.vorbereitung.zustand()["fertig"] and geraeumt[0] is einstellungen
+    finally:
+        studio.stoppen()
+        us._studios.clear()

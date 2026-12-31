@@ -376,7 +376,7 @@ def fehlt(settings: Any, art: str, englisch: bool = False) -> str:
 # Das Werkzeug
 # ---------------------------------------------------------------------------------------------
 
-def _ollama_frei(settings: Any) -> bool:
+def ollama_frei(settings: Any) -> bool:
     """Nimmt Ollamas Modelle aus dem Grafikspeicher. ``True``: Es lag eines darin."""
     from aquaticy.local_model import free_memory
     from aquaticy.system import ollama_base
@@ -444,7 +444,7 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     studio = us.studio(box.settings.data_dir)
     modell = studio.wahl(art)
     box._emit("bild", art=art, phase="start", modell=us.anzeigename(modell), detail=text[:160])
-    ollama = _ollama_frei(box.settings)
+    ollama = ollama_frei(box.settings)
     try:
         if art == "bild":
             werk = studio.bild(text, modell, format_, fortschritt, abbruch)

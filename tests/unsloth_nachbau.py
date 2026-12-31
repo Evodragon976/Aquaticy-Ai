@@ -142,7 +142,7 @@ class Kern:
         self.videos: dict[str, dict[str, Any]] = {}
         self.schritt, self.schritte, self.rechnet = 0, 0, False
         self.stopp = threading.Event()
-        self.absage = ""
+        self.absage, self.gefragt = "", 0
         self.sperre = ordner / "gesperrt"
 
     def will(self, name: str, sonst: Any = None) -> Any:
@@ -154,6 +154,11 @@ class Kern:
     def notieren(self, **eintrag: Any) -> None:
         with self.lock, (self.ordner / "nachbau.log").open("a", encoding="utf-8") as datei:
             datei.write(json.dumps(eintrag) + "\n")
+
+    def setzt_aus(self) -> bool:
+        """Mit ``aussetzer: 3`` bleiben die ersten drei Fragen nach dem Stand ohne Antwort."""
+        self.gefragt += 1
+        return self.gefragt <= int(self.will("aussetzer", 0))
 
     def grund(self) -> str:
         """Warum das Bildprogramm hier nicht startet. Leer: Es startet.
@@ -282,6 +287,8 @@ class Weg(BaseHTTPRequestHandler):
                 "required_bytes": 7_000_000_000,
                 "incompatible_reason": k.will("passt_nicht"),
                 "incompatible_code": k.will("passt_nicht_code")})
+        if rest == "load":  # Beim ersten Mal holt Studio dabei sein Bildprogramm.
+            time.sleep(float(k.will("bestellzeit", 0.0)))
         if rest == "load" and k.grund():
             grund = k.startfehler()
             if art == "bild":
@@ -294,6 +301,8 @@ class Weg(BaseHTTPRequestHandler):
                 k.geladen.pop(art, None)
             return self.antwort(200, {"loaded": False})
         if rest == "load-progress":
+            if k.setzt_aus():
+                return self.antwort(500, {"detail": "busy"})
             return self.antwort(200, self.laden_stand(art))
         if rest == "status":
             stand = k.geladen.get(art)
@@ -398,6 +407,8 @@ class Weg(BaseHTTPRequestHandler):
         if len(teile) > 4:
             return self.roh(200, b"kein Video" if k.will("kaputt") else
                             mp4(auftrag["prompt"]), "video/mp4")
+        if k.setzt_aus():
+            return self.antwort(500, {"detail": "busy"})
         dauer = float(k.will("rechenzeit", 0.0))
         vorbei = time.monotonic() - auftrag["seit"]
         if k.will("malfehler"):

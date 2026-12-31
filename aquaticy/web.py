@@ -5211,7 +5211,10 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
         art, modell = str(daten.get("art") or ""), str(daten.get("modell") or "").strip()
         studio.waehlen(art, modell)
         if modell:
-            studio.vorbereitung.starten(art, modell)
+            from aquaticy.bilder_chat import ollama_frei
+
+            settings = get_settings()
+            studio.vorbereitung.starten(art, modell, lambda: ollama_frei(settings))
         elif studio.vorbereitung.zustand().get("art") == art:
             studio.vorbereitung.abbrechen()
     else:

@@ -472,7 +472,7 @@ def test_a_long_download_sends_few_messages(settings, monkeypatch) -> None:
 
     monkeypatch.setattr(us, "studio", lambda _: SimpleNamespace(
         wahl=lambda art: BILD, bild=bild, entladen=lambda art: None))
-    monkeypatch.setattr(bilder_chat, "_ollama_frei", lambda settings: False)
+    monkeypatch.setattr(bilder_chat, "ollama_frei", lambda settings: False)
     gemeldet: list[dict[str, Any]] = []
     from aquaticy.tools import ToolStats
 
@@ -619,7 +619,7 @@ def test_a_full_storage_is_explained(settings, monkeypatch) -> None:
     monkeypatch.setattr(us, "studio", lambda _: SimpleNamespace(
         wahl=lambda art: BILD, bild=lambda *a: werk, entladen=lambda art: None))
     monkeypatch.setattr(media, "save_ai_media", voll)
-    monkeypatch.setattr(bilder_chat, "_ollama_frei", lambda settings: False)
+    monkeypatch.setattr(bilder_chat, "ollama_frei", lambda settings: False)
     gemeldet: list[dict[str, Any]] = []
     box = SimpleNamespace(settings=settings, answer_language="de", _stopp_marke=lambda: None,
                           _emit=lambda _ereignis, **werte: gemeldet.append(werte))

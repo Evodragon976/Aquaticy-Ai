@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from aquaticy import __version__
+from aquaticy import VERSION_LABEL
 from aquaticy import unsloth_setup as setup
 from aquaticy.unsloth_texte import Meldung
 
@@ -47,11 +47,15 @@ LEERLAUF_SEKUNDEN = 10 * 60
 START_SEKUNDEN = 240.0
 #: Ein Modell laden: der groesste Teil ist der einmalige Download.
 LADE_SEKUNDEN = 6 * 3600.0
+#: Beim ersten Mal holt Studio vorher noch sein Bildprogramm, rund 150 MB. Erst danach antwortet es.
+PROGRAMM_SEKUNDEN = 45 * 60.0
 #: Ein Bild auf einem Rechner ohne Grafikkarte kann lange dauern, ein Video erst recht.
 BILD_SEKUNDEN = 45 * 60.0
 VIDEO_SEKUNDEN = 3 * 3600.0
 #: So lange wartet ein zweiter Auftrag auf den ersten.
 WARTE_SEKUNDEN = 30 * 60.0
+#: So oft hintereinander darf Studio auf die Frage nach dem Stand nicht antworten.
+AUSSETZER = 6
 #: So lange darf Studio nach "Abbrechen" noch zu Ende rechnen. Danach beendet Aquaticy es.
 STOPP_SEKUNDEN = 30.0
 #: Danach gehoert ein Werk in Studios Ordner zu keinem Auftrag mehr -- laenger rechnet keiner.
@@ -103,7 +107,8 @@ BILDPROGRAMM = re.compile(r"native engine|stable-diffusion\.cpp|\bsd-(?:cli|serv
 STARTET_NICHT = re.compile(r"could not start|cannot start")
 #: Der wahre Grund steht im Protokoll. Ist das Programm schon gesperrt, kuerzt Studio ihn: Hinter
 #: dem Namen der Bibliothek kann mitten im Wort Schluss sein.
-FEHLT = re.compile(r"while loading shared libraries: (lib[\w+.-]*?\.so[\d.]*):")
+FEHLT = re.compile(r"\bsd-(?:cli|server): error while loading shared libraries: "
+                   r"(lib[\w+.-]*?\.so[\d.]*):")
 ZU_ALT = re.compile(r"version .(?:GLIBC|GLIBCXX|CXXABI)_\d")
 GRUND = re.compile(r'.*cannot start on this (?:host: |PC \()(.+?)(?:\. Kept the|\); it is|"|$)')
 #: Damit kommt libgomp dazu -- je nachdem, was dieses Linux zum Installieren hat.
@@ -243,7 +248,7 @@ class Studio:
     def katalog(self) -> dict[str, Any]:
         """Der zuletzt gelesene Katalog: ``{"modelle": [...], "gpu": ..., ...}`` -- ohne Start."""
         werte = setup.json_lesen(self._katalog_datei)
-        if werte.get("gpu") and werte.get("fassung") != __version__:
+        if werte.get("gpu") and werte.get("fassung") != VERSION_LABEL:
             # Die vorige Fassung von Aquaticy bekam die Karte vielleicht nicht zum Rechnen. Diese
             # hat es noch nicht versucht: Bis zum naechsten Start zaehlt die Karte (21.0.2).
             werte.update(beschleunigt=True, video=True)
@@ -549,6 +554,21 @@ class Studio:
             raise StudioFehler("Unsloth Studio hat unerwartet geantwortet.")
         return wert
 
+    def _nachfragen(self, pfad: str) -> dict[str, Any]:
+        """Wie weit ist es? Bleibt eine Antwort aus, ist noch nichts verloren (21.0.2 Stable).
+
+        Vorher brach ein einziger Aussetzer einen Download von 20 GB ab -- oder ein Video, das schon
+        eine halbe Stunde rechnete.
+        """
+        for versuch in range(1, AUSSETZER + 1):
+            try:
+                return self._json_ruf("GET", pfad, timeout=20)
+            except StudioFehler:
+                if versuch == AUSSETZER or not self.laeuft():
+                    raise
+                time.sleep(0.5)
+        raise AssertionError  # pragma: no cover - die Schleife endet immer vorher
+
     def _katalog_holen(self) -> None:
         """Merkt sich, welche Modelle es gibt und was dieser Rechner kann."""
         try:
@@ -573,7 +593,7 @@ class Studio:
                 bekannt[bester]["empfohlen"] = True
         gpu = geraet.get("gpu") if isinstance(geraet.get("gpu"), dict) else {}
         werte = {
-            "zeit": time.time(), "fassung": __version__, "modelle": modelle,
+            "zeit": time.time(), "fassung": VERSION_LABEL, "modelle": modelle,
             "gpu": str((gpu or {}).get("gpu_name") or "")[:120],
             "vram": float((gpu or {}).get("vram_total_gb") or 0),
             # "device_backend" fragt PyTorch, und das gibt es hier nicht: Da steht auch mit
@@ -642,7 +662,10 @@ class Studio:
         if not self.bekannt(art, kennung):
             raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
         if art == "video" and not self.katalog().get("video"):
-            raise self._keine_videos()
+            fehler = self._keine_videos()
+            if self.katalog().get("gpu"):
+                self.stoppen()  # siehe unten
+            raise fehler
         stand = self._geladen(art)
         if stand.get("loaded") and kennung in (stand.get("repo_id"), stand.get("display_repo_id")):
             return stand
@@ -654,23 +677,57 @@ class Studio:
             raise Abgebrochen("Abgebrochen.")
         marke = "aquaticy-" + secrets.token_hex(12)
         try:
-            self._json_ruf("POST", f"/api/inference/{WEGE[art]}/load",
-                           json={**koerper, "load_token": marke}, timeout=300)
-        except StudioFehler as exc:
-            raise self._bildprogramm_fehler(exc) from None
-        try:
+            self._bestellen(art, {**koerper, "load_token": marke}, fortschritt, abbruch)
             self._auf_laden_warten(art, fortschritt, abbruch)
-        except BaseException:
+        except BaseException as exc:
             with contextlib.suppress(StudioFehler):
                 self._ruf("POST", f"/api/inference/{WEGE[art]}/unload",
                           json={"expected_load_id": marke}, timeout=60)
-            raise
+            if not isinstance(exc, StudioFehler):
+                raise
+            fehler = self._bildprogramm_fehler(exc)
+            if fehler is exc:
+                raise
+            # Was dem Rechner fehlt und ob die Karte rechnet, sieht Aquaticy nur beim Start nach.
+            # Studio endet deshalb: Der naechste Versuch beginnt von vorn (21.0.2 Stable).
+            self.stoppen()
+            raise fehler from None
         stand = self._geladen(art)
         if not stand.get("loaded"):
             raise StudioFehler("Das Modell ließ sich nicht laden.")
         with contextlib.suppress(OSError):
             setup.json_schreiben(self._dateien_datei, {**self.katalog_dateien(), kennung: datei})
         return stand
+
+    def _bestellen(self, art: str, koerper: dict[str, Any], fortschritt: Fortschritt,
+                   abbruch: Abbruch) -> None:
+        """Laesst Studio das Modell laden. Es antwortet erst, wenn sein Bildprogramm da ist.
+
+        Das holt es beim ersten Mal aus dem Netz. Bis 21.0.2 wartete Aquaticy darauf hoechstens
+        fuenf Minuten, und "Abbrechen" wirkte so lange nicht.
+        """
+        ergebnis: list[BaseException] = []
+        fertig = threading.Event()
+        stand = {"phase": "vorbereiten", "geladen": 0, "gesamt": 0}
+        fortschritt(stand)  # vorher: Dann ist die Grafikkarte frei, siehe Vorbereitung.starten
+
+        def rufen() -> None:
+            try:
+                self._json_ruf("POST", f"/api/inference/{WEGE[art]}/load", json=koerper,
+                               timeout=PROGRAMM_SEKUNDEN)
+            except BaseException as exc:
+                ergebnis.append(exc)
+            finally:
+                fertig.set()
+
+        threading.Thread(target=rufen, daemon=True, name="aquaticy-unsloth-bestellung").start()
+        while not fertig.wait(0.25):
+            if abbruch():
+                self.stoppen()  # Sonst laedt Studio danach noch das ganze Modell.
+                raise Abgebrochen("Abgebrochen.")
+            fortschritt(stand)
+        if ergebnis:
+            raise ergebnis[0]
 
     def _platz_pruefen(self, art: str, koerper: dict[str, str], modell: str) -> None:
         """Passt das Modell zu diesem Rechner und auf die Platte?"""
@@ -697,11 +754,10 @@ class Studio:
                 raise Abgebrochen("Abgebrochen.")
             if time.monotonic() > ende:
                 raise StudioFehler("Das Laden des Modells dauert zu lange.")
-            wert = self._json_ruf("GET", f"/api/inference/{WEGE[art]}/load-progress")
+            wert = self._nachfragen(f"/api/inference/{WEGE[art]}/load-progress")
             phase = wert.get("phase")
             if phase == "error":
-                raise self._bildprogramm_fehler(
-                    StudioFehler(_lade_fehler(meldung(wert.get("error")))))
+                raise StudioFehler(_lade_fehler(meldung(wert.get("error"))))
             if phase == "ready":
                 return
             leer = leer + 1 if phase is None else 0
@@ -763,10 +819,17 @@ class Studio:
         while not self._arbeit.acquire(timeout=0.25):
             if abbruch():
                 raise Abgebrochen("Abgebrochen.")
+            # Laedt gerade das eben gewaehlte Modell, geht es voran: Dann zeigt auch der Chat, wie
+            # weit es ist, und die Zeit laeuft erst danach (21.0.2 Stable).
+            davor = self.vorbereitung.zustand()
+            laedt = bool(davor.get("laeuft")) and davor.get("phase") == "laden"
+            if laedt:
+                ende = time.monotonic() + WARTE_SEKUNDEN
             if time.monotonic() > ende:
                 raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es "
                                    "später noch einmal.")
-            fortschritt({"phase": "warten", "geladen": 0, "gesamt": 0})
+            fortschritt({"phase": "laden", "geladen": davor["geladen"], "gesamt": davor["gesamt"]}
+                        if laedt else {"phase": "warten", "geladen": 0, "gesamt": 0})
         try:
             yield
         finally:
@@ -899,7 +962,7 @@ class Studio:
             fortschritt({"phase": "rechnen", "geladen": int(auftrag.get("progress") or 0),
                          "gesamt": 100})
             time.sleep(1.0)
-            auftrag = self._json_ruf("GET", f"/v1/videos/{kennung}")
+            auftrag = self._nachfragen(f"/v1/videos/{kennung}")
         if auftrag.get("status") == "failed":
             fehler = auftrag.get("error")
             grund = meldung(fehler.get("message") if isinstance(fehler, dict) else fehler)
@@ -1004,8 +1067,13 @@ class Vorbereitung:
         self._stopp = threading.Event()
         self._stand: dict[str, Any] = {"laeuft": False}
 
-    def starten(self, art: str, modell: str) -> None:
-        """Beginnt zu laden. Laeuft schon ein Laden, hoert es auf: Es gilt die letzte Auswahl."""
+    def starten(self, art: str, modell: str, platz: Callable[[], bool] | None = None) -> None:
+        """Beginnt zu laden. Laeuft schon ein Laden, hoert es auf: Es gilt die letzte Auswahl.
+
+        *platz* raeumt den Grafikspeicher, bevor das Modell dorthin kommt, und sagt, ob dort etwas
+        lag. Dann gibt Studio ihn danach auch wieder her (21.0.2 Stable): Beim Laden aus den
+        Einstellungen stritten sich sonst Ollamas Modell und das Bildmodell um die Karte.
+        """
         with self._lock:
             self._stopp.set()
             stopp = self._stopp = threading.Event()
@@ -1018,10 +1086,21 @@ class Vorbereitung:
                 if self._stopp is stopp:  # sonst gilt schon eine neuere Auswahl
                     self._stand.update(werte)
 
+        lag_etwas, vorige = False, ""
+
+        def fortschritt(stand: dict[str, Any]) -> None:
+            nonlocal lag_etwas, vorige
+            # Zweimal: vor dem Bestellen und nach dem Download. Der dauert vielleicht eine Stunde.
+            if platz is not None and stand["phase"] == "vorbereiten" != vorige:
+                lag_etwas = platz() or lag_etwas
+            vorige = str(stand["phase"])
+            melden(**stand)
+
         def arbeit() -> None:
             try:
-                hinweis = self._studio.vorbereiten(art, modell, lambda s: melden(**s),
-                                                   stopp.is_set)
+                hinweis = self._studio.vorbereiten(art, modell, fortschritt, stopp.is_set)
+                if lag_etwas:
+                    self._studio.entladen(art)
                 melden(laeuft=False, fertig=True, phase="", hinweis=hinweis)
             except Abgebrochen:
                 melden(laeuft=False, phase="")

@@ -362,11 +362,11 @@ def _stand_datei(data_dir: Path | str) -> Path:
 
 def _merke(data_dir: Path | str, **werte: Any) -> None:
     """Schreibt den Stand. Scheitert das (volle Platte), laeuft die Einrichtung trotzdem weiter."""
-    from aquaticy import __version__
+    from aquaticy import VERSION_LABEL
 
     with contextlib.suppress(OSError):
         json_schreiben(_stand_datei(data_dir),
-                        {"fassung": __version__, "zeit": time.time(), **werte})
+                        {"fassung": VERSION_LABEL, "zeit": time.time(), **werte})
 
 
 def _laeuft_an(gemerkt: dict[str, Any]) -> bool:
@@ -724,10 +724,10 @@ def faellig(data_dir: Path | str) -> bool:
     if gemerkt.get("abgebrochen") or gemerkt.get("entfernt") or _laeuft_an(gemerkt):
         return False
     if gemerkt.get("fehler"):
-        from aquaticy import __version__
+        from aquaticy import VERSION_LABEL
 
         alter = time.time() - float(gemerkt.get("zeit") or 0)
-        if gemerkt.get("fassung") == __version__ and 0 <= alter < PAUSE_NACH_FEHLER:
+        if gemerkt.get("fassung") == VERSION_LABEL and 0 <= alter < PAUSE_NACH_FEHLER:
             return False
     return not hindernis(data_dir, von_selbst=True)
 

@@ -14,7 +14,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from aquaticy import __version__, budget, cli, cluster
+from aquaticy import VERSION_LABEL, budget, cli, cluster
 from aquaticy import unsloth_setup as setup
 from tests.unsloth_nachbau import VERSION, einbauen, rufe, starter
 
@@ -490,4 +490,6 @@ def test_the_windows_installer_does_the_same() -> None:
 
 def test_the_state_names_the_version_that_wrote_it(tmp_path) -> None:
     setup._merke(tmp_path, fertig=True)
-    assert json.loads((tmp_path / "unsloth" / "stand.json").read_text())["fassung"] == __version__
+    # Mit Namen (21.0.2 Stable): "21.0.2" und "21.0.2 Stable" sind zwei Fassungen.
+    stand = json.loads((tmp_path / "unsloth" / "stand.json").read_text())
+    assert stand["fassung"] == VERSION_LABEL
