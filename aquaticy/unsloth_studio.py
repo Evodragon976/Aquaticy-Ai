@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from aquaticy import __version__
 from aquaticy import unsloth_setup as setup
 from aquaticy.unsloth_texte import Meldung
 
@@ -95,6 +96,22 @@ GROESSEN_CPU: dict[str, tuple[int, int]] = {
 
 Fortschritt = Callable[[dict[str, Any]], None]
 Abbruch = Callable[[], bool]
+
+
+#: So nennt Studio sein Bildprogramm, und so sagt es, dass es nicht startet.
+BILDPROGRAMM = re.compile(r"native engine|stable-diffusion\.cpp|\bsd-(?:cli|server)\b")
+STARTET_NICHT = re.compile(r"could not start|cannot start")
+#: Der wahre Grund steht im Protokoll. Ist das Programm schon gesperrt, kuerzt Studio ihn: Hinter
+#: dem Namen der Bibliothek kann mitten im Wort Schluss sein.
+FEHLT = re.compile(r"while loading shared libraries: (lib[\w+.-]*?\.so[\d.]*):")
+ZU_ALT = re.compile(r"version .(?:GLIBC|GLIBCXX|CXXABI)_\d")
+GRUND = re.compile(r'.*cannot start on this (?:host: |PC \()(.+?)(?:\. Kept the|\); it is|"|$)')
+#: Damit kommt libgomp dazu -- je nachdem, was dieses Linux zum Installieren hat.
+PAKETE = {
+    "apt-get": "sudo apt-get update && sudo apt-get install -y libgomp1",
+    "dnf": "sudo dnf install -y libgomp", "pacman": "sudo pacman -S gcc-libs",
+    "zypper": "sudo zypper install libgomp1",
+}
 
 
 class StudioFehler(Meldung):
@@ -183,6 +200,8 @@ class Studio:
         self._client: Any = None
         self._uhr: threading.Timer | None = None
         self._geprueft: set[tuple[str, str]] = set()
+        #: Diese Bibliothek fehlt Linux, und auch llama.cpp hat keine Kopie.
+        self._fehlt = ""
         self.vorbereitung = Vorbereitung(self)
 
     # -- Zugang und Katalog (Dateien) ----------------------------------------------------------
@@ -223,7 +242,12 @@ class Studio:
 
     def katalog(self) -> dict[str, Any]:
         """Der zuletzt gelesene Katalog: ``{"modelle": [...], "gpu": ..., ...}`` -- ohne Start."""
-        return setup.json_lesen(self._katalog_datei)
+        werte = setup.json_lesen(self._katalog_datei)
+        if werte.get("gpu") and werte.get("fassung") != __version__:
+            # Die vorige Fassung von Aquaticy bekam die Karte vielleicht nicht zum Rechnen. Diese
+            # hat es noch nicht versucht: Bis zum naechsten Start zaehlt die Karte (21.0.2).
+            werte.update(beschleunigt=True, video=True)
+        return werte
 
     def modelle(self, art: str) -> list[dict[str, Any]]:
         return [m for m in self.katalog().get("modelle") or []
@@ -296,6 +320,10 @@ class Studio:
         with self._lock:
             try:
                 self._starten(_nie)
+                # Ein Bildprogramm, das einmal nicht startete, sperrt Studio. Nach dem Aktualisieren
+                # soll es das noch einmal versuchen (21.0.2).
+                with contextlib.suppress(StudioFehler):
+                    self._ruf("DELETE", "/api/settings/diffusion-accelerator-fallback")
             finally:
                 self.stoppen()
         if not self.katalog().get("modelle"):
@@ -330,6 +358,12 @@ class Studio:
         if python is None:
             raise StudioFehler("Unsloth Studio ist noch nicht eingerichtet.")
         umgebung = setup.umgebung(self.data_dir)
+        self._fehlt = setup.GOMP if setup.linux_fehlt(setup.GOMP, umgebung) else ""
+        kopie = setup.bibliotheken(self.data_dir) if self._fehlt else ""
+        if kopie:
+            self._fehlt = ""
+            umgebung["LD_LIBRARY_PATH"] = os.pathsep.join(
+                p for p in (umgebung.get("LD_LIBRARY_PATH"), kopie) if p)
         if passwort:
             umgebung["UNSLOTH_STUDIO_PASSWORD"] = passwort
         befehl = [str(python), "-I", "-X", "utf8", "-m", "unsloth_cli", "studio",
@@ -539,7 +573,7 @@ class Studio:
                 bekannt[bester]["empfohlen"] = True
         gpu = geraet.get("gpu") if isinstance(geraet.get("gpu"), dict) else {}
         werte = {
-            "zeit": time.time(), "modelle": modelle,
+            "zeit": time.time(), "fassung": __version__, "modelle": modelle,
             "gpu": str((gpu or {}).get("gpu_name") or "")[:120],
             "vram": float((gpu or {}).get("vram_total_gb") or 0),
             # "device_backend" fragt PyTorch, und das gibt es hier nicht: Da steht auch mit
@@ -608,8 +642,7 @@ class Studio:
         if not self.bekannt(art, kennung):
             raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
         if art == "video" and not self.katalog().get("video"):
-            raise StudioFehler("Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder "
-                               "einen Mac mit Apple-Chip. Aquaticy findet hier keine.")
+            raise self._keine_videos()
         stand = self._geladen(art)
         if stand.get("loaded") and kennung in (stand.get("repo_id"), stand.get("display_repo_id")):
             return stand
@@ -620,8 +653,11 @@ class Studio:
         if abbruch():
             raise Abgebrochen("Abgebrochen.")
         marke = "aquaticy-" + secrets.token_hex(12)
-        self._json_ruf("POST", f"/api/inference/{WEGE[art]}/load",
-                       json={**koerper, "load_token": marke}, timeout=300)
+        try:
+            self._json_ruf("POST", f"/api/inference/{WEGE[art]}/load",
+                           json={**koerper, "load_token": marke}, timeout=300)
+        except StudioFehler as exc:
+            raise self._bildprogramm_fehler(exc) from None
         try:
             self._auf_laden_warten(art, fortschritt, abbruch)
         except BaseException:
@@ -664,7 +700,8 @@ class Studio:
             wert = self._json_ruf("GET", f"/api/inference/{WEGE[art]}/load-progress")
             phase = wert.get("phase")
             if phase == "error":
-                raise StudioFehler(_lade_fehler(meldung(wert.get("error"))))
+                raise self._bildprogramm_fehler(
+                    StudioFehler(_lade_fehler(meldung(wert.get("error")))))
             if phase == "ready":
                 return
             leer = leer + 1 if phase is None else 0
@@ -675,6 +712,41 @@ class Studio:
             fortschritt({"phase": "laden" if phase == "downloading" else "vorbereiten",
                          "geladen": int(geladen or 0), "gesamt": int(gesamt or 0)})
             time.sleep(0.5)
+
+    def _bildprogramm_fehler(self, exc: StudioFehler) -> StudioFehler:
+        """Startet Studios Bildprogramm nicht, steht der wahre Grund nur im Protokoll (21.0.2).
+
+        Studio raet dann, einen Ordner zu loeschen. Das hilft nicht, wenn dem Rechner etwas fehlt.
+        """
+        text, protokoll = str(exc), ""
+        if not BILDPROGRAMM.search(text):
+            return exc
+        with contextlib.suppress(OSError):
+            protokoll = (self.ordner / "studio.log").read_text(encoding="utf-8", errors="replace")
+        fehlt = (FEHLT.findall(protokoll) or [self._fehlt])[-1]
+        if fehlt:
+            return _fehlt_etwas(fehlt)
+        if ZU_ALT.search(protokoll):
+            return StudioFehler("Das Bildprogramm von Unsloth Studio startet nicht. Dein Linux ist "
+                                "dafür zu alt. Es braucht etwa Ubuntu 22.04, Debian 12 oder neuer.")
+        if not STARTET_NICHT.search(text):
+            return exc
+        grund = meldung((GRUND.findall(protokoll) or [""])[-1])
+        return StudioFehler("Das Bildprogramm von Unsloth Studio startet nicht. Aktualisiere "
+                            "Unsloth und versuche es noch einmal."
+                            + (f" Unsloth Studio meldet: {grund}" if grund else ""))
+
+    def _keine_videos(self) -> StudioFehler:
+        """Warum Studio hier keine Videos erstellt. Eine Karte zu sehen reicht nicht: Startet das
+        Bildprogramm nicht, rechnet sie auch nicht (21.0.2)."""
+        if self._fehlt:
+            return _fehlt_etwas(self._fehlt)
+        if self.katalog().get("gpu"):
+            return StudioFehler("Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb "
+                                "gehen hier keine Videos. Oft hilft ein neuer Treiber für die "
+                                "Karte.")
+        return StudioFehler("Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder "
+                            "einen Mac mit Apple-Chip. Aquaticy findet hier keine.")
 
     def entladen(self, art: str) -> None:
         """Nimmt das Modell aus dem Grafikspeicher -- damit das Sprachmodell wieder Platz hat."""
@@ -865,6 +937,17 @@ def _naehe(variante: dict[str, Any]) -> tuple[int, int]:
     name = str(variante.get("quant") or variante.get("filename") or "").upper()
     rang = 0 if "Q4_K_M" in name else 1 if "Q4" in name else 2
     return rang, int(variante.get("size_bytes") or 0)
+
+
+def _fehlt_etwas(bibliothek: str) -> StudioFehler:
+    """Diesem Linux fehlt *bibliothek*. Der Befehl dazu steht dabei, wenn er bekannt ist."""
+    befehl = next((b for programm, b in PAKETE.items() if shutil.which(programm)), "") \
+        if bibliothek == setup.GOMP else ""
+    return StudioFehler(
+        f"Das Bildprogramm von Unsloth Studio startet nicht. Deinem Linux fehlt {bibliothek}. "
+        f"Installiere es im Terminal mit: {befehl}" if befehl else
+        f"Das Bildprogramm von Unsloth Studio startet nicht. Deinem Linux fehlt {bibliothek}. "
+        "Installiere das Paket dazu und versuche es noch einmal.")
 
 
 def _lade_fehler(grund: str) -> str:

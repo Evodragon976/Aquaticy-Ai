@@ -265,7 +265,8 @@ def _oeffnen(pg: Any) -> None:
      "Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten.\nLade Unsloth …",
      ["Abbrechen"], (True, True)),
     (_stand(laden={"laeuft": False, "art": "bild", "modell": BILD, "fehler": "Zu wenig Platz."}),
-     "Zu wenig Platz.", ["Unsloth entfernen", "Unsloth aktualisieren"], (False, False)),
+     "Zu wenig Platz.", ["Unsloth entfernen", "Noch einmal versuchen", "Unsloth aktualisieren"],
+     (False, False)),
     # Ein Aktualisieren ist gescheitert. Vorher stand da nur "ist bereit".
     (_stand({**EINGERICHTET, "fehler": "Das Aktualisieren ist gescheitert."}),
      "Das Aktualisieren ist gescheitert.", ["Unsloth entfernen", "Unsloth aktualisieren"],

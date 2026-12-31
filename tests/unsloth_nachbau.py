@@ -38,6 +38,19 @@ KATALOG = [
     ("image", "qwen-image-layered", "unsloth/Qwen-Image-Layered-GGUF"),
     ("video", "ltx-2.5", "unsloth/LTX-2.5-GGUF"), ("video", "wan2.2-ti2v-5b", VIDEO),
 ]
+#: Was ein echtes Linux sagt, dem libgomp fehlt.
+OHNE_GOMP = ("error while loading shared libraries: libgomp.so.1: cannot open shared object file: "
+             "No such file or directory")
+#: So antwortet das echte Studio (2026.12.18), wenn sein Bildprogramm nicht startet. Das erste sah
+#: ein Nutzer (21.0.2). Warum es nicht startet, steht nur im Protokoll.
+GESPERRT = (
+    "This device has no GPU PyTorch can use, so GGUF image models run only on the native engine "
+    "(sd.cpp). The native engine could not start: sd-cli is a build this device already recorded "
+    "as unable to run. Delete Studio's stable-diffusion.cpp folder so it reinstalls on the next "
+    "load, then load again.")
+GESPERRT_VIDEO = (
+    "The stable-diffusion.cpp engine that renders video could not be installed or started: %s. "
+    "Check that this computer can reach github.com, then load the model again")
 VORGABEN = {"resolution_presets": [[1280, 704], [704, 1280], [832, 480]],
             "duration_presets": [2.0, 3.0, 5.0], "fps": 24}
 
@@ -129,6 +142,8 @@ class Kern:
         self.videos: dict[str, dict[str, Any]] = {}
         self.schritt, self.schritte, self.rechnet = 0, 0, False
         self.stopp = threading.Event()
+        self.absage = ""
+        self.sperre = ordner / "gesperrt"
 
     def will(self, name: str, sonst: Any = None) -> Any:
         try:
@@ -139,6 +154,36 @@ class Kern:
     def notieren(self, **eintrag: Any) -> None:
         with self.lock, (self.ordner / "nachbau.log").open("a", encoding="utf-8") as datei:
             datei.write(json.dumps(eintrag) + "\n")
+
+    def grund(self) -> str:
+        """Warum das Bildprogramm hier nicht startet. Leer: Es startet.
+
+        Mit ``gomp_fehlt`` hat Linux die Bibliothek nicht. Dann hilft nur LD_LIBRARY_PATH.
+        """
+        ordner = [o for o in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep) if o]
+        fehlt = self.will("gomp_fehlt") and not any(
+            Path(o, "libgomp.so.1").is_file() for o in ordner)
+        return str(self.will("bildprogramm") or (OHNE_GOMP if fehlt else ""))
+
+    def startfehler(self) -> str:
+        """Schreibt den Grund ins Protokoll, so wie das echte Studio.
+
+        Beim ersten Mal steht er ganz da. Danach ist das Programm gesperrt, auch nach einem
+        Neustart, und vom Grund bleiben 400 Zeichen.
+        """
+        paket = "sd-master-982-0518b34-ufd67052-bin-Linux-Ubuntu-22.04-x86_64"
+        grund = (f"{paket}.zip: sd-cli cannot start on this host: the dynamic loader refused it: "
+                 f"{self.ordner / '.sd-cpp-verify-uewl34q8' / paket / 'sd-cli'}: {self.grund()}")
+        if self.sperre.exists():
+            grund = ("the cpu stable-diffusion.cpp build cannot start on this PC "
+                     f"({grund[:400]}); it is downloaded again after an engine, driver, PyTorch or "
+                     "library update")
+        else:
+            self.sperre.touch()
+            grund += ". Kept the existing install."
+        print(json.dumps({"level": "warning", "event": f"sd-cli auto-install failed: {grund}"}),
+              flush=True)
+        return grund
 
     # Anmeldung: Passwort und Schluessel liegen wie im echten Studio im Ordner auth.
     def anmeldung(self) -> dict[str, Any]:
@@ -204,12 +249,14 @@ class Weg(BaseHTTPRequestHandler):
                  "size_bytes": 0, "low_vram": True} for art, f, i in KATALOG]})
         if pfad == "/api/system/hardware":
             gpu = k.will("gpu", True)
+            # Ist das Bildprogramm gesperrt, nennt Studio die Karte und rechnet doch nicht auf ihr.
+            video = bool(gpu) and not (k.grund() and k.sperre.exists())
             return self.antwort(200, {
                 "gpu": {"gpu_name": "NVIDIA GeForce RTX 4070" if gpu else None,
                         "vram_total_gb": 11.99 if gpu else None, "vram_free_gb": None},
                 # Ohne PyTorch steht hier immer "cpu", auch mit Grafikkarte (so im echten Studio).
-                "device_backend": "cpu", "video_supported": bool(gpu),
-                "video_unsupported_message": None if gpu else "Video generation requires a GPU."})
+                "device_backend": "cpu", "video_supported": video,
+                "video_unsupported_message": None if video else "Video generation requires a GPU."})
         if pfad == "/api/hub/gguf-variants":
             if k.will("ohne_netz"):
                 return self.antwort(500, {"detail": "Failed to list GGUF variants: offline"})
@@ -217,6 +264,11 @@ class Weg(BaseHTTPRequestHandler):
             return self.antwort(200, {"default_variant": "Q4_K_M", "variants": [
                 {"filename": f"{name}-{q}.gguf", "quant": q, "size_bytes": 4_000_000_000,
                  "downloaded": False} for q in ("Q8_0", "Q4_K_M", "Q2_K")]})
+        if pfad == "/api/settings/diffusion-accelerator-fallback":
+            if k.will("ohne_sperre"):  # eine aeltere Fassung kennt den Weg nicht
+                return self.antwort(404, {"detail": "Not Found"})
+            k.sperre.unlink(missing_ok=True)
+            return self.antwort(200, {"records": [], "enabled": True, "diverting": False})
         art = {"images": "bild", "video": "video"}.get(pfad.split("/")[3])
         assert art, pfad
         rest = "/".join(pfad.split("/")[4:])
@@ -230,6 +282,12 @@ class Weg(BaseHTTPRequestHandler):
                 "required_bytes": 7_000_000_000,
                 "incompatible_reason": k.will("passt_nicht"),
                 "incompatible_code": k.will("passt_nicht_code")})
+        if rest == "load" and k.grund():
+            grund = k.startfehler()
+            if art == "bild":
+                return self.antwort(400, {"detail": GESPERRT})
+            k.absage = GESPERRT_VIDEO % grund  # Bei Videos merkt Studio es erst beim Laden.
+            return self.antwort(200, {"loaded": False})
         if rest == "load":
             with k.lock:
                 k.laedt[art] = {"seit": time.monotonic(), **koerper}
@@ -277,6 +335,9 @@ class Weg(BaseHTTPRequestHandler):
         k = self.kern
         dauer = float(k.will("ladezeit", 0.0))
         with k.lock:
+            if art == "video" and k.absage:
+                absage, k.absage = k.absage, ""
+                return {"phase": "error", "error": absage}
             auftrag = k.laedt.get(art)
             if auftrag is None:
                 return {"phase": "ready" if art in k.geladen else None}
@@ -357,7 +418,7 @@ def main(argumente: list[str]) -> int:
     ordner = Path(os.environ["UNSLOTH_STUDIO_HOME"])
     kern = Kern(ordner)
     kern.notieren(methode="START", pfad=" ".join(argumente), koerper={},
-                  umgebung=sorted(os.environ))
+                  umgebung=sorted(os.environ), suchpfad=os.environ.get("LD_LIBRARY_PATH"))
     if argumente[:2] == ["studio", "stop"]:
         return 0
     if argumente[:1] != ["studio"] or kern.will("startet_nicht"):

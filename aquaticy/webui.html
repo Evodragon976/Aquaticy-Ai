@@ -2321,6 +2321,8 @@ html.vv,html.vv body{height:var(--app-h)}
         <div class="actions section">
           <button type="button" class="btn danger" id="medien-weg" hidden>Unsloth entfernen</button>
           <button type="button" class="btn" id="medien-stopp" hidden>Abbrechen</button>
+          <button type="button" class="btn primary" id="medien-nochmal" hidden>Noch einmal
+            versuchen</button>
           <button type="button" class="btn primary" id="medien-los" hidden>Jetzt einrichten</button>
         </div>
       </fieldset>
@@ -3071,7 +3073,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.0.1";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.0.2";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -7318,12 +7320,15 @@ const EN = {
 "Aquaticy löscht Unsloth Studio aus seinem Ordner. Geladene Modelle bleiben im Ordner von Hugging Face liegen.": "Aquaticy deletes Unsloth Studio from its folder. Downloaded models stay in the Hugging Face folder.",
 "Unsloth aktualisieren": "Update Unsloth",
 "Jetzt einrichten": "Set up now",
+"Noch einmal versuchen": "Try again",
 "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.": "Videos need a graphics card from NVIDIA, AMD or Intel, or a Mac with an Apple chip.",
 "Abgeschaltet mit AQUATICY_UNSLOTH=0.": "Switched off with AQUATICY_UNSLOTH=0.",
 "Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten.": "Aquaticy is setting up Unsloth Studio. This takes a few minutes.",
 "Unsloth Studio ist entfernt.": "Unsloth Studio is removed.",
 "Unsloth Studio ist noch nicht eingerichtet.": "Unsloth Studio is not set up yet.",
 "Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.": "Aquaticy finds no graphics card. An image then takes several minutes.",
+"Unsloth Studio rechnet nicht auf deiner Grafikkarte. Ein Bild dauert dann mehrere Minuten.": "Unsloth Studio does not compute on your graphics card. An image then takes several minutes.",
+"Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos.": "Unsloth Studio does not compute on your graphics card. That's why videos don't work here.",
 "KI-Video": "AI video",
 "Erstellen": "Creating",
 "[Erstellt]": "[Creates]",
@@ -9014,9 +9019,11 @@ function medienZeigen(d, meldung = ""){
   medienWahl($("#medien-video"), d.modelle?.video || [], d.wahl?.video);
   $("#medien-bild").disabled = !da || e.laeuft || !e.an;
   $("#medien-video").disabled = !da || e.laeuft || !e.an || !d.video;
-  $("#medien-video-why").textContent = da && !d.video
-    ? "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip."
-    : "Schreib dann im Chat: „Erstelle ein Video von …“";
+  // Eine Karte zu sehen heißt nicht, dass Studio auf ihr rechnet.
+  $("#medien-video-why").textContent = !da || d.video
+    ? "Schreib dann im Chat: „Erstelle ein Video von …“" : d.gpu
+    ? "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos."
+    : "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.";
   const name = medienName(l.modell);
   let text = meldung, art = meldung ? "bad" : "";
   if (!text){
@@ -9034,8 +9041,9 @@ function medienZeigen(d, meldung = ""){
     else if (e.hindernis){ text = sp(e.hindernis, e.hindernis_en || e.hindernis); art = "bad"; }
     else if (!da) text = e.entfernt ? "Unsloth Studio ist entfernt."
       : "Unsloth Studio ist noch nicht eingerichtet.";
-    else if (!d.beschleunigt)
-      text = "Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.";
+    else if (!d.beschleunigt) text = d.gpu
+      ? "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Ein Bild dauert dann mehrere Minuten."
+      : "Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.";
     else text = "Unsloth Studio " + e.version + sp(" ist bereit.", " is ready.")
       + (d.gpu ? ` ${d.gpu}${d.vram ? `, ${Math.round(d.vram)} GB` : ""}.` : "");
   }
@@ -9052,6 +9060,10 @@ function medienZeigen(d, meldung = ""){
   los.textContent = da ? "Unsloth aktualisieren" : e.fehler ? "Noch einmal versuchen"
     : "Jetzt einrichten";
   $("#medien-stopp").hidden = !medienLaeuft;
+  // Dasselbe Modell lässt sich in der Auswahl nicht noch einmal wählen: Es steht ja schon da.
+  const nochmal = $("#medien-nochmal");
+  nochmal.hidden = !e.an || !da || medienLaeuft || !l.fehler || !l.modell;
+  Object.assign(nochmal.dataset, { art: l.art || "", modell: l.modell || "" });
   $("#medien-weg").hidden = !da || medienLaeuft;
   if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
 }
@@ -9067,9 +9079,10 @@ async function medienLaden(){
   }
   if (nr === medienNr) medienZeigen(d);  // sonst gilt schon eine neuere Auswahl
 }
+const MEDIEN_KNOEPFE = ["#medien-los", "#medien-stopp", "#medien-nochmal", "#medien-weg"];
 async function medienTun(daten){
   const nr = ++medienNr, feld = $("#sec-medien"), drin = feld.contains(document.activeElement);
-  for (const id of ["#medien-los", "#medien-stopp", "#medien-weg"]) $(id).disabled = true;
+  for (const id of MEDIEN_KNOEPFE) $(id).disabled = true;
   let d = null, meldung = "";
   try {
     const res = await api("/api/unsloth", {
@@ -9080,7 +9093,7 @@ async function medienTun(daten){
       meldung = nutzerFehler(sp(d?.error, d?.error_en || d?.error)); d = null;
     }
   } catch { meldung = FEHLER_VERBINDUNG; }
-  for (const id of ["#medien-los", "#medien-stopp", "#medien-weg"]) $(id).disabled = false;
+  for (const id of MEDIEN_KNOEPFE) $(id).disabled = false;
   if (nr !== medienNr) return;  // Mit den Pfeiltasten kommt schon die nächste Auswahl.
   if (!d) try { d = await holeDaten("/api/unsloth"); } catch {}
   if (d) medienZeigen(d, meldung); else medienStand(meldung, "bad");
@@ -9096,6 +9109,10 @@ for (const id of ["#medien-bild", "#medien-video"])
     medienTun({ action: "waehlen", art: event.target.dataset.art, modell: event.target.value }));
 $("#medien-los").addEventListener("click", () => medienTun({ action: "einrichten" }));
 $("#medien-stopp").addEventListener("click", () => medienTun({ action: "abbrechen" }));
+$("#medien-nochmal").addEventListener("click", event => {
+  const { art, modell } = event.target.dataset;
+  medienTun({ action: "waehlen", art, modell });
+});
 $("#medien-weg").addEventListener("click", async () => {
   if (await frage("Unsloth entfernen?", "Aquaticy löscht Unsloth Studio aus seinem Ordner. Geladene "
       + "Modelle bleiben im Ordner von Hugging Face liegen.", "Entfernen"))

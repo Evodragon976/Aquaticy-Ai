@@ -112,6 +112,17 @@ EN: dict[str, str] = {
     "Das Modell lässt sich gerade nicht laden. Prüfe die Internetverbindung.":
         "The model can't be downloaded right now. Check the internet connection.",
     "Der Speicher reicht für dieses Modell nicht.": "There is not enough memory for this model.",
+    "Das Bildprogramm von Unsloth Studio startet nicht. Dein Linux ist dafür zu alt. Es braucht "
+    "etwa Ubuntu 22.04, Debian 12 oder neuer.":
+        "Unsloth Studio's image program does not start. Your Linux is too old for it. It needs "
+        "something like Ubuntu 22.04, Debian 12 or newer.",
+    "Das Bildprogramm von Unsloth Studio startet nicht. Aktualisiere Unsloth und versuche es noch "
+    "einmal.":
+        "Unsloth Studio's image program does not start. Update Unsloth and try again.",
+    "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos. Oft "
+    "hilft ein neuer Treiber für die Karte.":
+        "Unsloth Studio does not compute on your graphics card. That's why videos don't work here. "
+        "A new driver for the card often helps.",
     # Bild und Video
     "Unsloth Studio arbeitet noch an etwas anderem. Versuche es später noch einmal.":
         "Unsloth Studio is still working on something else. Try again later.",
@@ -148,6 +159,14 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
     (r"^Die Einrichtung ist gescheitert \((.*)\)\.$", r"The setup failed (\1)."),
     (r"^Das Installationsprogramm endete mit Fehler (-?\d+)\.(?: Letzte Meldung: (.*))?$",
      r"The installer ended with error \1. Last message: \2"),
+    (r"^Das Bildprogramm von Unsloth Studio startet nicht\. Deinem Linux fehlt (\S+)\. "
+     r"Installiere es im Terminal mit: (.+)$",
+     r"Unsloth Studio's image program does not start. Your Linux is missing \1. Install it in the "
+     r"terminal with: \2"),
+    (r"^Das Bildprogramm von Unsloth Studio startet nicht\. Deinem Linux fehlt (\S+)\. "
+     r"Installiere das Paket dazu und versuche es noch einmal\.$",
+     r"Unsloth Studio's image program does not start. Your Linux is missing \1. Install the "
+     r"package for it and try again."),
     (r"^Die Beschreibung ist zu lang\. Höchstens (\d+) Zeichen gehen\.$",
      r"The description is too long. At most \1 characters work."),
     # budget.py: beim Ablegen im Chat

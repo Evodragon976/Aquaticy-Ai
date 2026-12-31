@@ -95,6 +95,7 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     Befehl `aquaticy install-unsloth`), `unsloth_studio.py` startet es und spricht mit ihm,
     `unsloth_waechter.py` beendet es mit Aquaticy, `bilder_chat.py` erkennt den Wunsch und legt das
     Werk in den Chat. Alle Meldungen auf Englisch stehen in `unsloth_texte.py`.
+    Fehlt Linux `libgomp.so.1`, bekommt Studio die Kopie aus llama.cpp (`bibliotheken`, 21.0.2).
     Unsloth steht unter der AGPL: **nie Code daraus übernehmen**, nur über HTTP ansprechen.
     Vor jedem Bild laufen `bilder_chat.gesperrt` (nichts Sexuelles, ohne Ausnahme) und der
     Rechtsprüfer, auch bei Standard und Max. Kann niemand prüfen, entsteht kein Bild.

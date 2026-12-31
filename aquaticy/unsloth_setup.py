@@ -47,6 +47,9 @@ from urllib.parse import urlsplit
 from aquaticy.unsloth_texte import Meldung
 
 ORDNER = "unsloth"
+#: Diese Bibliothek braucht Studios Bildprogramm, bringt sie aber nicht mit. Auf vielen
+#: Linux-Rechnern fehlt sie. llama.cpp liegt daneben und hat eine Kopie (21.0.2).
+GOMP = "libgomp.so.1"
 SCHALTER = "AQUATICY_UNSLOTH"
 AUS = frozenset({"0", "aus", "off", "no", "nein", "false"})
 
@@ -194,6 +197,51 @@ def umgebung(data_dir: Path | str, **extra: str) -> dict[str, str]:
                  HF_HUB_DISABLE_TELEMETRY="1")
     werte.update(extra)
     return werte
+
+
+def linux_fehlt(bibliothek: str, umgebung_: dict[str, str]) -> bool:
+    """Findet Linux *bibliothek* nicht, wenn ein Programm sie braucht?
+
+    Das beantwortet Linux selbst, an einem Programm, das nichts tut. Studios Python taugt dafuer
+    nicht: Stammt es aus conda, hat es eine eigene Kopie -- und das Bildprogramm stuende ohne da.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        lauf = subprocess.run(  # nosec B603
+            ["/bin/sh", "-c", ":"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, timeout=30, check=False,
+            env={**umgebung_, "LD_PRELOAD": bibliothek, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bibliothek.encode() in lauf.stderr
+
+
+def bibliotheken(data_dir: Path | str) -> str:
+    """Ein Ordner nur mit :data:`GOMP`, kopiert aus llama.cpp. Leer: Dort liegt keine.
+
+    21.0.2: Ohne sie startet weder das Bildprogramm fuer die Grafikkarte noch das fuer den
+    Prozessor -- die Karte wurde erkannt, und trotzdem liess sich kein Modell laden. Kopiert wird
+    nur diese eine Datei: Neben ihr liegen bei llama.cpp Bibliotheken, die so heissen wie die des
+    Bildprogramms, aber anders sind. Das Datum bleibt gleich: Studio sperrt ein Programm, das nicht
+    startete, bis sich eine Bibliothek aendert.
+    """
+    ziel = wurzel(data_dir) / "bibliotheken" / GOMP
+    zwischen = wurzel(data_dir) / f".gomp-{os.getpid()}"
+    try:
+        vorbild = min((studio_ordner(data_dir) / "llama.cpp").rglob(GOMP), default=None)
+        if vorbild is None:
+            return ""
+        neu, alt = vorbild.stat(), ziel.stat() if ziel.exists() else None
+        if alt is None or (alt.st_size, alt.st_mtime_ns) != (neu.st_size, neu.st_mtime_ns):
+            ziel.parent.mkdir(mode=0o700, exist_ok=True)
+            shutil.copy2(vorbild, zwischen)
+            os.replace(zwischen, ziel)
+    except OSError:
+        with contextlib.suppress(OSError):
+            zwischen.unlink(missing_ok=True)
+        return ""
+    return str(ziel.parent)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -731,6 +779,7 @@ def entfernen(data_dir: Path | str) -> None:
         for name in ("zugang.json", "modelle.json", "wahl.json", "dateien.json",
                      "protokoll.log", "studio.log"):
             (ordner / name).unlink(missing_ok=True)
+        shutil.rmtree(ordner / "bibliotheken", ignore_errors=True)
         ziel = studio_ordner(data_dir)
         if ziel.is_symlink():
             ziel.unlink()

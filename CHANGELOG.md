@@ -3,6 +3,18 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.0.2:** Modelle für Bilder und Videos lassen sich jetzt auch laden, wenn deinem Linux
+eine kleine Bibliothek fehlt.
+
+- **„The native engine could not start“ ist behoben.** An deiner Grafikkarte lag das nicht. Das
+  Bildprogramm von Unsloth Studio braucht die Bibliothek libgomp.so.1, und auf vielen Linux-Rechnern
+  fehlt sie. Aquaticy legt sie jetzt von selbst dazu. Du musst nichts löschen und nichts neu
+  einrichten.
+- **Geht es trotzdem nicht,** sagt Aquaticy jetzt, was fehlt, und nennt den Befehl dazu.
+- **Neuer Knopf „Noch einmal versuchen“,** wenn sich ein Modell nicht laden ließ. Vorher konntest du
+  dasselbe Modell nicht noch einmal auswählen.
+- **Aquaticy sagt nicht mehr „keine Grafikkarte“,** wenn sie da ist und nur das Programm nicht startet.
+
 **Neu in 21.0.1:** Unsloth Studio lässt sich jetzt auch einrichten, wenn in Aquaticys Ordner schon
 viel liegt.
 
