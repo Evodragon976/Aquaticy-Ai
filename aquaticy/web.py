@@ -545,13 +545,20 @@ def user_hint(exc: BaseException) -> str:
     return public_error(text)
 
 
-def error_page(status: int, nachladen: int = 0) -> bytes:
+def error_page(status: int, nachladen: int = 0, englisch: bool = False) -> bytes:
     """Eine Fehlerseite fuer den Browser -- allgemein, im Stil der Oberflaeche.
 
     Args:
         nachladen: Sekunden, nach denen die Seite von selbst neu laedt (18.1.1, bei 429).
     """
     titel, satz = {
+        404: ("This page doesn't exist.", "Maybe there is a typo in the address."),
+        405: ("That doesn't work here.", "This address isn't meant to be opened directly."),
+        429: ("Too many requests right now.",
+              f"The page reloads by itself in {max(1, int(nachladen))} seconds."),
+    }.get(status, ("Something went wrong.",
+                   "Try again in a moment. If it stays like this, reload the page later.")
+          ) if englisch else {
         404: ("Diese Seite gibt es nicht.",
               "Vielleicht hat sich ein Tippfehler in die Adresse geschlichen."),
         405: ("Das geht hier nicht.", "Diese Adresse ist nicht zum direkten Aufrufen gedacht."),
@@ -562,9 +569,9 @@ def error_page(status: int, nachladen: int = 0) -> bytes:
                    "später neu."))
     neu = (f'<meta http-equiv="refresh" content="{max(1, int(nachladen))}">\n'
            if status == 429 and nachladen > 0 else "")
-    return f"""<!doctype html><html lang="de"><meta charset="utf-8">
+    return f"""<!doctype html><html lang="{'en' if englisch else 'de'}"><meta charset="utf-8">
 {neu}<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fehler – Aquaticy AI</title>
+<title>{'Error' if englisch else 'Fehler'} – Aquaticy AI</title>
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <style>
 :root{{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa;--line:#e3e1d8}}
@@ -582,7 +589,7 @@ a{{display:inline-block;background:var(--accent);color:#fff;text-decoration:none
   border-radius:999px;padding:9px 20px;font-weight:600}}
 </style>
 <main><img src="/logo.png" alt=""><h1>{titel}</h1><p>{satz}</p>
-<a href="/">Zur Startseite</a></main></html>""".encode()
+<a href="/">{'To the start page' if englisch else 'Zur Startseite'}</a></main></html>""".encode()
 
 
 AUTH_COOKIE = "aquaticy_session"
@@ -784,8 +791,10 @@ def komma(zahl: Any) -> str:
     return str(zahl).replace(".", ",")
 
 
-def notizen(anzahl: int) -> str:
+def notizen(anzahl: int, englisch: bool = False) -> str:
     """ "1 Notiz", "2 Notizen" (20.2.5: der Chat schrieb "1 Notizen gelöscht")."""
+    if englisch:
+        return f"{anzahl} {'note' if anzahl == 1 else 'notes'}"
     return f"{anzahl} {'Notiz' if anzahl == 1 else 'Notizen'}"
 
 
@@ -1326,6 +1335,8 @@ HELP_MARKDOWN = """### Befehle
 - `/location <ort>` — Ortsfilter für diese Sitzung (leer = aufheben)
 - `/model <name>` — Modell wechseln, z. B. `mistral/mistral-large-latest`
 - `/max <frage>` — im Pro-Modus mit voller Mannschaft recherchieren
+- `/bild <beschreibung>` — ein Bild erstellen, z. B. `/bild ein Leuchtturm im Sturm, quer`
+- `/video <beschreibung>` — ein kurzes Video erstellen, z. B. `/video Wellen am Strand`
 - `/image <pfad>` — Bild ansehen lassen und damit recherchieren (Datei oder Ordner)
 - `/export html|md|csv` — die letzten Recherchen herunterladen
 - `/history` — frühere Recherchen
@@ -1343,6 +1354,31 @@ HELP_MARKDOWN = """### Befehle
   `/security-review`, `/github` oder `/wetter` (Add-ons → einschalten)
 
 Dauerhaft ändern lassen sich Modell, Suche und Ort oben unter **Einstellungen**."""
+
+HELP_MARKDOWN_EN = """### Commands
+
+- `/location <place>` — place filter for this session (empty = off)
+- `/model <name>` — switch the model, e.g. `mistral/mistral-large-latest`
+- `/max <question>` — research with the full team in Pro mode
+- `/picture <description>` — create an image, e.g. `/picture a lighthouse in a storm`
+- `/video <description>` — create a short video, e.g. `/video waves on a beach`
+- `/image <path>` — have an image looked at and research with it (file or folder)
+- `/export html|md|csv` — download the latest research
+- `/history` — earlier research
+- `/notes` — notepad (`/notes delete <no>` deletes one note, `/notes clear` all of them)
+- `/clear` — discard the conversation so far
+- `/compact` — summarize older messages and keep writing in the same chat
+- `/btw <note>` — while Aquaticy works: one more task or a change
+- `/memory` — show what is in the long-term memory
+- `/uploads` — show what you uploaded
+- `/uploads clear` — delete all uploaded files
+- `/forget` — empty the long-term memory
+- `/quit`, `/exit`, `/q` — in the browser, just close the window
+- `/help` — this overview
+- `/<plugin>` — use an enabled plugin directly, e.g. `/code-review`,
+  `/security-review`, `/github` or `/wetter` (Add-ons → turn on)
+
+You change the model, search and place permanently at the top under **Settings**."""
 
 
 class ChatSession:
@@ -1713,8 +1749,11 @@ class ChatSession:
         agents: int | None = None,
         visual_sources: bool | None = None,
         fast: bool = False,
+        medien_modell: str = "",
     ) -> Any:
         """Fuehrt eine Anfrage aus und meldet jeden Zwischenschritt an *emit*.
+
+        *medien_modell* (21.1.2): zu "/bild" und "/video" im Chat ausgesucht, siehe bilder_chat.py.
 
         Das abschliessende "done" kommt vom Agenten selbst -- hier noch eines
         zu senden wuerde die Oberflaeche zweimal abschliessen lassen.
@@ -1775,6 +1814,7 @@ class ChatSession:
 
                     agent.toolbox.on_settings_changed = self._settings_dirty
                     agent.toolbox.angehaengt = {}
+                    agent.toolbox.medien_modell = medien_modell
                     agent.set_ask_handler(self._ask_browser)
                     agent._agent_limit_override = agents
                     agent.stopp_vorab = lambda: self._stopp
@@ -1863,6 +1903,7 @@ class ChatSession:
                     agent.toolbox.on_event = None
                     agent.toolbox.on_settings_changed = None
                     agent.toolbox.angehaengt = {}
+                    agent.toolbox.medien_modell = ""
                     if self._reload_after:
                         self._reload_after = False
                         reload_after = True
@@ -2139,20 +2180,34 @@ class ChatSession:
         command, _, argument = line[1:].partition(" ")
         command = command.lower().strip()
         argument = argument.strip()
+        en, sp = self.seite_englisch, self._sp
 
         with self._lock:
             if command == "help":
-                return {"text": HELP_MARKDOWN + self._plugin_help()}
+                return {"text": sp(HELP_MARKDOWN, HELP_MARKDOWN_EN) + self._plugin_help()}
 
             from aquaticy import plugins as plugin_mod
 
             plugin = plugin_mod.match(line, self.settings(), self.ultra)
             if plugin is not None:
-                return {"text": plugin_mod.usage(plugin.addon)}
+                return {"text": plugin_mod.usage(plugin.addon, en)}
+
+            from aquaticy.bilder_chat import BEFEHLE, HINTER_DEM_BEFEHL
+
+            if command in BEFEHLE:  # Mit Beschreibung laeuft das im Chat, siehe bilder_chat.py
+                return {"text": HINTER_DEM_BEFEHL[BEFEHLE[command]][en]}
 
             if command == "max":
                 return {
                     "text": (
+                        "**/max** uses the full team in **Pro mode**: all agents, the two "
+                        "strong ones as well and – if *Double-check* is on – the four "
+                        "checkers.\n\n"
+                        "Write your question after it:\n\n"
+                        "`/max Which bike shops in Bremen repair cargo bikes?`\n\n"
+                        "Without the command, the master decides how many agents the question "
+                        "needs."
+                    ) if en else (
                         "**/max** stellt im **Pro-Modus** die volle Mannschaft auf: "
                         "alle Agenten, die beiden starken dazu und – wenn "
                         "*Gegenprüfen* an ist – die vier Prüfer.\n\n"
@@ -2166,35 +2221,42 @@ class ChatSession:
             if command == "location":
                 self.agent().set_location(argument)
                 return {
-                    "text": f"Ortsfilter: **{argument}**" if argument
-                    else "Ortsfilter aufgehoben.",
+                    "text": sp("Ortsfilter: ", "Place filter: ") + f"**{argument}**" if argument
+                    else sp("Ortsfilter aufgehoben.", "Place filter removed."),
                     "reload": True,
                 }
 
             if command == "model":
                 settings = self.settings()
                 if not argument:
-                    return {"text": f"Aktuelles Modell: **{settings.model}**"}
-                problem = model_problem(argument, settings.route(argument)[0])
+                    return {"text": sp("Aktuelles Modell: ", "Current model: ")
+                            + f"**{settings.model}**"}
+                problem = model_problem(argument, settings.route(argument)[0], en)
                 if problem:
-                    return {"text": f"{problem}\n\nWeiter mit `{settings.model}`."}
+                    return {"text": f"{problem}\n\n" + sp(f"Weiter mit `{settings.model}`.",
+                                                        f"Still using `{settings.model}`.")}
                 self.agent().set_model(argument)
-                return {"text": f"Modell: **{argument}**", "reload": True}
+                return {"text": sp("Modell: ", "Model: ") + f"**{argument}**", "reload": True}
 
             if command in ("compact", "kompakt"):
                 # 19.1.3: Chat zusammenfassen -- danach geht derselbe Chat weiter.
                 kompakt = getattr(self.agent(), "kompaktieren", None)
                 if kompakt is None or not kompakt(erzwingen=True):
-                    return {"text": "Noch nichts zum Zusammenfassen: Der Chat ist kurz genug, "
-                                    "oder das Modell kann gerade nicht zusammenfassen."}
-                return {"text": "Ältere Nachrichten sind zusammengefasst. Du schreibst im selben "
-                                "Chat weiter."}
+                    return {"text": sp(
+                        "Noch nichts zum Zusammenfassen: Der Chat ist kurz genug, oder das "
+                        "Modell kann gerade nicht zusammenfassen.",
+                        "Nothing to summarize yet: The chat is short enough, or the model can't "
+                        "summarize right now.")}
+                return {"text": sp(
+                    "Ältere Nachrichten sind zusammengefasst. Du schreibst im selben Chat weiter.",
+                    "Older messages are summarized. You keep writing in the same chat.")}
 
             if command == "clear":
                 if self._agent is not None:
                     self._agent.clear()
                 self._forget_runs()
-                return {"text": "Verlauf verworfen.", "clear": True}
+                return {"text": sp("Verlauf verworfen.", "Conversation discarded."),
+                        "clear": True}
 
             if command == "memory":
                 return {"text": self._memory_overview()}
@@ -2211,17 +2273,33 @@ class ChatSession:
             if command == "history":
                 entries = self._cache().recent_history(limit=15)
                 if not entries:
-                    return {"text": "Noch keine Recherchen im Verlauf."}
+                    return {"text": sp("Noch keine Recherchen im Verlauf.",
+                                       "No research in the history yet.")}
                 lines = "\n".join(f"- {entry.question}" for entry in entries)
-                return {"text": f"### Früher gefragt\n{lines}"}
+                return {"text": f"### {sp('Früher gefragt', 'Asked before')}\n{lines}"}
 
             if command == "export":
                 return self._export(argument or "html")
 
             if command in ("quit", "exit", "q"):
-                return {"text": "Im Browser reicht es, das Fenster zu schließen."}
+                return {"text": sp("Im Browser reicht es, das Fenster zu schließen.",
+                                   "In the browser, just close the window.")}
 
-        return {"text": f"Unbekannter Befehl `/{command}` — `/help` zeigt alle."}
+        return {"text": sp(f"Unbekannter Befehl `/{command}` — `/help` zeigt alle.",
+                           f"Unknown command `/{command}` — `/help` shows them all.")}
+
+    @property
+    def seite_englisch(self) -> bool:
+        """Steht die Oberflaeche dieses Kontos auf Englisch?"""
+        from aquaticy.uistate import UIState
+
+        with contextlib.suppress(Exception):
+            return str(UIState(self.settings().db_path).read().get("lang")) == "en"
+        return False
+
+    def _sp(self, de: str, en: str) -> str:
+        """Der Text in der Sprache der Oberflaeche, wie ``sp`` in webui.html (21.1.2)."""
+        return en if self.seite_englisch else de
 
     def _plugin_help(self) -> str:
         """Die eingeschalteten Plugins dieses Kontos fuer ``/help``."""
@@ -2231,11 +2309,16 @@ class ChatSession:
             liste = plugin_mod.commands(self.settings(), self.ultra)
         except Exception:
             return ""
+        en = self.seite_englisch
         if not liste:
-            return ("\n\n### Plugins\nNoch keins eingeschaltet — unter **Add-ons** gibt "
+            return ("\n\n### Plugins\nNone turned on yet — under **Add-ons** you find, for "
+                    "example, Code-Review and Security-Review." if en else
+                    "\n\n### Plugins\nNoch keins eingeschaltet — unter **Add-ons** gibt "
                     "es zum Beispiel Code-Review und Security-Review.")
-        zeilen = "\n".join(f"- `/{eintrag['name']}` — {eintrag['label']}" for eintrag in liste)
-        return f"\n\n### Deine Plugins\n{zeilen}"
+        zeilen = "\n".join(f"- `/{e['name']}` — " + (
+            plugin_mod.NAMES_EN.get(plugin_mod.resolve_name(e["name"]), e["label"]) if en
+            else e["label"]) for e in liste)
+        return f"\n\n### {'Your plugins' if en else 'Deine Plugins'}\n{zeilen}"
 
     def _notes(self, argument: str) -> str:
         """``/notes`` zeigt den Merkzettel, ``/notes delete 3`` und ``/notes clear`` raeumen auf.
@@ -2243,25 +2326,33 @@ class ChatSession:
         Bis 9.5.15 ging Loeschen nur in der Kommandozeile -- im Browser stand
         eine Notiz fuer immer im Systemtext jeder Frage.
         """
-        cache = self._cache()
+        cache, en, sp = self._cache(), self.seite_englisch, self._sp
         wort, _, rest = argument.partition(" ")
         wort = wort.lower()
         if wort in ("clear", "leeren", "alle"):
-            return f"{notizen(cache.clear_notes())} gelöscht. Der Merkzettel ist leer."
+            weg = notizen(cache.clear_notes(), en)
+            return sp(f"{weg} gelöscht. Der Merkzettel ist leer.",
+                      f"{weg} deleted. The notepad is empty.")
         if wort in ("delete", "del", "löschen", "loeschen", "weg"):
             nummer = rest.strip().lstrip("#")
             # 18.2.2: isascii -- "²" oder "٣" gelten als Ziffer, int() wirft dort ValueError.
             if not (nummer.isascii() and nummer.isdigit() and len(nummer) < 19):
-                return ("Welche Notiz? Zum Beispiel `/notes delete 3` – die Nummer steht "
-                        "bei `/notes`.")
-            return (f"Notiz {nummer} gelöscht." if cache.delete_note(int(nummer))
-                    else f"Eine Notiz mit der Nummer {nummer} gibt es nicht.")
+                return sp("Welche Notiz? Zum Beispiel `/notes delete 3` – die Nummer steht "
+                          "bei `/notes`.",
+                          "Which note? For example `/notes delete 3` – `/notes` shows the number.")
+            return (sp(f"Notiz {nummer} gelöscht.", f"Note {nummer} deleted.")
+                    if cache.delete_note(int(nummer)) else
+                    sp(f"Eine Notiz mit der Nummer {nummer} gibt es nicht.",
+                       f"There is no note with the number {nummer}."))
         notes = cache.list_notes()
         if not notes:
-            return "Der Merkzettel ist leer. Sag im Chat einfach *merk dir …*"
+            return sp("Der Merkzettel ist leer. Sag im Chat einfach *merk dir …*",
+                      "The notepad is empty. Just say *remember …* in the chat.")
         lines = "\n".join(f"- **{note.id}** · {note.text}" for note in notes)
-        return (f"### Merkzettel\n{lines}\n\nLöschen: `/notes delete <Nummer>` · "
-                "alles: `/notes clear`")
+        return sp(f"### Merkzettel\n{lines}\n\nLöschen: `/notes delete <Nummer>` · "
+                  "alles: `/notes clear`",
+                  f"### Notepad\n{lines}\n\nDelete: `/notes delete <number>` · "
+                  "all: `/notes clear`")
 
     def memory(self) -> Any:
         """Den Langzeitspeicher oeffnen.
@@ -2278,72 +2369,90 @@ class ChatSession:
         """Was liegt im Speicher, und wie voll ist er?"""
         from aquaticy.memory import human_size
 
-        settings = self.settings()
+        settings, en, sp = self.settings(), self.seite_englisch, self._sp
         if not settings.memory_enabled:
-            return (
-                "Der Speicher ist ausgeschaltet. Unter **Einstellungen → Speicher** "
-                "lässt er sich wieder einschalten."
-            )
+            return sp("Der Speicher ist ausgeschaltet. Unter **Einstellungen → Speicher** "
+                      "lässt er sich wieder einschalten.",
+                      "The memory is off. You can turn it back on under **Settings → Memory**.")
         store = self.memory()
         usage = store.usage()
         entries = store.all_entries(limit=30)
+        dateien = human_size(int(usage["uploads"]))
         head = (
+            f"### Memory\n{notizen(int(usage['entries']), en)} · {usage['used_mb']} of "
+            f"{usage['limit_mb']} MB used ({usage['percent']}%), including "
+            f"{dateien.replace(',', '.')} of files."
+        ) if en else (
             f"### Speicher\n{notizen(int(usage['entries']))} · "
             f"{komma(usage['used_mb'])} von {komma(usage['limit_mb'])} MB belegt "
-            f"({komma(usage['percent'])} %), davon {human_size(int(usage['uploads']))} Dateien."
+            f"({komma(usage['percent'])} %), davon {dateien} Dateien."
         )
         if not entries:
-            return f"{head}\n\nNoch nichts abgelegt."
+            return f"{head}\n\n" + sp("Noch nichts abgelegt.", "Nothing stored yet.")
         lines = "\n".join(
-            f"- **{entry.topic or 'Notiz'}** — {entry.text}" for entry in entries
+            f"- **{entry.topic or sp('Notiz', 'Note')}** — {entry.text}" for entry in entries
         )
         mehr = int(usage["entries"]) - len(entries)
         if mehr > 0:  # 20.2.5: vorher sah die gekuerzte Liste vollstaendig aus
-            lines += (f"\n\nDazu {notizen(mehr)}, die älter sind. Alle stehen unter "
-                      "**Einstellungen → Speicher**.")
+            lines += sp(f"\n\nDazu {notizen(mehr)}, die älter sind. Alle stehen unter "
+                        "**Einstellungen → Speicher**.",
+                        f"\n\nPlus {notizen(mehr, True)} that are older. You find them all under "
+                        "**Settings → Memory**.")
         return f"{head}\n\n{lines}"
 
     def _forget(self) -> str:
         """Den Speicher leeren."""
         if not self.settings().memory_enabled:
-            return "Der Speicher ist ausgeschaltet – da ist nichts zu löschen."
+            return self._sp("Der Speicher ist ausgeschaltet – da ist nichts zu löschen.",
+                            "The memory is off – there is nothing to delete.")
         count = self.memory().clear()
         with contextlib.suppress(Exception):  # 16.0.0: auch die Zaehler fuer Sprache und Ort
             from aquaticy import autoort
 
             autoort.vergessen(self.settings().data_dir)
         if not count:
-            return "Der Speicher war schon leer."
-        return f"{notizen(count)} gelöscht. Hochgeladene Dateien bleiben – `/uploads clear`."
+            return self._sp("Der Speicher war schon leer.", "The memory was already empty.")
+        return self._sp(
+            f"{notizen(count)} gelöscht. Hochgeladene Dateien bleiben – `/uploads clear`.",
+            f"{notizen(count, True)} deleted. Uploaded files stay – `/uploads clear`.")
 
     def _uploads(self, argument: str) -> str:
         """Hochgeladenes zeigen oder loeschen."""
         from aquaticy.memory import human_size
 
-        store = self.memory()
+        store, sp = self.memory(), self._sp
+        nichts = sp("Es liegt nichts Hochgeladenes herum.", "There are no uploaded files.")
+
+        def groesse(bytes_: int) -> str:
+            text = human_size(bytes_)
+            return sp(text, text.replace(",", "."))
+
+        def dateien(anzahl: int) -> str:
+            return sp(f"{anzahl} {'Datei' if anzahl == 1 else 'Dateien'}",
+                      f"{anzahl} {'file' if anzahl == 1 else 'files'}")
+
         if argument.strip().lower() in ("clear", "loeschen", "löschen", "weg"):
             count, freed = store.clear_uploads()
             if not count:
-                return "Es liegt nichts Hochgeladenes herum."
-            word = "Datei" if count == 1 else "Dateien"
-            return f"{count} {word} gelöscht, {human_size(freed)} wieder frei."
+                return nichts
+            return sp(f"{dateien(count)} gelöscht, {groesse(freed)} wieder frei.",
+                      f"{dateien(count)} deleted, {groesse(freed)} free again.")
 
         folder = self.settings().data_dir / "uploads"
         files = sorted(folder.iterdir()) if folder.is_dir() else []
         files = [item for item in files if item.is_file()]
         if not files:
-            return "Es liegt nichts Hochgeladenes herum."
+            return nichts
         # Abgelegt wird "<Zeit>-<Zufall>-<Name>". 20.2.5: hier stand die Zufallskennung mit da.
         lines = "\n".join(
-            f"- {_UPLOAD_KENNUNG.sub('', item.name)} ({human_size(item.stat().st_size)})"
+            f"- {_UPLOAD_KENNUNG.sub('', item.name)} ({groesse(item.stat().st_size)})"
             for item in files[-30:]
         )
-        total = human_size(sum(item.stat().st_size for item in files))
-        return (
-            f"### Hochgeladen\n{len(files)} {'Datei' if len(files) == 1 else 'Dateien'}, "
-            f"zusammen {total}.\n\n{lines}"
-            "\n\nAlles löschen: `/uploads clear`"
-        )
+        total = groesse(sum(item.stat().st_size for item in files))
+        return sp(f"### Hochgeladen\n{dateien(len(files))}, zusammen {total}.\n\n{lines}"
+                  "\n\nAlles löschen: `/uploads clear`",
+                  f"### Uploaded\n{dateien(len(files))}, {total} in total.\n\n{lines}"
+                  "\n\nDelete everything: `/uploads clear`")
 
     def _cache(self) -> Cache:
         settings = self.settings()
@@ -2370,8 +2479,15 @@ class ChatSession:
         previous_research = bool(current and not entries)
         if previous_research:
             entries = cache.recent_history(limit=5)
+        sp = self._sp
         if not entries:
-            return {"text": "Noch nichts zu exportieren — stell erst eine Frage."}
+            return {"text": sp("Noch nichts zu exportieren — stell erst eine Frage.",
+                               "Nothing to export yet — ask a question first.")}
+        from aquaticy.export import FORMATS
+
+        if fmt.lower().lstrip(".") not in FORMATS:
+            return {"text": sp(f"Unbekanntes Format '{fmt}'. Möglich: {', '.join(FORMATS)}",
+                               f"Unknown format '{fmt}'. Possible: {', '.join(FORMATS)}")}
         turns = []
         for entry in entries:
             products = []
@@ -2396,20 +2512,25 @@ class ChatSession:
         except ValueError as exc:
             return {"text": str(exc)}
         except OSError as exc:
-            return {"text": f"Der Export ist fehlgeschlagen: {type(exc).__name__}"}
+            return {"text": sp("Der Export ist fehlgeschlagen: ", "The export failed: ")
+                    + type(exc).__name__}
         mime = {
             "html": "text/html;charset=utf-8",
             "md": "text/markdown;charset=utf-8",
             "csv": "text/csv;charset=utf-8",
         }[path.suffix.lstrip(".")]
-        text = f"Export fertig: **{name}** — der Download startet."
+        text = sp(f"Export fertig: **{name}** — der Download startet.",
+                  f"Export ready: **{name}** — the download is starting.")
         if previous_research:
-            text += ("\n\nDieser Chat ist noch leer. Der Export enthält die letzten "
-                     "gespeicherten Recherchen aus deinem Konto.")
+            text += sp("\n\nDieser Chat ist noch leer. Der Export enthält die letzten "
+                       "gespeicherten Recherchen aus deinem Konto.",
+                       "\n\nThis chat is still empty. The export contains the latest saved "
+                       "research from your account.")
         if self.account is None:
             with contextlib.suppress(OSError):
                 ziel = write_copy(inhalt, Path.cwd() / name)
-                text += f"\n\nEine Kopie liegt in `{ziel}`."
+                text += "\n\n" + sp(f"Eine Kopie liegt in `{ziel}`.",
+                                    f"There is a copy in `{ziel}`.")
         return {"text": text, "download": {"name": name, "mime": mime, "content": inhalt}}
 
 
@@ -2804,7 +2925,7 @@ def coworker_messenger_order(session: Any, account: Any, name: str, inhalt: str,
     text = coworker_mod._clean_text(inhalt, coworker_mod.MAX_MESSAGE)
     if not text:
         return _order_reply(kennung, auftrag, "Schreib nach dem Namen, was zu tun ist.")
-    nein = _coworker_insult(account, text, f"coworker:{kollege.id}")
+    nein = _coworker_insult(account, text, f"coworker:{kollege.id}", session)
     if nein:
         return _order_reply(kennung, auftrag, nein)
     store.add_log(kollege.id, "nachricht", text)
@@ -3015,30 +3136,45 @@ def feature_action(session: Any, payload: dict[str, Any]) -> tuple[dict[str, Any
             if not cache.is_secure_chat(session.chat_id()):
                 return {"error": "Öffne zuerst einen Secure-Pro-Chat."}, 409
             text = str(payload.get("message", "")).strip()[:2000]
+            englisch = bool(getattr(session, "seite_englisch", False))
+
+            def sp(de: str, en: str) -> str:
+                return en if englisch else de
+
             if text.casefold() in {"prüfen", "pruefen", "check"}:
                 if secure_pro.read(directory).get("enabled") is not True:
-                    answer = "Gib zuerst dein eigenes Netz frei."
+                    answer = sp("Gib zuerst dein eigenes Netz frei.",
+                                "Share your own network first.")
                 elif SECURE_WATCHER and SECURE_WATCHER.request():
-                    answer = "Prüfung angefordert. Mit Status siehst du die letzten Ergebnisse."
+                    answer = sp(
+                        "Prüfung angefordert. Mit Status siehst du die letzten Ergebnisse.",
+                        "Check requested. Write Status to see the latest results.")
                 else:
-                    answer = "Warte vor einer weiteren Prüfung mindestens eine Minute."
+                    answer = sp("Warte vor einer weiteren Prüfung mindestens eine Minute.",
+                                "Wait at least a minute before the next check.")
             else:
                 state = feature_view(session)
-                answer = ("Secure Pro ist an." if state["secure"] else "Secure Pro ist aus.")
+                answer = (sp("Secure Pro ist an.", "Secure Pro is on.") if state["secure"]
+                          else sp("Secure Pro ist aus.", "Secure Pro is off."))
                 if state["scanning"]:
-                    answer += "\nDie Prüfung läuft. Die Anzeige aktualisiert sich automatisch."
+                    answer += "\n" + sp(
+                        "Die Prüfung läuft. Die Anzeige aktualisiert sich automatisch.",
+                        "The check is running. The display updates by itself.")
                 if state["error"]:
                     answer += "\n" + state["error"]
                 if state["checked"]:
-                    answer += ("\nLetzte abgeschlossene Prüfung: "
+                    answer += (sp("\nLetzte abgeschlossene Prüfung: ", "\nLast finished check: ")
                                + zeit.text(state["checked"], "%d.%m.%Y %H:%M:%S")
                                + f" ({zeit.kurz(zeit.aus_stempel(state['checked']))})")
                 if state["positives"]:
-                    answer += "\n\nPositiv beobachtet:\n- " + "\n- ".join(state["positives"])
-                answer += "\n" + ("\n".join(state["findings"]) or
-                                   "Noch keine Prüfhinweise vorhanden. "
-                                   "Das ist kein Sicherheitsnachweis.")
-                answer += "\nBefehle: Status, Prüfen. Die Netzfreigabe änderst du im Formular."
+                    answer += (sp("\n\nPositiv beobachtet:\n- ", "\n\nGood signs:\n- ")
+                               + "\n- ".join(state["positives"]))
+                answer += "\n" + ("\n".join(state["findings"]) or sp(
+                    "Noch keine Prüfhinweise vorhanden. Das ist kein Sicherheitsnachweis.",
+                    "No findings yet. That is no proof of security."))
+                answer += "\n" + sp(
+                    "Befehle: Status, Prüfen. Die Netzfreigabe änderst du im Formular.",
+                    "Commands: Status, Check. You change the shared network in the form.")
             cache.add_history(session.chat_id(), text or "Status", answer, mode="normal")
             return {"ok": True, "answer": answer, **feature_view(session)}, 200
         else:
@@ -3709,6 +3845,34 @@ def google_cut(account_id: str) -> None:
                 _GOOGLE_STATES.pop(state, None)
 
 
+#: Die Seite nach der Anmeldung bei Google auf Englisch (21.1.2): Textteil fuer Textteil.
+GOOGLE_EN = (
+    ("Diese Google-Anmeldung ist überholt: Du hast inzwischen getrennt oder neu verbunden. "
+     "Verbinde in den Einstellungen neu, wenn du Google nutzen willst.",
+     "This Google sign-in is out of date: You have disconnected or reconnected since. Reconnect "
+     "in the settings if you want to use Google."),
+    ("Google hat abgelehnt: ", "Google declined: "),
+    ("Google hat keinen Code mitgeschickt.", "Google didn't send a code."),
+    ("Diese Rückmeldung von Google gehört zu keiner Anmeldung, die du hier begonnen hast (oder sie "
+     "ist abgelaufen). Verbinde Google in den Einstellungen neu.",
+     "This answer from Google doesn't belong to a sign-in you started here (or it has expired). "
+     "Reconnect Google in the settings."),
+    ("Die Anmeldung wurde in einem anderen Browser-Fenster oder unter einer anderen Adresse "
+     "begonnen. Kopiere die Adresse unten und füge sie in Aquaticy unter Einstellungen → Gmail & "
+     "Kalender ein. Bist du dort nicht angemeldet, melde dich zuerst bei Aquaticy an.",
+     "The sign-in was started in another browser window or at another address. Copy the address "
+     "below and paste it in Aquaticy under Settings → Gmail & Calendar. If you are not signed in "
+     "there, sign in to Aquaticy first."),
+    ("Melde dich zuerst bei Aquaticy an. Verbinde Google dann in den Einstellungen.",
+     "Sign in to Aquaticy first. Then connect Google in the settings."),
+    ("Client-ID und Client-Secret fehlen. Trag beides in den Einstellungen ein und verbinde neu.",
+     "Client ID and client secret are missing. Enter both in the settings and reconnect."),
+    ("Verbunden als ", "Connected as "), ("Verbunden.", "Connected."),
+    ("Aber Google hat das Ändern nicht erlaubt. Klick in Aquaticy noch einmal auf „Verbinden“ und "
+     "setz bei Google alle Haken.",
+     "But Google didn't allow changes. Click “Connect” in Aquaticy again and tick all boxes at "
+     "Google."),
+)
 GOOGLE_STALE = ("Diese Google-Anmeldung ist überholt: Du hast inzwischen getrennt oder neu "
                 "verbunden. Verbinde in den Einstellungen neu, wenn du Google nutzen willst.")
 
@@ -4332,9 +4496,21 @@ def coworkers_view(session: Any, *, badge_only: bool = False) -> dict[str, Any]:
     return antwort
 
 
-def _coworker_insult(konto: Any, text: str, wo: str) -> str:
+def _leitplanken_aus(session: Any) -> bool:
+    """21.1.2: Hat dieses Konto die Rechts-Leitplanken abgeschaltet? Das geht nur mit Ultra.
+
+    Dann entscheidet nur noch das Modell, und Aquaticy prueft auch keine Wortwahl mehr. Laesst
+    sich der Schalter nicht lesen, gelten die Leitplanken als an.
+    """
+    try:
+        return session.settings().legal_guard is False
+    except Exception:
+        return False
+
+
+def _coworker_insult(konto: Any, text: str, wo: str, session: Any) -> str:
     """Ai-guard: eine Beleidigung in Aufgabe oder Nachricht zaehlt wie im Chat."""
-    if AIGUARD is None or konto is None:
+    if AIGUARD is None or konto is None or _leitplanken_aus(session):
         return ""
     from aquaticy.aiguard import demeaning_request, insult_level
 
@@ -4415,7 +4591,7 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
         if action == "create":
             name = str(payload.get("name") or "")
             aufgabe = str(payload.get("goal") or "")
-            nein = _coworker_insult(konto, f"{name}\n{aufgabe}", "coworker")
+            nein = _coworker_insult(konto, f"{name}\n{aufgabe}", "coworker", session)
             if nein:
                 return {"ok": False, "error": nein}, 400
             chat = new_session_id()
@@ -4459,6 +4635,12 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
             with contextlib.suppress(Exception):
                 Cache(settings.db_path, settings.cache_ttl_hours).add_history(
                     chat, coworker_mod.chat_title(kollege),
+                    f"Hi, I'm {kollege.name}. From now on I take care of:\n\n"
+                    f"> {kollege.goal}\n\nMy messages appear here and in the coworker overview. "
+                    "Before I change anything, I ask — just as you set it in my rules. You can "
+                    "write to me in the coworker overview; here in the chat Aquaticy answers you "
+                    "as usual — with my messages in mind."
+                    if getattr(session, "seite_englisch", False) else
                     f"Hallo, ich bin {kollege.name}. Ich kümmere mich ab jetzt um:\n\n"
                     f"> {kollege.goal}\n\nMeine Meldungen erscheinen hier und in der "
                     "Coworker-Übersicht. Bevor ich etwas verändere, frage ich — so, wie "
@@ -4478,7 +4660,7 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
                 text = coworker_mod._clean_text(payload.get("text"), coworker_mod.MAX_MESSAGE)
                 if not text:
                     return {"ok": False, "error": "Schreib erst etwas."}, 400
-                nein = _coworker_insult(konto, text, f"coworker:{kollege.id}")
+                nein = _coworker_insult(konto, text, f"coworker:{kollege.id}", session)
                 if nein:
                     return {"ok": False, "error": nein}, 400
                 store.add_log(kollege.id, "nachricht", text)
@@ -4548,7 +4730,7 @@ def coworker_action(payload: dict[str, Any], konto: Any, *,
                 neuer_name = payload.get("name")
                 neue_aufgabe = payload.get("goal")
                 nein = _coworker_insult(konto, f"{neuer_name or ''}\n{neue_aufgabe or ''}",
-                                        f"coworker:{kollege.id}")
+                                        f"coworker:{kollege.id}", session)
                 if nein:
                     return {"ok": False, "error": nein}, 400
                 if "interval_seconds" in payload and (
@@ -5180,6 +5362,8 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
         "ok": True, "erlaubt": True, "einrichtung": einrichtung,
         "modelle": {art: studio.modelle(art) if katalog else [] for art in unsloth_studio.WEGE},
         "wahl": {art: studio.wahl(art) for art in unsloth_studio.WEGE},
+        "geladen": sorted(studio.katalog_dateien()),  # 21.1.2: Die anderen laedt Studio noch.
+        "geprueft": bool(session.settings().legal_guard),
         "laden": laden,
         "gpu": str(katalog.get("gpu") or ""), "vram": float(katalog.get("vram") or 0),
         "beschleunigt": bool(katalog.get("beschleunigt")), "video": bool(katalog.get("video")),
@@ -5689,7 +5873,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         self._retry_after = max(1, min(int(sekunden or 1), 60))
         if self._wants_page():
-            body = error_page(429, self._retry_after)
+            body = error_page(429, self._retry_after, self._auf_englisch())
             self.send_response(429)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Retry-After", str(self._retry_after))
@@ -5804,7 +5988,7 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str = "") -> None:
         """Fehler als Seite fuer den Browser oder als JSON fuer die Oberflaeche."""
         if self._wants_page():
-            body = error_page(status)
+            body = error_page(status, englisch=self._auf_englisch())
             self.send_response(status)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -6767,6 +6951,12 @@ class Handler(BaseHTTPRequestHandler):
                 cache = Cache(settings.db_path, settings.cache_ttl_hours)
                 cache.mark_secure_chat(selected.chat_id())
                 cache.add_history(selected.chat_id(), "Secure Pro",
+                                  "Secure Pro: Discuss findings and safe settings with your model "
+                                  "here. Secure Pro reports important things here by itself. You "
+                                  "set the network, schedule and tasks under Settings → Home & "
+                                  "network → Secure Pro. Nothing is checked until you share your "
+                                  "network."
+                                  if getattr(selected, "seite_englisch", False) else
                                   "Secure Pro: Hier besprichst du Befunde und sichere "
                                   "Einstellungen mit deinem Modell. Wichtiges meldet Secure "
                                   "Pro hier von selbst. Netz, Zeitplan und Aufgaben stellst "
@@ -7020,15 +7210,29 @@ class Handler(BaseHTTPRequestHandler):
         self._google_page(True, f"Verbunden{f' als {account}' if account else ''}."
                           + google_write_gap(settings, tokens))
 
+    def _auf_englisch(self) -> bool:
+        """Die Sprache fuer Seiten ohne Oberflaeche: Fehlerseite und Rueckweg von Google."""
+        with contextlib.suppress(Exception):
+            if AUTH is None or self._account() is not None:
+                return bool(SESSION.seite_englisch)
+        return str(self.headers.get("Accept-Language", "")).strip().lower().startswith("en")
+
     def _google_page(self, ok: bool, message: str, *, kopieren: str = "") -> None:
         """Eine schlichte Seite als Rueckmeldung -- ohne Skript, ohne Ballast."""
+        en = self._auf_englisch()
         if not ok:
             message = public_error(scrub_error(message))
+        if en:
+            for deutsch, englisch in GOOGLE_EN:
+                message = message.replace(deutsch, englisch)
         feld = (f'<textarea readonly rows="4" style="width:100%;font:13px monospace">'
                 f"{escape(kopieren)}</textarea>" if kopieren else "")
         colour = "#2f6f4e" if ok else "#a4342b"
-        title = "Geschafft" if ok else "Das hat nicht geklappt"
-        body = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
+        title = (("Done" if ok else "That didn't work") if en else
+                 ("Geschafft" if ok else "Das hat nicht geklappt"))
+        zurueck = ("You can close this window and go back to Aquaticy AI." if en else
+                   "Du kannst dieses Fenster schließen und zu Aquaticy AI zurückgehen.")
+        body = f"""<!doctype html><html lang="{'en' if en else 'de'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Aquaticy AI</title>
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <style>body{{font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;
@@ -7037,7 +7241,7 @@ main{{max-width:30em;padding:32px;text-align:center}}
 h1{{color:{colour};font-size:20px;margin:0 0 12px}}
 p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
 <h1>{title}</h1><p>{escape(message)}</p>{feld}
-<p>Du kannst dieses Fenster schließen und zu Aquaticy AI zurückgehen.</p>
+<p>{zurueck}</p>
 </main></body></html>"""
         raw = body.encode("utf-8")
         self.send_response(200)
@@ -7069,6 +7273,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if grund:
             self._json({"error": chat_locked_message(grund), "code": "chat_locked"}, 403)
             return True
+        if _leitplanken_aus(SESSION):
+            return False
 
         stufe, eigener_grund, detail = insult_level(text), "", "Beleidigung (erkannt)"
         if not stufe:
@@ -7584,6 +7790,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         sandbox = bool(stand["sandbox"])
         agents = int(stand.get("agents", 12))
         visual_sources = bool(stand.get("visual_sources", False))
+        # 21.1.2: Nur der Besitzer sieht und waehlt die Modelle auf seinem Rechner.
+        medien_modell = str(payload.get("media_model") or "")[:200]
+        if medien_modell and not host_feature_owner(
+                SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION):
+            medien_modell = ""
         agents = max(1, min(50 if mode == "pro" else 12, agents))
         # 18.0.0: Fast-Modus -- nur in Normal und Code, nie in Secure Pro. Weniger Agenten,
         # kurzes Nachdenken, keine zweite Runde. Strukturieren bleibt (sonst gar keine
@@ -7710,7 +7921,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             previous = getattr(_REQUEST, "session", None)
             _REQUEST.session = session
             try:
+                # 21.1.2: Nicht mehr bei Ultra. Wer die Leitplanken abschaltet, will keine Pruefung
+                # durch Aquaticy -- und sperren konnte sie ein Ultra-Konto nie. Sie kostete nur vor
+                # jeder Antwort einen Modellaufruf. Ohne Ultra gehen sie gar nicht aus.
                 if (AIGUARD is not None and konto is not None
+                        and not getattr(konto, "ultra", False)
                         and not session.settings().legal_guard):
                     from aquaticy.aiguard import check_message
 
@@ -7735,6 +7950,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                     sandbox=sandbox,
                     agents=agents,
                     **({"fast": True} if fast else {}),
+                    **({"medien_modell": medien_modell} if medien_modell else {}),
                     visual_sources=visual_sources,
                 )
             except Exception as exc:

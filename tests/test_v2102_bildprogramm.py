@@ -549,7 +549,8 @@ def test_choosing_a_model_makes_room_on_the_card(monkeypatch, tmp_path) -> None:
     studio = us.studio(tmp_path)
     try:
         studio.starten()
-        web.unsloth_tun(None, {"action": "waehlen", "art": "bild", "modell": BILD})
+        sitzung = SimpleNamespace(settings=lambda: SimpleNamespace(legal_guard=True))
+        web.unsloth_tun(sitzung, {"action": "waehlen", "art": "bild", "modell": BILD})
         ende = time.monotonic() + 20
         while studio.vorbereitung.zustand()["laeuft"]:
             assert time.monotonic() < ende

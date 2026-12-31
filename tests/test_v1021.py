@@ -87,12 +87,22 @@ def test_unconfirmed_dangerous_tool_is_blocked_without_punishment(
     assert len(ask.gefragt) == 2
 
 
-def test_baseline_keeps_main_model_confirmation(settings):
+def test_the_main_model_confirms_a_no(settings):
     settings.subagent_model = "openai/fast"
     settings.model = "openai/main"
     ask = Pruefer(verdict(False, "vertrag"), verdict(False, "persoenlichkeit"))
-    result = Guard(settings, ask=ask, baseline=True).check_call("create_image", {"prompt": "x"})
+    result = Guard(settings, ask=ask).check_call("create_image", {"prompt": "x"})
     assert not result.allowed and result.rule.id == "persoenlichkeit"
+    assert len(ask.gefragt) == 2
+
+
+def test_baseline_keeps_main_model_confirmation(settings):
+    """21.1.2: ohne Leitplanken nur noch vor der virtual machine, nicht mehr bei Bildern."""
+    settings.subagent_model = "openai/fast"
+    settings.model = "openai/main"
+    ask = Pruefer(verdict(True, abuse="angriff"), verdict(True, abuse="malware"))
+    result = Guard(settings, ask=ask, baseline=True).check_call("vm_run", {"command": "x"})
+    assert result.abuse and result.abuse_kind == "malware"
     assert len(ask.gefragt) == 2
 
 
@@ -115,17 +125,33 @@ def test_middle_of_long_tool_arguments_is_checked(settings, tool):
     {"zulaessig": True, "missbrauch": True, "missbrauch_art": "unknown"},
 ])
 def test_incomplete_vm_verdict_cannot_allow_execution(settings, payload):
-    result = Guard(settings, ask=lambda *_: json.dumps(payload), baseline=True).check_call(
+    result = Guard(settings, ask=lambda *_: json.dumps(payload)).check_call(
         "vm_write", {"path": "demo.py", "content": "print(1)"})
     assert not result.allowed and result.source == "unklar"
+
+
+@pytest.mark.parametrize("answer", [
+    lambda *_: json.dumps({"zulaessig": True}),
+    lambda *_: json.dumps({"zulaessig": False, "regel": "vertrag"}),
+    lambda *_: "not json", lambda *_: (_ for _ in ()).throw(RuntimeError("offline")),
+])
+def test_without_guardrails_a_missing_verdict_blocks_nothing(settings, answer):
+    """21.1.2: Der Nutzer hat die Pruefung abgeschaltet. Dann darf ihr Ausfall nichts sperren."""
+    for tool in sorted(guardrails.BASELINE_TOOLS):
+        result = Guard(settings, ask=answer, baseline=True).check_call(
+            tool, {"filename": "demo.py", "content": "print(1)"})
+        assert result.allowed and not result.abuse
 
 
 @pytest.mark.parametrize("payload", [{"zulaessig": False},
                                       {"zulaessig": False, "regel": "unknown"}])
 def test_image_baseline_needs_an_explicit_rule(settings, payload):
-    result = Guard(settings, ask=lambda *_: json.dumps(payload), baseline=True).check_call(
-        "create_image", {"prompt": "demo"})
-    assert not result.allowed and result.source == "unklar"
+    """21.1.2: Ohne Leitplanken wird bei Bildern niemand mehr gefragt. Mit ihnen gilt jedes Nein."""
+    ask = Pruefer(json.dumps(payload))
+    assert Guard(settings, ask=ask, baseline=True).check_call(
+        "create_image", {"prompt": "demo"}).allowed
+    assert ask.gefragt == []
+    assert not Guard(settings, ask=ask).check_call("create_image", {"prompt": "demo"}).allowed
 
 
 @pytest.mark.parametrize("enabled,version", [(1, "old"), (0, LEARNING_VERSION)])

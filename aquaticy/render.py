@@ -129,6 +129,11 @@ class ChatRenderer:
         """Eine Absage nach dem Rechtsrahmen -- mit Regel und Rechtsgrundlage."""
         self._flush_reading()
         wo = "Werkzeug " + str(payload.get("tool") or "") if payload.get("tool") else "Anfrage"
+        if payload.get("aiguard"):
+            self.console.print(Text.assemble(
+                ("  [Ai-guard] ", "bold yellow"),
+                (f"{wo} gestoppt -- {payload.get('title', '')}", "white")))
+            return
         self.console.print(
             Text.assemble(
                 ("  [Rechtsrahmen] ", "bold yellow"),

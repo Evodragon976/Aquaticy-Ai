@@ -900,9 +900,9 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
 
 
 
-        pg.locator("#picker-models > .picker-foot").scroll_into_view_if_needed()
+        pg.locator("#picker-models > .picker-foot.eigene").scroll_into_view_if_needed()
         pg.wait_for_timeout(300)
-        kasten = pg.locator("#picker-models > .picker-foot").bounding_box()
+        kasten = pg.locator("#picker-models > .picker-foot.eigene").bounding_box()
         log.pruefe(kasten is not None and kasten["y"] + kasten["height"] <= hoehen[3] + 1,
                    "und der Fuss ist erreichbar")
         log.pruefe(pg.is_visible("#btn-aufwand") and pg.is_visible("#btn-weitere"),

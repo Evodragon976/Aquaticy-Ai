@@ -65,6 +65,8 @@ LOCAL_PROVIDERS: dict[str, tuple[tuple[str, ...], str]] = {
 _OLLAMA_CLOUD = re.compile(r"[:-]cloud$", re.IGNORECASE)
 MODEL_RULE_TEXT = ("Aquaticy nutzt nur Mistral und NVIDIA NIM (unter Add-ons) oder Modelle auf "
                    "dem Server, zum Beispiel mit Ollama.")
+MODEL_RULE_TEXT_EN = ("Aquaticy only uses Mistral and NVIDIA NIM (under Add-ons) or models on the "
+                      "server, for example with Ollama.")
 
 _LOKALE_NAMEN = (".local", ".lan", ".internal", ".home.arpa", ".localhost")
 
@@ -394,24 +396,29 @@ def base_fits(url: str, model: str) -> bool:
     return not is_ollama_base(url)
 
 
-def model_problem(model: str, api_base: str = "") -> str:
+def model_problem(model: str, api_base: str = "", englisch: bool = False) -> str:
     """Menschenlesbare Meldung, wenn *model* so nicht benutzbar ist.
 
     Erst, ob es den Anbieter gibt (ein Tippfehler bekommt seinen Vorschlag),
     dann, ob Aquaticy ihn aufruft (seit 12.0.0 Luna, :func:`model_allowed`).
     """
     if resolve_model(model):
-        return "" if model_allowed(model, api_base) else MODEL_RULE_TEXT
+        if model_allowed(model, api_base):
+            return ""
+        return MODEL_RULE_TEXT_EN if englisch else MODEL_RULE_TEXT
     message = (
+        f"The model '{model}' doesn't belong to a known provider. "
+        "The model ID needs the provider in front."
+    ) if englisch else (
         f"Modell '{model}' lässt sich keinem Anbieter zuordnen. "
         "Die Modell-ID braucht ein Anbieter-Präfix."
     )
     suggestion = suggest_model(model)
     if suggestion:
-        message += f"\nMeintest du: {suggestion}"
+        message += f"\n{'Did you mean' if englisch else 'Meintest du'}: {suggestion}"
     else:
         message += (
-            "\nBeispiele: mistral/mistral-large-latest, "
+            f"\n{'Examples' if englisch else 'Beispiele'}: mistral/mistral-large-latest, "
             "nvidia_nim/nvidia/llama-3.3-nemotron-super-49b-v1.5, ollama_chat/qwen2.5:7b"
         )
     return message

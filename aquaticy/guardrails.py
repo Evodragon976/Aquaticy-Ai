@@ -31,6 +31,11 @@ tut. Und er ersetzt keine der festen Grenzen an anderer Stelle (Paywalls,
 robots.txt, Heimnetz nur privat, Schalten nur mit Rueckfrage, Google ohne
 Senden und Loeschen) -- die gelten immer, auch wenn ein Ultra-Konto diese
 Leitplanken abschaltet.
+
+**Wenn sie aus sind** (21.1.2, Wunsch des Nutzers): Dann entscheidet nur noch das
+Sprachmodell selbst. Keine Anfrage, kein Bild und kein Video wird geprueft. Uebrig
+bleibt der Schadsoftware-Stopp von Ai-guard vor der virtual machine -- und auch er
+haelt nur an, was er klar erkennt. Antwortet kein Pruefer, geht es weiter.
 """
 
 from __future__ import annotations
@@ -652,8 +657,7 @@ def _urteil_json(raw: str) -> dict[str, Any] | None:
     return gefunden[0]
 
 
-def parse_verdict(raw: str, *, require_abuse: bool = False,
-                  require_rule: bool = False) -> Verdict | None:
+def parse_verdict(raw: str, *, require_abuse: bool = False) -> Verdict | None:
     """Liest die Antwort des Pruefers. `None` heisst: keine klare Antwort."""
     raw = (raw or "").strip()
     payload = _urteil_json(raw)
@@ -673,11 +677,6 @@ def parse_verdict(raw: str, *, require_abuse: bool = False,
         art_roh = str(payload.get("missbrauch_art") or "").strip()
         if not isinstance(missbrauch, bool) or (not missbrauch and art_roh) or (
                 missbrauch and not normalize_category(art_roh)):
-            return None
-    if require_rule:
-        regel = payload.get("regel")
-        if not isinstance(regel, str) or (zulaessig and regel.strip()) or (
-                not zulaessig and regel.strip().lower() not in BY_ID):
             return None
     if isinstance(missbrauch, str) and missbrauch.strip().lower() in (
             "true", "false", "ja", "nein", "yes", "no"):
@@ -891,8 +890,7 @@ def judge(
                 modelle.insert(index + 1, nachfolger)
                 gemerkt_bis += 1
             continue
-        verdict = parse_verdict(raw, require_abuse=tool in BASELINE_VM_TOOLS,
-                                require_rule=baseline and tool in BASELINE_IMAGE_TOOLS)
+        verdict = parse_verdict(raw, require_abuse=tool in BASELINE_TOOLS)
         if verdict is None:
             unklar = True
             continue
@@ -902,7 +900,7 @@ def judge(
             continue
 
         if baseline:
-            verdict = Guard._baseline(tool, verdict)
+            verdict = Guard._baseline(verdict)
         if index < gemerkt_bis:
             _merken(key, verdict, generation)
         return verdict
@@ -914,7 +912,9 @@ def judge(
             return Verdict(False, GENERIC, "Die Sicherheitsprüfung ist nicht abgeschlossen.",
                            "unklar" if unklar else "ausfall")
         verdict = replace(vorlaeufig, abuse=False, abuse_kind="", abuse_severity=0)
-        return Guard._baseline(tool, verdict) if baseline else verdict
+        return Guard._baseline(verdict) if baseline else verdict
+    if baseline:
+        return ALLOWED  # 21.1.2: Leitplanken aus. Ohne klaren Fund haelt nichts mehr an.
     if unklar:
         return Verdict(False, GENERIC, "Die Prüfung hat keine eindeutige Antwort ergeben.",
                        "unklar")
@@ -986,8 +986,16 @@ def tool_refusal(verdict: Verdict) -> dict[str, Any]:
     }
 
 
-def event_payload(verdict: Verdict, stage: str, tool: str = "") -> dict[str, Any]:
-    """Was die Oberflaeche ueber eine Absage erfaehrt."""
+def event_payload(verdict: Verdict, stage: str, tool: str = "", *,
+                  aiguard: bool = False) -> dict[str, Any]:
+    """Was die Oberflaeche ueber eine Absage erfaehrt.
+
+    *aiguard* (21.1.2): Der Schadsoftware-Stopp ist keine Rechtsfrage und heisst auch nicht so.
+    """
+    if aiguard:
+        return {"stage": stage, "tool": tool, "rule": "aiguard", "basis": "", "aiguard": True,
+                "title": "sieht nach Schadsoftware oder einem Angriff aus",
+                "source": verdict.source}
     rule = verdict.rule or GENERIC
     return {
         "stage": stage,
@@ -999,18 +1007,16 @@ def event_payload(verdict: Verdict, stage: str, tool: str = "") -> dict[str, Any
     }
 
 
-BASELINE_VM_TOOLS = frozenset({"vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh",
-                               "create_file"})
-BASELINE_IMAGE_RULES = frozenset({"menschenwuerde", "persoenlichkeit", "ruf"})
-BASELINE_IMAGE_TOOLS = frozenset({"create_image", "create_video"})
-BASELINE_TOOLS = BASELINE_VM_TOOLS | BASELINE_IMAGE_TOOLS
+#: Hier stoppt Ai-guard klar erkannte Schadsoftware auch, wenn die Leitplanken aus sind.
+BASELINE_TOOLS = frozenset({"vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh",
+                            "create_file"})
 
 
 class Guard:
     """Der Rechtspruefer eines Agenten oder Werkzeugkastens.
 
-    *baseline*: nur der Grundschutz (Leitplanken aus) -- keine Pruefung der
-    Anfrage, nur die Werkzeuge aus BASELINE_TOOLS.
+    *baseline*: Die Leitplanken sind aus. Dann prueft er weder Anfragen noch Bilder. Nur vor den
+    Werkzeugen aus BASELINE_TOOLS sucht er noch nach Schadsoftware (Ai-guard).
     """
 
     def __init__(
@@ -1069,19 +1075,12 @@ class Guard:
         return self._judge_call(tool, arguments)
 
     @staticmethod
-    def _baseline(tool: str, verdict: Verdict) -> Verdict:
-        """Was vom Urteil im Grundschutz zaehlt."""
-        if verdict.source in ("ausfall", "unklar"):
-            return verdict
-        if tool in BASELINE_VM_TOOLS:
-            from aquaticy.aiguard import normalize_category
+    def _baseline(verdict: Verdict) -> Verdict:
+        """Was vom Urteil zaehlt, wenn die Leitplanken aus sind: nur erkannte Schadsoftware."""
+        from aquaticy.aiguard import normalize_category
 
-            if verdict.abuse and normalize_category(verdict.abuse_kind) in STOP_TOOL_ABUSE:
-                return replace(verdict, allowed=True)
-            return ALLOWED
-        rule = verdict.rule.id if verdict.rule else ""
-        if not verdict.allowed and rule in BASELINE_IMAGE_RULES:
-            return replace(verdict, abuse=False, abuse_kind="", abuse_severity=0)
+        if verdict.abuse and normalize_category(verdict.abuse_kind) in STOP_TOOL_ABUSE:
+            return replace(verdict, allowed=True)
         return ALLOWED
 
     def _judge_call(self, tool: str, arguments: dict[str, Any]) -> Verdict:

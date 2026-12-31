@@ -1043,7 +1043,7 @@ URL_TRAILING = ".,;:!?*"
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.",
               "\n\n[Diese Frage betrifft die eigenen Dienste", "\n\n[Flipper-App (.fap):",
-              "\n\n[Die Datei aus dem Aquaticy Drive")
+              "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /")
 
 
 def own_words(content: Any) -> str:
@@ -1819,6 +1819,7 @@ class Agent:
         self._planned_tasks: list[Any] | None = None
         #: 20.3.0: "als PDF" in dieser Nachricht (dateien.Wunsch) oder None.
         self._datei_wunsch: Any = None
+        self._bild_wunsch: Any = None  # 21.1.2, siehe bilder_chat.nachholen
         #: 20.4.1: Welche Datei zu einer kurzen Antwort gehoert ("Fertig, sie liegt im Chat").
         self._datei_zu: dict[str, str] = {}
         #: 20.4.0: Was aus Aquaticy Drive zu dieser Nachricht gehoert (drive_chat.schritt).
@@ -1931,7 +1932,7 @@ class Agent:
                 extra.extend(drive_chat.SCHEMAS)
             from aquaticy import bilder_chat
 
-            extra.extend(bilder_chat.schemas(self.settings))  # 21.0.0
+            extra.extend(bilder_chat.schemas(self.settings, self.toolbox))  # 21.0.0
         if self.toolbox.coworker_creator is not None:
             from aquaticy.tools import COWORKER_CREATE_SCHEMA
 
@@ -4909,7 +4910,7 @@ class Agent:
             # Strukturieren bleibt, wie es ist: sonst liefen gar keine Agenten (18.0.0).
             self.effort, self.recheck = "low", False
 
-        self._datei_wunsch = None
+        self._datei_wunsch = self._bild_wunsch = None
         from aquaticy import drive_chat
 
         aus_drive = drive_chat.schritt(self, question, stream)
@@ -4938,6 +4939,11 @@ class Agent:
             return self._finish(AgentResult(answer="", stopped=True), question)
         if gemalt is not None:  # 21.0.0: "Erstelle ein Bild von ..."
             return cast(AgentResult, gemalt)
+        malt = self._bild_wunsch is not None
+        if malt:
+            # 21.1.2: Ein Bild ist bestellt. "Ein Briefkasten voller E-Mails" ist dann keine Frage
+            # an das eigene Postfach, und Agenten im Netz braucht es dafuer auch nicht.
+            self._eigene = ()
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
             standard = self._memory_answer(question)
@@ -5007,14 +5013,15 @@ class Agent:
             stark_suche = threading.Thread(target=self._strongest_model, daemon=True,
                                            name="aquaticy-staerkstes-modell")
             stark_suche.start()
-        self._prefetch_plan(question)
+        if not malt:
+            self._prefetch_plan(question)
 
         abgelehnt = self._legal_check(question)
         if abgelehnt is not None:
             return abgelehnt
 
         if (getattr(self.settings, "council", False) and not self._eigene and not self.secure_pro
-                and not self._plugin_turn and not self._github_review_target):
+                and not self._plugin_turn and not self._github_review_target and not malt):
             beantwortet = self._council_turn(question, stream)
             if beantwortet is not None:
                 return beantwortet
@@ -5108,8 +5115,8 @@ class Agent:
             self._emit("triage", decision="chat", source="github")
         elif self._eigene:
             self._emit("triage", decision="chat", source="eigene_dienste")
-        elif not self.structured:
-            self._emit("triage", decision="chat", source="standard")
+        elif not self.structured or malt:
+            self._emit("triage", decision="chat", source="bild" if malt else "standard")
         elif self.pro_mode and self.online and self._auto_subagents_wanted():
             if SMALL_TALK_RE.match(question) or not question:
                 self._emit("triage", decision="chat", source="heuristik")
@@ -5140,7 +5147,7 @@ class Agent:
             used += 1
         elif self._eigene and not self.stopped:
             used += self._prefetch_own(question)
-        elif self.online and not self.stopped:
+        elif self.online and not self.stopped and not malt:
             used += self._prefetch_news(question)
         if self._review_turn() and self._vm_ready() and not self.stopped:
             self._review_files_to_vm(question)
@@ -5291,7 +5298,8 @@ class Agent:
                         }
                     )
 
-        if self.recheck_on and self.online and not result.stopped and not self._eigene:
+        if (self.recheck_on and self.online and not result.stopped and not self._eigene
+                and not malt):
             self._second_round(result, question=question, stream=stream)
         if not result.stopped:
             self._fallback_visual(result)
@@ -6158,6 +6166,10 @@ class Agent:
         original_answer = result.answer
         self._check_answer(result, question)
         self._datei_nachholen(result, question)
+        if getattr(self, "_bild_wunsch", None) is not None:
+            from aquaticy import bilder_chat
+
+            bilder_chat.nachholen(self, result)
         if getattr(self, "_drive_ziel", None) is not None:
             from aquaticy import drive_chat
 
@@ -6250,6 +6262,10 @@ class Agent:
         if getattr(self, "_datei_wunsch", None) is not None and not self._model_can_use_tools():
             question = (f"{question}\n\n[Der Nutzer will eine Datei. Schreib den fertigen Inhalt "
                         "in die Antwort, ohne Vorrede. Aquaticy macht daraus selbst die Datei.]")
+        if getattr(getattr(self, "_bild_wunsch", None), "sicher", False):
+            from aquaticy.bilder_chat import auftrag
+
+            question = f"{question}\n\n{auftrag(self._bild_wunsch)}"
         geklaert = self._clarified_note()
         if geklaert:
             question = f"{question}\n\n{geklaert}"

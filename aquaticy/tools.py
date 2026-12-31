@@ -2192,6 +2192,10 @@ class Toolbox:
         # 20.4.0, Aquaticy Drive (drive_chat.py): Bytes der Dateien an dieser Nachricht, gelesene
         # Texte, ob schon nach dem Speichern gefragt wurde. Die beiden Aufrufe setzt der Agent.
         self.angehaengt: dict[str, bytes] = {}
+        # 21.1.2, Bilder und Videos (bilder_chat.py): das zu "/bild" im Chat ausgesuchte Modell und
+        # ob in dieser Runde schon eines der beiden Werkzeuge lief.
+        self.medien_modell = ""
+        self.medien_gefragt = False
         self.drive_texte: dict[str, str] = {}
         self.drive_gefragt = False
         self.drive_lesen: Callable[[Any, Any, int], str] | None = None
@@ -3574,6 +3578,8 @@ class Toolbox:
         laeuft (aquaticy/metering.py, seit 9.5.14 Seashell). Ist nichts mehr
         uebrig, lehnt das Werkzeug ab -- das Modell antwortet dann ohne.
         """
+        if name in ("create_image", "create_video"):
+            self.medien_gefragt = True  # siehe bilder_chat.nachholen: vor jeder Schranke
         cancelled = getattr(self, "cancel_check", None)
         if callable(cancelled) and cancelled():
             return {"error": "Abgebrochen."}
@@ -4031,6 +4037,16 @@ class Toolbox:
             return metering.work_cost(art)
         return 0
 
+    def _aiguard_stopp(self, name: str, verdict: Any) -> dict[str, Any]:
+        """Ai-guard haelt Schadsoftware vor der virtual machine an -- auch ohne Leitplanken."""
+        self._emit("guard", **event_payload(verdict, "werkzeug", name, aiguard=True))
+        return {
+            "error": ("Ai-guard hat das gestoppt: Das sieht nach Schadsoftware oder einem "
+                      "Angriff aus. Das baut und startet Aquaticy nicht — versuche es nicht "
+                      "auf anderem Weg."),
+            "skipped_reason": "aiguard_stop",
+        }
+
     def _call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Fuehrt den Tool-Call *name* mit *arguments* aus."""
         if name.startswith("secure_"):
@@ -4051,14 +4067,10 @@ class Toolbox:
                 self._emit("abuse", art=art or verdict.abuse_kind or "Missbrauch",
                            schwere=int(verdict.abuse_severity or 0), tool=name)
                 if art in STOP_TOOL_ABUSE:
-                    self._emit("guard", **event_payload(verdict, "werkzeug", name))
-                    return {
-                        "error": ("Ai-guard hat das gestoppt: Das sieht nach Schadsoftware "
-                                  "oder einem Angriff aus. Das baut und startet Aquaticy "
-                                  "nicht — versuche es nicht auf anderem Weg."),
-                        "skipped_reason": "aiguard_stop",
-                    }
+                    return self._aiguard_stopp(name, verdict)
             if not verdict.allowed:
+                if getattr(self.guard, "baseline", False):  # Leitplanken aus: Das war Ai-guard.
+                    return self._aiguard_stopp(name, verdict)
                 self._emit("guard", **event_payload(verdict, "werkzeug", name))
                 return tool_refusal(verdict)
         if name == "web_search":

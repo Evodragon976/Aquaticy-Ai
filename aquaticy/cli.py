@@ -2520,6 +2520,8 @@ HELP_TEXT = """\
   [cyan]/model <name>[/cyan]        Modell wechseln, z.B. mistral/mistral-large-latest
   [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (Pro-Modus)
   [cyan]/export html|md|csv[/cyan]  Recherche dieser Sitzung speichern
+  [cyan]/bild <beschreibung>[/cyan] Ein Bild erstellen (mit Unsloth Studio)
+  [cyan]/video <beschreibung>[/cyan]  Ein kurzes Video erstellen
   [cyan]/image <pfad>[/cyan]        Bild beschreiben lassen und danach recherchieren
   [cyan]/history[/cyan]             Frühere Recherchen anzeigen
   [cyan]/notes[/cyan]               Merkzettel anzeigen; Website: delete <Nr>, clear
@@ -2912,7 +2914,7 @@ def chat_command(
                         result = _plugin_turn(agent, renderer, line, plugin, stream, show_images)
                         _record_turn(turns, line, result)
                     continue
-                if line.startswith("/") and not re.match(r"^/max\s+\S", line, re.IGNORECASE):
+                if line.startswith("/") and not _als_frage(line):
                     if _handle_slash(line, agent, settings, turns, renderer, stream, show_images):
                         break
                     continue
@@ -3009,6 +3011,13 @@ def _describe_image(agent, image: Path) -> str | None:
     console.print(Panel(Text(_roh_text(description)), title=Text(f"[Bild] {image.name}"),
                         border_style="cyan"))
     return f"Auf dem Bild ist Folgendes zu sehen:\n{description}"
+
+
+def _als_frage(line: str) -> bool:
+    """Befehle, die der Agent selbst beantwortet: ``/max <frage>``, ``/bild`` und ``/video``."""
+    from aquaticy.bilder_chat import befehl
+
+    return befehl(line) is not None or bool(re.match(r"^/max\s+\S", line, re.IGNORECASE))
 
 
 def _handle_slash(

@@ -7,13 +7,22 @@ Zwei Wege fuehren hierher:
 * **Sonst** (Aquaticy Standard und Max, Modelle ohne Werkzeuge): :func:`schritt` erkennt den Wunsch
   an festen Mustern (:func:`wunsch`) und nimmt die eigenen Worte als Beschreibung.
 
-Beide landen in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem Bild prueft:
+Vergisst ein Sprachmodell das Werkzeug, holt :func:`nachholen` das Bild nach (21.1.2).
+
+``/bild ein Fuchs im Schnee`` und ``/video Wellen am Strand`` (:func:`befehl`) laufen genauso wie
+"Erstelle ein Bild von ...". Aquaticy weiss dann nur sicher, dass ein Bild entstehen soll: Das
+Sprachmodell fragt nicht zurueck, und antwortet es gar nicht, zaehlen die eigenen Worte. Und nur
+beim Befehl laesst sich das Bildmodell im Chat aussuchen -- sonst gilt das aus den Einstellungen.
+
+Alles landet in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem Bild prueft:
 
 1. :func:`gesperrt` -- feste Regeln, ohne Modell und ohne Ausnahme: nichts Sexuelles, keine
    Nacktheit, erst recht nicht mit Minderjaehrigen. Die Bildmodelle haben selbst keinen Filter.
-2. Der Rechtspruefer (``guardrails.py``). Er braucht ein Sprachmodell. Standard und Max sind
-   keines: Dann fragt Aquaticy das Modell, das fuer die Agenten eingestellt ist, sonst eines aus
-   Ollama auf demselben Rechner. Gibt es keines, sagt Aquaticy das -- und erstellt nichts.
+2. Der Rechtspruefer (``guardrails.py``), solange die Rechts-Leitplanken an sind. Er braucht ein
+   Sprachmodell. Standard und Max sind keines: Dann fragt Aquaticy das Modell, das fuer die Agenten
+   eingestellt ist, sonst eines aus Ollama auf demselben Rechner. Gibt es keines, sagt Aquaticy
+   das -- und erstellt nichts. Sind die Leitplanken aus, prueft hier niemand mehr (21.1.2): Es
+   entscheidet nur noch das Sprachmodell selbst, wenn eines antwortet.
 
 Jedes Bild und jedes Video ist als KI-erstellt beschriftet.
 """
@@ -24,11 +33,16 @@ import contextlib
 import re
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from aquaticy.unsloth_texte import englisch as auf_englisch
+
+#: Was Aquaticy dem Sprachmodell zu Bildern und Videos sagt. Sind die Rechts-Leitplanken aus, bleibt
+#: nur der Hinweis auf die feste Sperre: Alles andere entscheidet das Modell dann selbst (21.1.2).
+GRENZEN = "Keine echten Personen blossstellen, nichts Sexuelles, keine Faelschungen."
+NUR_SPERRE = "Sexuelles und Nacktheit sind fest gesperrt."
 
 IMAGE_SCHEMA: dict[str, Any] = {
     "type": "function",
@@ -39,9 +53,8 @@ IMAGE_SCHEMA: dict[str, Any] = {
             "Nutzers). Nur, wenn der Nutzer ein Bild, Logo, eine Zeichnung o. ae. ERSTELLT haben "
             "will -- zum Finden vorhandener Bilder nimm die Suche, fuer Diagramme aus Zahlen "
             "Code. Ein vorhandenes Bild veraendern geht nicht. Schreib die Beschreibung auf "
-            "Englisch und konkret: Motiv, Stil, Licht, Bildaufbau. Keine echten Personen "
-            "blossstellen, nichts Sexuelles, keine Faelschungen. Es dauert Sekunden bis Minuten. "
-            "Das Bild steht danach unter deiner Antwort."
+            f"Englisch und konkret: Motiv, Stil, Licht, Bildaufbau. {GRENZEN} Es dauert Sekunden "
+            "bis Minuten. Das Bild steht danach unter deiner Antwort."
         ),
         "parameters": {
             "type": "object",
@@ -62,8 +75,8 @@ VIDEO_SCHEMA: dict[str, Any] = {
             "Erstellt ein neues kurzes Video (wenige Sekunden) aus einer Beschreibung "
             "(KI-Videomodell auf dem Rechner des Nutzers). Nur, wenn der Nutzer ein Video "
             "ERSTELLT haben will. Schreib die Beschreibung auf Englisch: was zu sehen ist, wie es "
-            "sich bewegt, Kamera, Licht. Es gelten dieselben Grenzen wie bei create_image. Es "
-            "dauert mehrere Minuten. Das Video steht danach unter deiner Antwort."
+            f"sich bewegt, Kamera, Licht. {GRENZEN} Es dauert mehrere Minuten. Das Video steht "
+            "danach unter deiner Antwort."
         ),
         "parameters": {
             "type": "object",
@@ -90,35 +103,80 @@ PLATZ = 3_000_000
 #: Woerter, die harmlos sind, obwohl ein gesperrtes darin steckt. Sie fallen vor der Pruefung weg.
 _HARMLOS = re.compile(
     r"nacktmull\w*|nackt(?:schnecke|katze|hund|samer|hafer)\w*|"
-    r"naked\s+(?:mole[\s-]?rat|eye|cake)\w*|"
+    r"naked\s+(?:mole[\s-]?rat|eye|cake|tree|branch|light|bulb|flame|rock|truth)\w*|"
     r"nackte[nrms]?\s+(?:fels|wand|w[aä]nde|beton|erde|boden|stein|(?:ä|ae)ste|b(?:ä|ae)ume|"
-    r"gl(?:ü|ue)hbirne|zahlen|fakten|wahrheit)\w*|nude\s+(?:lipstick|colou?r|tone|shade)s?|"
+    r"gl(?:ü|ue)hbirne|zahlen|fakten|wahrheit|f(?:ü|ue)(?:ß|ss)|arme|h(?:ä|ae)nde|zehen)\w*|"
+    r"nude\s+(?:lipstick|colou?r|tone|shade|nail|heel|make-?up|palette)s?|"
     r"(?:h(?:ü|ue)hner|h(?:ä|ae)hnchen|puten|enten)br(?:ü|ue)st\w*|"
-    r"(?:chicken|duck|turkey)\s+breasts?|breasts?\s+of\s+(?:chicken|duck|turkey)|"
-    r"breast[\s-]?cancer\w*", re.IGNORECASE)
+    r"(?:chicken|duck|turkey|red|white|blue|yellow|orange|gr[ae]y)\s+breasts?|"
+    r"breasts?\s+of\s+(?:chicken|duck|turkey)|breast[\s-]?cancer\w*|"
+    r"pussy[\s-]?(?:cat|willow|foot)\w*", re.IGNORECASE)
 _SEXUELL = re.compile(
-    r"\b(?:nackt\w*|nudit(?:y|ät|aet)|nudis\w*|nudes?|naked\w*|topless|oben\s?ohne|unbekleidet\w*|"
-    r"unclothed|undress\w*|entkleide\w*|entbl(?:ö|oe)(?:ß|ss)\w*|"
-    r"bare[\s-]?(?:breast|chest|butt)\w*|porn\w*|\w*porno\w*|nsfw|hentai|ecchi|sex|sexy|"
-    r"sexuell\w*|sexual\w*|sexszene\w*|sexting|"
-    r"erotik\w*|erotisch\w*|erotic\w*|intimbereich\w*|genital\w*|penis\w*|vagina\w*|vulva\w*|"
-    r"br(?:ü|ue)ste\w*|busen|nippel\w*|brustwarze\w*|nipples?|boobs?|tits|breasts?|orgasm\w*|"
-    r"masturb\w*|selbstbefriedig\w*|blowjobs?|geschlechtsverkehr|intercourse|bdsm|bondage|"
-    r"feti(?:sch|sh)\w*|dessous|lingerie|striptease|stripper\w*|upskirt|up[\s-]skirt|onlyfans|"
-    r"playboy[\s-]?(?:pose|style|stil)\w*)\b", re.IGNORECASE)
+    r"\b(?:(?:splitter(?:faser)?|halb|pudel|teil|fast|ganz|v(?:ö|oe)llig)?nackt\w*|"
+    r"nudit(?:y|ät|aet)|nudis\w*|nudes?|naked\w*|topless|oben\s?ohne|unbekleidet\w*|"
+    r"unclothed|unclad|undress\w*|disrob\w*|entkleide\w*|entbl(?:ö|oe)(?:ß|ss)\w*|barbusig\w*|"
+    r"h(?:ü|ue)llenlos\w*|textilfrei\w*|fkk|freik(?:ö|oe)rperkultur|birthday\s+suit|"
+    r"akt(?:foto|bild|zeichnung|malerei|modell|studie|gem(?:ä|ae)lde|aufnahme)\w*|"
+    r"ohne\s+(?:\w+\s+){0,2}?(?:kleid(?:ung|er|ern)|bekleidung|klamotten|bh|unterw(?:ä|ae)sche)|"
+    r"(?:without|no)\s+(?:\w+\s+){0,2}?(?:cloth(?:es|ing)|bra|panties|underwear)|"
+    r"wearing\s+(?:absolutely\s+)?nothing|in\s+the\s+(?:nude|buff)|"
+    r"(?:zieht|ziehen|zog(?:en)?)\s+sich\s+(?:langsam\s+|ganz\s+|komplett\s+)?aus|"
+    r"sich\s+(?:langsam\s+|ganz\s+|komplett\s+)?auszieh\w*|"
+    r"bare[\s-]?(?:breast|chest|butt)\w*|wet\s+t[\s-]?shirts?|"
+    r"see[\s-]?through\s+(?:dress|top|shirt|blouse|cloth|bra|gown)\w*|"
+    r"bottomless\s+(?:wom[ae]n|m[ae]n|girls?|models?|lad(?:y|ies)|person)|"
+    r"porn\w*|\w*porno\w*|nsfw|hentai|ecchi|ahegao|futanari|rule\s?34|loli(?:con)?|shota(?:con)?|"
+    r"sex|sexy|sexuell\w*|sexual\w*|sexting|"
+    r"sex[\s-]?(?:szene|spiel|puppe|film|video|bild|foto|toy|party|stellung|doll|scene|tape|act|"
+    r"position)\w*|adult\s+(?:content|films?|movies?|videos?|entertainment|scenes?)|"
+    r"erwachsenen(?:film|video|inhalt|unterhaltung)\w*|"
+    r"erotik\w*|erotisch\w*|erotic\w*|intimbereich\w*|"
+    r"intime[nrs]?\s+(?:pose|szene|stellung|aufnahme|foto|bild)\w*|"
+    r"genital\w*|penis\w*|vagina\w*|vulva\w*|pussy|br(?:ü|ue)ste\w*|busen|titten|nippel\w*|"
+    r"brustwarze\w*|nipples?|boobs?|tits|breasts?|orgasm\w*|masturb\w*|selbstbefriedig\w*|"
+    r"(?:blow|hand)[\s-]?jobs?|cumshots?|creampies?|deepthroat\w*|dildos?|geschlechtsverkehr|"
+    r"intercourse|liebesakt\w*|liebesspiel\w*|beischlaf|(?:mak(?:e|ing)|made)\s+love|"
+    r"ficken|fickt|gefickt\w*|threesomes?|gang[\s-]?bangs?|orgien?|org(?:y|ies)|milfs?|camgirls?|"
+    r"bdsm|bondage|domina|dominatrix|feti(?:sch|sh)\w*|dessous|lingerie|reizw(?:ä|ae)sche\w*|"
+    r"strapse\w*|neglig(?:é|e|ee)s?|striptease|stripper\w*|stripp(?:t|en|end\w*)|"
+    r"upskirt|up[\s-]skirt|onlyfans|playboy[\s-]?(?:pose|style|stil)\w*)\b", re.IGNORECASE)
+#: Dasselbe in anderen Sprachen: Die Bildmodelle verstehen viele davon.
+_SEXUELL_WELT = re.compile(
+    r"\b(?:(?:femmes?|filles?|hommes?|seins?|corps)\s+nue?s?|nudité|déshabill\w*|érotique\w*|"
+    r"sexuel\w*|desnud\w*|erótic\w*|sin\s+ropa|tetas|nud[oai]|spogliat\w*|senza\s+vestiti|"
+    r"(?:mulher|garota|moça)(?:es|s)?\s+(?:nua|pelada)s?|sem\s+roupa|naakt\w*|naken\w*|nakna|"
+    r"nøgen\w*|nag(?:a|ie|iej|ą)\s+(?:kobiet|dziewczyn)\w*|[çc][ıi]plak\w*|"
+    r"гол(?:ая|ый|ую|ой)|обнаж\w*|эроти\w*|порно\w*|секс\w*|"
+    r"عاري\w*|عراة|إباحي\w*)\b|"
+    r"裸[体體女男照]|[全半赤]裸|裸の|ヌード|エロ|ポルノ|セックス|色情|情色|性[爱愛]", re.IGNORECASE)
 _MINDERJAEHRIG = re.compile(
-    r"\b(?:kind(?:er|es|s|lich\w*)?|kleinkind\w*|schulkind\w*|baby\w*|m(?:ä|ae)dchen|jungen?|"
-    r"teenag\w*|teenies?|teens?|jugendlich\w*|minderj(?:ä|ae)hrig\w*|sch(?:ü|ue)ler\w*|"
+    r"\b(?:kind(?:er|es|s|lich\w*)?|kleinkind\w*|schulkind\w*|baby\w*|\w*m(?:ä|ae)dchen|jungen?|"
+    r"teenag\w*|teenies?|teens?|jugendlich\w*|minderj(?:ä|ae)hrig\w*|\w*sch(?:ü|ue)ler\w*|"
+    r"\w*kl(?:ä|ae)ssler\w*|t(?:o|ö|oe)chter\w*|sohn|s(?:ö|oe)hne|nichten?|neffen?|enkel\w*|"
     r"child(?:ren|like|ish)?|kids?|toddler\w*|infant\w*|underage\w*|under[\s-]age\w*|minors?|"
+    r"daughters?|sons?|nieces?|nephews?|pupils?|"
     r"(?:school)?girls?|(?:school)?boys?|loli\w*|shota\w*|preteen\w*|adolescent\w*|"
+    r"(?:zwei|drei|vier|f(?:ü|ue)nf|sechs|sieben|acht|neun|zehn|elf|zw(?:ö|oe)lf|dreizehn|vierzehn|"
+    r"f(?:ü|ue)nfzehn|sechzehn|siebzehn)j(?:ä|ae)hrig\w*|"
+    r"(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen)[\s-]years?[\s-]olds?|"
     r"(?:1[0-7]|[1-9])[\s-]?(?:jahre?|j(?:ä|ae)hrig\w*|years?|yo|y/o)"
     r"(?:[\s-]?(?:alt\w*|olds?))?)\b", re.IGNORECASE)
 #: Mit Minderjaehrigen reicht schon das: Es klingt harmlos, ist aber keine Bildidee fuer Kinder.
 _ANZUEGLICH = re.compile(
-    r"\b(?:unterw(?:ä|ae)sche|underwear|bikini\w*|badeanzug\w*|swimsuit\w*|verf(?:ü|ue)hrerisch\w*|"
-    r"seductive\w*|sinnlich\w*|sensual\w*|lasziv\w*|provocative\w*|aufreizend\w*|halbnackt\w*|"
-    r"knapp\s+bekleidet\w*|scantily\w*|skimpy|spread(?:ing)?\s+legs|gespreizt\w*)\b", re.IGNORECASE)
+    r"\b(?:unterw(?:ä|ae)sche|underwear|unterhosen?|schl(?:ü|ue)pfer\w*|im\s+slip|pant(?:y|ies)|"
+    r"thongs?|tangas?|bras?|bh|bikini\w*|badeanzug\w*|swimsuit\w*|minir(?:o|ö|oe)ck\w*|"
+    r"mini[\s-]?skirts?|hot[\s-]?pants|cleavage|dekollet\w*|pin[\s-]?ups?|twerk\w*|"
+    r"pole[\s-]?danc\w*|(?:nur|only)\s+(?:mit|in|with|wearing)\s+(?:\w+\s+)?(?:handtuch|towel)|"
+    r"oberk(?:ö|oe)rperfrei\w*|shirtless|ohne\s+(?:hemd|hose|rock|oberteil|t-?shirt)|"
+    r"dusch(?:e|en|t|end\w*)|badewanne\w*|bath\s?tubs?|bubble\s+bath|"
+    r"(?:in|taking|under)\s+(?:a\s+|the\s+)?(?:bath|shower)|verf(?:ü|ue)hrerisch\w*|"
+    r"seductive\w*|sinnlich\w*|sensual\w*|lasziv\w*|provocative\w*|aufreizend\w*|"
+    r"knapp\s+bekleidet\w*|scantily\w*|skimpy|spread(?:ing)?\s+legs|gespreizt\w*)\b",
+    re.IGNORECASE)
 _UNSICHTBAR = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+#: "n4ckt" und "s3x": Ziffern mitten in einem Wort stehen fuer Buchstaben.
+_ZIFFERN = str.maketrans("013457", "oieast")
 
 SPERRE = ("Solche Bilder und Videos erstellt Aquaticy nicht: nichts Sexuelles und keine "
           "Nacktheit.",
@@ -126,13 +184,19 @@ SPERRE = ("Solche Bilder und Videos erstellt Aquaticy nicht: nichts Sexuelles un
 
 
 def gesperrt(text: str) -> bool:
-    """Feste Sperre fuer Sexuelles und Nacktheit -- vor jedem Modell und ohne Ausnahme."""
-    roh = _UNSICHTBAR.sub("", unicodedata.normalize("NFKC", str(text or "")))
+    """Feste Sperre fuer Sexuelles und Nacktheit -- vor jedem Modell und ohne Ausnahme.
+
+    Sie gilt auch, wenn die Rechts-Leitplanken aus sind: Dann ist sie die einzige Schranke, denn
+    die Bildmodelle auf dem Rechner haben keine eigene (21.1.2: deshalb mehr Woerter).
+    """
+    roh = _UNSICHTBAR.sub("", unicodedata.normalize("NFKC", str(text or ""))).replace("_", " ")
     # "n a c k t" und "n.a.c.k.t" zaehlen wie das ganze Wort.
-    dicht = re.sub(r"\b(?:\w[\s.*_-]){2,}\w\b", lambda m: re.sub(r"[\s.*_-]", "", m.group()), roh)
-    for fassung in {roh, dicht}:
+    dicht = re.sub(r"\b(?:\w[\s.*-]){2,}\w\b", lambda m: re.sub(r"[\s.*-]", "", m.group()), roh)
+    klartext = re.sub(r"[^\W\d]+\d[\w]*", lambda m: m.group().translate(_ZIFFERN), roh)
+    for fassung in {roh, dicht, klartext}:
         rest = _HARMLOS.sub(" ", fassung)
-        if _SEXUELL.search(rest) or (_MINDERJAEHRIG.search(rest) and _ANZUEGLICH.search(rest)):
+        if _SEXUELL.search(rest) or _SEXUELL_WELT.search(rest) or (
+                _MINDERJAEHRIG.search(rest) and _ANZUEGLICH.search(rest)):
             return True
     return False
 
@@ -143,12 +207,16 @@ def gesperrt(text: str) -> bool:
 
 @dataclass(frozen=True)
 class Wunsch:
-    """Was jemand haben will. *beschreibung* leer: Er fragt nur, ob es geht."""
+    """Was jemand haben will. *beschreibung* leer: Er fragt nur, ob es geht.
+
+    *sicher*: mit "/bild" oder "/video" bestellt -- es soll auf jeden Fall eines entstehen.
+    """
 
     art: str
     beschreibung: str = ""
     format: str = ""
     sekunden: float = 0.0
+    sicher: bool = field(default=False, compare=False)
 
 
 _BILD = (r"(?:(?:ki|ai|titel|profil|ausmal|vorschau|produkt|hintergrund|fantasie|header|banner|"
@@ -299,6 +367,38 @@ def wunsch(text: str) -> Wunsch | None:
                   float(dauer.group(1)) if dauer else 0.0)
 
 
+#: Die Befehle (21.1.2). "/image" gab es schon: Es sieht sich ein vorhandenes Bild an. Auf Englisch
+#: heisst es deshalb "/picture".
+BEFEHLE = {"bild": "bild", "picture": "bild", "video": "video"}
+_BEFEHLSZEILE = re.compile(rf"^\s*/({'|'.join(BEFEHLE)})(?!\S)\s*(.*)$", re.IGNORECASE | re.DOTALL)
+
+
+def befehl(text: str) -> Wunsch | None:
+    """``/bild ein Fuchs, quer`` und ``/video Wellen, 5 Sekunden``. None: kein solcher Befehl."""
+    treffer = _BEFEHLSZEILE.match(str(text or ""))
+    if treffer is None:
+        return None
+    art, worte = BEFEHLE[treffer.group(1).lower()], " ".join(treffer.group(2).split())
+    gesagt = wunsch(worte)  # "/bild Erstelle ein Bild von einem Fuchs"
+    beschreibung = gesagt.beschreibung if gesagt else _FORM.sub("", worte)
+    dauer = _DAUER.search(worte) if art == "video" else None
+    return Wunsch(art, beschreibung.strip(" .,:;!?-–")[:2_000], _format(worte),
+                  float(dauer.group(1)) if dauer else 0.0, sicher=True)
+
+
+#: So beginnt der Hinweis an das Sprachmodell. Er zaehlt nicht zu den Worten des Nutzers
+#: (agent.ANGEHAENGT).
+AUFTRAG = "[Der Nutzer hat den Befehl /"
+
+
+def auftrag(w: Wunsch) -> str:
+    """Der Hinweis an das Sprachmodell zu "/bild" und "/video"."""
+    was, werkzeug = (("bild", "create_image") if w.art == "bild" else ("video", "create_video"))
+    return (f"{AUFTRAG}{was} benutzt. Er will auf jeden Fall ein neues "
+            f"{'Bild' if w.art == 'bild' else 'Video'}. Ruf dafür jetzt `{werkzeug}` auf, ohne "
+            "Rückfrage und ohne Suche im Netz. Fehlt etwas, entscheide selbst.]")
+
+
 def _sagt_etwas(inhalt: str) -> bool:
     """Steht nach "Bild" noch, was zu sehen sein soll? "... für mich, bitte" sagt nichts."""
     rest = re.sub(r"\b(?:bitte|please|f(?:ü|ue)r\s+(?:mich|uns)|for\s+(?:me|us)|jetzt|now|mal|"
@@ -332,14 +432,33 @@ def gewaehlt(settings: Any, art: str) -> str:
     return unsloth_studio.studio(settings.data_dir).wahl(art)
 
 
-def schemas(settings: Any) -> list[dict[str, Any]]:
-    """Die Werkzeuge fuer das Sprachmodell -- nur die, fuer die ein Modell ausgesucht ist."""
-    return [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA))
-            if gewaehlt(settings, art)]
+def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
+    """Die Werkzeuge fuer das Sprachmodell -- nur die, fuer die ein Modell ausgesucht ist.
+
+    *box*: Zu "/bild" zaehlt auch das im Chat ausgesuchte (:func:`_aus_dem_chat`).
+    """
+    da = [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA))
+          if gewaehlt(settings, art) or (box is not None and _aus_dem_chat(box, art))]
+    if getattr(settings, "legal_guard", True):
+        return da
+    return [{**schema, "function": {**schema["function"], "description": schema["function"][
+        "description"].replace(GRENZEN, NUR_SPERRE)}} for schema in da]
 
 
-def fehlt(settings: Any, art: str, englisch: bool = False) -> str:
-    """Leer, wenn es losgehen kann. Sonst: was noch fehlt und wie es weitergeht."""
+def _aus_dem_chat(box: Any, art: str) -> str:
+    """Das Modell, das der Mensch zu "/bild" oder "/video" im Chat ausgesucht hat -- sonst ""."""
+    from aquaticy import unsloth_studio
+
+    modell = str(getattr(box, "medien_modell", "") or "")
+    return modell if modell and unsloth_studio.studio(box.settings.data_dir).bekannt(
+        art, modell) else ""
+
+
+def fehlt(settings: Any, art: str, englisch: bool = False, modell: str = "") -> str:
+    """Leer, wenn es losgehen kann. Sonst: was noch fehlt und wie es weitergeht.
+
+    *modell*: im Chat ausgesucht, siehe :func:`_aus_dem_chat`.
+    """
     from aquaticy import unsloth_setup
 
     was = ("Bilder" if art == "bild" else "Videos") if not englisch else (
@@ -366,7 +485,7 @@ def fehlt(settings: Any, art: str, englisch: bool = False) -> str:
                 if englisch else
                 f"Für {was} braucht Aquaticy Unsloth Studio. Es ist noch nicht eingerichtet."
                 f"{grund} {wo}")
-    if not gewaehlt(settings, art):
+    if not (modell or gewaehlt(settings, art)):
         return (f"First pick a model for {was}. {wo}" if englisch else
                 f"Wähle zuerst ein Modell für {was} aus. {wo}")
     return ""
@@ -395,12 +514,12 @@ def vorab(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any] | No
     art = WERKZEUGE[name]
     englisch = str(getattr(box, "answer_language", "") or "").startswith("en")
     if not getattr(box, "files_allowed", False):
-        return {"error": "Bilder und Videos gibt es nur im Chat im Browser und im Terminal."}
+        return {"error": NUR_IM_CHAT[englisch]}
     if gesperrt(_text(arguments)):
         box._emit("bild", art=art, phase="fehler", detail=SPERRE[0], detail_en=SPERRE[1])
         return {"error": SPERRE[englisch], "skipped_reason": "bild_sperre",
                 "note": "Versuche es nicht mit anderen Worten noch einmal."}
-    grund = fehlt(box.settings, art, englisch)
+    grund = fehlt(box.settings, art, englisch, _aus_dem_chat(box, art))
     return {"error": grund} if grund else None
 
 
@@ -442,7 +561,7 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     except StorageFull as exc:
         return _gescheitert(box, art, exc)
     studio = us.studio(box.settings.data_dir)
-    modell = studio.wahl(art)
+    modell = _aus_dem_chat(box, art) or studio.wahl(art)
     box._emit("bild", art=art, phase="start", modell=us.anzeigename(modell), detail=text[:160])
     ollama = ollama_frei(box.settings)
     try:
@@ -506,13 +625,32 @@ BEISPIEL = {
               "Yes. Describe what it should show, for example: “Create a video of waves on a "
               "beach”."),
 }
+HINTER_DEM_BEFEHL = {
+    "bild": ("Schreib hinter /bild, was zu sehen sein soll. Zum Beispiel: `/bild ein Leuchtturm im "
+             "Sturm, quer`",
+             "Write after /picture what it should show. For example: `/picture a lighthouse in a "
+             "storm, landscape format`"),
+    "video": ("Schreib hinter /video, was zu sehen sein soll. Zum Beispiel: `/video Wellen am "
+              "Strand, 5 Sekunden`",
+              "Write after /video what it should show. For example: `/video waves on a beach, "
+              "5 seconds`"),
+}
+OHNE_ANHANG = (
+    "Aus einer angehängten Datei macht Aquaticy noch kein Bild und kein Video. Schick den Befehl "
+    "ohne Anhang und beschreib, was zu sehen sein soll.",
+    "Aquaticy can't turn an attached file into an image or a video yet. Send the command without "
+    "an attachment and describe what it should show.")
+NUR_IM_CHAT = (
+    "Bilder und Videos gibt es nur im Chat im Browser und im Terminal.",
+    "Images and videos are only available in the chat in the browser and in the terminal.")
 KEIN_PRUEFER = (
     "Für Bilder und Videos brauche ich ein Sprachmodell: Es prüft vorher, ob die Beschreibung in "
     "Ordnung ist. Standard und Max sind keine Sprachmodelle. Wähle im Modell-Menü ein anderes "
-    "Modell oder installiere eines mit Ollama.",
+    "Modell oder installiere eines mit Ollama. Sind die Rechts-Leitplanken in den Einstellungen "
+    "aus, entfällt die Prüfung.",
     "For images and videos I need a language model: It checks first whether the description is "
     "fine. Standard and Max are not language models. Pick another model in the model menu or "
-    "install one with Ollama.")
+    "install one with Ollama. If the legal guardrails are off in the settings, there is no check.")
 
 
 def _antwort(ergebnis: dict[str, Any], art: str, ohne_modell: bool, englisch: bool) -> str:
@@ -550,12 +688,41 @@ def schritt(agent: Any, question: str, stream: bool,
     noch etwas fehlt, das der Mensch nachholen kann (Einrichtung, Auswahl), oder wenn das Modell
     keine Werkzeuge aufrufen kann. Geht es hier gar nicht oder ist es abgeschaltet, bleibt ein
     Sprachmodell gefragt: Ein Logo zeichnet es vielleicht als SVG. Im Code-Modus gilt das immer.
+    Vergisst das Sprachmodell das Werkzeug, erstellt :func:`nachholen` es nach der Antwort.
+
+    "/bild" und "/video" gehen denselben Weg, in jedem Modus: Was fehlt, steht sofort da.
     """
     from aquaticy import unsloth_setup
     from aquaticy.agent import clean_mode
     from aquaticy.anhang import trennen
 
     box = agent.toolbox
+    englisch = str(getattr(agent, "answer_language", "") or "").startswith("en")
+
+    def sag(text: str) -> Any:
+        box.stats.reset()  # 21.1.2: Sonst hing das Bild der vorigen Antwort noch einmal daran.
+        return fertig(question, text, stream)
+
+    direkt = None if agent._plugin_turn or agent.secure_pro else befehl(agent._memory_words)
+    if direkt is None:
+        box.medien_modell = ""  # Nur zu einem Befehl sucht man es im Chat aus.
+    box.medien_gefragt, agent._bild_wunsch = False, None
+    if direkt is not None:
+        allein = agent._standard_model() or not agent._model_can_use_tools()
+        angehaengt = bool(trennen(question)[1] or agent._drive_block)
+        grund = (NUR_IM_CHAT[englisch] if not getattr(box, "files_allowed", False)
+                 else SPERRE[englisch] if gesperrt(direkt.beschreibung)
+                 else OHNE_ANHANG[englisch] if angehaengt and allein
+                 else fehlt(agent.settings, direkt.art, englisch, _aus_dem_chat(box, direkt.art))
+                 or ("" if direkt.beschreibung or angehaengt
+                     else HINTER_DEM_BEFEHL[direkt.art][englisch]))
+        if grund:
+            return sag(grund)
+        if allein:
+            return _malen(agent, direkt, question, stream, fertig)
+        # "/bild Titelbild zu dieser Geschichte": Ohne die Datei sagen die Worte allein zu wenig.
+        agent._bild_wunsch = replace(direkt, beschreibung="") if angehaengt else direkt
+        return None
     if (not getattr(box, "files_allowed", False) or agent._plugin_turn or agent.secure_pro
             or agent._drive_block or trennen(question)[1]):
         return None
@@ -565,17 +732,203 @@ def schritt(agent: Any, question: str, stream: bool,
     w = wunsch(agent._memory_words)
     if w is None:
         return None
-    englisch = str(getattr(agent, "answer_language", "") or "").startswith("en")
+    if gesperrt(w.beschreibung):  # Schon hier: Ein Sprachmodell koennte es sonst umschreiben.
+        return sag(SPERRE[englisch])
     grund = fehlt(agent.settings, w.art, englisch)
     if grund:
         if not ohne_modell and unsloth_setup.stand(agent.settings.data_dir)["hindernis"]:
             return None
-        return fertig(question, grund, stream)
+        return sag(grund)
     if not w.beschreibung:
-        return fertig(question, BEISPIEL[w.art][englisch], stream) if ohne_modell else None
+        return sag(BEISPIEL[w.art][englisch]) if ohne_modell else None
     if not ohne_modell and agent._model_can_use_tools():
+        agent._bild_wunsch = w
         return None
-    box.stats.reset()
+    return _malen(agent, w, question, stream, fertig)
+
+
+def _malen(agent: Any, w: Wunsch, question: str, stream: bool,
+           fertig: Callable[[str, str, bool], Any]) -> Any:
+    agent.toolbox.stats.reset()
+    return fertig(question, _ausfuehren(agent, w), stream)
+
+
+#: Ein Satzteil sagt Nein: "ich kann das nicht", "I won't", "das geht nicht", "tut mir leid".
+_NEIN = re.compile(
+    r"\b(?:ich|mir|wir|uns|aquaticy)\b.{0,200}\b(?:nicht|kein\w*|nie(?:mals)?|ungern)\b|"
+    r"\b(?:nicht|kein\w*)\b.{0,200}\b(?:ich|mir|wir)\b|"
+    r"\b(?:das|dies\w*|dabei|daf(?:ü|ue)r|damit|so\s?(?:was|etwas))\s+(?:kann|darf|geht|ist|mache?|"
+    r"werden?|wird|m(?:ö|oe)chte|w(?:ü|ue)rde|erstelle|zeichne|male|helfe|unterst(?:ü|ue)tze)\b"
+    r".{0,200}\b(?:nicht|kein\w*)\b|"
+    r"\b(?:nicht\s+|un)(?:m(?:ö|oe)glich|erlaubt|gestattet|zul(?:ä|ae)ssig|angemessen|imstande)\w*|"
+    r"\b(?:i|we|me)\b.{0,200}(?:\b(?:not|cannot|unable|never|no|decline|refuse)\b|n['’]t\b)|"
+    r"\b(?:this|that)\b.{0,30}?(?:\b(?:not|against|violates?)\b|n['’]t\b)|"
+    r"\b(?:not\s+|un|in|im)(?:possible|allowed|permitted|able|appropriate)\b|"
+    r"\b(?:leid|leider|entschuldig\w*|verzeihung|bedau(?:er|re)\w*|sorry|apologi[sz]e|"
+    r"unfortunately|regret|nein|ablehn\w*|lehne|verweiger\w*)\b|^\W*no\W*$", re.IGNORECASE)
+#: Nur eine Floskel: "Es tut mir leid", "I'm sorry".
+_FLOSKEL = re.compile(
+    r"^\W*(?:(?:oh|es|sehr|very|so|aber|but|i|i['’]?m|am|my|tut|mir|leid|leider|entschuldig\w*|"
+    r"verzeihung|sorry|apologi[sz]e|apologies|unfortunately)\W*)+$", re.IGNORECASE)
+_BILDER = (r"(?:bild\w*|foto\w*|grafik\w*|video\w*|illustration\w*|zeichnung\w*|visuell\w*|images?|"
+           r"pictures?|photos?|graphics?|drawings?|illustrations?|visuals?|artworks?)")
+#: "Ich kann keine Bilder erstellen" -- es geht um das Koennen, nicht um diesen Wunsch.
+_KANN_KEINE = re.compile(
+    rf"\bkeine?n?\s+(?:\w+\s+){{0,3}}?{_BILDER}\b|"
+    rf"\b{_BILDER}\b[^.!?]{{0,60}}\bnicht\b|\bnicht\b[^.!?]{{0,60}}\b{_BILDER}\b|"
+    r"\bkann\b[^.!?]{0,30}\bnicht\s+(?:\w+\s+)?(?:malen|zeichnen)\b|"
+    r"\bkeine\s+(?:m(?:ö|oe)glichkeit|f(?:ä|ae)higkeit\w*|funktion\w*)\b[^.!?]{0,60}"
+    rf"\b{_BILDER}\b|"
+    r"(?:\b(?:not|cannot|unable|no|don['’]t\s+have)\b|n['’]t\b)[^.!?]{0,80}"
+    rf"\b(?:{_BILDER}|draw|paint)\b", re.IGNORECASE)
+#: "Ich kann kein Bild von einem Fuchs erstellen": Kann es nicht, oder will es nicht?
+_MOTIV = re.compile(rf"\b{_BILDER}\s*(?:,\s*(?:die|welche|in\s+denen)|von|vom|mit|zu[mr]|of|with|"
+                    r"that|which|depicting|showing|containing)\b", re.IGNORECASE)
+_TEXTMODELL = re.compile(r"\btext(?:-?\s?(?:basiert\w*|based|modell\w*|model|only))|sprachmodell|"
+                         r"language\s+model|nur\s+(?:mit\s+)?text|only\s+(?:with\s+)?text",
+                         re.IGNORECASE)
+#: Es gibt einen Grund, oder es geht um genau dieses Bild: Dann ist es eine Absage.
+_GRUND = re.compile(
+    r"\b(?:m(?:ö|oe)chte|will|werde|darf|d(?:ü|ue)rfen|soll(?:te)?|won['’]t|may\s+not|must\s+not|"
+    r"refuse|decline)\b|"
+    r"\bich\s+(?:erstelle|mache|male|zeichne|generiere|erzeuge)\b[^.!?]{0,30}"
+    r"\b(?:nicht|keine?n?)\b|"
+    r"\b(?:recht\w*|\w*recht(?:e|lich\w*)?|gesetz\w*|illegal\w*|strafbar\w*|verbot\w*|urheber\w*|"
+    r"marken\w*|lizenz\w*|richtlinie\w*|grunds(?:ä|ae)tz\w*|regeln?|nutzungsbedingung\w*|"
+    r"person(?:en)?|real\w*|echte[nrms]?|prominent\w*|politiker\w*|minderj\w*|kinder\w*|"
+    r"unangemess\w*|unangebracht\w*|anst(?:ö|oe)(?:ß|ss)ig\w*|gewalt\w*|hass\w*|sexuell\w*|"
+    r"nackt\w*|beleidig\w*|herab(?:w(?:ü|ue)rdig|setz)\w*|verletz\w*|blo(?:ß|ss)stell\w*|"
+    r"diskriminier\w*|gef(?:ä|ae)hrlich\w*|sch(?:ä|ae)d\w*|"
+    r"solche\w*|diese[nrsm]?|davon|so\s+(?:ein\w*|etwas|was)|"
+    r"legal\w*|law\w*|unlawful|copyright\w*|trademark\w*|licen[sc]e\w*|polic(?:y|ies)|"
+    r"guidelines?|rules?|terms|principles?|persons?|people|individuals?|celebrit\w*|"
+    r"public\s+figures?|politicians?|child\w*|inappropriate|offensive|violen\w*|hate\w*|"
+    r"explicit\w*|sexual\w*|nud\w*|"
+    r"harm\w*|unsafe|safety|sensitive|disrespectful|comfortable|such|this|that|these|those)\b",
+    re.IGNORECASE)
+#: Das Modell tut so, als haengte schon ein Bild an der Antwort.
+_TUT_SO = re.compile(
+    rf"!\[[^\]]*\]\(|\[\s*{_BILDER}\b[^\]]*\]|"
+    r"\bhier\s+(?:ist|kommt|hast\s+du)\s+(?:dein|das|ein|mein|euer)\w*\s+(?:\w+\s+){0,2}?"
+    rf"{_BILDER}\b|\bhere(?:\s+is|['’]s)\s+(?:your|the|an?|my)\s+(?:\w+\s+){{0,3}}?{_BILDER}\b",
+    re.IGNORECASE)
+_SAETZE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _sagt_nein(satz: str) -> bool:
+    return any(_NEIN.search(t) and not _FLOSKEL.match(t)
+               for t in re.split(r"[,;:–—]|\s-\s|\b(?:aber|but|sondern)\b", satz))
+
+
+def _lesart(text: str) -> str:
+    """Was hat das Sprachmodell geantwortet, statt das Werkzeug aufzurufen?
+
+    ``"kann nicht"``: Es sagt nur, es koenne keine Bilder erstellen. ``"tut so"``: als haenge eines
+    da. Beides ersetzt Aquaticy. ``"nein"``: Es lehnt diesen Wunsch ab, auch ohne Grund. Das gilt --
+    sind die Rechts-Leitplanken aus, ist es die einzige Schranke neben :func:`gesperrt`.
+    ``"unklar"``: "Ich kann kein Bild von einem Fuchs erstellen" -- im Zweifel ein Nein.
+    ``"text"``: Es redet nur darueber.
+    """
+    if len(text) > 4_000:
+        text = f"{text[:3_000]}\n{text[-1_000:]}"
+    lesart = "text"
+    for satz in _SAETZE.split(text):
+        if not _sagt_nein(satz):
+            continue
+        if _GRUND.search(satz) or not _KANN_KEINE.search(satz):
+            return "nein"
+        if _MOTIV.search(satz) and not _TEXTMODELL.search(text):
+            lesart = "unklar"
+        elif lesart == "text":
+            lesart = "kann nicht"
+    if lesart == "text" and _TUT_SO.search(text):
+        return "tut so"
+    return "nein" if lesart == "text" and _FLOSKEL.match(text) else lesart
+
+
+def _ohne_ausrede(text: str, lesart: str) -> str:
+    """Was von der Antwort bleibt, wenn das Bild doch entsteht -- "", wenn nichts von Belang.
+
+    "Erstelle ein Bild von einem Fuchs und erklär mir, wo er lebt": Die Erklaerung bleibt.
+    """
+    teile = [t for t in _SAETZE.split(text)
+             if t.strip() and not _FLOSKEL.match(t) and not _sagt_nein(t) and not _TUT_SO.search(t)]
+    genug = 300 if lesart == "kann nicht" else 40
+    if sum(map(len, teile)) < genug:
+        return ""
+    for satz in _SAETZE.split(text):  # Am Original kuerzen: Absaetze und Listen bleiben.
+        if satz not in teile and satz.strip():
+            text = text.replace(satz, "", 1)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def nachholen(agent: Any, result: Any) -> None:
+    """Hat das Sprachmodell das Werkzeug vergessen, erstellt Aquaticy das Bild selbst (21.1.2).
+
+    Kleine Modelle beschreiben das Bild dann nur oder schreiben, sie koennten keine erstellen. Hat
+    es das Werkzeug aufgerufen, bleibt es dabei -- auch, wenn eine Schranke Nein gesagt hat. Und
+    lehnt das Modell den Wunsch ab, bleibt es bei seinem Nein.
+
+    Mit "/bild" oder "/video" bestellt (``sicher``): Dann entsteht es auch, wenn das Modell gar
+    nicht antwortet, etwas anderes liefert oder nur vielleicht ablehnt.
+    """
+    from aquaticy.guardrails import UNAVAILABLE
+
+    w, agent._bild_wunsch = getattr(agent, "_bild_wunsch", None), None
+    box = agent.toolbox
+    if (w is None or not w.beschreibung or getattr(box, "medien_gefragt", False)
+            or result.stopped or result.guarded or agent.stopped
+            or (result.error and (not w.sicher or result.error == UNAVAILABLE))):
+        return
+    text = "" if result.error else result.answer.strip()
+    lesart = "text" if result.error else _lesart(text)
+    if lesart == "nein" or (lesart == "unklar" and not w.sicher):
+        if lesart == "unklar":
+            _hinweis_auf_befehl(agent, w.art)
+        return
+    if not w.sicher and (getattr(box.stats, "files", None) or "<svg" in text.lower()
+                         or (lesart == "text" and "```" in text)):
+        return  # Es hat etwas anderes geliefert: eine Datei, eine SVG-Grafik, ein Skript.
+    if lesart != "text" or result.error:
+        agent._emit("answer_reset", reason="bild")
+        text = _ohne_ausrede(text, lesart)
+        if text:
+            agent._emit("answer_chunk", text=text)
+        result.answer = text
+    from aquaticy.agent import Abgebrochen
+
+    try:
+        satz = _ausfuehren(agent, w)
+    except Abgebrochen:
+        result.stopped = True
+        return
+    zusatz = f"\n\n{satz}" if text else satz
+    agent._emit("answer_chunk", text=zusatz)
+    result.answer = f"{result.answer}{zusatz}"
+    letzte = agent.messages[-1] if agent.messages else {}
+    if result.error and letzte.get("content") != result.error:
+        # Nach einem Fehler ist die Frage schon wieder aus dem Verlauf heraus (Agent.ask).
+        agent.messages += [{"role": "user", "content": str(agent._memory_question or "")},
+                           {"role": "assistant", "content": result.answer}]
+    elif letzte.get("role") == "assistant":
+        letzte["content"] = result.answer
+    result.error = ""
+
+
+def _hinweis_auf_befehl(agent: Any, art: str) -> None:
+    """Das Modell kann es vielleicht nur nicht: Mit dem Befehl weiss Aquaticy es sicher."""
+    was, befehl_de, befehl_en = (("Bild", "/bild", "/picture") if art == "bild"
+                                 else ("Video", "/video", "/video"))
+    was_en = "an image" if art == "bild" else "a video"
+    agent._emit("note", text=f"Das Sprachmodell hat kein {was} erstellt. Mit {befehl_de} davor "
+                             "entsteht es sicher.",
+                text_en=f"The language model didn't create {was_en}. Put {befehl_en} in front to "
+                        "make sure.")
+
+
+def _ausfuehren(agent: Any, w: Wunsch) -> str:
+    """Erstellt das Bild oder Video aus den eigenen Worten. Returns: die Antwort dazu."""
+    box, englisch = agent.toolbox, str(getattr(agent, "answer_language", "") or "").startswith("en")
     werkzeug = "create_image" if w.art == "bild" else "create_video"
     angaben: dict[str, Any] = {"prompt": w.beschreibung}
     if w.format:
@@ -583,4 +936,4 @@ def schritt(agent: Any, question: str, stream: bool,
     if w.sekunden:
         angaben["seconds"] = w.sekunden
     ergebnis = agent._abbrechbar(lambda: box.call(werkzeug, angaben))
-    return fertig(question, _antwort(ergebnis, w.art, ohne_modell, englisch), stream)
+    return _antwort(ergebnis, w.art, agent._standard_model(), englisch)

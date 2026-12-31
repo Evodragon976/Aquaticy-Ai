@@ -12,7 +12,7 @@ import pytest
 from aquaticy import sandbox, vm_ssh
 from aquaticy.agent import Agent
 from aquaticy.coworker import FORBIDDEN
-from aquaticy.guardrails import BASELINE_VM_TOOLS, SENSITIVE_TOOLS, Verdict
+from aquaticy.guardrails import BASELINE_TOOLS, SENSITIVE_TOOLS, Verdict
 from aquaticy.injection import OUTBOUND
 from aquaticy.tools import UNTRUSTED_SOURCES, Toolbox, vm_schemas_for
 
@@ -162,7 +162,7 @@ def test_agent_offers_ssh_only_with_enabled_code_vm(settings, monkeypatch):
 
 
 def test_ssh_keeps_abuse_privacy_and_coworker_gates(settings):
-    assert "lan_ssh" in SENSITIVE_TOOLS and "lan_ssh" in BASELINE_VM_TOOLS
+    assert "lan_ssh" in SENSITIVE_TOOLS and "lan_ssh" in BASELINE_TOOLS
     assert OUTBOUND["lan_ssh"]["command"] == "code"
     assert "lan_ssh" in UNTRUSTED_SOURCES and "lan_ssh" in FORBIDDEN
     settings.vm_lan = False

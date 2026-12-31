@@ -3,6 +3,49 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.1.2:** Bilder und Videos gibt es jetzt auch per Befehl. Und sind die Rechts-Leitplanken
+aus, prüft Aquaticy keine Fragen, Antworten, Bilder und Videos mehr. Zwei feste Grenzen bleiben.
+
+*Rechts-Leitplanken*
+
+- **Aus heißt jetzt aus.** Aquaticy prüft dann keine Fragen, Antworten, Bilder und Videos mehr. Nur das
+  Modell selbst entscheidet. Vorher lief im Hintergrund noch eine Prüfung mit: Ein harmloses Bild von
+  einem Fuchs im Schnee kam nicht, weil dafür ein Sprachmodell fehlte oder unklar antwortete.
+- **Auch Coworker nehmen dann jede Aufgabe an.** Vorher lehnte Aquaticy dort eine grobe Wortwahl ab,
+  auch wenn alles aus war.
+- **Feste Grenze 1:** keine sexuellen Bilder und Videos. Die Bildmodelle auf deinem Rechner haben
+  selbst keinen Filter. Aquaticy erkennt solche Wünsche jetzt genauer, auch in anderen Sprachen, und
+  sperrt dafür weniger Harmloses wie „nackte Füße im Sand“.
+- **Feste Grenze 2:** Klar erkannte Schadsoftware läuft nicht in der virtual machine. Antwortet diese
+  Prüfung nicht, laufen deine Befehle jetzt trotzdem.
+- **Antworten kommen schneller:** Mit ausgeschalteten Leitplanken fragte Aquaticy vor jeder Antwort
+  noch ein Modell. Das entfällt.
+
+*Bilder und Videos*
+
+- **`/bild ein Fuchs im Schnee`** und **`/video Wellen am Strand`** gehen genauso wie „Erstelle ein Bild
+  von …“. Nur weiß Aquaticy dann sicher, dass ein Bild oder Video entstehen soll. Das geht in jedem
+  Modus und auch im Terminal. Auf Englisch heißt der erste Befehl `/picture`.
+- **Die Modellauswahl schaltet um:** Solange `/bild` oder `/video` im Feld steht, zeigt sie nur die
+  Modelle für Bilder und Videos. Daneben steht, wofür jedes ist und ob es erst noch geladen wird. Nimmst
+  du unter `/bild` ein Modell für Videos, wird daraus `/video`.
+- **Diese Auswahl gilt nur für die Befehle.** Schreibst du „Erstelle ein Bild …“, nimmt Aquaticy immer
+  das Modell aus den Einstellungen.
+- **Aquaticy merkt es jetzt selbst,** wenn ein Sprachmodell nur antwortet „Ich kann keine Bilder
+  erstellen“. Dann erstellt Aquaticy das Bild trotzdem. Lehnt das Modell deinen Wunsch ab, gilt das.
+- **Ein Bild ist keine Recherche:** Aquaticy schickt dafür keine Agenten mehr ins Netz und hält „ein
+  Briefkasten voller E-Mails“ nicht für eine Frage an dein Postfach.
+- **Klappt ein Bild nicht,** hängt unter der Antwort nicht mehr das vorige Bild.
+
+*Oberfläche*
+
+- **Im normalen Chat steht nicht mehr „Mit /btw schickst du einen Nachtrag“,** während Aquaticy
+  arbeitet, sondern „Aquaticy antwortet gerade“. Den Hinweis gibt es nur noch in Code und Pro.
+- **Auf Englisch umgestellt?** Dann wechselt jetzt auch, was schon auf der Seite steht. `/help` und die
+  anderen Befehle, Meldungen von Add-ons und Coworkern und die Fehlerseite gibt es jetzt auf Englisch.
+  Viele Fehlermeldungen vom Server sind noch deutsch, zum Beispiel zu Google, Secure Pro und der
+  virtual machine. Die folgen.
+
 **Neu in 21.0.2 Stable:** Bilder und Videos laufen zuverlässiger. Das sind die Ergebnisse der
 Fehlersuche nach 21.0.2.
 

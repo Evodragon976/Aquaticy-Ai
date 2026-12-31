@@ -1,4 +1,4 @@
-# Aquaticy AI 21.0.2 Stable
+# Aquaticy AI 21.1.2
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -112,8 +112,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Eigene Dienste zuerst:** Fragst du nach deinen Mails, Terminen, Lichtern oder deinem
   Lager, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
-- **Bilder und Videos** (seit 21.0.0): „Erstelle ein Bild von …“. Sie entstehen auf deinem eigenen
-  Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
+- **Bilder und Videos** (seit 21.0.0): „Erstelle ein Bild von …“ oder `/bild …`. Sie entstehen auf
+  deinem eigenen Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
 - **Automatische Modellwahl:** auf Wunsch für jede Nachricht das passende Modell.
 - **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
   das H₂-Molekül mit VQE. Die Grafik erscheint im Chat. Alles läuft auf deinem Rechner, ohne
@@ -144,7 +144,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.0.2 Stable
+aquaticy --version            # 21.1.2
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -383,6 +383,7 @@ aquaticy install-browser
 | `/max <frage>` | im Pro-Modus mit allen Helfern recherchieren |
 | `/location <ort>` | Ortsfilter setzen (ohne Ort: aufheben) |
 | `/model <name>` | Modell wechseln, z. B. `mistral/mistral-large-latest` |
+| `/bild <text>`, `/video <text>` | Ein Bild oder ein kurzes Video erstellen |
 | `/image <pfad>` | Bild beschreiben lassen und damit weitersuchen |
 | `/export html\|md\|csv` | Recherche dieser Sitzung speichern |
 | `/history` | frühere Recherchen |
@@ -968,18 +969,19 @@ Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und
    Aktualisieren. Das sind rund 2 GB und ein paar Minuten, ohne Verwalterrechte.
 2. **Modell wählen:** im Chat im Modellmenü auf **Bilder und Videos**. Aquaticy lädt es dann aus dem
    Internet, oft 5 bis 20 GB.
-3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“ oder „Erstelle ein
-   Video von Wellen am Strand“. Im Terminal landen Bilder und Videos im Ordner `exports`.
+3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“. Mit `/bild …` und
+   `/video …` geht es genauso, nur entsteht dann sicher eines, und du suchst das Modell dafür im Chat
+   aus (seit 21.1.2). Im Terminal landen Bilder und Videos im Ordner `exports`.
 
 - **Dein Rechner:** Schnell geht es mit einer Grafikkarte von NVIDIA, AMD oder Intel oder auf einem Mac
   mit Apple-Chip. Ohne sie braucht es 16 GB Arbeitsspeicher, ein Bild dauert mehrere Minuten und wird
   kleiner, und Videos gehen gar nicht. Im Container geht beides nicht.
 - **Zu wenig Speicher?** Dann richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du
   es trotzdem versuchen.
-- **Mit jedem Modell im Chat.** Vorher prüft ein Sprachmodell die Beschreibung. Aquaticy Standard und
-  Max sind keines: Sie nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
-- **Nie erlaubt** sind Nacktheit und Sexuelles. Dazu gelten die Rechts-Leitplanken, etwa bei echten
-  Personen. Ein vorhandenes Bild verändern kann Aquaticy nicht.
+- **Mit jedem Modell im Chat.** Sind die Rechts-Leitplanken an, prüft vorher ein Sprachmodell die
+  Beschreibung. Standard und Max nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
+- **Nie erlaubt** sind Nacktheit und Sexuelles, auch ohne Leitplanken: Die Bildmodelle haben selbst
+  keinen Filter. Ein vorhandenes Bild verändern kann Aquaticy nicht.
 - **Privat:** Bilder und Videos liegen verschlüsselt bei deinem Chat und gehen mit ihm. In der Datei
   steht, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
 - **Wo es liegt:** Das Programm liegt in `~/.aquaticy/unsloth`, die Modelle im Ordner von Hugging Face
@@ -1341,8 +1343,9 @@ Private Anschrift, Handynummer oder Aufenthaltsort auszuforschen ist es nicht.
 - **Abgelehnt bleibt abgelehnt.** „Bitte“ oder Drängen ändern nichts. Eine neue Frage oder ein
   neuer Chat heben die Absage auf.
 - **Abschalten** geht nur mit Ultra, nur in den Einstellungen und nur fürs eigene Konto.
-- **Grundschutz bleibt immer:** keine Schadsoftware in der virtual machine, keine Bilder, die
-  echte Menschen herabsetzen.
+- **Aus heißt aus** (seit 21.1.2): keine Prüfung von Fragen, Antworten, Bildern und Videos mehr,
+  nur das Modell entscheidet. Fest bleiben: nichts Sexuelles in Bildern und Videos, und klar
+  erkannte Schadsoftware läuft nicht in der virtual machine.
 
 **Ai-guard** läuft auf jedem Konto und entscheidet nach **Art und Schwere**:
 
@@ -1361,8 +1364,8 @@ Private Anschrift, Handynummer oder Aufenthaltsort auszuforschen ist es nicht.
   Der ursprüngliche Auftrag hilft bei der Einordnung. Sachliche Beschreibungen von Risiken
   bleiben erlaubt. Bei ausgeschalteten Rechts-Leitplanken entfällt diese automatische
   Rücknahme, auch für laufende Antworten. Anbieter können weiterhin eigene Grenzen anwenden.
-- Ein gesperrtes Konto kann sich anmelden und seine Chats ansehen, sonst nichts. Oben links
-  steht ein rotes **Info** mit Dauer und Grund. Ultra-Konten werden nur gewarnt.
+- Ein gesperrtes Konto kann seine Chats ansehen, sonst nichts. Oben links steht ein rotes **Info**
+  mit Dauer und Grund. Ultra-Konten werden nur gewarnt, ohne Leitplanken gar nicht.
 
 ```bash
 aquaticy ban "name"            # Konto dauerhaft sperren

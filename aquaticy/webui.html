@@ -235,6 +235,9 @@ body.hat-neues #btn-side::after{content:"";position:absolute;top:5px;right:5px;
 @media (hover:hover){.modelpick:hover{border-color:var(--accent)}}
 .modelpick #model-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .modelpick .caret{color:var(--text-3);flex:0 0 auto;font-size:calc(11px * var(--fs))}
+.modelpick .kind{font-size:calc(11px * var(--fs));color:var(--accent-text);background:var(--accent-soft);
+  border-radius:999px;padding:1px 7px;flex:0 0 auto}
+.modelpick .kind[hidden]{display:none}
 
 .picker{position:absolute;bottom:96px;right:16px;z-index:30;
   width:min(380px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--line-2);
@@ -274,6 +277,7 @@ body.hat-neues #btn-side::after{content:"";position:absolute;top:5px;right:5px;
   border-radius:10px;padding:10px 12px;cursor:pointer}
 @media (hover:hover){.pick:hover{background:var(--surface-2)}}
 .pick.active{background:var(--accent-soft)}
+.pick:disabled{opacity:.6;cursor:not-allowed;background:transparent}
 .pick .top{display:flex;align-items:baseline;gap:8px}
 .pick .nm{font-size:calc(14px * var(--fs));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick .kind{font-size:calc(11px * var(--fs));color:var(--accent-text);background:var(--accent-soft);
@@ -285,6 +289,9 @@ body.hat-neues #btn-side::after{content:"";position:absolute;top:5px;right:5px;
 .linkish{background:none;border:0;padding:0;color:var(--accent-text);cursor:pointer;
   text-decoration:underline;font-size:calc(12px * var(--fs))}
 .backdrop{position:fixed;inset:0;z-index:25}
+/* 21.1.2: /bild und /video. Dann geht es in der Auswahl nur um die Modelle dafür. */
+.picker.medien :is(.picker-agent,.picker-ctx,.picker-actions,.picker-foot.eigene),
+.picker:not(.medien) .picker-foot.befehl{display:none}
 main{flex:1;overflow-y:auto;scroll-behavior:smooth;min-height:0}
 
 
@@ -1722,8 +1729,11 @@ html.vv,html.vv body{height:var(--app-h)}
         <span><b>Weitere Einstellungen</b></span><span class="why">virtual machine, Suche, Strukturieren
           und mehr</span></button>
     </div>
-    <div class="picker-foot">Eigene Modelle und Anbieter richtest du hier ein:
+    <div class="picker-foot eigene">Eigene Modelle und Anbieter richtest du hier ein:
       <button class="linkish" id="picker-settings">Modelle und Verbindungen</button>.</div>
+    <div class="picker-foot befehl">Gilt nur für /bild und /video. Schreibst du „Erstelle ein Bild …“,
+      nimmt Aquaticy das Modell aus den
+      <button class="linkish" id="picker-medien">Einstellungen</button>.</div>
   </div>
 
 
@@ -1847,7 +1857,8 @@ html.vv,html.vv body{height:var(--app-h)}
           </svg> <span class="wort">Anhängen</span></button>
         <button class="tool stop" id="stop" title="Anfrage abbrechen" hidden>◼ <span class="wort">Abbrechen</span></button>
         <button class="modelpick" id="btn-model" title="Modell wechseln" aria-haspopup="true" aria-expanded="false" aria-controls="picker-models">
-          <span id="model-name">Modell</span><span class="caret">▴</span>
+          <span id="model-name">Modell</span><span class="kind" id="model-art" hidden></span>
+          <span class="caret">▴</span>
         </button>
         <button class="blitz only-standard" id="btn-fast" type="button" aria-pressed="false"
                 title="Fast-Modus: weniger Agenten, schnellere Antwort"
@@ -2316,8 +2327,9 @@ html.vv,html.vv body{height:var(--app-h)}
         </div>
         <p class="note">Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis
           20 GB.</p>
-        <p class="note">Vorher prüft ein Sprachmodell jede Beschreibung. Standard und Max sind keine
-          Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein Modell in Ollama.</p>
+        <p class="note" id="medien-pruefung">Vorher prüft ein Sprachmodell jede Beschreibung.
+          Standard und Max sind keine Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein
+          Modell in Ollama.</p>
         <div class="note" id="medien-stand" role="status" aria-live="polite"></div>
         <div class="inline" id="medien-lauf" hidden><div class="meter"><span></span></div></div>
         <div class="actions section">
@@ -2750,14 +2762,16 @@ html.vv,html.vv body{height:var(--app-h)}
           <input type="checkbox" role="switch" class="schalter" id="legalguard"
                  name="AQUATICY_LEGAL_GUARD">
           <label for="legalguard" style="margin:0">Rechts-Leitplanken nach Grundgesetz und BGB
-            <span class="why">Aquaticy prüft Fragen und Inhalte gegen Grundgesetz und BGB. Aus: keine automatische Rücknahme von Antworten. Im Chat kannst du das nie abschalten.</span></label>
+            <span class="why">Aquaticy prüft Fragen, Antworten, Bilder und Videos gegen Grundgesetz
+              und BGB. Aus: Aquaticy prüft nichts davon. Dann entscheidet nur noch das Modell. Im
+              Chat kannst du das nie abschalten.</span></label>
         </div>
         <details class="note" id="legal-rules"><summary>Welche Regeln gelten?</summary>
           <ul id="legal-rule-list"></ul></details>
-        <div class="note">Gilt nur für die Rechts-Leitplanken und dein Konto. Immer bleibt: keine
-          Bezahlschranken, Logins oder Captchas umgehen, robots.txt beachten, nur ins eigene Netz
-          schauen, im Haus erst nach Rückfrage schalten, bei Google nie senden oder löschen, keine
-          Schadsoftware in der virtual machine, keine Bilder, die echte Menschen bloßstellen.</div>
+        <div class="note">Gilt nur für dein Konto. Immer bleibt: keine Bezahlschranken, Logins oder
+          Captchas umgehen, robots.txt beachten, nur ins eigene Netz schauen, im Haus erst nach
+          Rückfrage schalten, bei Google nie senden oder löschen, keine Schadsoftware in der virtual
+          machine, keine sexuellen Bilder und Videos. Die Bildmodelle haben selbst keinen Filter.</div>
         <div class="check">
           <input type="checkbox" role="switch" class="schalter" id="automodel"
                  name="AQUATICY_AUTO_MODEL">
@@ -3071,11 +3085,12 @@ document.querySelectorAll(".note").forEach((note) => {
 });
 const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#send");
 let busy = false;
+let hoeren = null;  // Die laufende Spracheingabe, siehe hoerenStarten.
 let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.0.2 Stable";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.2";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3175,6 +3190,13 @@ const PLATZHALTER = {
   pro: "Frag etwas Größeres …",
   code: "Was soll ich bauen?",
 };
+// Was im leeren Eingabefeld steht, immer auf Deutsch: Ins Englische bringt es sprachWache, auch
+// beim Umstellen der Sprache. Den Nachtrag (/btw) nennt es nur in Code und Pro (21.1.2).
+function platzhalterSetzen(){
+  $("#input").placeholder = hoeren ? "Ich höre zu …"
+    : !busy ? PLATZHALTER[mode] || PLATZHALTER.normal
+    : mode === "normal" ? "Aquaticy antwortet gerade …" : "Mit /btw schickst du einen Nachtrag …";
+}
 
 function setMode(wanted, { merken = true } = {}){
   agentsByMode[mode] = agents;
@@ -3187,7 +3209,7 @@ function setMode(wanted, { merken = true } = {}){
   document.body.classList.toggle("code-mode", mode === "code");
   document.body.classList.toggle("pro-mode", mode === "pro");
   zeigeChatArt();
-  $("#input").placeholder = PLATZHALTER[mode] || PLATZHALTER.normal;
+  platzhalterSetzen();
   if (merken) merkeZustand({ mode });
   setAgents(agents, { merken });
   zeigeVmKnopf();
@@ -3470,8 +3492,6 @@ function restoreDraft(){
 let asking = null;
 let askNaechste = 0;
 
-let hoeren = null;
-
 function setBusy(on){
   busy = on;
 
@@ -3487,9 +3507,7 @@ function setBusy(on){
   $("#clip").hidden = on;
   $("#stop").hidden = !on;
   if (!on){ running = null; aktiverLauf = ""; }
-  if (!hoeren) input.placeholder = on
-    ? sp("Mit /btw schickst du einen Nachtrag …", "Use /btw to add something …")
-    : (PLATZHALTER[mode] || PLATZHALTER.normal);
+  platzhalterSetzen();
   // 19.1.3: Ein /btw, der zu spaet kam, geht danach als neue Nachricht raus.
   if (!on && btwDanach.length) setTimeout(btwAbschicken, 0);
 }
@@ -4890,9 +4908,20 @@ async function ask(text, anhang = null){
 
   const befehl = BEFEHL_RE.exec(eingabe);
   const plugin = !secureChat && befehl ? pluginNamen.get(befehl[2].toLowerCase()) : null;
+  const film = !secureChat && befehl && MEDIEN_BEFEHLE[befehl[2].toLowerCase()] || "";
+  if (film){
+    await medienHolen();
+    if (busy) return;
+  }
   if (plugin){
     const rest = eingabe.slice(befehl[0].length).trim();
     if (!rest && !attachments.length && plugin.needs_text) return runCommand(eingabe, ausFeld);
+  } else if (film){
+    // Noch kein Modell dafür gewählt: gleich hier wählen lassen, der Text bleibt stehen.
+    if (ausFeld && medienArt() && medienBereit() && !medienModell(film)){
+      toast("Wähle zuerst ein Modell. Dein Text bleibt stehen.");
+      return openPicker();
+    }
   } else if (!secureChat && eingabe.startsWith("/") && !/^\/image\b/i.test(eingabe)
       && !/^\/max\s+\S/i.test(eingabe)){
     return runCommand(eingabe, ausFeld);
@@ -4909,7 +4938,7 @@ async function ask(text, anhang = null){
       body: JSON.stringify({
         message: text, attachments, mode, structured, recheck, effort, sandbox, agents, fast,
         visual_sources: mode === "code" ? false : visualSources,
-
+        ...(film ? { media_model: medienModell(film) } : {}),
 
 
 
@@ -5243,8 +5272,11 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         break;
       }
       case "guard":
-
-
+        if (ev.aiguard){
+          step(steps, "[Ai-guard]", sp("Schritt gestoppt — sieht nach Schadsoftware oder einem "
+            + "Angriff aus", "Step stopped — it looks like malware or an attack"), "warn");
+          break;
+        }
         step(steps, "[Rechtsrahmen]",
           (ev.stage === "werkzeug" ? sp("Schritt abgelehnt — ", "Step declined — ")
                                    : sp("Anfrage abgelehnt — ", "Request declined — "))
@@ -5723,7 +5755,8 @@ async function wiederAufnehmen(){
 
 
 const slashBefehle = new Set(["btw","compact","location","model","max","image","export",
-  "history","notes","clear","memory","uploads","forget","help","quit","exit","q"]);
+  "history","notes","clear","memory","uploads","forget","help","quit","exit","q",
+  "bild","picture","video"]);
 
 
 let pluginBefehle = [];
@@ -5761,10 +5794,49 @@ function markiereBefehl(){
     inputMirror.scrollTop = input.scrollTop;
     inputMirror.scrollLeft = input.scrollLeft;
   }
+  if (input.value.trimStart().startsWith("/")) medienHolen();
+  modellKnopf();
+}
+
+// 21.1.2: „/bild ein Fuchs“ und „/video Wellen“. Solange so ein Befehl dasteht, zeigen der
+// Modellknopf und die Auswahl die Modelle dafür. /image sieht sich ein vorhandenes Bild an,
+// deshalb heißt der Befehl auf Englisch /picture.
+const MEDIEN_BEFEHLE = { bild: "bild", picture: "bild", video: "video" };
+// Was hier ausgesucht wird, gilt nur für die Befehle. Sonst gilt das Modell aus den Einstellungen.
+const medienBefehlsModell = { bild: "", video: "" };
+let medien = null, medienGeholt = 0, medienAnfrage = null, modellName = "Modell wählen";
+const medienModell = art => medienBefehlsModell[art] || medien?.wahl?.[art] || "";
+function medienArt(text = input.value){
+  const m = medien?.erlaubt && !secureChat ? BEFEHL_RE.exec(text) : null;
+  return (m && MEDIEN_BEFEHLE[m[2].toLowerCase()]) || "";
+}
+const medienBereit = () => !!medien?.einrichtung?.eingerichtet && medien.einrichtung.an
+  && !medien.einrichtung.laeuft;
+function medienHolen(){
+  if (medienAnfrage || Date.now() - medienGeholt < 5000) return medienAnfrage;
+  medienGeholt = Date.now();
+  medienAnfrage = holeDaten("/api/unsloth").then(d => {
+    medien = d;
+    modellKnopf();
+    if (!slashListe.hidden || slashOffen()) slashZeigen();  // Jetzt stehen auch /bild und /video da.
+  }).catch(() => {}).finally(() => { medienAnfrage = null; });
+  return medienAnfrage;
+}
+function modellKnopf(){
+  const art = medienArt(), wahl = art && medienModell(art), schild = $("#model-art");
+  flash($("#model-name"), !art ? modellName : wahl ? medienName(wahl) : "Modell wählen");
+  if (schild.dataset.art === art) return;
+  schild.dataset.art = art;
+  schild.hidden = !art;
+  schild.textContent = art === "video" ? "Video" : "Bild";
+  $("#btn-model").title = art === "video" ? "Modell für Videos wechseln"
+    : art ? "Modell für Bilder wechseln" : "Modell wechseln";
 }
 
 const EINGEBAUT = [
   ["help", "Alle Befehle"], ["btw", "Nachtrag, während Aquaticy arbeitet"],
+  ["bild", "Ein Bild erstellen", "de"], ["picture", "Ein Bild erstellen", "en"],
+  ["video", "Ein kurzes Video erstellen"],
   ["compact", "Chat zusammenfassen und weiterschreiben"],
   ["model", "Modell wechseln"],
   ["max", "Pro-Modus mit voller Mannschaft"], ["image", "Ein Bild ansehen lassen"],
@@ -5780,14 +5852,17 @@ function slashSchliessen(){
   slashTreffer = [];
   input.removeAttribute("aria-activedescendant");
 }
+const slashOffen = () => document.activeElement === input
+  && /^\/([a-zäöü0-9-]*)$/i.exec(input.value);
 function slashZeigen(){
-  const m = /^\/([a-zäöü0-9-]*)$/i.exec(input.value);
-  if (!m || document.activeElement !== input){ slashSchliessen(); return; }
+  const m = slashOffen();
+  if (!m){ slashSchliessen(); return; }
   const anfang = m[1].toLowerCase();
   const plugins = pluginBefehle
     .filter(p => p.name.startsWith(anfang) || (p.aliases || []).some(a => a.startsWith(anfang)))
     .map(p => ({ name: p.name, was: p.label, icon: p.icon, gruppe: "Plugins" }));
-  const eigene = EINGEBAUT.filter(([name]) => name.startsWith(anfang))
+  const eigene = EINGEBAUT.filter(([name, , nur]) => name.startsWith(anfang)
+      && (!nur || nur === sprache) && (!(name in MEDIEN_BEFEHLE) || medien?.erlaubt))
     .map(([name, was]) => ({ name, was, icon: "", gruppe: "Befehle" }));
   slashTreffer = [...plugins, ...eigene];
   if (!slashTreffer.length){ slashSchliessen(); return; }
@@ -5918,7 +5993,7 @@ function zeigeHoeren(an){
   micKnopf.classList.toggle("hoert", an);
   micKnopf.setAttribute("aria-pressed", an ? "true" : "false");
   micKnopf.title = an ? "Zuhören beenden" : "Sprechen statt tippen";
-  input.placeholder = an ? "Ich höre zu …" : (PLATZHALTER[mode] || PLATZHALTER.normal);
+  platzhalterSetzen();
 }
 
 function hoerenStoppen(senden){
@@ -6717,6 +6792,8 @@ const EN = {
 "Sprechen statt tippen": "Speak instead of typing",
 "Zuhören beenden": "Stop listening",
 "Ich höre zu …": "Listening …",
+"Aquaticy antwortet gerade …": "Aquaticy is answering …",
+"Mit /btw schickst du einen Nachtrag …": "Use /btw to add something …",
 "Verstanden, zuhören": "Got it, start listening",
 "Tipp auf das Mikrofon und sprich. Hörst du auf, schickt Aquaticy es ab. Noch einmal tippen beendet das Zuhören. Esc bricht ab.": "Tap the microphone and speak. When you stop, Aquaticy sends it. Tap again to stop listening. Esc cancels.",
 "Dein Browser macht aus deiner Stimme Text, nicht Aquaticy. Die meisten Browser schicken die Aufnahme dafür an ihre Firma (Chrome: Google, Edge: Microsoft, Safari: Apple). Kann dein Browser das auf dem Gerät, nutzt Aquaticy das. Aquaticy bekommt nur den Text, wie eine getippte Frage. Die Aufnahme bekommt Aquaticy nie.": "Your browser turns your voice into text, not Aquaticy. Most browsers send the recording to their company for this (Chrome: Google, Edge: Microsoft, Safari: Apple). If your browser can do it on the device, Aquaticy uses that. Aquaticy only gets the text, like a typed question. Aquaticy never gets the recording.",
@@ -7146,11 +7223,11 @@ const EN = {
 "Für Seiten, die ihren Inhalt erst später nachladen. Dafür muss einmal": "For pages that only load their content later. For this, run once",
 "ausgeführt werden.": ".",
 "Rechts-Leitplanken nach Grundgesetz und BGB": "Legal guardrails under the German Basic Law and Civil Code",
-"Aquaticy prüft Fragen und Inhalte gegen Grundgesetz und BGB. Aus: keine automatische Rücknahme von Antworten. Im Chat kannst du das nie abschalten.": "Aquaticy checks questions and content against the Basic Law and the Civil Code. Off: no automatic answer withdrawal. You cannot turn this off in the chat.",
+"Aquaticy prüft Fragen, Antworten, Bilder und Videos gegen Grundgesetz und BGB. Aus: Aquaticy prüft nichts davon. Dann entscheidet nur noch das Modell. Im Chat kannst du das nie abschalten.": "Aquaticy checks questions, answers, images and videos against the Basic Law and the Civil Code. Off: Aquaticy checks none of this. Then only the model decides. You can never turn this off in the chat.",
 "Modell automatisch wählen": "Choose model automatically",
 "Aquaticy nimmt für jede Nachricht das passende Modell: das Code-Modell fürs Programmieren, ein Modell, das malen kann, für Bilder, das schnelle für ein „Hallo“. Kostet nichts extra. Im Verlauf siehst du, welches Modell geantwortet hat.": "Aquaticy uses the right model for each message: the code model for programming, one that can paint for images, the fast one for a “Hello”. No extra cost. The history shows which model answered.",
 "Welche Regeln gelten?": "Which rules apply?",
-"Gilt nur für die Rechts-Leitplanken und dein Konto. Immer bleibt: keine Bezahlschranken, Logins oder Captchas umgehen, robots.txt beachten, nur ins eigene Netz schauen, im Haus erst nach Rückfrage schalten, bei Google nie senden oder löschen, keine Schadsoftware in der virtual machine, keine Bilder, die echte Menschen bloßstellen.": "Only applies to the legal guardrails and your account. Always on: no getting around paywalls, logins or captchas, robots.txt respected, only your own network, home devices only after asking, never sending or deleting at Google, no malware in the virtual machine, no images that expose real people.",
+"Gilt nur für dein Konto. Immer bleibt: keine Bezahlschranken, Logins oder Captchas umgehen, robots.txt beachten, nur ins eigene Netz schauen, im Haus erst nach Rückfrage schalten, bei Google nie senden oder löschen, keine Schadsoftware in der virtual machine, keine sexuellen Bilder und Videos. Die Bildmodelle haben selbst keinen Filter.": "Only applies to your account. Always on: no getting around paywalls, logins or captchas, robots.txt respected, only your own network, home devices only after asking, never sending or deleting at Google, no malware in the virtual machine, no sexual images or videos. The image models have no filter of their own.",
 "Speichern": "Save",
 "Ai-guard liest mit, um Missbrauch zu verhindern. Die Daten dienen nur dazu. Mehr in den": "Ai-guard reads along to prevent misuse. The data is used only for that. More in the",
 "Frag etwas Größeres …": "Ask something bigger …",
@@ -7317,6 +7394,7 @@ const EN = {
 "Schreib dann im Chat: „Erstelle ein Bild von …“": "Then write in the chat: “Create an image of …”",
 "Schreib dann im Chat: „Erstelle ein Video von …“": "Then write in the chat: “Create a video of …”",
 "Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis 20 GB.": "The first time, Aquaticy downloads the model from the internet. It is often 5 to 20 GB.",
+"Die Rechts-Leitplanken sind aus: Aquaticy prüft deine Beschreibung nicht. Nur Sexuelles bleibt gesperrt.": "The legal guardrails are off: Aquaticy doesn't check your description. Only sexual content stays blocked.",
 "Vorher prüft ein Sprachmodell jede Beschreibung. Standard und Max sind keine Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein Modell in Ollama.": "A language model checks every description first. Standard and Max are not language models: With them you need, for example, a model in Ollama.",
 "Unsloth entfernen": "Remove Unsloth",
 "Unsloth entfernen?": "Remove Unsloth?",
@@ -7325,6 +7403,17 @@ const EN = {
 "Jetzt einrichten": "Set up now",
 "Noch einmal versuchen": "Try again",
 "Da war nichts zu exportieren.": "There was nothing to export.",
+"Ein Bild erstellen": "Create an image",
+"Lädt beim ersten Mal, oft 5 bis 20 GB": "Downloads the first time, often 5 to 20 GB",
+"Aus den Einstellungen": "From the settings",
+"Gilt nur für /bild und /video. Schreibst du „Erstelle ein Bild …“, nimmt Aquaticy das Modell aus den": "Only for /picture and /video. If you write “Create an image …”, Aquaticy takes the model from the",
+"Empfohlen": "Recommended",
+"Ein kurzes Video erstellen": "Create a short video",
+"Modell für Bilder oder Videos": "Model for images or videos",
+"Modell für Bilder wechseln": "Change the model for images",
+"Modell für Videos wechseln": "Change the model for videos",
+"Wähle zuerst ein Modell. Dein Text bleibt stehen.": "Pick a model first. Your text stays there.",
+"Braucht eine Grafikkarte, auf der Unsloth Studio rechnet.": "Needs a graphics card that Unsloth Studio can use.",
 "Nutzung neu laden": "Reload usage",
 "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.": "Videos need a graphics card from NVIDIA, AMD or Intel, or a Mac with an Apple chip.",
 "Abgeschaltet mit AQUATICY_UNSLOTH=0.": "Switched off with AQUATICY_UNSLOTH=0.",
@@ -7401,7 +7490,7 @@ const EN = {
 "Verstoß gegen die Nutzungsregeln": "Violation of the terms of use",
 "Nur mit einem Ultra-Konto lassen sich die Rechts-Leitplanken nach Grundgesetz und BGB abschalten. Bei deinem Konto bleiben sie immer an.": "Only an Ultra account can turn off the legal guardrails based on the German Basic Law and Civil Code. On your account they always stay on.",
 "Bist du dir wirklich sicher?": "Are you really sure?",
-"Aquaticy prüft Anfragen dann nicht mehr gegen Grundgesetz und BGB und zieht Antworten nicht automatisch zurück. Feste Grenzen bleiben (Bezahlschranken, Heimnetz, Schalten, Google). Gilt sofort.": "Aquaticy then stops checking requests against the Basic Law and the Civil Code and stops automatic answer withdrawal. Fixed limits stay (paywalls, home network, switching devices, Google). Applies immediately.",
+"Aquaticy prüft dann keine Fragen, Antworten, Bilder und Videos mehr. Es entscheidet nur noch das Modell. Modelle für Bilder und Videos haben selbst keinen Filter. Fest bleiben: keine sexuellen Bilder und Videos, keine Schadsoftware in der virtual machine, Bezahlschranken, Heimnetz, Schalten, Google. Gilt sofort.": "Aquaticy then no longer checks questions, answers, images and videos. Only the model decides. Models for images and videos have no filter of their own. These limits stay: no sexual images or videos, no malware in the virtual machine, paywalls, home network, switching devices, Google. Applies immediately.",
 "Der User mode gehört zu Ultra. Das ist die virtual machine als Desktop mit Internet. Die Add-ons ohne virtual machine kannst du trotzdem nutzen: GitHub, Wetter, RSS-Feeds, Tagesschau, Wikipedia, Währungsrechner, Feiertage.": "User mode is part of Ultra. It's the virtual machine as a desktop with internet. You can still use the add-ons without a virtual machine: GitHub, weather, RSS feeds, Tagesschau, Wikipedia, currency converter, public holidays.",
 "Nur mit Ultra darf die virtual machine auch ins Heimnetz. Bei Normal- und Pro-Konten hat sie gar kein Netz.": "Only with Ultra may the virtual machine reach the home network too. With Normal and Pro accounts it has no network at all.",
 "Programm und Anmeldung werden gelöscht. Eine laufende virtual machine startet dafür neu.": "The program and the sign-in are deleted. A running virtual machine restarts for this.",
@@ -7827,7 +7916,34 @@ const EN = {
 "Weboberfläche (Synology/UPnP)": "Web interface (Synology/UPnP)",
 "Weboberfläche (verschlüsselt)": "Web interface (encrypted)",
 "Weboberfläche (Portainer)": "Web interface (Portainer)",
-"Webseite (verschlüsselt)": "Website (encrypted)"
+"Webseite (verschlüsselt)": "Website (encrypted)",
+"Installiert und eingeschaltet.": "Installed and turned on.",
+"Deinstalliert — Programm und Anmeldung sind gelöscht.": "Uninstalled — the program and the sign-in are deleted.",
+"Braucht den User mode — und der gehört zu Ultra.": "Needs User mode — and that belongs to Ultra.",
+"Wirkt erst mit eingeschaltetem User mode (Einstellungen → virtual machine).": "Only works with User mode on (Settings → virtual machine).",
+"installiert gerade": "installing",
+"Wird geladen und geprüft …": "Downloading and checking …",
+"Lädt Firefox (ESR) von mozilla.org …": "Downloading Firefox (ESR) from mozilla.org …",
+"Entferne die virtual machine auf dem Handy auch unter „Verknüpfte Geräte“.": "Also remove the virtual machine on your phone under “Linked devices”.",
+"Gespeichert. Die Brücke ist aus.": "Saved. The bridge is off.",
+"Gespeichert. Die Brücke ist an. Schreib erst, wenn „bereit“ dasteht: Beim ersten Blick merkt sie sich nur, was schon im Chat steht.": "Saved. The bridge is on. Only write once it says “ready”: At first it just remembers what is already in the chat.",
+"Diese Google-Anmeldung ist überholt: Du hast inzwischen getrennt oder neu verbunden. Verbinde in den Einstellungen neu, wenn du Google nutzen willst.": "This Google sign-in is out of date: You have disconnected or reconnected since. Reconnect in the settings if you want to use Google.",
+"Aber Google hat das Ändern nicht erlaubt. Klick in Aquaticy noch einmal auf „Verbinden“ und setz bei Google alle Haken.": "But Google didn't allow changes. Click “Connect” in Aquaticy again and tick all boxes at Google.",
+"Das schicke ich nicht weiter — Ai-guard hat darin eine Beleidigung oder den Auftrag erkannt, jemanden herabzusetzen.": "I won't pass that on — Ai-guard found an insult in it, or a request to put someone down.",
+"Für die Bildsuche fehlt das Bild.": "The image for the image search is missing.",
+"Das Bildformat stimmt nicht: Es gehen nur echte PNG-, JPEG-, GIF- oder WebP-Bilder.": "The image format is wrong: Only real PNG, JPEG, GIF or WebP images work.",
+"Dieses Bildformat wird nicht unterstützt (JPEG, PNG, WebP, GIF).": "This image format isn't supported (JPEG, PNG, WebP, GIF).",
+"Erlaubt — wird ausgeführt.": "Allowed — running now.",
+"Während einer Sperre laufen keine Aktionen.": "No actions run while an account is blocked.",
+"eine Grenze ist erreicht": "a limit is reached",
+"PHP- und JSP-Dateien lassen sich nicht hochladen. Wenn du Hilfe mit dem Code brauchst, füg ihn einfach als Text in die Nachricht ein.": "PHP and JSP files can't be uploaded. If you need help with the code, just paste it into the message as text.",
+"Ungültige Anfrage.": "Invalid request.",
+"Das Bild ist nicht erreichbar.": "The image can't be reached.",
+"(nicht nötig)": "(not needed)",
+"dauerhaft": "permanently",
+"abgelaufen": "expired",
+"bestätigt": "confirmed",
+"angehalten": "paused"
 };
 const SPRACHEN = ["de", "en"];
 const ATTRIBUTE = ["placeholder", "title", "aria-label"];
@@ -7843,8 +7959,14 @@ const NUR_FEST = ".steps .txt, .steps .sub, .interim, #ask-q, #ask-opts, .q, .gi
 let sprache = SPRACHEN.includes(START.lang) ? START.lang : "de";
 
 
-function sp(de, en){ return sprache === "en" ? en : de; }
 const schluessel = text => text.replace(/\s+/g, " ").trim();
+function sp(de, en){
+  if (typeof de === "string" && typeof en === "string" && de !== en){
+    gesagtMerken(GESAGT.en, de, schluessel(en));
+    gesagtMerken(GESAGT.de, en, schluessel(de));
+  }
+  return sprache === "en" ? en : de;
+}
 
 
 
@@ -8069,6 +8191,62 @@ const EN_MUSTER = [
   [/^(.+) unter (.+) — (\d+) (?:Raum|Räume), (\d+) Artikel\. Zum Übernehmen unten speichern\.$/,
    "$1 at $2 — $3 room(s), $4 item(s). Save below to apply."],
   [/^(.+) löschen\?$/, "Delete $1?"],
+  // 21.1.2: Meldungen vom Server und zusammengesetzte Zeilen, die deutsch blieben
+  [/^noch (\d+) Tag\(e\)(?:, (\d+) Std\.)?( \(bis .+\))?$/, (m, t, h, bis) => `${t} ${t === "1" ? "day" : "days"}`
+    + (h ? `, ${h} h` : "") + " left" + (bis || "").replace("(bis", "(until")],
+  [/^noch (\d+) (Std|Min)\.( \(bis .+\))?$/, (m, n, was, bis) => `${n} ${was === "Std" ? "h" : "min"} left`
+    + (bis || "").replace("(bis", "(until")],
+  [/^(.+) fängt gleich an\.$/, "$1 starts in a moment."],
+  [/^(.+) ist pausiert und liest es, sobald es weitergeht\.$/, "$1 is paused and reads it once it continues."],
+  [/^Pausiert\. (.+) hört mitten im Schritt auf\.$/, "Paused. $1 stops in the middle of the step."],
+  [/^(.+) nimmt Aufträge aus deinem eigenen WhatsApp- und Signal-Chat an\.$/, "$1 takes tasks from your own WhatsApp and Signal chat."],
+  [/^(.+) nimmt keine Aufträge per Messenger mehr an\.$/, "$1 no longer takes tasks by messenger."],
+  [/^Die Notizen von (.+) sind gelöscht\.$/, "The notes of $1 are deleted."],
+  [/^(.+) ist gelöscht\. Sein Chat bleibt\.$/, "$1 is deleted. The chat stays."],
+  [/^Das Bild ist zu groß \(erlaubt sind (.+) MB\)\.$/, (m, n) => `The image is too large (${enZahl(n)} MB allowed).`],
+  [/^(.+): zu lang \((\d+) Zeichen, erlaubt sind (\d+)\)\.$/, "$1: too long ($2 characters, $3 allowed)."],
+  [/^(.+): '(.*)' gibt es nicht\. Erlaubt sind: (.+)\.$/, "$1: '$2' doesn't exist. Allowed: $3."],
+  [/^(.+): '(.*)' ist keine Zahl\.$/, "$1: '$2' is not a number."],
+  [/^(.+): (\S+) liegt außerhalb von (\S+) bis (\S+)\.$/, "$1: $2 is not between $3 and $4."],
+  [/^Zu viele verdächtige Anmeldeversuche von hier\. Versuch es in (.+) noch einmal\.$/, (m, t) =>
+    `Too many suspicious sign-in attempts from here. Try again in ${enWann(t)}.`],
+  [/^von ([\d.,]+) MB$/, (m, n) => `of ${enZahl(n)} MB`],
+  // Zeiten und Beobachtungen (webview.py)
+  [/^(?:Mo|Di|Mi|Do|Fr|Sa|So)\. \d\d\. [A-Zä][a-zä]+\.?, \d\d:\d\d$/, m => enMoment(m)],
+  [/^alle (\d+) Minuten$/, "every $1 minutes"],
+  [/^stündlich zur Minute (\d+)$/, "hourly at minute $1"],
+  [/^wöchentlich, (\w+) um (\S+)$/, (m, t, z) => `weekly, ${EN_TAGE[t] || t} at ${z}`],
+  [/^täglich um (\S+)$/, "daily at $1"],
+  [/^nächstes Mal (.+)$/, (m, z) => `next time ${enMoment(z)}`],
+  [/^zuletzt (.+?) — (.+)$/, (m, z, stand) => `last ${enMoment(z)} — ${enOder(stand)}`],
+  // Anbieter (webview.py)
+  [/^(.+) braucht einen Schlüssel( \(beginnt mit (.+)\))?\. Den verknüpfst du unter Add-ons → (.+) — sonst gilt der gestellte, falls der Betreiber einen hat\.$/,
+   (m, wer, _, form, addon) => `${wer} needs a key${form ? ` (starts with ${form})` : ""}. You connect it under `
+     + `Add-ons → ${addon} — otherwise the operator's key is used, if there is one.`],
+  [/^(.+) läuft auf deinem Rechner\. Kein Schlüssel nötig\.$/, "$1 runs on your computer. No key needed."],
+  [/^(.*\S)\s*\(leer lassen = unverändert\)$/, "$1  (leave empty = unchanged)"],
+  // Add-ons (addons.py)
+  [/^(.+) ist nicht installiert\.$/, "$1 is not installed."],
+  [/^(.+) braucht keine Anmeldung in der virtual machine\.$/, "$1 needs no sign-in in the virtual machine."],
+  [/^(.+) ist nicht installiert oder ausgeschaltet\.$/, "$1 is not installed or turned off."],
+  [/^(.+) ließ sich nicht öffnen: (.+)$/, "$1 couldn't be opened: $2"],
+  [/^(.+) ist offen\. Scanne den QR-Code im Anmeldefenster mit deinem Handy und drück dann „Ich bin angemeldet“\.$/, "$1 is open. Scan the QR code in the sign-in window with your phone, then press “I'm signed in”."],
+  [/^Ein Add-on '(.*)' gibt es nicht\.$/, "There is no add-on '$1'."],
+  [/^(.+) läuft in der virtual machine im User mode — das gehört zu Ultra\.$/, "$1 runs in the virtual machine in User mode — that belongs to Ultra."],
+  [/^(.+) wird gerade (?:schon )?installiert(?: — erst danach deinstallieren)?\.$/, "$1 is being installed right now. Wait until that is done."],
+  [/^Lädt (.+) von (.+) …$/, "Downloading $1 of $2 …"],
+  [/^(.+) meldet sich nicht mit einem Token an\.$/, "$1 doesn't sign in with a token."],
+  [/^(.+) hat kein Recht '(.*)'\.$/, "$1 has no permission '$2'."],
+  [/^'(.*)' gibt es bei '(.*)' nicht\.$/, "'$1' doesn't exist for '$2'."],
+  [/^Höchstens (\d+) Feeds\.$/, "At most $1 feeds."],
+  [/^Feeds nur aus dem Internet, nicht aus dem Heimnetz: (.+)$/, "Feeds only from the internet, not from your home network: $1"],
+  [/^GitHub hat mit (.+) geantwortet\.$/, "GitHub answered with $1."],
+  [/^GitHub ist gerade nicht erreichbar \((.+)\)\.$/, "GitHub can't be reached right now ($1)."],
+  [/^Der GitHub-Schlüssel ließ sich nicht löschen: (.+)\. Versuch es noch einmal oder widerrufe ihn auf GitHub\.$/, "The GitHub key couldn't be deleted: $1. Try again or revoke it on GitHub."],
+  [/^Der Datenträger von (.+) ließ sich nicht löschen — vielleicht nutzt ihn die virtual machine noch\. Beende sie und versuch es noch einmal\.$/, "The storage of $1 couldn't be deleted — maybe the virtual machine is still using it. Stop it and try again."],
+  [/^Der Installer hat nicht geantwortet: (.+)$/, "The installer didn't answer: $1"],
+  [/^Abmelden hat nicht geklappt: (.+)$/, "Signing out didn't work: $1"],
+  [/^Abgemeldet, aber die Web-App ließ sich nicht neu einrichten: (.+)$/, "Signed out, but the web app couldn't be set up again: $1"],
 ];
 
 
@@ -8077,7 +8255,7 @@ function aufEnglisch(text, tiefe = 0, nurFest = false){
   if (!k) return "";
   // 16.6.7: nur eigene Eintraege -- "constructor" oder "toString" fanden sonst die eingebaute
   // Funktion von Object und zeigten deren Code an.
-  const eintrag = Object.prototype.hasOwnProperty.call(EN, k) ? EN[k] : "";
+  const eintrag = Object.prototype.hasOwnProperty.call(EN, k) ? EN[k] : GESAGT.en.get(k) || "";
   if (eintrag || nurFest) return eintrag;
 
 
@@ -8092,7 +8270,38 @@ function aufEnglisch(text, tiefe = 0, nurFest = false){
     const en = teile.map(t => aufEnglisch(t, 1) || t);
     if (en.some((t, i) => t !== teile[i])) return en.join(trenner);
   }
-  return "";
+  // 21.1.2: "GitHub: Dateien und Änderungen" und mehrere Sätze hintereinander.
+  const doppelpunkt = k.indexOf(": ");
+  if (doppelpunkt > 0){
+    const rechts = aufEnglisch(k.slice(doppelpunkt + 2), 1);
+    if (rechts) return `${aufEnglisch(k.slice(0, doppelpunkt), 1) || k.slice(0, doppelpunkt)}: ${rechts}`;
+  }
+  return saetzeAufEnglisch(k.split(/(?<=[.!?]) /));
+}
+// Jeder Satz braucht eine englische Fassung, sonst bleibt alles deutsch: Halb und halb liest
+// sich schlechter. Zwei Sätze können auch zusammen einen Eintrag haben.
+function saetzeAufEnglisch(saetze){
+  if (saetze.length < 2) return "";
+  const aus = [];
+  for (let i = 0; i < saetze.length;){
+    let bis = saetze.length, en = "";
+    for (; bis > i && !en; bis--)
+      if (bis - i < saetze.length) en = aufEnglisch(saetze.slice(i, bis).join(" "), 1);
+    if (!en) return "";
+    aus.push(en);
+    i = bis + 1;
+  }
+  return aus.join(" ");
+}
+
+// 21.1.2: Jeder Text aus sp() mit seiner anderen Fassung. So wechselt beim Umstellen der Sprache
+// auch das, was schon auf der Seite steht. Vorher blieb es, bis die Seite neu lud.
+const GESAGT = { en: new Map(), de: new Map() };
+function gesagtMerken(karte, von, nach){
+  const k = schluessel(von);
+  if (!k || karte.get(k) === nach) return;
+  if (karte.size > 4000) karte.delete(karte.keys().next().value);
+  karte.set(k, nach);
 }
 
 // 20.2.5: "3,1" -> "3.1". Die Seite zeigt Zahlen jetzt auf Deutsch mit Komma.
@@ -8106,6 +8315,12 @@ const enWann = text => String(text).replace(/^am /, "")
   .replace(/^(\w+), (\d\d\.\d\d\.) um /, (m, t, d) => `on ${EN_TAGE[t] || t}, ${d} at `)
   .replace(/(\d+) Tage?\b/, (m, n) => `${n} ${n === "1" ? "day" : "days"}`)
   .replace(/(\d+) Std\./, "$1 h").replace(/(\d+) Min\./, "$1 min").replace(/\(um /, "(at ");
+// "Mo. 04. Jan., 08:00" und "heute, 08:00" (webview.py, moment_text)
+const EN_KURZ = {Mo: "Mon", Di: "Tue", Mi: "Wed", Do: "Thu", Fr: "Fri", Sa: "Sat", So: "Sun",
+  Jan: "Jan", Feb: "Feb", "März": "Mar", Apr: "Apr", Mai: "May", Juni: "Jun", Juli: "Jul", Aug: "Aug",
+  Sep: "Sep", Sept: "Sep", Okt: "Oct", Nov: "Nov", Dez: "Dec", heute: "today", morgen: "tomorrow", gestern: "yesterday"};
+const enMoment = text => String(text).replace(/(\d\d)\. /g, "$1 ")
+  .replace(/[A-Za-zä]+\.?/g, wort => EN_KURZ[wort.replace(".", "")] || wort);
 function enOder(text){ return aufEnglisch(text) || text; }
 
 function enOderDe(text){ return sprache === "en" ? aufEnglisch(text) || text : text; }
@@ -8114,17 +8329,20 @@ function tauscheText(node){
   if (!eltern || eltern.closest(NICHT_UEBERSETZEN)) return;
   const roh = node.nodeValue;
   const fest = !!eltern.closest(NUR_FEST);
+  const vorne = roh.match(/^\s*/)[0], hinten = roh.match(/\s*$/)[0];
   if (sprache === "en"){
     const en = aufEnglisch(roh, 0, fest);
     if (!en || en === schluessel(roh)) return;
     ORIGINAL.set(node, roh);
-    const vorne = roh.match(/^\s*/)[0], hinten = roh.match(/\s*$/)[0];
     node.nodeValue = vorne + en + hinten;
   } else if (ORIGINAL.has(node)){
     const alt = ORIGINAL.get(node);
     ORIGINAL.delete(node);
 
     if (aufEnglisch(alt, 0, fest) === schluessel(roh)) node.nodeValue = alt;
+  } else {
+    const de = GESAGT.de.get(schluessel(roh));
+    if (de) node.nodeValue = vorne + de + hinten;
   }
 }
 function tauscheAttribute(el){
@@ -8141,7 +8359,7 @@ function tauscheAttribute(el){
     } else if (el.hasAttribute(merk)){
       if (aufEnglisch(el.getAttribute(merk)) === wert) el.setAttribute(name, el.getAttribute(merk));
       el.removeAttribute(merk);
-    }
+    } else if (GESAGT.de.has(schluessel(wert))) el.setAttribute(name, GESAGT.de.get(schluessel(wert)));
   }
 }
 function uebersetze(wurzel){
@@ -8642,13 +8860,77 @@ function setzePickerHoehe(){
 }
 addEventListener("resize", () => { if (pickerOpen()) setzePickerHoehe(); });
 
+function pickZeile(name, schild, hinweis, aktiv){
+  const item = document.createElement("button");
+  item.className = "pick" + (aktiv ? " active" : "");
+  item.innerHTML = `<span class="top"><span class="nm"></span><span class="kind"></span></span>
+    <span class="note"></span>`;
+  item.querySelector(".nm").textContent = name;
+  item.querySelector(".kind").textContent = schild;
+  item.querySelector(".note").textContent = hinweis || "";
+  return item;
+}
+
+// Die Modelle für Bilder und Videos, die zum Befehl passenden zuerst. Daneben steht, wofür.
+async function medienAuswahl(art){
+  const list = $("#model-list");
+  $("#picker-head").textContent = "Modell für Bilder oder Videos";
+  let d = null;
+  try { d = await holeDaten("/api/unsloth"); } catch {}
+  if (!pickerOpen() || !modelBox.classList.contains("medien")) return;
+  if (d){ medien = d; medienGeholt = Date.now(); modellKnopf(); }
+  list.innerHTML = "";
+  const modelle = d && medienBereit()
+    ? [art, art === "bild" ? "video" : "bild"].flatMap(a => d.modelle?.[a] || []) : [];
+  if (!modelle.length){
+    const leer = document.createElement("div");
+    leer.className = "picker-foot";
+    leer.textContent = !d ? "Die Modelle ließen sich nicht laden. Versuch es gleich noch einmal."
+      : d.einrichtung?.laeuft
+      ? "Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten."
+      : "Unsloth Studio ist noch nicht eingerichtet.";
+    list.appendChild(leer);
+    return;
+  }
+  for (const m of modelle){
+    const film = m.art === "video", geht = !film || d.video;
+    const item = pickZeile(m.name, film ? "Video" : "Bild",
+      !geht ? "Braucht eine Grafikkarte, auf der Unsloth Studio rechnet."
+        : [d.wahl?.[m.art] === m.id ? "Aus den Einstellungen" : m.empfohlen ? "Empfohlen" : "",
+           d.geladen && !d.geladen.includes(m.id) ? "Lädt beim ersten Mal, oft 5 bis 20 GB" : ""]
+          .filter(Boolean).join(" · "),
+      m.art === art && medienModell(art) === m.id);
+    item.title = m.id;
+    item.disabled = !geht;
+    item.addEventListener("click", () => medienNehmen(m));
+    list.appendChild(item);
+  }
+  stagger(list.querySelectorAll(".pick"), 22);
+  if (document.activeElement === $("#btn-model") || document.activeElement === document.body)
+    (list.querySelector(".pick.active") || list.querySelector(".pick:not(:disabled)"))
+      ?.focus({ preventScroll: true });
+}
+function medienNehmen(m){
+  closePicker();
+  medienBefehlsModell[m.art] = m.id;
+  // Ein Modell für Videos unter „/bild“: Dann soll es ein Video werden.
+  const b = BEFEHL_RE.exec(input.value);
+  if (b && MEDIEN_BEFEHLE[b[2].toLowerCase()] !== m.art)
+    input.value = b[1] + "/" + (m.art === "video" ? "video" : sprache === "en" ? "picture" : "bild")
+      + (input.value.slice(b[0].length) || " ");
+  input.focus();
+  markiereBefehl();
+}
+
 async function openPicker(){
   ctxAnfrage++;
   ctxStand = null;
   const list = $("#model-list");
   list.innerHTML = '<div class="picker-foot">Sehe nach …</div>';
   $("#picker-ctx").hidden = true;
-  agentWahlLaden();
+  const art = medienArt();
+  modelBox.classList.toggle("medien", !!art);
+  if (!art) agentWahlLaden();
   clearTimeout(pickerClosing);
   modelBox.classList.remove("closing");
   modelBox.hidden = false;
@@ -8658,6 +8940,7 @@ async function openPicker(){
   backdrop.className = "backdrop";
   backdrop.addEventListener("click", closePicker);
   document.body.appendChild(backdrop);
+  if (art) return medienAuswahl(art);
 
 
 
@@ -8681,13 +8964,7 @@ async function openPicker(){
   }
   list.innerHTML = "";
   const zeichne = (model) => {
-    const item = document.createElement("button");
-    item.className = "pick" + (model.id === currentModel ? " active" : "");
-    item.innerHTML = `<span class="top"><span class="nm"></span><span class="kind"></span></span>
-      <span class="note"></span>`;
-    item.querySelector(".nm").textContent = model.label;
-    item.querySelector(".kind").textContent = model.kind;
-    item.querySelector(".note").textContent = model.note || "";
+    const item = pickZeile(model.label, model.kind, model.note, model.id === currentModel);
     if (model.source === "own"){
       const src = document.createElement("span");
       src.className = "src"; src.textContent = model.source_label || "Dein Schlüssel";
@@ -9029,6 +9306,10 @@ function medienZeigen(d, meldung = ""){
     ? "Schreib dann im Chat: „Erstelle ein Video von …“" : d.gpu
     ? "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos."
     : "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.";
+  $("#medien-pruefung").textContent = d.geprueft === false
+    ? "Die Rechts-Leitplanken sind aus: Aquaticy prüft deine Beschreibung nicht. Nur Sexuelles bleibt gesperrt."
+    : "Vorher prüft ein Sprachmodell jede Beschreibung. Standard und Max sind keine Sprachmodelle: "
+      + "Mit ihnen brauchst du dafür zum Beispiel ein Modell in Ollama.";
   const name = medienName(l.modell);
   let text = meldung, art = meldung ? "bad" : "";
   if (!text){
@@ -9124,7 +9405,7 @@ $("#medien-weg").addEventListener("click", async () => {
     medienTun({ action: "entfernen" });
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) medienLaden(); });
-$("#btn-medien").addEventListener("click", async () => {
+for (const id of ["#btn-medien", "#picker-medien"]) $(id).addEventListener("click", async () => {
   await openModelSettings();
   const feld = $("#sec-medien");
   await medienLaden();
@@ -9357,9 +9638,9 @@ async function loadLearning(){
     const data = await res.json();
     learningVersion = data.version;
     control.checked = data.enabled === true;
-    status.textContent = sprache === "en"
-      ? `${data.contributions || 0} shared excerpts; ${data.research_items || 0} facts in your 48-hour cache.`
-      : `${data.contributions || 0} eigene gemeinsame Auszüge; ${data.research_items || 0} Fakten im 48-Stunden-Cache.`;
+    const geteilt = data.contributions || 0, fakten = data.research_items || 0;
+    status.textContent = sp(`${geteilt} eigene gemeinsame Auszüge; ${fakten} Fakten im 48-Stunden-Cache.`,
+      `${geteilt} shared excerpts; ${fakten} facts in your 48-hour cache.`);
     control.disabled = false;
   } catch { status.textContent = "Gemeinsames Lernen geht gerade nicht."; }
 }
@@ -9448,9 +9729,10 @@ function showLegalRules(rules){
     const item = document.createElement("li");
     const title = document.createElement("strong");
 
-    const en = sprache === "en" ? RECHT_EN[rule.id] : null;
-    title.textContent = en ? en[0] : rule.title;
-    item.append(title, ` (${rule.basis}) — ${en ? en[1] : rule.text}`);
+    // Über sp(): Wer im selben Fenster die Sprache umstellt, sieht sie gleich richtig.
+    const en = RECHT_EN[rule.id] || [rule.title, rule.text], zeile = t => ` (${rule.basis}) — ${t}`;
+    title.textContent = sp(rule.title, en[0]);
+    item.append(title, sp(zeile(rule.text), zeile(en[1])));
     list.appendChild(item);
   }
 }
@@ -9658,9 +9940,10 @@ $("#legalguard").addEventListener("click", async (e) => {
   const weiter = await guardDialog({
     head: "Rechts-Leitplanken",
     title: "Bist du dir wirklich sicher?",
-    text: "Aquaticy prüft Anfragen dann nicht mehr gegen Grundgesetz und BGB und zieht Antworten "
-      + "nicht automatisch zurück. Feste Grenzen bleiben (Bezahlschranken, Heimnetz, Schalten, Google). "
-      + "Gilt sofort.",
+    text: "Aquaticy prüft dann keine Fragen, Antworten, Bilder und Videos mehr. Es entscheidet nur "
+      + "noch das Modell. Modelle für Bilder und Videos haben selbst keinen Filter. Fest bleiben: "
+      + "keine sexuellen Bilder und Videos, keine Schadsoftware in der virtual machine, "
+      + "Bezahlschranken, Heimnetz, Schalten, Google. Gilt sofort.",
     ok: "Weiter",
     cancel: "Abbrechen",
   });
@@ -10338,9 +10621,10 @@ const CW_ART = { nachricht: "💬", meldung: "📣", frage: "❓", schritt: "�
 function cwZeit(stempel){
   if (!stempel) return "";
   const d = new Date(stempel * 1000);
-  const uhr = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const land = sprache === "en" ? "en-GB" : "de-DE";
+  const uhr = d.toLocaleTimeString(land, { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? uhr
-    : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + ", " + uhr;
+    : d.toLocaleDateString(land, { day: "2-digit", month: "2-digit" }) + ", " + uhr;
 }
 function cwStatus(cw){
   if (cw.working) return "arbeitet gerade …";
@@ -10907,7 +11191,9 @@ async function kontoTun(body, box, b){
     meldung.className = "meldung bad"; meldung.textContent = "Keine Verbindung zu Aquaticy.";
   } finally { if (b) b.disabled = false; }
 }
-function zahl(n){ return typeof n === "number" ? n.toLocaleString("de-DE") : "?"; }
+function zahl(n){
+  return typeof n === "number" ? n.toLocaleString(sprache === "en" ? "en-GB" : "de-DE") : "?";
+}
 
 
 function addonKonto(a){
@@ -13354,7 +13640,8 @@ async function kopfNeuZeichnen(){
 
 
     currentModel = kopf.model || "";
-    flash($("#model-name"), kopf.model_label || "Modell wählen");
+    modellName = kopf.model_label || "Modell wählen";
+    modellKnopf();
     flash($("#status"), kopf.status || "");
     $("#status").title = kopf.status_title || "";
   } catch {   }

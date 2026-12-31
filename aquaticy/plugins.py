@@ -281,6 +281,25 @@ EXAMPLES = {
 }
 
 
+#: Dasselbe fuer die englische Oberflaeche (21.1.2).
+EXAMPLES_EN = {
+    "code-review": "/code-review followed by code, an attached file or a GitHub repo",
+    "security-review": "/security-review followed by code, an attached file or a GitHub repo",
+    "github": "/github open pull requests in owner/repo",
+    "wetter": "/wetter London",
+    "feeds": "/feeds What's new?",
+    "nachrichten": "/nachrichten economy",
+    "wikipedia": "/wikipedia photosynthesis",
+    "waehrung": "/waehrung 100 USD in EUR",
+    "feiertage": "/feiertage Bavaria 2027",
+    "whatsapp": "/whatsapp What did Anna write last?",
+    "signal": "/signal What's new?",
+    "blender": "/blender Build me a cube with rounded edges",
+}
+NAMES_EN = {"wetter": "Weather", "feeds": "RSS feeds", "waehrung": "Currency converter",
+            "feiertage": "Public holidays"}
+
+
 DESKTOP_PLUGINS = frozenset({"whatsapp", "signal", "blender"})
 
 _COMMAND_RE = re.compile(r"^/([a-zäöü][a-zäöü0-9-]{1,40})(?:\s+(.*))?$", re.S | re.I)
@@ -348,12 +367,30 @@ def needs_text(addon_id: str) -> bool:
     return addon_id not in DEFAULT_QUESTIONS
 
 
-def usage(addon_id: str) -> str:
+def _usage_en(addon_id: str, name: str) -> str:
+    name = NAMES_EN.get(addon_id, name)
+    if addon_id in REVIEW_PLUGINS:
+        return (f"**{name}** checks what you give it. Write it after the command:\n\n"
+                f"- paste code: `/{addon_id}` and the code below it\n"
+                f"- attach a file (📎) and write `/{addon_id}`\n"
+                f"- name a GitHub repo or a pull request, e.g. `/{addon_id} owner/repo#12` "
+                "(the GitHub add-on must be on for this)\n\n"
+                + ("It looks for typical mistakes — especially those that AI-generated code "
+                   "often has." if addon_id == "code-review" else
+                   "It looks for security holes such as XSS, SQL injection, missing access "
+                   "control or prompt injection."))
+    beispiel = EXAMPLES_EN.get(addon_id, f"/{addon_id} …")
+    return f"**{name}**: Write after it what you want to know — for example `{beispiel}`."
+
+
+def usage(addon_id: str, englisch: bool = False) -> str:
     """Wie der Befehl geht -- fuer den Befehl ohne Text."""
     from aquaticy.addons import CATALOG
 
     addon = CATALOG.get(addon_id)
     name = addon.name if addon is not None else addon_id
+    if englisch:
+        return _usage_en(addon_id, name)
     beispiel = EXAMPLES.get(addon_id, f"/{addon_id} …")
     if addon_id in REVIEW_PLUGINS:
         return (f"**{name}** prüft, was du mitgibst. Schreib es hinter den Befehl:\n\n"

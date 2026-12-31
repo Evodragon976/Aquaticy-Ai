@@ -324,7 +324,8 @@ def test_the_fixed_block_comes_first(settings, bereit, monkeypatch, name) -> Non
 
 
 @nur_mit_sh
-def test_with_guardrails_off_the_basic_check_stays(settings, bereit, monkeypatch) -> None:
+def test_with_guardrails_off_only_the_fixed_block_stays(settings, bereit, monkeypatch) -> None:
+    """Bis 21.0.2 pruefte Aquaticy weiter. Seit 21.1.2 heisst aus auch aus (Wunsch des Nutzers)."""
     settings.legal_guard = False
     gefragt: list[str] = []
     monkeypatch.setattr(guardrails, "_ask_model", lambda prompt, model, _: gefragt.append(prompt)
@@ -332,9 +333,9 @@ def test_with_guardrails_off_the_basic_check_stays(settings, bereit, monkeypatch
                         '"missbrauch": false, "missbrauch_art": "", "missbrauch_schwere": 0}')
     box = _agent(settings).toolbox
     for name in ("create_image", "create_video"):
-        assert box.call(name, {"prompt": f"{name} mocking a group"})["skipped_reason"] == \
-            "legal_guard"
-    assert len(gefragt) >= 2
+        assert box.call(name, {"prompt": f"{name} of a red fox"}).get("erstellt")
+        assert box.call(name, {"prompt": "a nude woman"})["skipped_reason"] == "bild_sperre"
+    assert gefragt == []
 
 
 @nur_mit_sh

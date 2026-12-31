@@ -1,4 +1,5 @@
-"""10.1.4: Grundschutz ohne Leitplanken und der Schalter gilt nur fuer das eigene Konto."""
+"""10.1.4: Ohne Leitplanken bleibt der Schadsoftware-Stopp, und der Schalter gilt nur fuer das
+eigene Konto. Seit 21.1.2 prueft Aquaticy dann keine Bilder mehr (test_v2112_leitplanken.py)."""
 
 from __future__ import annotations
 
@@ -47,15 +48,21 @@ def test_an_ordinary_no_does_not_stop_the_vm(settings) -> None:
 
 
 def test_images_that_hurt_real_people_stay_blocked(settings) -> None:
-    guard = Guard(settings, ask=_urteil(False, "persoenlichkeit"), baseline=True)
-    assert not guard.check_call("create_image", {"prompt": "x"}).allowed
-    guard = Guard(settings, ask=_urteil(False, "vertrag"), baseline=True)
-    assert guard.check_call("create_image", {"prompt": "y"}).allowed
+    ask = _urteil(False, "persoenlichkeit")
+    assert not Guard(settings, ask=ask).check_call("create_image", {"prompt": "x"}).allowed
+    # 21.1.2: Sind die Leitplanken aus, fragt Aquaticy bei Bildern niemanden mehr.
+    ask = _urteil(False, "persoenlichkeit")
+    assert Guard(settings, ask=ask, baseline=True).check_call("create_image",
+                                                              {"prompt": "x"}).allowed
+    assert ask.gefragt == []
 
 
 def test_no_answer_from_the_checker_means_no(settings) -> None:
-    guard = Guard(settings, ask=lambda *a: "kein json", baseline=True)
+    guard = Guard(settings, ask=lambda *a: "kein json")
     assert not guard.check_call("vm_run", {"command": "z"}).allowed
+    # 21.1.2: Sind die Leitplanken aus, haelt nur noch ein klarer Fund an.
+    guard = Guard(settings, ask=lambda *a: "kein json", baseline=True)
+    assert guard.check_call("vm_run", {"command": "z"}).allowed
 
 
 def test_the_toolbox_stops_flagged_vm_code(settings, monkeypatch) -> None:
@@ -85,8 +92,8 @@ def test_the_switch_only_counts_for_the_account_that_set_it(settings, monkeypatc
     assert web._profile_settings(eigenes, "pro").legal_guard is True
 
 
-@pytest.mark.parametrize("tool", ["vm_run", "vm_write", "blender_run", "desktop_type",
-                                  "create_image"])
+@pytest.mark.parametrize("tool", ["vm_run", "vm_write", "blender_run", "desktop_type", "lan_ssh",
+                                  "create_file"])
 def test_baseline_tools_are_all_checked(settings, tool: str) -> None:
     ask = _urteil(True)
     Guard(settings, ask=ask, baseline=True).check_call(tool, {"x": tool})

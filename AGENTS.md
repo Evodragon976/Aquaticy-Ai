@@ -96,9 +96,14 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     `unsloth_waechter.py` beendet es mit Aquaticy, `bilder_chat.py` erkennt den Wunsch und legt das
     Werk in den Chat. Alle Meldungen auf Englisch stehen in `unsloth_texte.py`.
     Fehlt Linux `libgomp.so.1`, bekommt Studio die Kopie aus llama.cpp (`bibliotheken`, 21.0.2).
+    `/bild` und `/video` (seit 21.1.2, `bilder_chat.befehl`) laufen genauso wie „Erstelle ein Bild von
+    …“, nur entsteht dann sicher eines (`Wunsch.sicher`). Nur dort gilt das im Chat ausgesuchte Modell
+    (`Toolbox.medien_modell`), sonst immer das aus den Einstellungen. Vergisst ein Sprachmodell das
+    Werkzeug: `bilder_chat.nachholen`. Lehnt es den Wunsch ab, gilt sein Nein (`_lesart`).
     Unsloth steht unter der AGPL: **nie Code daraus übernehmen**, nur über HTTP ansprechen.
-    Vor jedem Bild laufen `bilder_chat.gesperrt` (nichts Sexuelles, ohne Ausnahme) und der
-    Rechtsprüfer, auch bei Standard und Max. Kann niemand prüfen, entsteht kein Bild.
+    Vor jedem Bild laufen `bilder_chat.gesperrt` (nichts Sexuelles, ohne Ausnahme) und, solange die
+    Rechts-Leitplanken an sind, der Rechtsprüfer, auch bei Standard und Max. Kann dann niemand prüfen,
+    entsteht kein Bild.
     Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
     `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
   - `budget.py` begrenzt jedes Konto auf 400 MB. Im Terminal ist der ganze Datenordner das Profil:
@@ -138,6 +143,11 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
 - **Sicherheitsregeln nie abschwächen.** Das betrifft netguard, injection,
   aiguard, guardrails, auth, sandbox und die Rückfragen vor folgenreichen
   Aktionen. Ein Feature, das daran vorbei müsste, wird nicht gebaut.
+- **Rechts-Leitplanken aus heißt aus** (seit 21.1.2, auf Wunsch des Nutzers, nur Ultra): Dann prüft
+  Aquaticy keine Fragen, Antworten, Bilder und Videos, und ein Ausfall der Prüfung sperrt nichts.
+  Das gilt auch für die Wortwahl im Chat und bei Coworkern (`web._leitplanken_aus`).
+  Es bleiben nur `bilder_chat.gesperrt` und der Stopp klar erkannter Schadsoftware vor der virtual
+  machine (`guardrails.BASELINE_TOOLS`). Nicht wieder einbauen, nicht weiter abbauen.
 - **Rückfragen (seit 19.1.3, auf Wunsch des Nutzers, Regeln in `aquaticy/rueckfrage.py`):**
   - Immer gefragt wird bei Sicherheitsrelevantem (SSH an Geräte, private Inhalte nach
     außen, GitHub Actions, gelöschte Dateien), bei allem ohne Art und nach fremdem Text
