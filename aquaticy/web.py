@@ -1108,6 +1108,14 @@ def _files_of(entry: Any) -> list[dict[str, Any]]:
             if isinstance(f, dict) and f.get("id") and f.get("name")]
 
 
+def _erstellte_bilder(entry: Any) -> list[dict[str, Any]]:
+    """Die Bilder (keine Videos), die Aquaticy zu einer Antwort erstellt hat (21.0.0)."""
+    liste = (getattr(entry, "meta", None) or {}).get("visuals")
+    return [v for v in (liste if isinstance(liste, list) else ())
+            if isinstance(v, dict) and v.get("kind") == "erstellt" and v.get("media_id")
+            and str(v.get("mime_type") or "").startswith("image/")]
+
+
 def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool,
             privat: set[str] | None = None) -> None:
     """``agent.resume`` -- mit dem Vermerk "fremder Text", wo der Agent ihn kennt.
@@ -1141,6 +1149,9 @@ def _resume(agent: Any, session_id: str, entries: list[Any], untrusted: bool,
             vorhanden.update({str(f["name"]): str(f["id"]) for f in _files_of(entry)})
             if callable(zuordnen):  # 20.4.1: "Mach daraus eine Word-Datei" meint diese Datei.
                 zuordnen(entry.answer, [str(f["name"]) for f in _files_of(entry)])
+        # 21.1.4: "Mach den Himmel auf dem Bild rot" meint das letzte Bild von Aquaticy.
+        agent.toolbox.letztes_bild = next((str(v["media_id"]) for entry in reversed(entries)
+                                           for v in _erstellte_bilder(entry)), "")
 
     merken = getattr(agent, "remember_clarified", None)
     if callable(merken):
@@ -1841,6 +1852,7 @@ class ChatSession:
 
                     agent.toolbox.on_settings_changed = self._settings_dirty
                     agent.toolbox.angehaengt = {}
+                    agent.toolbox.bildvorlagen = []
                     agent.toolbox.medien_modell = medien_modell
                     agent.gesprochen = gesprochen
                     agent.set_ask_handler(self._ask_browser)
@@ -1939,6 +1951,7 @@ class ChatSession:
                     agent.toolbox.on_event = None
                     agent.toolbox.on_settings_changed = None
                     agent.toolbox.angehaengt = {}
+                    agent.toolbox.bildvorlagen = []
                     agent.toolbox.medien_modell = ""
                     agent.gesprochen = False
                     if self._reload_after:
@@ -2105,6 +2118,10 @@ class ChatSession:
             emit("upload", {"name": name, "bytes": len(data)})
             self._fuer_drive(agent, name, data)
             block = self._one_attachment(agent, name, data)
+            vorlagen = getattr(getattr(agent, "toolbox", None), "bildvorlagen", None)
+            if isinstance(vorlagen, list) and looks_like_image(data):
+                # 21.1.4: Vielleicht soll sich das Bild aendern, siehe bilder_chat.vorlagen.
+                vorlagen.append((data, block.partition("Darauf ist zu sehen:\n")[2]))
 
             gelegt = self._into_workshop(name, data, abgelegt) if workshop else ""
             if gelegt:
@@ -5512,8 +5529,10 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
     elif aktion == "loeschen":
         studio.loeschen(art, modell)
         waehler = studio.sprache if art in SPRACH_ARTEN else studio
-        if waehler.wahl(art) == modell:
-            waehler.waehlen(art, "")
+        # 21.1.4: Manche Modelle erstellen Bilder und bearbeiten sie auch.
+        for eine in (art,) if art in SPRACH_ARTEN else unsloth_studio.WEGE:
+            if waehler.wahl(eine) == modell:
+                waehler.waehlen(eine, "")
     elif aktion == "sprecher":
         studio.sprache.sprecher_waehlen(modell, str(daten.get("stimme") or ""))
     else:

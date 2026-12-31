@@ -22,8 +22,10 @@ Ein Auftrag laeuft gleichzeitig. :meth:`Studio.bild` und :meth:`Studio.video` ho
 from __future__ import annotations
 
 import atexit
+import base64
 import contextlib
 import json
+import math
 import os
 import re
 import secrets
@@ -32,7 +34,7 @@ import subprocess  # nosec B404 -- startet nur das eigene Studio, ohne Shell
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -71,10 +73,11 @@ BENUTZER = "unsloth"
 MODELL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 DATEI_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ /-]{0,199}\.gguf$", re.IGNORECASE)
 
-#: "bild" und "video" bei Aquaticy -- und wie Studio sie nennt.
-WEGE = {"bild": "images", "video": "video"}
+#: "bild", "video" und "bearbeiten" bei Aquaticy -- und wie Studio sie nennt.
+WEGE = {"bild": "images", "video": "video", "bearbeiten": "images"}
 KATALOG_ART = {"image": "bild", "video": "video"}
-#: Modelle, die ein vorhandenes Bild veraendern. Aus einer Beschreibung machen sie nichts.
+#: Modelle, die ein vorhandenes Bild veraendern. Aus einer Beschreibung machen sie nichts. Welche
+#: davon Aquaticy zum Bearbeiten anbietet, steht in ``unsloth_modelle.BEARBEITEN``.
 NUR_BEARBEITEN = re.compile(r"edit|kontext|layered|inpaint|fill|upscal|control", re.IGNORECASE)
 #: Was Aquaticy vorschlaegt -- das erste, das der Katalog kennt.
 EMPFOHLEN = {
@@ -100,6 +103,11 @@ GROESSEN: dict[str, tuple[int, int]] = {
 GROESSEN_CPU: dict[str, tuple[int, int]] = {
     "quadrat": (512, 512), "quer": (640, 384), "hoch": (384, 640)}
 
+#: Beim Bearbeiten behaelt das Bild seine Form. So viele Pixel hat es: dies mal dies.
+SEITE, SEITE_CPU = 1024, 512
+
+#: Ein Bild als Vorlage: Bytes, Typ, Breite und Hoehe (``media.reencode_image``).
+Vorlage = tuple[bytes, str, int, int]
 Fortschritt = Callable[[dict[str, Any]], None]
 Abbruch = Callable[[], bool]
 
@@ -258,11 +266,14 @@ class Studio:
         return werte
 
     def modelle(self, art: str) -> list[dict[str, Any]]:
-        return [m for m in self.katalog().get("modelle") or []
-                if isinstance(m, dict) and m.get("art") == art]
+        alle = [m for m in self.katalog().get("modelle") or [] if isinstance(m, dict)]
+        if art == "bearbeiten":  # eine feste Liste, damit sie gleich nach dem Update da ist
+            return [{"id": k, "art": art, "name": anzeigename(k), **({"empfohlen": True} if not nr
+                     else {})} for nr, k in enumerate(unsloth_modelle.BEARBEITEN)] if alle else []
+        return [m for m in alle if m.get("art") == art]
 
     def wahl(self, art: str) -> str:
-        """Das Modell, das der Mensch fuer "bild" oder "video" ausgesucht hat -- sonst ""."""
+        """Das Modell, das der Mensch fuer *art* (:data:`WEGE`) ausgesucht hat -- sonst ""."""
         wert = str(setup.json_lesen(self.ordner / "wahl.json").get(art) or "")
         return wert if art in WEGE and MODELL_RE.fullmatch(wert) else ""
 
@@ -674,8 +685,10 @@ class Studio:
         """
         kennung = str(modell or "").strip()
         if not kennung:
-            raise StudioFehler("Es ist noch kein Modell für Bilder ausgewählt." if art == "bild"
-                               else "Es ist noch kein Modell für Videos ausgewählt.")
+            raise StudioFehler({
+                "bild": "Es ist noch kein Modell für Bilder ausgewählt.",
+                "video": "Es ist noch kein Modell für Videos ausgewählt."}.get(
+                    art, "Es ist noch kein Modell zum Bearbeiten ausgewählt."))
         fortschritt({"phase": "starten", "geladen": 0, "gesamt": 0})
         self.starten(abbruch)
         if not self.bekannt(art, kennung):
@@ -820,7 +833,7 @@ class Studio:
                 if MODELL_RE.fullmatch(str(teil)) and teil not in andere:
                     with contextlib.suppress(StudioFehler):  # Braucht es noch jemand, bleibt es.
                         self._von_der_platte(str(teil))
-            self._geprueft.discard((art, modell))
+            self._geprueft = {g for g in self._geprueft if g[1] != modell}
         finally:
             self._arbeit.release()
             self._uhr_stellen()
@@ -948,16 +961,32 @@ class Studio:
                 f"meldet: {grund}") if grund else ""
 
     def bild(self, beschreibung: str, modell: str, format_: str = "quadrat",
-             fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie) -> Werk:
-        """Erstellt ein Bild. Raises: StudioFehler, Abgebrochen, Beschaeftigt."""
+             fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie,
+             vorlagen: Sequence[Vorlage] = ()) -> Werk:
+        """Erstellt ein Bild. Mit *vorlagen* veraendert es das erste davon (21.1.4), die uebrigen
+        sieht das Modell dazu. Dann ist *beschreibung* die Anweisung.
+
+        Raises: StudioFehler, Abgebrochen, Beschaeftigt.
+        """
         text = _beschreibung(beschreibung)
+        hoechstens = unsloth_modelle.BEARBEITEN.get(modell, 1)
+        if len(vorlagen) > hoechstens:
+            raise StudioFehler(f"Dieses Modell nimmt höchstens {hoechstens} Bilder auf einmal.")
         with self._auftrag(fortschritt, abbruch):
-            stand = self.laden("bild", modell, fortschritt, abbruch)
+            stand = self.laden("bearbeiten" if vorlagen else "bild", modell, fortschritt, abbruch)
             schnell = self.katalog().get("beschleunigt") and not stand.get("processor_notice")
             groessen = GROESSEN if schnell else GROESSEN_CPU
             breite, hoehe = groessen.get(format_, groessen["quadrat"])
-            wert = self._erzeugen(
-                {"prompt": text, "width": breite, "height": hoehe}, fortschritt, abbruch)
+            koerper: dict[str, Any] = {"prompt": text}
+            if vorlagen:
+                breite, hoehe = _form(*vorlagen[0][2:], SEITE if schnell else SEITE_CPU)
+                quellen = [f"data:{mime};base64,{base64.b64encode(daten).decode()}"
+                           for daten, mime, _, _ in vorlagen]
+                koerper |= {"workflow": "edit", "init_image": quellen[0]}
+                if quellen[1:]:
+                    koerper["reference_images"] = quellen[1:]
+            koerper |= {"width": breite, "height": hoehe}
+            wert = self._erzeugen(koerper, fortschritt, abbruch)
             bilder = wert.get("images")
             erstes = bilder[0] if isinstance(bilder, list) and bilder else {}
             kennung = str(erstes.get("id") or "") if isinstance(erstes, dict) else ""
@@ -1131,6 +1160,14 @@ def _beschreibung(text: str) -> str:
         raise StudioFehler(f"Die Beschreibung ist zu lang. Höchstens {MAX_BESCHREIBUNG} Zeichen "
                            "gehen.")
     return sauber
+
+
+def _form(breite: int, hoehe: int, seite: int) -> tuple[int, int]:
+    """Die Form des Bildes mit rund *seite* mal *seite* Pixeln. Vielfache von 32: Das nehmen alle
+    Modelle zum Bearbeiten.
+    """
+    form = min(max(breite / max(1, hoehe), 1 / 3), 3.0)
+    return (round(seite * math.sqrt(form) / 32) * 32, round(seite / math.sqrt(form) / 32) * 32)
 
 
 def _video_groesse(vorgaben: dict[str, Any], format_: str) -> tuple[int, int] | None:

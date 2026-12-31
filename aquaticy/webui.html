@@ -2379,12 +2379,15 @@ html.vv,html.vv body{height:var(--app-h)}
       </fieldset>
 
       <fieldset id="sec-medien" hidden><legend>Bilder und Videos</legend>
-        <p class="lead">Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner. Das macht das
-          Programm Unsloth Studio. Wähle nur noch ein Modell.</p>
+        <p class="lead">Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner und bearbeitet
+          deine Bilder. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.</p>
         <div class="row">
           <label><span class="lbl">Modell für Bilder
             <span class="why">Schreib dann im Chat: „Erstelle ein Bild von …“</span></span>
             <select id="medien-bild" data-art="bild"><option value="">Aus</option></select></label>
+          <label><span class="lbl">Modell zum Bearbeiten
+            <span class="why">Häng ein Bild an und schreib: „Mach den Himmel rot“</span></span>
+            <select id="medien-bearbeiten" data-art="bearbeiten"><option value="">Aus</option></select></label>
           <label><span class="lbl">Modell für Videos
             <span class="why" id="medien-video-why">Schreib dann im Chat: „Erstelle ein Video
               von …“</span></span>
@@ -3195,7 +3198,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.3";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.4";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4813,6 +4816,7 @@ function drawFiles(){
     });
     filesBox.appendChild(el);
   });
+  if (input.value.trimStart().startsWith("/")) markiereBefehl();  // „/bild“ bearbeitet dann das Bild
 }
 
 function readFile(file){
@@ -5097,7 +5101,8 @@ async function ask(text, anhang = null, mehr = {}){
 
   const befehl = BEFEHL_RE.exec(eingabe);
   const plugin = !secureChat && befehl ? pluginNamen.get(befehl[2].toLowerCase()) : null;
-  const film = !secureChat && befehl && MEDIEN_BEFEHLE[befehl[2].toLowerCase()] || "";
+  const film = !secureChat && befehl
+    && medienZiel(MEDIEN_BEFEHLE[befehl[2].toLowerCase()], attachments) || "";
   if (film){
     await medienHolen();
     if (busy) return;
@@ -5619,6 +5624,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         const kopf = steps._ablauf?.phase;
         if (kopf?.art === "malen")
           kopf.name.textContent = (film ? sp("Video erstellen", "Creating a video")
+            : ev.art === "bearbeiten" ? sp("Bild bearbeiten", "Editing an image")
             : sp("Bild erstellen", "Creating an image"))
             + (wo && ev.phase !== "fertig" ? " · " + wo : "");
         if (ev.phase === "fertig" || ev.phase === "fehler") malZeile = null;
@@ -6010,12 +6016,15 @@ function markiereBefehl(){
 // deshalb heißt der Befehl auf Englisch /picture.
 const MEDIEN_BEFEHLE = { bild: "bild", picture: "bild", video: "video" };
 // Was hier ausgesucht wird, gilt nur für die Befehle. Sonst gilt das Modell aus den Einstellungen.
-const medienBefehlsModell = { bild: "", video: "" };
+const medienBefehlsModell = { bild: "", video: "", bearbeiten: "" };
+// 21.1.4: Hängt ein Bild an der Nachricht, bearbeitet „/bild“ es.
+const medienZiel = (befehl, dateien) => befehl === "bild" && dateien.length
+  && dateien.every(d => /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(d.name)) ? "bearbeiten" : befehl;
 let medien = null, medienGeholt = 0, medienAnfrage = null, modellName = "Modell wählen";
 const medienModell = art => medienBefehlsModell[art] || medien?.wahl?.[art] || "";
 function medienArt(text = input.value){
   const m = medien?.erlaubt && !secureChat ? BEFEHL_RE.exec(text) : null;
-  return (m && MEDIEN_BEFEHLE[m[2].toLowerCase()]) || "";
+  return (m && medienZiel(MEDIEN_BEFEHLE[m[2].toLowerCase()], pending)) || "";
 }
 const medienBereit = () => !!medien?.einrichtung?.eingerichtet && medien.einrichtung.an
   && !medien.einrichtung.laeuft;
@@ -6030,14 +6039,16 @@ function medienHolen(){
   }).catch(() => {}).finally(() => { medienAnfrage = null; });
   return medienAnfrage;
 }
+const medienSchild = art => ({ video: "Video", bearbeiten: "Bearbeiten" }[art] || "Bild");
 function modellKnopf(){
   const art = medienArt(), wahl = art && medienModell(art), schild = $("#model-art");
   flash($("#model-name"), !art ? modellName : wahl ? medienName(wahl) : "Modell wählen");
   if (schild.dataset.art === art) return;
   schild.dataset.art = art;
   schild.hidden = !art;
-  schild.textContent = art === "video" ? "Video" : "Bild";
+  schild.textContent = medienSchild(art);
   $("#btn-model").title = art === "video" ? "Modell für Videos wechseln"
+    : art === "bearbeiten" ? "Modell zum Bearbeiten wechseln"
     : art ? "Modell für Bilder wechseln" : "Modell wechseln";
 }
 
@@ -8130,7 +8141,11 @@ const EN = {
 "Weitere Einstellungen": "More settings",
 "Bilder und Videos": "Images and videos",
 "Modell zum Erstellen wählen": "Pick a model to create them",
-"Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.": "Aquaticy creates images and short videos on your computer. The program Unsloth Studio does that. All you do is pick a model.",
+"Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner und bearbeitet deine Bilder. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.": "Aquaticy creates images and short videos on your computer and edits your images. The program Unsloth Studio does that. All you do is pick a model.",
+"Modell zum Bearbeiten": "Model for editing",
+"Häng ein Bild an und schreib: „Mach den Himmel rot“": "Attach an image and write: “Make the sky red”",
+"Zum Bearbeiten von Bildern": "For editing images",
+"Bearbeiten": "Edit",
 "Modell für Bilder": "Model for images",
 "Modell für Videos": "Model for videos",
 "Schreib dann im Chat: „Erstelle ein Bild von …“": "Then write in the chat: “Create an image of …”",
@@ -8153,6 +8168,7 @@ const EN = {
 "Ein kurzes Video erstellen": "Create a short video",
 "Modell für Bilder oder Videos": "Model for images or videos",
 "Modell für Bilder wechseln": "Change the model for images",
+"Modell zum Bearbeiten wechseln": "Change the model for editing",
 "Modell für Videos wechseln": "Change the model for videos",
 "Wähle zuerst ein Modell. Dein Text bleibt stehen.": "Pick a model first. Your text stays there.",
 "Braucht eine Grafikkarte, auf der Unsloth Studio rechnet.": "Needs a graphics card that Unsloth Studio can use.",
@@ -9624,7 +9640,8 @@ async function medienAuswahl(art){
   if (d){ medien = d; medienGeholt = Date.now(); modellKnopf(); }
   list.innerHTML = "";
   const modelle = d && medienBereit()
-    ? [art, art === "bild" ? "video" : "bild"].flatMap(a => d.modelle?.[a] || []) : [];
+    ? (art === "bearbeiten" ? [art] : [art, art === "bild" ? "video" : "bild"])
+      .flatMap(a => d.modelle?.[a] || []) : [];
   if (!modelle.length){
     const leer = document.createElement("div");
     leer.className = "picker-foot";
@@ -9637,7 +9654,7 @@ async function medienAuswahl(art){
   }
   for (const m of modelle){
     const film = m.art === "video", geht = !film || d.video;
-    const item = pickZeile(m.name, film ? "Video" : "Bild",
+    const item = pickZeile(m.name, medienSchild(m.art),
       !geht ? "Braucht eine Grafikkarte, auf der Unsloth Studio rechnet."
         : [d.wahl?.[m.art] === m.id ? "Aus den Einstellungen" : m.empfohlen ? "Empfohlen" : "",
            d.geladen && !d.geladen.includes(m.id) ? "Lädt beim ersten Mal, oft 5 bis 20 GB" : ""]
@@ -9658,7 +9675,7 @@ function medienNehmen(m){
   medienBefehlsModell[m.art] = m.id;
   // Ein Modell für Videos unter „/bild“: Dann soll es ein Video werden.
   const b = BEFEHL_RE.exec(input.value);
-  if (b && MEDIEN_BEFEHLE[b[2].toLowerCase()] !== m.art)
+  if (b && medienZiel(MEDIEN_BEFEHLE[b[2].toLowerCase()], pending) !== m.art)
     input.value = b[1] + "/" + (m.art === "video" ? "video" : sprache === "en" ? "picture" : "bild")
       + (input.value.slice(b[0].length) || " ");
   input.focus();
@@ -10049,10 +10066,11 @@ function medienZeigen(d, meldung = "", sprachlich = false){
   const e = d.einrichtung || {}, da = !!e.eingerichtet;
   const l = SPRACH_ARTEN.includes(d.laden?.art) ? {} : d.laden || {};
   $("#medien-mehr").hidden = !da;
-  if (da) modelleZeigen($("#medien-liste"), ["bild", "video"], d);
+  if (da) modelleZeigen($("#medien-liste"), ["bild", "bearbeiten", "video"], d);
   medienWahl($("#medien-bild"), d.modelle?.bild || [], d.wahl?.bild);
+  medienWahl($("#medien-bearbeiten"), d.modelle?.bearbeiten || [], d.wahl?.bearbeiten);
   medienWahl($("#medien-video"), d.modelle?.video || [], d.wahl?.video);
-  $("#medien-bild").disabled = !da || e.laeuft || !e.an;
+  $("#medien-bild").disabled = $("#medien-bearbeiten").disabled = !da || e.laeuft || !e.an;
   $("#medien-video").disabled = !da || e.laeuft || !e.an || !d.video;
   // Eine Karte zu sehen heißt nicht, dass Studio auf ihr rechnet.
   $("#medien-video-why").textContent = !da || d.video
@@ -10107,7 +10125,8 @@ function medienZeigen(d, meldung = "", sprachlich = false){
   if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
 }
 // 21.1.2: Alle Modelle mit Groesse und Knopf. Man darf mehrere haben: Aquaticy laedt sie nacheinander.
-const MODELL_GRUPPEN = { bild: "Für Bilder", video: "Für Videos", stimme: "Zum Vorlesen",
+const MODELL_GRUPPEN = { bild: "Für Bilder", bearbeiten: "Zum Bearbeiten von Bildern",
+                         video: "Für Videos", stimme: "Zum Vorlesen",
                          gehoer: "Zum Zuhören" };
 function modelleZeigen(liste, arten, d){
   const l = d.laden || {}, wartet = l.schlange || [];
@@ -10296,7 +10315,7 @@ function medienFokus(){
   ["#medien-bild", "#medien-los", "#medien-stopp"].map(id => $(id))
     .find(x => !x.disabled && !x.hidden)?.focus({ preventScroll: true });
 }
-for (const id of ["#medien-bild", "#medien-video"])
+for (const id of ["#medien-bild", "#medien-bearbeiten", "#medien-video"])
   $(id).addEventListener("change", event =>
     medienTun({ action: "waehlen", art: event.target.dataset.art, modell: event.target.value }));
 $("#medien-los").addEventListener("click", () => medienTun({ action: "einrichten" }));

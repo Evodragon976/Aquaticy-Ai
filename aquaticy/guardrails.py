@@ -249,6 +249,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "mail_draft": "legt im Postfach des Nutzers einen Mail-Entwurf an",
     "create_image": "erstellt ein neues Bild aus einer Beschreibung (KI-Bildmodell)",
     "create_video": "erstellt ein neues kurzes Video aus einer Beschreibung (KI-Videomodell)",
+    "edit_image": "verändert ein vorhandenes Bild nach einer Anweisung (KI-Bildmodell). Es kann "
+                  "ein Foto von echten Menschen sein",
 
     "desktop_type": "tippt im User mode Text in ein Programm der virtual machine (mit Internet)",
     "desktop_open": "öffnet im User mode ein Programm, im Browser eine Webadresse",

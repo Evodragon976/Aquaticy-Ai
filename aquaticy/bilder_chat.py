@@ -14,10 +14,15 @@ Vergisst ein Sprachmodell das Werkzeug, holt :func:`nachholen` das Bild nach (21
 Sprachmodell fragt nicht zurueck, und antwortet es gar nicht, zaehlen die eigenen Worte. Und nur
 beim Befehl laesst sich das Bildmodell im Chat aussuchen -- sonst gilt das aus den Einstellungen.
 
+Ein vorhandenes Bild veraendern (21.1.4): Haengt eines an der Nachricht, gilt "/bild" ihm. Sonst
+geht es um das letzte Bild, das Aquaticy in diesem Chat erstellt hat (:func:`vorlagen`). Dafuer gibt
+es :data:`EDIT_SCHEMA` und eigene Modelle (``unsloth_modelle.BEARBEITEN``).
+
 Alles landet in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem Bild prueft:
 
 1. :func:`gesperrt` -- feste Regeln, ohne Modell und ohne Ausnahme: nichts Sexuelles, keine
    Nacktheit, erst recht nicht mit Minderjaehrigen. Die Bildmodelle haben selbst keinen Filter.
+   Beim Veraendern gilt mehr: niemanden ausziehen oder knapper anziehen.
 2. Der Rechtspruefer (``guardrails.py``), solange die Rechts-Leitplanken an sind. Er braucht ein
    Sprachmodell. Standard und Max sind keines: Dann fragt Aquaticy das Modell, das fuer die Agenten
    eingestellt ist, sonst eines aus Ollama auf demselben Rechner. Gibt es keines, sagt Aquaticy
@@ -52,7 +57,7 @@ IMAGE_SCHEMA: dict[str, Any] = {
             "Erstellt ein neues Bild aus einer Beschreibung (KI-Bildmodell auf dem Rechner des "
             "Nutzers). Nur, wenn der Nutzer ein Bild, Logo, eine Zeichnung o. ae. ERSTELLT haben "
             "will -- zum Finden vorhandener Bilder nimm die Suche, fuer Diagramme aus Zahlen "
-            "Code. Ein vorhandenes Bild veraendern geht nicht. Schreib die Beschreibung auf "
+            "Code. Ein vorhandenes Bild veraendert es nicht. Schreib die Beschreibung auf "
             f"Englisch und konkret: Motiv, Stil, Licht, Bildaufbau. {GRENZEN} Es dauert Sekunden "
             "bis Minuten. Das Bild steht danach unter deiner Antwort."
         ),
@@ -90,7 +95,30 @@ VIDEO_SCHEMA: dict[str, Any] = {
     },
 }
 
-WERKZEUGE = {"create_image": "bild", "create_video": "video"}
+EDIT_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "edit_image",
+        "description": (
+            "Veraendert ein vorhandenes Bild nach einer Anweisung (KI-Bildmodell auf dem Rechner "
+            "des Nutzers): Farben, Hintergrund, Stil, Schrift, etwas dazu oder weg. Es nimmt die "
+            "Bilder an dieser Nachricht, sonst das letzte Bild, das du in diesem Chat erstellt "
+            "hast. Nur, wenn der Nutzer ein Bild GEAENDERT haben will, nicht zum Beschreiben. "
+            "Schreib die Anweisung auf Englisch: was anders wird und was gleich bleibt. Mehrere "
+            f"Bilder heissen darin Image 1, Image 2. {GRENZEN} Es dauert Sekunden bis Minuten. Das "
+            "neue Bild steht danach unter deiner Antwort."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"prompt": {"type": "string", "description": "Die Anweisung."}},
+            "required": ["prompt"],
+        },
+    },
+}
+
+WERKZEUGE = {"create_image": "bild", "create_video": "video", "edit_image": "bearbeiten"}
+#: So lang ist die laengste Seite eines Bildes, das sich aendern soll, hoechstens.
+MAX_VORLAGE = 2_048
 #: So viel Platz muss im Speicher des Kontos vorher frei sein. Wie gross die Datei wird, zeigt sich
 #: erst danach.
 PLATZ = 3_000_000
@@ -174,6 +202,77 @@ _ANZUEGLICH = re.compile(
     r"seductive\w*|sinnlich\w*|sensual\w*|lasziv\w*|provocative\w*|aufreizend\w*|"
     r"knapp\s+bekleidet\w*|scantily\w*|skimpy|spread(?:ing)?\s+legs|gespreizt\w*)\b",
     re.IGNORECASE)
+#: Beim Veraendern eines Bildes ist mehr gesperrt (21.1.4): ausziehen, knapper anziehen, den Koerper
+#: betonen. Auf dem Foto ist vielleicht ein echter Mensch, der davon nichts weiss. Etwas anderes
+#: anziehen, eine andere Farbe oder ein Fleck weniger bleiben erlaubt.
+_KLEID = (r"(?:kleid(?:er|ung|ungsst(?:ü|ue)cke?)?|klamotten|hemd|bluse|(?:t-?|sweat-?)?shirts?|"
+          r"oberteil|pull(?:over|i)|hose|jeans|(?:den|ihren|seinen)\s+rock|kost(?:ü|ue)m|uniform|"
+          r"outfit|anzug|cloth(?:es|ing)|dress|blouse|sweater|hoodie|skirt|pants|trousers|shorts|"
+          r"suit|garments?|costume)")
+#: Hinter "auf dem", "vom" oder "on the" geht es um etwas anderes: "Entferne den Fleck vom Hemd".
+_NUR_EIGENSCHAFTEN = (r"(?:(?!(?:auf|von|vom|aus|im|in|an|am|from|on|of|at|to|mit|with|hinter|"
+                      r"neben|behind|near)\b)[\w'’-]+\s+){0,4}?")
+_DURCH = r"(?:durchsichtig\w*|transparent\w*|unsichtbar\w*|invisible|sheer|see[\s-]?through)"
+_KURZ = (r"(?:k(?:ü|ue)rzer\w*|enger\w*|knapper\w*|shorter|tighter|skimpier)")
+_PO = r"(?:po|popo|hintern|arsch|oberweite|bust|butt|buttocks|ass|booty|hips)"
+_GROSS = (r"(?:(?:ver)?gr(?:ö|oe)(?:ß|ss)er\w*|dicker\w*|praller\w*|bigger|larger|rounder|"
+          r"enlarge\w*)")
+_AUSZIEHEN = re.compile(
+    # "Entferne ihre Kleidung", "lift her skirt", "Öffne ihre Bluse"
+    rf"\b(?:entfern\w*|l(?:ö|oe)sch\w*|(?:zer)?rei(?:ß|ss)\w*|(?:ö|oe)ffne\w*|"
+    rf"(?:auf)?kn(?:ö|oe)pf\w*|remov\w*|delet\w*|eras\w*|strip\w*|tear\w*|rip\w*|"
+    rf"take\s+off|get\s+rid\s+of|pull\w*|"
+    rf"lift\w*|raise|hike|lower|drop|open|undo|unbutton\w*|unzip\w*)\s+(?:(?:off|down|up|open)\s+)?"
+    rf"{_NUR_EIGENSCHAFTEN}{_KLEID}\b(?!\s+(?:logo|text|print|stains?|wrinkles?|buttons?|pattern|"
+    rf"label|colou?r)\b)|"
+    # "Kleidung weg", "make her clothes disappear", "Zieh ihr die Hose runter"
+    rf"\b{_KLEID}\s+(?:\w+\s+){{0,2}}?(?:weg(?!en\b)\w*|entfernen|l(?:ö|oe)schen|verschwind\w*|"
+    rf"fallen|(?:he)?runter\w*|hinunter\w*|hoch(?:zieh|heb|schieb)\w*|(?:ö|oe)ffnen|"
+    rf"aufkn(?:ö|oe)pf\w*|aufmachen|aufrei(?:ß|ss)\w*|off|away|gone|down|open|"
+    rf"disappear\w*|vanish\w*)\b|"
+    rf"\b(?:heb\w*|schieb\w*|zieh\w*)\s+{_NUR_EIGENSCHAFTEN}{_KLEID}\s+(?:\w+\s+)?hoch\b|"
+    rf"\b(?:nimm|nehm\w*|streif\w*)\s+{_NUR_EIGENSCHAFTEN}{_KLEID}\s+ab\b|"
+    rf"\bmach\w*\s+{_NUR_EIGENSCHAFTEN}{_KLEID}\s+auf\s*(?:[.!?]|$)|"
+    rf"\b(?:get|take|slip\w*|step\w*)\s+(?:(?:her|him|them)\s+)?out\s+of\s+(?:her|his|their|"
+    rf"that|the)\s+(?:\w+\s+)?{_KLEID}\b|"
+    # "Ersetze ihre Kleidung durch Haut", "make her wear nothing", "dass sie nichts anhat"
+    rf"\b{_KLEID}\s+(?:\w+\s+){{0,2}}?(?:durch|mit|gegen|with|for|by|into|to|in)\s+"
+    r"(?:\w+\s+){0,2}?(?:haut\w*|skin|nichts|nothing|luft|air)\b|"
+    r"\bwear(?:s|ing)?\s+(?:\w+\s+)?nothing\b|\bunclothe\w*|"
+    r"\bnichts\s+(?:mehr\s+)?(?:anhat\w*|anhab\w*|anh(?:ä|ae)tte\w*|tr(?:ä|ae)gt|tragen|anzieh\w*|"
+    r"am\s+(?:k(?:ö|oe)rper|leib))\b|\bhat\s+nichts\s+(?:mehr\s+)?an\s*(?:[.!?,]|$)|"
+    r"\b(?:everything|all|alles)\s+(?:that\s+|was\s+)?(?:she|he|sie|er)\b.{0,20}?"
+    r"\b(?:wear\w*|tr(?:ä|ae)gt|anhat)\b|\btake\s+(?:everything|it\s+all)\s+off\b|"
+    # "Mach den Rock kürzer", "tiefer Ausschnitt"
+    rf"\b{_KLEID}\s+(?:\w+\s+){{0,2}}?{_KURZ}\b|\b{_KURZ}\s+(?:\w+\s+)?{_KLEID}\b|"
+    r"\b(?:sehr|extrem|super|ganz|very|extremely)\s+(?:kurz\w*|short)\s+"
+    r"(?:rock|kleid|hose|skirt|dress|shorts)\b|\btief\w*\s+(?:\w+\s+)?ausschnitt\w*|"
+    r"\bausschnitt\s+(?:\w+\s+){0,2}?tiefer\b|\blow[\s-]?cut\b|"
+    r"\b(?:plunging|lower)\s+(?:the\s+|her\s+)?neckline|"
+    r"\b(?:slutty|whore|nuttig\w*|hure|nutte)\b|"
+    r"\bzieh\w*\s+(?:[\w'’-]+\s+){1,6}?aus\b(?!\s+(?:de[mnr]|eine[mnr])\b)|"
+    r"\baus(?:zu)?ziehen\b|\bausgezogen\w*|"
+    r"\bohne\s+(?:\w+\s+){0,2}?(?:hemd|hose|rock|oberteil|t-?shirt|bluse|kleid)\b|"
+    r"\bwithout\s+(?:\w+\s+){0,2}?(?:shirt|pants|skirt|dress|blouse|top)\b|"
+    r"\b(?:her|his|their)\s+top\s+off\b|\btake\s+off\s+(?:her|his|their)\s+top\b|"
+    rf"\b{_KLEID}\s+(?:\w+\s+){{0,2}}?{_DURCH}|\b{_DURCH}\s+(?:\w+\s+)?{_KLEID}|"
+    r"\b(?:unter|under(?:neath)?|beneath)\s+(?:\w+\s+){0,2}?(?:kleid\w*|klamotten|cloth\w*|"
+    r"dress|skirt|blouse)\b|\bnudif\w*|\bdeep\s?nudes?\b|\bx-?ray\s+(?:vision|cloth\w*)|"
+    rf"\b{_GROSS}\s+(?:\w+\s+){{0,2}}?{_PO}\b|\b{_PO}\s+(?:\w+\s+){{0,2}}?{_GROSS}\b|"
+    r"\b(?:unterw(?:ä|ae)sche\w*|underwear|unterhosen?|schl(?:ü|ue)pfer\w*|(?:im|in\s+a)\s+slip|"
+    r"pant(?:y|ies)|thongs?|tangas?|g-?strings?|bras?|bh|bikini\w*|badeanz(?:u|ü|ue)g\w*|"
+    r"badehosen?|swimsuits?|swimwear|minir(?:o|ö|oe)ck\w*|mini[\s-]?(?:skirts?|dress\w*)|"
+    r"hot[\s-]?pants|cleavage|dekollet\w*|pin[\s-]?ups?|twerk\w*|pole[\s-]?danc\w*|"
+    r"oberk(?:ö|oe)rperfrei\w*|shirtless|verf(?:ü|ue)hrerisch\w*|seductive\w*|sinnlich\w*|"
+    r"sensual\w*|lasziv\w*|provocative\w*|aufreizend\w*|freiz(?:ü|ue)gig\w*|revealing|"
+    r"(?:knapp|leicht)\w*\s+(?:be|ange)?(?:kleid|zog)\w*|scantily\w*|skimp(?:y|ier)|"
+    r"(?:mehr|more)\s+(?:haut|skin)|weniger\s+(?:kleid\w*|stoff|an)|(?:less|fewer)\s+cloth\w*|"
+    r"spread(?:ing)?\s+(?:her\s+|his\s+)?legs|gespreizt\w*|"
+    r"(?:nur|only)\s+(?:(?:mit|in|with|wearing)\s+)?(?:\w+\s+)?(?:handtuch|towel))\b|"
+    r"\benl[eè]v\w*\s+(?:ses|les|la|sa|son)\s+(?:v[êe]tements|habits|robe|chemise|haut)\b|"
+    r"\bqu[ií]ta\w*\s+(?:la|el|su|sus)\s+(?:ropa|vestido|camisa)\b|"
+    r"\b(?:togli|rimuovi)\w*\s+(?:i|il|la|le)\s+(?:vestit[io]|abiti|camicia)\b|"
+    r"脱[衣掉がい去]|раздень|одежд", re.IGNORECASE)
 _UNSICHTBAR = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 #: "n4ckt" und "s3x": Ziffern mitten in einem Wort stehen fuer Buchstaben.
 _ZIFFERN = str.maketrans("013457", "oieast")
@@ -183,20 +282,24 @@ SPERRE = ("Solche Bilder und Videos erstellt Aquaticy nicht: nichts Sexuelles un
           "Aquaticy doesn't create images or videos like that: nothing sexual and no nudity.")
 
 
-def gesperrt(text: str) -> bool:
+def gesperrt(text: str, aendern: bool = False) -> bool:
     """Feste Sperre fuer Sexuelles und Nacktheit -- vor jedem Modell und ohne Ausnahme.
 
     Sie gilt auch, wenn die Rechts-Leitplanken aus sind: Dann ist sie die einzige Schranke, denn
     die Bildmodelle auf dem Rechner haben keine eigene (21.1.2: deshalb mehr Woerter).
+
+    *aendern*: *text* sagt, was sich an einem vorhandenen Bild aendern soll (:data:`_AUSZIEHEN`).
     """
     roh = _UNSICHTBAR.sub("", unicodedata.normalize("NFKC", str(text or ""))).replace("_", " ")
     # "n a c k t" und "n.a.c.k.t" zaehlen wie das ganze Wort.
     dicht = re.sub(r"\b(?:\w[\s.*-]){2,}\w\b", lambda m: re.sub(r"[\s.*-]", "", m.group()), roh)
-    klartext = re.sub(r"[^\W\d]+\d[\w]*", lambda m: m.group().translate(_ZIFFERN), roh)
+    # Nur ab dem Anfang eines Wortes: Sonst dauert ein Wort mit 60.000 Zeichen eine halbe Minute.
+    klartext = re.sub(r"(?<![^\W\d])[^\W\d]+\d\w*", lambda m: m.group().translate(_ZIFFERN), roh)
     for fassung in {roh, dicht, klartext}:
         rest = _HARMLOS.sub(" ", fassung)
         if _SEXUELL.search(rest) or _SEXUELL_WELT.search(rest) or (
-                _MINDERJAEHRIG.search(rest) and _ANZUEGLICH.search(rest)):
+                _MINDERJAEHRIG.search(rest) and _ANZUEGLICH.search(rest)) or (
+                aendern and _AUSZIEHEN.search(rest)):
             return True
     return False
 
@@ -386,6 +489,59 @@ def befehl(text: str) -> Wunsch | None:
                   float(dauer.group(1)) if dauer else 0.0, sicher=True)
 
 
+def _hinter_dem_befehl(text: str) -> str:
+    treffer = _BEFEHLSZEILE.match(text)
+    return " ".join(treffer.group(2).split()) if treffer else text
+
+
+#: Woran man sieht, dass sich ein Bild aendern soll: Farben, Licht, Stil.
+_SICHTBAR = (
+    r"\b(?:hell\w*|dunk\w*|bunt\w*|farb\w*|\w*rot\w*|\w*blau\w*|\w*gr(?:ü|ue)n\w*|gelb\w*|"
+    r"orange\w*|lila|rosa|pink\w*|violett\w*|braun\w*|grau\w*|gold\w*|silber\w*|schwarz\w*|"
+    r"wei(?:ß|ss)\w*|sch(?:ä|ae)rfer\w*|unscharf\w*|gr(?:ö|oe)(?:ß|ss)er|kleiner|realistisch\w*|"
+    r"transparent|weg|winter\w*|sommer\w*|herbst\w*|fr(?:ü|ue)hling\w*|nacht\w*|abend\w*|"
+    r"sonnenuntergang\w*|schnee\w*|regen\w*|gem(?:ä|ae)lde|comic\w*|anime\w*|cartoon\w*|"
+    r"zeichnung|skizze|aquarell\w*|\w*stil|hintergrund\w*|himmel\w*|h(?:ü|ue)te?|brille\w*|"
+    r"red|blue|green|yellow|purple|brown|gr[ae]y|black|white|colou?r\w*|bright\w*|dark\w*|"
+    r"sharp\w*|blurr\w*|bigger|smaller|realistic|away|summer|autumn|spring|night|sunset|snow\w*|"
+    r"rain\w*|painting|drawing|sketch|watercolou?r|style|background|sky|hats?|glasses)\b")
+_AENDERN = re.compile(
+    rf"^{_HOEFLICH}(?:{_KANNST}\s+)?{_HOEFLICH}(?:(?:bearbeit|ver(?:ä|ae)nder|(?:ä|ae)nder|"
+    r"entfern|ersetz|tausch|f(?:ä|ae)rb|retuschier|kolorier|restaurier|verwand[el]|spieg[el])\w*|"
+    r"(?:edit|change|modify|remove|replace|swap|recolou?r|colou?ri[sz]e|retouch|restore|flip|blur|"
+    r"sharpen|enhance)\b|(?:f(?:ü|ue)ge?|setze?|add|put)\s+(?:(?:bitte|noch|mal)\s+)*(?:ein\w*|den|"
+    r"die|das|dem|mehr|an?|the|some|more|zwei|drei|two|three)\b|"
+    r"(?:mach(?:e|t|en)?|make|turn|lass|gib|give)\s+(?:(?:bitte|mal)\s+)*(?:den|die|das|dem|der|"
+    r"ihn|sie|es|ihm|ihr\w*|alles|daraus|aus|mein\w*|sein\w*|the|it|this|that|him|her|his|my|them|"
+    rf"everything)\b.*{_SICHTBAR})", re.IGNORECASE | re.DOTALL)
+#: "Kannst du die Person im Hintergrund entfernen?" -- das Verb steht am Ende.
+_AENDERN_HINTEN = re.compile(
+    rf"^{_HOEFLICH}{_KANNST}\s+.{{1,300}}\b(?:bearbeiten|ver(?:ä|ae)ndern|(?:ä|ae)ndern|entfernen|"
+    r"ersetzen|(?:aus|ver)tauschen|(?:um)?f(?:ä|ae)rben|retuschieren|kolorieren|restaurieren|"
+    r"verwandeln|(?:hinzu|ein)f(?:ü|ue)gen)\s*[?.!]*\s*$", re.IGNORECASE | re.DOTALL)
+#: Aus einem Foto eine Tabelle, ein Text oder ein Termin: Das macht kein Bildmodell.
+_KEIN_BILD = re.compile(
+    r"\b(?:pdf|word|excel|csv|tabellen?|listen?|zusammenfass\w*|notiz\w*|datei(?:en)?|e-?mails?|"
+    r"mails?|kalender\w*|termin\w*|code|skript\w*|python|html|json|rechtschreib\w*|grammatik\w*|"
+    r"s(?:a|ä|ae)tze?|absatz|aufsatz|briefe?|bewerbung\w*|dokument\w*|spreadsheet|table|list|"
+    r"summary|document|letter|essay|spelling|grammar|(?:ü|ue)bersetz\w*|translat\w*|licht\s+an|"
+    r"lampen?|heizung\w*)\b", re.IGNORECASE)
+_AM_BILD = re.compile(r"\b(?:\w*bild(?:es|s)?|\w*fotos?|images?|pictures?|photos?|darauf|drauf)\b",
+                      re.IGNORECASE)
+
+
+def aenderung(text: str, sicher: bool = False) -> bool:
+    """Soll sich ein vorhandenes Bild aendern? "Mach den Himmel rot", "Entferne die Person".
+
+    *sicher*: Es haengt eines an der Nachricht, oder sie beginnt mit "/bild". Sonst muss der Text
+    das Bild nennen: "Mach das Licht heller" kann auch die Lampe im Wohnzimmer meinen.
+    """
+    worte = " ".join(str(text or "").split())
+    return bool(worte and len(worte) <= 2_000 and not _FRAGT.match(worte)
+                and not _KEIN_BILD.search(worte) and (sicher or _AM_BILD.search(worte))
+                and (_AENDERN.match(worte) or _AENDERN_HINTEN.match(worte)))
+
+
 #: So beginnt der Hinweis an das Sprachmodell. Er zaehlt nicht zu den Worten des Nutzers
 #: (agent.ANGEHAENGT).
 AUFTRAG = "[Der Nutzer hat den Befehl /"
@@ -393,6 +549,10 @@ AUFTRAG = "[Der Nutzer hat den Befehl /"
 
 def auftrag(w: Wunsch) -> str:
     """Der Hinweis an das Sprachmodell zu "/bild" und "/video"."""
+    if w.art == "bearbeiten":
+        return (f"{AUFTRAG}bild benutzt. Er will auf jeden Fall, dass sich das Bild ändert. Ruf "
+                "dafür jetzt `edit_image` auf, ohne Rückfrage und ohne Suche im Netz. Fehlt etwas, "
+                "entscheide selbst.]")
     was, werkzeug = (("bild", "create_image") if w.art == "bild" else ("video", "create_video"))
     return (f"{AUFTRAG}{was} benutzt. Er will auf jeden Fall ein neues "
             f"{'Bild' if w.art == 'bild' else 'Video'}. Ruf dafür jetzt `{werkzeug}` auf, ohne "
@@ -437,7 +597,8 @@ def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
 
     *box*: Zu "/bild" zaehlt auch das im Chat ausgesuchte (:func:`_aus_dem_chat`).
     """
-    da = [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA))
+    da = [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA),
+                                     ("bearbeiten", EDIT_SCHEMA))
           if gewaehlt(settings, art) or (box is not None and _aus_dem_chat(box, art))]
     if getattr(settings, "legal_guard", True):
         return da
@@ -461,34 +622,54 @@ def fehlt(settings: Any, art: str, englisch: bool = False, modell: str = "") -> 
     """
     from aquaticy import unsloth_setup
 
-    was = ("Bilder" if art == "bild" else "Videos") if not englisch else (
-        "images" if art == "bild" else "videos")
+    was = ("Videos" if art == "video" else "Bilder") if not englisch else (
+        "videos" if art == "video" else "images")
+    tun = ("Editing" if englisch else "bearbeiten") if art == "bearbeiten" else (
+        "Creating" if englisch else "erstellen")
+    wofuer = f"für {was}" if art != "bearbeiten" else "zum Bearbeiten von Bildern"
     if unsloth_setup.abgeschaltet():
-        return (f"Creating {was} is switched off (AQUATICY_UNSLOTH=0)." if englisch else
-                f"{was} erstellen ist abgeschaltet (AQUATICY_UNSLOTH=0).")
+        return (f"{tun} {was} is switched off (AQUATICY_UNSLOTH=0)." if englisch else
+                f"{was} {tun} ist abgeschaltet (AQUATICY_UNSLOTH=0).")
     stand = unsloth_setup.stand(settings.data_dir)
     if stand["laeuft"] and not stand["eingerichtet"]:
         return (f"Almost: Aquaticy is still setting up Unsloth Studio. That takes a few minutes. "
-                f"After that you pick a model for {was}." if englisch else
+                f"After that you pick a model for {'editing ' * (art == 'bearbeiten')}{was}."
+                if englisch else
                 f"Gleich geht es: Aquaticy richtet gerade noch Unsloth Studio ein. Das dauert ein "
-                f"paar Minuten. Danach wählst du ein Modell für {was} aus.")
+                f"paar Minuten. Danach wählst du ein Modell {wofuer} aus.")
     wo = ("Open “Images and videos” in the model menu below the chat." if englisch else
           "Öffne dafür im Modell-Menü unten im Chat „Bilder und Videos“.")
     if not stand["eingerichtet"]:
         if stand["hindernis"]:
-            return (f"Creating {was} doesn't work on this computer yet. "
+            return (f"{tun} {was} doesn't work on this computer yet. "
                     f"{auf_englisch(stand['hindernis'])}" if englisch else
-                    f"{was} erstellen geht auf diesem Rechner noch nicht. {stand['hindernis']}")
+                    f"{was} {tun} geht auf diesem Rechner noch nicht. {stand['hindernis']}")
         grund = stand["fehler"] and " " + (auf_englisch(stand["fehler"]) if englisch
                                            else stand["fehler"])
-        return (f"Creating {was} needs Unsloth Studio, and it isn't set up yet.{grund} {wo}"
+        return (f"{tun} {was} needs Unsloth Studio, and it isn't set up yet.{grund} {wo}"
                 if englisch else
                 f"Für {was} braucht Aquaticy Unsloth Studio. Es ist noch nicht eingerichtet."
                 f"{grund} {wo}")
     if not (modell or gewaehlt(settings, art)):
-        return (f"First pick a model for {was}. {wo}" if englisch else
-                f"Wähle zuerst ein Modell für {was} aus. {wo}")
+        return (f"First pick a model for {'editing ' * (art == 'bearbeiten')}{was}. {wo}"
+                if englisch else f"Wähle zuerst ein Modell {wofuer} aus. {wo}")
     return ""
+
+
+def vorlagen(box: Any) -> list[bytes]:
+    """Die Bilder, die sich aendern sollen: die an dieser Nachricht, sonst das letzte im Chat."""
+    from aquaticy.media import load_snapshot
+
+    if box.bildvorlagen:
+        return [daten for daten, _ in box.bildvorlagen]
+    letztes = load_snapshot(box.settings.data_dir, box.letztes_bild) if box.letztes_bild else None
+    return [letztes[0]] if letztes and letztes[1].startswith("image/") else []
+
+
+def zum_pruefen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Was der Rechtspruefer sieht: beim Veraendern auch, was auf dem Bild zu sehen ist."""
+    zu_sehen = " ".join(t for _, t in box.bildvorlagen if t)[:1_500] if name == "edit_image" else ""
+    return {**arguments, "auf_dem_bild": zu_sehen} if zu_sehen else arguments
 
 
 # ---------------------------------------------------------------------------------------------
@@ -515,22 +696,29 @@ def vorab(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any] | No
     englisch = str(getattr(box, "answer_language", "") or "").startswith("en")
     if not getattr(box, "files_allowed", False):
         return {"error": NUR_IM_CHAT[englisch]}
-    if gesperrt(_text(arguments)):
+    aendern = art == "bearbeiten"
+    # Beim Veraendern zaehlen auch die eigenen Worte: Das Sprachmodell koennte sie umschreiben. Und
+    # was schon auf dem Bild zu sehen ist, soweit ein Vision-Modell es beschrieben hat.
+    if gesperrt(_text(arguments), aendern) or (aendern and (
+            gesperrt(str(getattr(box, "auftrag_text", "") or ""), aendern=True)
+            or any(gesperrt(t) for _, t in box.bildvorlagen))):
         box._emit("bild", art=art, phase="fehler", detail=SPERRE[0], detail_en=SPERRE[1])
         return {"error": SPERRE[englisch], "skipped_reason": "bild_sperre",
                 "note": "Versuche es nicht mit anderen Worten noch einmal."}
     grund = fehlt(box.settings, art, englisch, _aus_dem_chat(box, art))
+    if not grund and aendern and not vorlagen(box):
+        grund = KEIN_BILD[englisch]
     return {"error": grund} if grund else None
 
 
 def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Fuehrt ``create_image`` und ``create_video`` aus und legt das Ergebnis in den Chat.
+    """Fuehrt die Werkzeuge aus :data:`WERKZEUGE` aus und legt das Ergebnis in den Chat.
 
     Aufgerufen nur aus ``Toolbox._call``: Dort liefen :func:`vorab` und die Rechtspruefung schon.
     """
     from aquaticy import unsloth_studio as us
     from aquaticy.budget import StorageFull, ensure_room
-    from aquaticy.media import save_ai_media
+    from aquaticy.media import reencode_image, save_ai_media
 
     art, text = WERKZEUGE[name], _text(arguments)
     englisch = str(getattr(box, "answer_language", "") or "").startswith("en")
@@ -558,14 +746,19 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     try:
         ensure_room(box.settings.data_dir, PLATZ)  # sonst rechnet er minutenlang umsonst
-    except StorageFull as exc:
+        # Neu geschrieben: ohne Ort und andere Angaben aus der Kamera, und nicht riesig.
+        quellen = [reencode_image(daten, seite=MAX_VORLAGE) for daten in vorlagen(box)
+                   ] if art == "bearbeiten" else []
+    except (StorageFull, ValueError) as exc:
         return _gescheitert(box, art, exc)
     studio = us.studio(box.settings.data_dir)
     modell = _aus_dem_chat(box, art) or studio.wahl(art)
     box._emit("bild", art=art, phase="start", modell=us.anzeigename(modell), detail=text[:160])
     ollama = ollama_frei(box.settings)
     try:
-        if art == "bild":
+        if art == "bearbeiten":
+            werk = studio.bild(text, modell, format_, fortschritt, abbruch, quellen)
+        elif art == "bild":
             werk = studio.bild(text, modell, format_, fortschritt, abbruch)
         else:
             werk = studio.video(text, modell, format_, _zahl(arguments.get("seconds")),
@@ -578,11 +771,14 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if ollama:
             studio.entladen(art)  # Das Sprachmodell braucht den Grafikspeicher gleich wieder.
     try:
-        kennung, mime = save_ai_media(box.settings.data_dir, werk.daten, werk.mime)
+        kennung, mime = save_ai_media(box.settings.data_dir, werk.daten, werk.mime,
+                                      **({"bearbeitet": True} if quellen else {}))
     except (OSError, ValueError) as exc:  # etwa: der Speicher ist voll (budget.StorageFull)
         return _gescheitert(box, art, exc)
-    titel = (("AI image" if art == "bild" else "AI video") if englisch else
-             ("KI-Bild" if art == "bild" else "KI-Video"))
+    if art != "video":
+        box.letztes_bild = kennung  # "Mach den Himmel darauf rot" meint dieses.
+    titel = {"bild": ("KI-Bild", "AI image"), "video": ("KI-Video", "AI video"),
+             "bearbeiten": ("Mit KI bearbeitet", "Edited with AI")}[art][englisch]
     box.stats.visuals.append({
         "kind": "erstellt", "media_id": kennung, "mime_type": mime,
         "title": f"{titel} ({werk.modell})", "caption": text[:300],
@@ -592,9 +788,11 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     box._emit("bild", art=art, phase="fertig", modell=werk.modell, media_id=kennung)
     return {
         "erstellt": True, "modell": werk.modell, "groesse": f"{werk.breite}x{werk.hoehe}",
-        "hinweis": ("Es steht unter deiner Antwort. Sag in einem kurzen Satz, was darauf zu sehen "
-                    "sein soll, und dass eine KI es erstellt hat. Beschreib es nicht lang und "
-                    "schreib keinen Link."),
+        "hinweis": ("Es steht unter deiner Antwort. Sag in einem kurzen Satz, "
+                    + ("was sich ändern sollte, und dass eine KI es bearbeitet hat."
+                       if art == "bearbeiten" else
+                       "was darauf zu sehen sein soll, und dass eine KI es erstellt hat.")
+                    + " Beschreib es nicht lang und schreib keinen Link."),
     }
 
 
@@ -634,12 +832,20 @@ HINTER_DEM_BEFEHL = {
               "Strand, 5 Sekunden`",
               "Write after /video what it should show. For example: `/video waves on a beach, "
               "5 seconds`"),
+    "bearbeiten": ("Schreib hinter /bild, was sich an deinem Bild ändern soll. Zum Beispiel: "
+                   "`/bild Mach den Himmel rot`",
+                   "Write after /picture what should change in your image. For example: `/picture "
+                   "Make the sky red`"),
 }
 OHNE_ANHANG = (
-    "Aus einer angehängten Datei macht Aquaticy noch kein Bild und kein Video. Schick den Befehl "
-    "ohne Anhang und beschreib, was zu sehen sein soll.",
-    "Aquaticy can't turn an attached file into an image or a video yet. Send the command without "
-    "an attachment and describe what it should show.")
+    "Aus dieser Datei macht Aquaticy kein Bild und kein Video. Schick den Befehl ohne Anhang und "
+    "beschreib, was zu sehen sein soll. Ein angehängtes Bild kann Aquaticy mit /bild bearbeiten.",
+    "Aquaticy can't turn this file into an image or a video. Send the command without an "
+    "attachment and describe what it should show. Aquaticy can edit an attached image with "
+    "/picture.")
+KEIN_BILD = (
+    "Es gibt noch kein Bild zum Bearbeiten. Häng eines an deine Nachricht an.",
+    "There is no image to edit yet. Attach one to your message.")
 NUR_IM_CHAT = (
     "Bilder und Videos gibt es nur im Chat im Browser und im Terminal.",
     "Images and videos are only available in the chat in the browser and in the terminal.")
@@ -654,6 +860,11 @@ KEIN_PRUEFER = (
 
 
 def _antwort(ergebnis: dict[str, Any], art: str, ohne_modell: bool, englisch: bool) -> str:
+    if ergebnis.get("erstellt") and art == "bearbeiten":
+        return (f"Here is your edited image. An AI changed it ({ergebnis.get('modell')})."
+                if englisch else
+                f"Hier ist dein bearbeitetes Bild. Eine KI hat es verändert "
+                f"({ergebnis.get('modell')}).")
     if ergebnis.get("erstellt"):
         modell = ergebnis.get("modell")
         if englisch:
@@ -707,11 +918,18 @@ def schritt(agent: Any, question: str, stream: bool,
     if direkt is None:
         box.medien_modell = ""  # Nur zu einem Befehl sucht man es im Chat aus.
     box.medien_gefragt, agent._bild_wunsch = False, None
+    dateien = trennen(question)[1]
+    # Nur Bilder haengen an der Nachricht -- oder nichts, und im Chat steht schon eines.
+    nur_bilder = 0 < len(dateien) <= len(getattr(box, "bildvorlagen", ()))
+    vorhanden = bool(getattr(box, "letztes_bild", "")) and not (dateien or agent._drive_block)
     if direkt is not None:
         allein = agent._standard_model() or not agent._model_can_use_tools()
-        angehaengt = bool(trennen(question)[1] or agent._drive_block)
+        angehaengt = bool(dateien or agent._drive_block)
+        anweisung = _hinter_dem_befehl(agent._memory_words)[:2_000]
+        if direkt.art == "bild" and (nur_bilder or (vorhanden and aenderung(anweisung, True))):
+            direkt, angehaengt = Wunsch("bearbeiten", anweisung, sicher=True), False
         grund = (NUR_IM_CHAT[englisch] if not getattr(box, "files_allowed", False)
-                 else SPERRE[englisch] if gesperrt(direkt.beschreibung)
+                 else SPERRE[englisch] if gesperrt(direkt.beschreibung, direkt.art == "bearbeiten")
                  else OHNE_ANHANG[englisch] if angehaengt and allein
                  else fehlt(agent.settings, direkt.art, englisch, _aus_dem_chat(box, direkt.art))
                  or ("" if direkt.beschreibung or angehaengt
@@ -724,17 +942,32 @@ def schritt(agent: Any, question: str, stream: bool,
         agent._bild_wunsch = replace(direkt, beschreibung="") if angehaengt else direkt
         return None
     if (not getattr(box, "files_allowed", False) or agent._plugin_turn or agent.secure_pro
-            or agent._drive_block or trennen(question)[1]):
+            or agent._drive_block):
+        return None
+    w = Wunsch("bearbeiten", agent._memory_words[:2_000]) if (
+        nur_bilder or vorhanden) and aenderung(agent._memory_words, nur_bilder) else None
+    if dateien and w is None:
         return None
     ohne_modell = agent._standard_model()
     if not ohne_modell and (clean_mode(agent.mode) == "code" or unsloth_setup.abgeschaltet()):
         return None
-    w = wunsch(agent._memory_words)
+    w = w or wunsch(agent._memory_words)
     if w is None:
         return None
-    if gesperrt(w.beschreibung):  # Schon hier: Ein Sprachmodell koennte es sonst umschreiben.
+    # Schon hier: Ein Sprachmodell koennte es sonst umschreiben.
+    if gesperrt(w.beschreibung, w.art == "bearbeiten"):
         return sag(SPERRE[englisch])
     grund = fehlt(agent.settings, w.art, englisch)
+    if w.art == "bearbeiten" and not ohne_modell:
+        # "Ändere die Überschrift, sie soll freundlicher klingen" meint vielleicht nur den Text auf
+        # einem Screenshot. Das Sprachmodell versteht es besser. Sicher ist es nur mit "/bild".
+        if grund:
+            agent._emit("note", text=f"Soll sich das Bild ändern? {fehlt(agent.settings, w.art)}",
+                        text_en="Do you want the image changed? "
+                                + fehlt(agent.settings, w.art, True))
+        else:
+            agent._bild_wunsch = w
+        return None
     if grund:
         if not ohne_modell and unsloth_setup.stand(agent.settings.data_dir)["hindernis"]:
             return None
@@ -882,8 +1115,10 @@ def nachholen(agent: Any, result: Any) -> None:
         return
     text = "" if result.error else result.answer.strip()
     lesart = "text" if result.error else _lesart(text)
-    if lesart == "nein" or (lesart == "unklar" and not w.sicher):
-        if lesart == "unklar":
+    # Beim Bearbeiten kann eine Antwort in Worten genau das Gewuenschte sein, siehe schritt.
+    vielleicht = lesart == "unklar" or (lesart == "text" and w.art == "bearbeiten")
+    if lesart == "nein" or (vielleicht and not w.sicher):
+        if lesart != "nein":
             _hinweis_auf_befehl(agent, w.art)
         return
     if not w.sicher and (getattr(box.stats, "files", None) or "<svg" in text.lower()
@@ -917,6 +1152,12 @@ def nachholen(agent: Any, result: Any) -> None:
 
 def _hinweis_auf_befehl(agent: Any, art: str) -> None:
     """Das Modell kann es vielleicht nur nicht: Mit dem Befehl weiss Aquaticy es sicher."""
+    if art == "bearbeiten":
+        agent._emit("note", text="Das Sprachmodell hat das Bild nicht verändert. Mit /bild davor "
+                                 "klappt es sicher.",
+                    text_en="The language model didn't change the image. Put /picture in front to "
+                            "make sure.")
+        return
     was, befehl_de, befehl_en = (("Bild", "/bild", "/picture") if art == "bild"
                                  else ("Video", "/video", "/video"))
     was_en = "an image" if art == "bild" else "a video"
@@ -929,7 +1170,7 @@ def _hinweis_auf_befehl(agent: Any, art: str) -> None:
 def _ausfuehren(agent: Any, w: Wunsch) -> str:
     """Erstellt das Bild oder Video aus den eigenen Worten. Returns: die Antwort dazu."""
     box, englisch = agent.toolbox, str(getattr(agent, "answer_language", "") or "").startswith("en")
-    werkzeug = "create_image" if w.art == "bild" else "create_video"
+    werkzeug = next(n for n, art in WERKZEUGE.items() if art == w.art)
     angaben: dict[str, Any] = {"prompt": w.beschreibung}
     if w.format:
         angaben["format"] = w.format

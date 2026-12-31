@@ -10,7 +10,8 @@ BILD = "unsloth/Z-Image-Turbo-GGUF"
 VIDEO = "unsloth/Wan2.2-TI2V-5B-GGUF"
 
 
-def stand(*, bild: str = BILD, video: str = "", stimme: str = "", gehoer: str = "",
+def stand(*, bild: str = BILD, video: str = "", bearbeiten: str = "", stimme: str = "",
+          gehoer: str = "",
           da: tuple[str, ...] = (BILD,), laden: dict[str, Any] | None = None,
           karte: bool = True, eingerichtet: bool = True, **mehr: Any) -> dict[str, Any]:
     """So antwortet ``web.unsloth_stand`` -- mit allen Modellen, die Aquaticy kennt."""
@@ -21,7 +22,9 @@ def stand(*, bild: str = BILD, video: str = "", stimme: str = "", gehoer: str = 
     def medien(art: str) -> list[dict[str, Any]]:
         return [{"id": k, "name": k.split("/")[1].removesuffix("-GGUF").removesuffix("-gguf"),
                  "art": art, "empfohlen": k in (BILD, VIDEO), **m.angaben(k), "da": k in da}
-                for k in m.MEDIEN if (k in videos) == (art == "video")] if eingerichtet else []
+                for k in (m.BEARBEITEN if art == "bearbeiten" else m.MEDIEN)
+                if art == "bearbeiten" or ((k in videos) == (art == "video") and "-Edit-" not in k)
+                ] if eingerichtet else []
 
     def sprache(art: str) -> list[dict[str, Any]]:
         return [{"id": k, "name": w.name, "gb": w.gb, "satz": w.satz, "satz_en": w.satz_en,
@@ -35,8 +38,8 @@ def stand(*, bild: str = BILD, video: str = "", stimme: str = "", gehoer: str = 
         "einrichtung": {"an": True, "eingerichtet": eingerichtet, "laeuft": False,
                         "version": "2026.12.18" if eingerichtet else "", "schritt": "",
                         "fehler": "", "hindernis": "", "entfernt": False},
-        "modelle": {art: medien(art) for art in ("bild", "video")},
-        "wahl": {"bild": bild, "video": video},
+        "modelle": {art: medien(art) for art in ("bild", "bearbeiten", "video")},
+        "wahl": {"bild": bild, "video": video, "bearbeiten": bearbeiten},
         "geladen": sorted(k for k in da if k in m.MEDIEN),
         "sprache": {"modelle": {art: sprache(art) for art in m.SPRACH_ARTEN},
                     "wahl": {"stimme": stimme, "gehoer": gehoer}},

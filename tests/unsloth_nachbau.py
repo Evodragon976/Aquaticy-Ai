@@ -541,6 +541,14 @@ class Weg(BaseHTTPRequestHandler):
             return self.antwort(409, {"detail": "No diffusion model is loaded."})
         if k.will("malfehler"):
             return self.antwort(500, {"detail": k.will("malfehler")})
+        kopf, _, vorlage = str(koerper.get("init_image") or "").partition(";base64,")
+        if koerper.get("workflow") == "edit":  # 21.1.4
+            if not kopf.startswith("data:image/") or not base64.b64decode(vorlage, validate=True):
+                return self.antwort(400, {"detail": "The edit workflow requires a source image "
+                                                    "(init_image)."})
+        elif "-Edit-" in k.geladen["bild"]["model_path"]:
+            return self.antwort(400, {"detail": "qwen-image-edit is an image-editing model: "
+                                                "provide an input image."})
         if k.will("stirbt"):
             os._exit(1)
         k.stopp.clear()

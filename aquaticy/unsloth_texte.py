@@ -95,6 +95,7 @@ EN: dict[str, str] = {
         "This model has no file that Aquaticy can load.",
     "Es ist noch kein Modell für Bilder ausgewählt.": "No model for images is selected yet.",
     "Es ist noch kein Modell für Videos ausgewählt.": "No model for videos is selected yet.",
+    "Es ist noch kein Modell zum Bearbeiten ausgewählt.": "No model for editing is selected yet.",
     "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip. "
     "Aquaticy findet hier keine.":
         "Videos need a graphics card from NVIDIA, AMD or Intel, or a Mac with an Apple chip. "
@@ -196,6 +197,8 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
      r"package for it and try again."),
     (r"^Die Beschreibung ist zu lang\. Höchstens (\d+) Zeichen gehen\.$",
      r"The description is too long. At most \1 characters work."),
+    (r"^Dieses Modell nimmt höchstens (\d+) Bilder auf einmal\.$",
+     r"This model takes at most \1 images at once."),
     (r"^Das Sprachprogramm ließ sich nicht einrichten\.(?: Letzte Meldung: (.*))?$",
      r"The speech program couldn't be set up. Last message: \1"),
     (r"^Der Text ist zu lang\. Höchstens (\d+) Zeichen gehen auf einmal\.$",

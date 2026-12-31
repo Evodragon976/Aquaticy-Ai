@@ -42,7 +42,8 @@ class BildFehler(ValueError):
     """Ein Bild, das sich nicht zeigen laesst -- die Meldung ist fuer Menschen."""
 
 
-def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[bytes, str, int, int]:
+def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS,
+                   seite: int = MAX_SEITE) -> tuple[bytes, str, int, int]:
     """Prueft ein Rasterbild und schreibt es neu (PNG, grosse Fotos als JPEG).
 
     Neu geschrieben ist es ein sauberes Bild: ohne EXIF (etwa GPS), ohne angehaengte Daten,
@@ -74,7 +75,7 @@ def reencode_image(data: bytes, max_pixels: int = MAX_PIXELS) -> tuple[bytes, st
             sauber = gedreht.convert(modus)
             breite, hoehe = sauber.size
             # Riesige Bilder fuer den Chat verkleinern: ein 40-MPx-PNG waere sonst 100 MB.
-            sauber.thumbnail((MAX_SEITE, MAX_SEITE))
+            sauber.thumbnail((seite, seite))
     except BildFehler:
         raise
     except Exception as exc:
@@ -137,12 +138,14 @@ def save_snapshot(
     return media_id
 
 
-def save_ai_media(data_dir: Path | str, content: bytes, content_type: str) -> tuple[str, str]:
+def save_ai_media(data_dir: Path | str, content: bytes, content_type: str, *,
+                  bearbeitet: bool = False) -> tuple[str, str]:
     """Legt ein Bild oder Video ab, das Aquaticy erstellt hat (21.0.0). Returns: Kennung, Typ.
 
     Unsloth Studio steckt die ganze Beschreibung, das Modell und alle Einstellungen in die Datei.
     Wer das Bild weitergibt, soll das nicht mitgeben: Es kommt heraus. Dafuer steht darin, dass
-    eine KI es erstellt hat -- fuer Menschen und fuer Programme (:data:`_KI_XMP`).
+    eine KI es erstellt hat -- fuer Menschen und fuer Programme (:data:`_KI_XMP`). *bearbeitet*
+    (21.1.4): Es war vorher schon ein Bild, vielleicht ein echtes Foto. Auch das steht dann darin.
 
     Raises:
         ValueError: kein lesbares Bild oder Video. StorageFull: Der Speicher ist voll.
@@ -152,11 +155,12 @@ def save_ai_media(data_dir: Path | str, content: bytes, content_type: str) -> tu
         return save_snapshot(data_dir, sauber, content_type, ai=True), content_type
     sauber, mime, _, _ = reencode_image(content)
     if mime == "image/png":
-        sauber = _als_ki_markieren(sauber)
+        sauber = _als_ki_markieren(sauber, bearbeitet)
     return save_snapshot(data_dir, sauber, mime, ai=True), mime
 
 
 KI_VERMERK = "Aquaticy (KI-erstellt / AI-generated)"
+BEARBEITET_VERMERK = "Aquaticy (mit KI bearbeitet / edited with AI)"
 #: "Von einer KI erstellt", wie es der Presseverband IPTC fuer alle Programme festgelegt hat.
 _KI_XMP = (
     '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
@@ -171,13 +175,18 @@ _KI_XMP = (
 _XMP_NUMMER = bytes.fromhex("be7acfcb97a942e89c71999491e3afac")
 
 
-def _als_ki_markieren(png: bytes) -> bytes:
+def _als_ki_markieren(png: bytes, bearbeitet: bool = False) -> bytes:
     """Schreibt "KI-erstellt" in die PNG-Datei selbst -- so bleibt es beim Weitergeben dabei."""
     import zlib
 
+    vermerk, xmp = KI_VERMERK, _KI_XMP
+    if bearbeitet:  # "Ein Bild, in das eine KI etwas eingefuegt hat" -- so nennt es der IPTC.
+        vermerk = BEARBEITET_VERMERK
+        xmp = xmp.replace(KI_VERMERK.encode(), vermerk.encode()).replace(
+            b"/trainedAlgorithmicMedia", b"/compositeWithTrainedAlgorithmicMedia")
     stuecke = b""
-    for art, inhalt in ((b"tEXt", b"Software\0" + KI_VERMERK.encode()),
-                        (b"iTXt", b"XML:com.adobe.xmp" + bytes(5) + _KI_XMP)):
+    for art, inhalt in ((b"tEXt", b"Software\0" + vermerk.encode()),
+                        (b"iTXt", b"XML:com.adobe.xmp" + bytes(5) + xmp)):
         stuecke += len(inhalt).to_bytes(4, "big") + art + inhalt
         stuecke += zlib.crc32(art + inhalt).to_bytes(4, "big")
     return png[:33] + stuecke + png[33:]  # gleich nach dem Kopf (Signatur 8 + IHDR 25)

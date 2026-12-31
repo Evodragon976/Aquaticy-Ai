@@ -2694,6 +2694,7 @@ class Agent:
         self._datei_zu = {}
         if isinstance(getattr(self.toolbox, "chat_files", None), dict):
             self.toolbox.chat_files.clear()
+        self.toolbox.letztes_bild = ""
         if new_chat:
             self.session_id = new_session_id()
 

@@ -7,6 +7,7 @@ eine beliebige Adresse.
   sind. Die Groesse nennt Studio selbst (``download-plan``, abgelesen am 31.12.2026).
 * :data:`ZUSATZ` sind Modelle, die Studios Katalog nicht nennt, sein Bildprogramm aber kennt: Es
   nimmt sie an und nennt ihre Groesse. Gerechnet hat sie hier noch keiner.
+* :data:`BEARBEITEN` sind die Modelle von Qwen, die ein vorhandenes Bild veraendern (21.1.4).
 * :data:`SPRACHE` sind die Modelle zum Sprechen und Zuhoeren, mit fester Datei. Alle ausser
   Qwen3-ASR 1.7B liefen am echten Studio, auf Deutsch und Englisch. Nicht dabei ist, was dort
   auffiel: Canary uebersetzte deutsche Saetze still ins Englische.
@@ -45,6 +46,8 @@ MEDIEN: dict[str, Medium] = {
     "unsloth/Qwen-Image-2.1-Turbo-GGUF": Medium(11.2, "Alibaba", schnell=True, privat=True),
     "unsloth/Qwen-Image-2512-GGUF": Medium(18.2, "Alibaba"),
     "unsloth/Qwen-Image-GGUF": Medium(17.8, "Alibaba"),
+    "unsloth/Qwen-Image-Edit-2511-GGUF": Medium(19.1, "Alibaba"),
+    "unsloth/Qwen-Image-Edit-2509-GGUF": Medium(19.1, "Alibaba"),
     "unsloth/FLUX.1-schnell-GGUF": Medium(17.5, "Black Forest Labs", schnell=True),
     "unsloth/FLUX.1-dev-GGUF": Medium(17.0, "Black Forest Labs", privat=True),
     "QuantStack/FLUX.1-Krea-dev-GGUF": Medium(17.0, "Black Forest Labs", privat=True),
@@ -69,6 +72,16 @@ ZUSATZ: tuple[tuple[str, str], ...] = (
     ("video", "city96/Wan2.1-T2V-14B-gguf"),
     ("video", "samuelchristlie/Wan2.1-T2V-1.3B-GGUF"),
 )
+
+#: Diese Modelle veraendern ein vorhandenes Bild -- mit so vielen Bildern auf einmal. Die beiden 2.1
+#: erstellen auch neue, die beiden "Edit" nicht. Das erste schlaegt Aquaticy vor: Es rechnet nur
+#: wenige Schritte und ist viel kleiner.
+BEARBEITEN: dict[str, int] = {
+    "unsloth/Qwen-Image-2.1-Turbo-GGUF": 10,
+    "unsloth/Qwen-Image-2.1-GGUF": 10,
+    "unsloth/Qwen-Image-Edit-2511-GGUF": 3,
+    "unsloth/Qwen-Image-Edit-2509-GGUF": 3,
+}
 
 #: Hier nennt Studio keine Fassung, die als Vorgabe taugt. Dann nimmt Aquaticy diese Datei.
 DATEI: dict[str, str] = {

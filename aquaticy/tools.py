@@ -1335,6 +1335,9 @@ BLENDER_SCHEMA: dict[str, Any] = {
 }
 
 
+#: Bilder und Videos, siehe bilder_chat.WERKZEUGE.
+MEDIEN_WERKZEUGE = ("create_image", "create_video", "edit_image")
+
 WORK_TOOLS: dict[str, str] = {
     "secure_advisories": "suche", "secure_read_advisory": "seite",
     "secure_ssh": "werkstatt", "secure_defend": "werkstatt",
@@ -1347,6 +1350,7 @@ WORK_TOOLS: dict[str, str] = {
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
     "vm_write": "datei", "vm_read": "datei", "vm_files": "datei", "vm_show_image": "datei",
     "vm_send_file": "datei", "create_image": "datei", "create_video": "datei",
+    "edit_image": "datei",
     "screenshot_page": "seite",
     "desktop_look": "desktop", "desktop_click": "desktop", "desktop_type": "desktop",
     "desktop_key": "desktop", "desktop_open": "desktop", "desktop_scroll": "desktop",
@@ -2193,9 +2197,13 @@ class Toolbox:
         # Texte, ob schon nach dem Speichern gefragt wurde. Die beiden Aufrufe setzt der Agent.
         self.angehaengt: dict[str, bytes] = {}
         # 21.1.2, Bilder und Videos (bilder_chat.py): das zu "/bild" im Chat ausgesuchte Modell und
-        # ob in dieser Runde schon eines der beiden Werkzeuge lief.
+        # ob in dieser Runde schon eines der Werkzeuge lief.
         self.medien_modell = ""
         self.medien_gefragt = False
+        # 21.1.4, Bilder bearbeiten: die Bilder an dieser Nachricht, je mit dem, was ein
+        # Vision-Modell darauf sieht, und die Kennung des letzten Bildes in diesem Chat.
+        self.bildvorlagen: list[tuple[bytes, str]] = []
+        self.letztes_bild = ""
         self.drive_texte: dict[str, str] = {}
         self.drive_gefragt = False
         self.drive_lesen: Callable[[Any, Any, int], str] | None = None
@@ -3582,7 +3590,7 @@ class Toolbox:
         laeuft (aquaticy/metering.py, seit 9.5.14 Seashell). Ist nichts mehr
         uebrig, lehnt das Werkzeug ab -- das Modell antwortet dann ohne.
         """
-        if name in ("create_image", "create_video"):
+        if name in MEDIEN_WERKZEUGE:
             self.medien_gefragt = True  # siehe bilder_chat.nachholen: vor jeder Schranke
         cancelled = getattr(self, "cancel_check", None)
         if callable(cancelled) and cancelled():
@@ -4055,14 +4063,16 @@ class Toolbox:
         """Fuehrt den Tool-Call *name* mit *arguments* aus."""
         if name.startswith("secure_"):
             return self.secure_tool(name, arguments)
-        if name in ("create_image", "create_video"):
+        zu_pruefen = arguments
+        if name in MEDIEN_WERKZEUGE:
             from aquaticy import bilder_chat
 
             vorab = bilder_chat.vorab(self, name, arguments)
             if vorab is not None:
                 return vorab
+            zu_pruefen = bilder_chat.zum_pruefen(self, name, arguments)
         if self.guard is not None and name in SENSITIVE_TOOLS:
-            verdict = self.guard.check_call(name, arguments)
+            verdict = self.guard.check_call(name, zu_pruefen)
             if verdict.abuse:
                 from aquaticy.aiguard import normalize_category
                 from aquaticy.guardrails import STOP_TOOL_ABUSE
@@ -4154,7 +4164,7 @@ class Toolbox:
         if name == "vm_show_image":
             return self.vm_show_image(str(arguments.get("path") or ""),
                                       str(arguments.get("title") or ""))
-        if name in ("create_image", "create_video"):
+        if name in MEDIEN_WERKZEUGE:
             from aquaticy import bilder_chat
 
             return bilder_chat.erstellen(self, name, arguments)

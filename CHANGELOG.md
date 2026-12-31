@@ -3,6 +3,21 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.1.4:** Aquaticy bearbeitet jetzt auch Bilder, mit den Modellen von Qwen.
+
+- **So geht es:** Häng ein Bild an und schreib, was sich ändern soll: „Mach den Himmel rot“ oder
+  „Entferne das Auto im Hintergrund“. Mit `/bild` davor geht es genauso. Ohne Anhang gilt es dem
+  letzten Bild, das Aquaticy in diesem Chat erstellt hat. Dann muss „Bild“ oder „Foto“ dabeistehen.
+- **Vier Modelle:** Qwen-Image-Edit 2511 und 2509 (je 19,1 GB) und Qwen-Image 2.1 mit der schnellen
+  Fassung Turbo (je 11,2 GB). Die beiden 2.1 erstellen auch neue Bilder. Du wählst eins unter „Bilder
+  und Videos“ bei „Modell zum Bearbeiten“, zu `/bild` auch direkt im Chat.
+- **Mehrere Bilder auf einmal:** Häng zwei oder drei an, etwa für „Setz den Hund aus Bild 2 in Bild 1“.
+- **Das Bearbeiten läuft auf deinem Rechner.** Das Bildmodell bekommt das Foto ohne Ort und andere
+  Angaben aus der Kamera. Läuft dein Vision-Modell bei einem Anbieter, geht das Foto vorher an ihn,
+  wie jedes angehängte Bild. In der neuen Datei steht, dass eine KI sie bearbeitet hat.
+- **Fest gesperrt:** Aquaticy zieht niemanden aus oder knapper an, auch nicht in Badesachen. Das gilt
+  auch ohne Leitplanken.
+
 **Neu in 21.1.3:** Nach der vollen Prüfung von 21.1.2. Aquaticy spricht Zahlen, Preise und Uhrzeiten
 jetzt richtig aus, und beim Zuhören ist eine Lücke zu.
 

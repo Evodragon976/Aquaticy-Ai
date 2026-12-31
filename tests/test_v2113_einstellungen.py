@@ -47,8 +47,8 @@ def test_every_model_is_in_the_list(offen: Any, breite: int) -> None:
                                           "k => k.map(b => b.dataset.modell)")
         assert set(gezeigt) == set(um.MEDIEN) | set(um.SPRACHE), "keines fehlt"
         assert pg.eval_on_selector_all(".modell-liste .gruppe", "g => g.map(x => x.textContent)"
-                                       ) == ["Für Bilder", "Für Videos", "Zum Vorlesen",
-                                             "Zum Zuhören"]
+                                       ) == ["Für Bilder", "Zum Bearbeiten von Bildern",
+                                             "Für Videos", "Zum Vorlesen", "Zum Zuhören"]
         zeile = " ".join(pg.inner_text(_zeile(BILD)).split())
         assert zeile == ("Z-Image-Turbo Alibaba · 12,2 GB · schnell · empfohlen auf deinem "
                          "Rechner · ausgewählt Löschen")

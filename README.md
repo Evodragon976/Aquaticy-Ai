@@ -1,4 +1,4 @@
-# Aquaticy AI 21.1.3
+# Aquaticy AI 21.1.4
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -143,7 +143,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.1.3
+aquaticy --version            # 21.1.4
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -973,21 +973,21 @@ Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und
 
 - **Dein Rechner:** Schnell geht es mit einer Grafikkarte von NVIDIA, AMD oder Intel oder auf einem Mac
   mit Apple-Chip. Ohne sie braucht es 16 GB Arbeitsspeicher, ein Bild dauert mehrere Minuten und wird
-  kleiner, und Videos gehen gar nicht. Im Container geht beides nicht.
-- **Zu wenig Speicher?** Dann richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du
-  es trotzdem versuchen.
-- **Mehrere Modelle:** Unter „Alle Modelle“ stehen 25 für Bilder und Videos und 7 für Sprache, mit
+  kleiner, und Videos gehen gar nicht. Im Container geht beides nicht. Hast du weniger Speicher,
+  richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du es trotzdem versuchen.
+- **Bilder bearbeiten** (seit 21.1.4): Häng ein Bild an und schreib „Mach den Himmel rot“, auch mit
+  `/bild` davor. Ohne Anhang gilt es dem letzten Bild im Chat. Dafür gibt es vier Modelle von Qwen.
+- **Mehrere Modelle:** Unter „Alle Modelle“ stehen 27 für Bilder und Videos und 7 für Sprache, mit
   Größe und Hersteller. Du lädst und löschst sie einzeln, Aquaticy lädt sie nacheinander.
 - **Mit jedem Modell im Chat.** Sind die Rechts-Leitplanken an, prüft vorher ein Sprachmodell die
   Beschreibung. Standard und Max nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
 - **Nie erlaubt** sind Nacktheit und Sexuelles, auch ohne Leitplanken: Die Bildmodelle haben selbst
-  keinen Filter. Ein vorhandenes Bild verändern kann Aquaticy nicht.
+  keinen Filter. Beim Bearbeiten zieht Aquaticy auch niemanden aus oder knapper an.
 - **Privat:** Bilder und Videos liegen verschlüsselt bei deinem Chat und gehen mit ihm. In der Datei
   steht, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
-- **Wo es liegt:** Das Programm liegt in `~/.aquaticy/unsloth`, die Modelle im Ordner von Hugging Face
-  (`~/.cache/huggingface`). Halte für den Anfang rund 15 GB frei. Sollen die Modelle auf eine andere
-  Festplatte, trag `HF_HOME=/dein/ordner` in die `.env` ein. Ein Unsloth Studio, das du selbst
-  installiert hast (`~/.unsloth`), bleibt, wie es ist.
+- **Wo es liegt:** das Programm in `~/.aquaticy/unsloth`, die Modelle im Ordner von Hugging Face
+  (`~/.cache/huggingface`). Halte rund 15 GB frei. Für eine andere Festplatte trag
+  `HF_HOME=/dein/ordner` in die `.env` ein. Dein eigenes Unsloth Studio (`~/.unsloth`) bleibt, wie es ist.
 - **Von Hand:** `aquaticy install-unsloth` richtet es ein oder aktualisiert es, `--remove` löscht es
   wieder. `AQUATICY_UNSLOTH=0` schaltet alles ab.
 

@@ -100,6 +100,10 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     …“, nur entsteht dann sicher eines (`Wunsch.sicher`). Nur dort gilt das im Chat ausgesuchte Modell
     (`Toolbox.medien_modell`), sonst immer das aus den Einstellungen. Vergisst ein Sprachmodell das
     Werkzeug: `bilder_chat.nachholen`. Lehnt es den Wunsch ab, gilt sein Nein (`_lesart`).
+    Bilder bearbeiten (seit 21.1.4): Art „bearbeiten“, Modelle in `unsloth_modelle.BEARBEITEN`,
+    Werkzeug `edit_image`. Vorlage sind die Bilder an der Nachricht (`Toolbox.bildvorlagen`), sonst das
+    letzte im Chat (`Toolbox.letztes_bild`). Hier sperrt `gesperrt(..., aendern=True)` auch Ausziehen und
+    knappe Kleidung, denn auf dem Foto ist vielleicht ein echter Mensch: nie lockern.
     Unsloth steht unter der AGPL: **nie Code daraus übernehmen**, nur über HTTP ansprechen.
     Vor jedem Bild laufen `bilder_chat.gesperrt` (nichts Sexuelles, ohne Ausnahme) und, solange die
     Rechts-Leitplanken an sind, der Rechtsprüfer, auch bei Standard und Max. Kann dann niemand prüfen,

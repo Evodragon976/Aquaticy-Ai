@@ -126,6 +126,9 @@ nur das Modell, das du für die Agenten eingestellt hast, sonst eines aus deinem
 Fertige Bilder und Videos liegen verschlüsselt bei deinem Chat und werden mit ihm gelöscht. In
 Unsloth Studio löscht Aquaticy sie gleich nach dem Abholen. In der Datei steht, dass eine KI sie
 erstellt hat. Deine Beschreibung steht nicht darin.
+Bearbeitest du ein Foto, bekommt es Unsloth Studio ohne Ort und andere Angaben aus der Kamera.
+Vorher sieht es sich, wie jedes angehängte Foto, das Vision-Modell an. Läuft es bei einem Anbieter,
+geht das Foto dafür an ihn. Was darauf zu sehen ist, geht als Text mit in die Prüfung.
 Fehlt Unsloth Studio, richtet Aquaticy es von selbst ein. Das Programm kommt von unsloth.ai,
 GitHub, Astral, PyPI, nodejs.org und npm. Das Modell, das du auswählst, kommt von Hugging Face.
 Diese Dienste sehen die IP-Adresse des Rechners und was er lädt, aber nichts aus deinen Chats.

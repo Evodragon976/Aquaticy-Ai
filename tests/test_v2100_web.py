@@ -60,7 +60,8 @@ def test_the_state_has_everything_the_page_needs(client, besitzer) -> None:  # n
     assert {m["name"] for m in stand["modelle"]["bild"]} == {
         "Z-Image-Turbo", "Qwen-Image-2.1-Turbo", "FLUX.1-schnell",
         "Krea-2-Turbo", "FLUX.2-dev"}  # 21.1.2: diese beiden haengt Aquaticy selbst an
-    assert stand["wahl"] == {"bild": "", "video": ""} and stand["laden"] == {"laeuft": False}
+    assert stand["wahl"] == {"bild": "", "video": "", "bearbeiten": ""}
+    assert stand["laden"] == {"laeuft": False}
     assert (stand["gpu"], stand["vram"], stand["video"]) == (
         "NVIDIA GeForce RTX 4070", 11.99, True)
     assert "schluessel" not in json.dumps(stand) and "passwort" not in json.dumps(stand)
@@ -155,7 +156,7 @@ def test_nothing_new_starts_while_it_is_updated(besitzer) -> None:
 def test_removing_and_the_switch(client, besitzer, web_settings, monkeypatch) -> None:  # noqa: F811
     status, stand = _json(client("POST", "/api/unsloth", {"action": "entfernen"}))
     assert status == 200 and stand["einrichtung"]["entfernt"]
-    assert stand["modelle"] == {"bild": [], "video": []}
+    assert stand["modelle"] == {"bild": [], "video": [], "bearbeiten": []}
     assert not (web_settings.data_dir / "unsloth" / "studio").exists()
     monkeypatch.setenv(unsloth_setup.SCHALTER, "0")
     status, body = _json(client("POST", "/api/unsloth", {"action": "einrichten"}))
