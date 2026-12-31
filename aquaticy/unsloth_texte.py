@@ -23,6 +23,7 @@ EN: dict[str, str] = {
     "Lade llama.cpp …": "Downloading llama.cpp …",
     "Baue llama.cpp. Das dauert etwas …": "Building llama.cpp. This takes a while …",
     "Fast fertig …": "Almost done …",
+    "Richte das Sprachprogramm ein …": "Setting up the speech program …",
     "Prüfe das Programm …": "Checking the program …",
     # Was hier dagegen spricht
     "Aquaticy läuft in einem Container. Bilder und Videos gehen nur, wenn du Aquaticy direkt auf "
@@ -136,6 +137,32 @@ EN: dict[str, str] = {
     "Unsloth Studio gibt das Ergebnis nicht heraus.":
         "Unsloth Studio does not hand over the result.",
     "Das Ergebnis ist zu groß für den Chat.": "The result is too big for the chat.",
+    "Ein anderes Modell braucht dieses noch. Lösche zuerst das andere.":
+        "Another model still needs this one. Delete the other one first.",
+    # Sprechen und Zuhoeren
+    "Diese Fassung von Unsloth Studio kann noch nicht sprechen. Aktualisiere Unsloth.":
+        "This version of Unsloth Studio can't speak yet. Update Unsloth.",
+    "Dieses Modell kennt Aquaticy nicht. Wähle ein anderes.":
+        "Aquaticy doesn't know this model. Pick another one.",
+    "Diese Stimme gibt es nicht.": "This voice doesn't exist.",
+    "Diese Stimme ist noch nicht geladen. Wähle sie unter „Sprechen und Zuhören“ aus.":
+        "This voice isn't downloaded yet. Pick it under “Speaking and listening”.",
+    "Das Modell zum Zuhören ist noch nicht geladen. Wähle es unter „Sprechen und Zuhören“ aus.":
+        "The model for listening isn't downloaded yet. Pick it under “Speaking and listening”.",
+    "Gerade entsteht ein Bild oder Video. Danach hat Aquaticy wieder Zeit zum Sprechen und "
+    "Zuhören.":
+        "An image or video is being made right now. After that, Aquaticy has time to speak and "
+        "listen again.",
+    "Aquaticy spricht oder hört noch zu. Versuche es gleich noch einmal.":
+        "Aquaticy is still speaking or listening. Try again in a moment.",
+    "Es gibt nichts vorzulesen.": "There is nothing to read aloud.",
+    "Unsloth Studio hat keinen Ton geliefert.": "Unsloth Studio delivered no sound.",
+    "Die Aufnahme ist zu lang. Sprich in kürzeren Teilen.":
+        "The recording is too long. Speak in shorter parts.",
+    "Das ist keine Aufnahme, die Aquaticy versteht.":
+        "That is not a recording Aquaticy understands.",
+    "Diese Stimme spricht die Sprache der Antwort nicht.":
+        "This voice doesn't speak the language of the answer.",
     # media.py: beim Ablegen im Chat
     "Das ist kein lesbares Video.": "That is not a readable video.",
     "Das ist kein lesbares Bild.": "That is not a readable image.",
@@ -146,7 +173,7 @@ EN: dict[str, str] = {
 MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for de, en in (
     (r"^Zu wenig Platz auf der Festplatte: (\d+) GB sind frei, (\d+) GB sollten es sein\.$",
      r"Not enough disk space: \1 GB are free, it should be \2 GB."),
-    (r"^Zu wenig Platz auf der Festplatte: Es fehlen noch (\d+) GB vom Modell, frei sind "
+    (r"^Zu wenig Platz auf der Festplatte: Es fehlen noch ([\d.]+) GB vom Modell, frei sind "
      r"(\d+) GB\.$",
      r"Not enough disk space: \1 GB of the model are still missing, \2 GB are free."),
     (r"^Dieser Rechner hat (\d+) GB Arbeitsspeicher\. Bilder brauchen mindestens 8 GB\.$",
@@ -169,6 +196,10 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
      r"package for it and try again."),
     (r"^Die Beschreibung ist zu lang\. Höchstens (\d+) Zeichen gehen\.$",
      r"The description is too long. At most \1 characters work."),
+    (r"^Das Sprachprogramm ließ sich nicht einrichten\.(?: Letzte Meldung: (.*))?$",
+     r"The speech program couldn't be set up. Last message: \1"),
+    (r"^Der Text ist zu lang\. Höchstens (\d+) Zeichen gehen auf einmal\.$",
+     r"The text is too long. At most \1 characters work at once."),
     # budget.py: beim Ablegen im Chat
     (r"^Dein Speicher ist voll \((\d+) MB\)\. Lösche alte Chats, Notizen oder hochgeladene "
      r"Dateien in den Einstellungen unter Speicher\.$",

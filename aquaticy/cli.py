@@ -1049,6 +1049,8 @@ def history_command(
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Wie viele Einträge?"),
 ) -> None:
     """Zeigt vergangene Recherchen."""
+    from aquaticy.anhang import zeigen
+
     settings = get_settings()
     entries = Cache(settings.db_path, settings.cache_ttl_hours).recent_history(limit=limit)
     if not entries:
@@ -1056,7 +1058,7 @@ def history_command(
         return
     for entry in entries:
         when = deutsche_zeit.aus_stempel(entry.created_at).strftime("%d.%m.%Y %H:%M")
-        console.print(f"[dim]{when}[/dim]  [bold]{_roh(entry.question)}[/bold]")
+        console.print(f"[dim]{when}[/dim]  [bold]{_roh(zeigen(entry.question)[0])}[/bold]")
         first_line = entry.answer.strip().splitlines()[0] if entry.answer.strip() else ""
         console.print(f"    [dim]{_roh(first_line[:110])}[/dim]")
 

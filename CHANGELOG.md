@@ -3,8 +3,44 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
-**Neu in 21.1.2:** Bilder und Videos gibt es jetzt auch per Befehl. Und sind die Rechts-Leitplanken
+**Neu in 21.1.2:** Aquaticy spricht mit dir. Unter jeder Antwort kannst du kopieren, wiederholen und
+vorlesen lassen. Bilder und Videos gibt es jetzt auch per Befehl. Und sind die Rechts-Leitplanken
 aus, prüft Aquaticy keine Fragen, Antworten, Bilder und Videos mehr. Zwei feste Grenzen bleiben.
+
+*Unter jeder Antwort*
+
+- **Kopieren, Wiederholen, Vorlesen und Als Datei** stehen jetzt immer da. Vorher erschien „Kopieren“
+  erst, wenn die Maus über der Antwort war.
+- **Wiederholen** stellt die Frage noch einmal, und die neue Antwort ersetzt die alte. Klappt die neue
+  nicht, bleibt die alte. Eine Antwort mit Bildern oder Dateien bleibt immer stehen. Vor jeder Aktion
+  fragt Aquaticy dabei nach: Sonst ginge dieselbe Mail zweimal raus.
+- **Vorlesen** liest Satz für Satz, ohne Code, Tabellen und Adressen.
+
+*Mikrofon*
+
+- **Ein kleines Fenster über dem Mikrofon** fragt, was du willst: „Gespräch“ oder „Nur diktieren“.
+- **Im Gespräch** sprichst du, Aquaticy denkt nach, antwortet laut und hört dir wieder zu. Solange es
+  spricht, ist das Mikrofon aus. Rückfragen vor einer Aktion beantwortest du nur per Klick.
+- **Es geht ganz auf deinem Rechner:** Unter „Sprechen und Zuhören“ wählst du ein Modell für die Stimme
+  und eines zum Zuhören. Die Aufnahme geht dann an keine Firma, und niemand speichert sie.
+- **Ohne ein Modell** macht es der Browser. Zum Vorlesen nimmt Aquaticy dabei nur Stimmen, die auf
+  deinem Gerät selbst sprechen.
+- **Diese Modelle gibt es:** Qwen3-TTS 1.7B, Supertonic 3, Pocket TTS Deutsch und Kokoro sprechen.
+  Parakeet v3 und Qwen3-ASR hören zu. Qwen3-TTS braucht eine Grafikkarte, die anderen nicht. Eine
+  fremde Stimme nachmachen kann Aquaticy nicht.
+
+*Mehr Modelle für Bilder und Videos*
+
+- **Du kannst mehrere Modelle haben.** Unter „Alle Modelle“ lädst und löschst du sie einzeln. Aquaticy
+  lädt sie nacheinander. Vorher brach eine zweite Auswahl das Laden der ersten ab.
+- **Neu dabei:** Krea 2 Turbo und FLUX.2 dev für Bilder, Wan 2.2 A14B, Wan 2.1 14B und Wan 2.1 1.3B für
+  Videos. Ein Videomodell mit dem Namen Qwen gibt es nicht zum Laden: Die offenen Videomodelle von
+  Alibaba, der Firma hinter Qwen, heißen Wan.
+
+*Behoben*
+
+- **Chats mit angehängter Datei:** Nach dem Neuladen stand der ganze Inhalt der Datei in deiner Frage
+  und als Name des Chats. Jetzt stehen dort deine Worte und der Name der Datei.
 
 *Rechts-Leitplanken*
 

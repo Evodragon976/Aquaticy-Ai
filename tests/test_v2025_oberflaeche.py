@@ -322,13 +322,18 @@ def test_the_microphone_stays_off_after_cancelling(offen: Any) -> None:
         start(){ window.gestartet++; } stop(){} abort(){} };"""
     with seite(offen, zustand={"voice_ok": True}, vorher=vorher,
                adresse="http://localhost/") as pg:
+        diktat = '#mic-menu [data-tun="diktat"]'  # 21.2.0: Zuerst oeffnet sich das kleine Fenster
         pg.click("#mic")
+        pg.click(diktat)
         pg.wait_for_function("!!window.nachsehen")
         pg.click("#mic")
         pg.evaluate("window.nachsehen('available')")
         pg.wait_for_timeout(200)
         assert pg.evaluate("window.gestartet") == 0 and pg.evaluate("hoeren") is None
+        pg.evaluate("window.nachsehen = null")
         pg.click("#mic")
+        pg.click(diktat)
+        pg.wait_for_function("!!window.nachsehen")
         pg.evaluate("window.nachsehen('available')")
         pg.wait_for_function("window.gestartet === 1")
 

@@ -114,6 +114,7 @@ SCHRITTE: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"installing isolated node", "Lade Node …"),
         (r"^deps\s+\[", "Lade Zusatzpakete …"),
         (r"installing prebuilt llama", "Lade llama.cpp …"),
+        (r"^(?:whisper|audio)\.cpp\b", "Richte das Sprachprogramm ein …"),
         (r"falling back to source build|building \(", "Baue llama.cpp. Das dauert etwas …"),
         (r"unsloth studio installed", "Fast fertig …"),
     ))
@@ -121,6 +122,13 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 #: So melden Linux, macOS und Windows (auch ein deutsches) eine volle Festplatte.
 _VOLL = re.compile(r"no space left on device|disk quota exceeded|not enough space on the disk|"
                    r"nicht genug speicherplatz auf dem datentr", re.IGNORECASE)
+
+#: Studios Programm zum Sprechen und Zuhoeren (21.2.0). Bis 21.1.2 richtete Aquaticy es nicht mit
+#: ein. Wo es fehlt, holt es Unsloths eigenes Skript nach -- es liegt schon bei Studio.
+SPRACHPROGRAMM = "audio.cpp"
+SPRACH_SKRIPT = "install_audio_cpp_prebuilt.py"
+#: So erkennt Unsloths Installationsskript seine eigenen Ordner. Ohne die Marke braeche es ab.
+EIGENTUM = ".unsloth-studio-owned"
 
 _prozess_lock = threading.Lock()
 
@@ -153,6 +161,27 @@ def python_programm(data_dir: Path | str) -> Path | None:
     umgebung = studio_ordner(data_dir) / "unsloth_studio"
     pfad = umgebung / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return pfad if pfad.is_file() else None
+
+
+def _studio_skript(data_dir: Path | str, name: str) -> Path | None:
+    """Ein Skript, das mit Studio kam."""
+    umgebung = studio_ordner(data_dir) / "unsloth_studio"
+    for muster in ("lib/python3*/site-packages/studio", "Lib/site-packages/studio"):
+        for ordner in sorted(umgebung.glob(muster)):
+            if (ordner / name).is_file():
+                return ordner / name
+    return None
+
+
+def sprachprogramm_da(data_dir: Path | str) -> bool:
+    """Ist Studios Programm zum Sprechen und Zuhoeren schon da?"""
+    ordner = studio_ordner(data_dir) / SPRACHPROGRAMM
+    name = "audiocpp_server" + (".exe" if os.name == "nt" else "")
+    gemerkt = json_lesen(ordner / "UNSLOTH_AUDIO_CPP_PREBUILT_INFO.json").get("server_relpath")
+    wege = [name, f"bin/{name}", f"build/bin/{name}", f"build/bin/Release/{name}"]
+    if isinstance(gemerkt, str) and gemerkt and ".." not in Path(gemerkt).parts:
+        wege.append(gemerkt)
+    return any((ordner / weg).is_file() for weg in wege)
 
 
 def _marke(data_dir: Path | str) -> Path:
@@ -519,7 +548,7 @@ def _mitlesen(prozess: subprocess.Popen[bytes], protokoll: Path,
 
 
 def _ausfuehren(befehl: list[str], data_dir: Path | str, zeile: Callable[[str], None],
-                umgebung_: dict[str, str]) -> int:
+                umgebung_: dict[str, str], abbruch: Callable[[], bool] = lambda: False) -> int:
     """Fuehrt das Skript aus. Raises: SetupFehler bei Abbruch oder Zeitueberschreitung."""
     extra: dict[str, Any] = {}
     if os.name == "nt":  # pragma: no cover - nur unter Windows
@@ -536,7 +565,7 @@ def _ausfuehren(befehl: list[str], data_dir: Path | str, zeile: Callable[[str], 
     ende = time.monotonic() + FRIST_SEKUNDEN
     try:
         while prozess.poll() is None:
-            if _stopp_datei(data_dir).exists():
+            if abbruch() or _stopp_datei(data_dir).exists():
                 raise SetupFehler("Abgebrochen.")
             if time.monotonic() > ende:
                 raise SetupFehler("Die Einrichtung hat zu lange gedauert.")
@@ -686,8 +715,7 @@ def _einrichten(data_dir: Path | str, schritt: Callable[[str], None],
     if windows:  # pragma: no cover - nur unter Windows
         befehl = [_powershell() or "powershell", "-NoProfile", "-NonInteractive",
                   "-ExecutionPolicy", "Bypass", "-File", str(ziel)]
-    werte = umgebung(data_dir, UNSLOTH_NO_TORCH="1", UNSLOTH_SKIP_AUTOSTART="1",
-                     UNSLOTH_SKIP_AUDIO_CPP_INSTALL="1")
+    werte = umgebung(data_dir, UNSLOTH_NO_TORCH="1", UNSLOTH_SKIP_AUTOSTART="1")
     try:
         code = _ausfuehren(befehl, data_dir, zeile, werte)
     finally:
@@ -706,6 +734,46 @@ def _einrichten(data_dir: Path | str, schritt: Callable[[str], None],
     except unsloth_studio.StudioFehler as exc:
         raise SetupFehler(f"Unsloth Studio ist installiert, läuft aber nicht. {exc}") from exc
     return version
+
+
+def sprachprogramm(data_dir: Path | str, abbruch: Callable[[], bool] = lambda: False) -> None:
+    """Holt Studios Programm zum Sprechen und Zuhoeren nach, wenn es fehlt (21.2.0).
+
+    Studio muss dabei beendet sein: Es merkt sich beim Start, was es findet. Scheitert es, bleibt
+    alles andere, wie es ist. Raises: SetupFehler.
+    """
+    if sprachprogramm_da(data_dir):
+        return
+    python, skript = python_programm(data_dir), _studio_skript(data_dir, SPRACH_SKRIPT)
+    if python is None:
+        raise SetupFehler("Unsloth Studio ist noch nicht eingerichtet.")
+    if skript is None:
+        raise SetupFehler("Diese Fassung von Unsloth Studio kann noch nicht sprechen. "
+                          "Aktualisiere Unsloth.")
+    ziel, letzte = studio_ordner(data_dir) / SPRACHPROGRAMM, [""]
+
+    def zeile(text: str) -> None:
+        letzte[0] = text
+
+    with _prozess_lock, _sperre(data_dir, versuche=10) as frei:
+        if not frei:
+            raise SetupFehler("Unsloth wird gerade schon eingerichtet.")
+        _stopp_datei(data_dir).unlink(missing_ok=True)
+        _merke(data_dir, schritt="Richte das Sprachprogramm ein …", seit=time.time())
+        try:
+            # Ohne "-I": Das Skript laedt seine Helfer aus dem eigenen Ordner.
+            code = _ausfuehren([str(python), "-X", "utf8", str(skript), "--install-dir",
+                                str(ziel)], data_dir, zeile, umgebung(data_dir), abbruch)
+            if ziel.is_dir():
+                (ziel / EIGENTUM).touch()
+        except OSError as exc:
+            raise _schreibfehler(exc) from exc
+        finally:
+            _stopp_datei(data_dir).unlink(missing_ok=True)
+            _merke(data_dir, fertig=True)
+    if code or not sprachprogramm_da(data_dir):
+        grund = f" Letzte Meldung: {letzte[0][:200]}" if letzte[0] else ""
+        raise SetupFehler(f"Das Sprachprogramm ließ sich nicht einrichten.{grund}")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -776,7 +844,7 @@ def entfernen(data_dir: Path | str) -> None:
         _studio_beenden(data_dir)
         ordner = wurzel(data_dir)
         _marke(data_dir).unlink(missing_ok=True)
-        for name in ("zugang.json", "modelle.json", "wahl.json", "dateien.json",
+        for name in ("zugang.json", "modelle.json", "wahl.json", "dateien.json", "teile.json",
                      "protokoll.log", "studio.log"):
             (ordner / name).unlink(missing_ok=True)
         shutil.rmtree(ordner / "bibliotheken", ignore_errors=True)

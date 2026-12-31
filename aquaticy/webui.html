@@ -148,12 +148,21 @@ body.collapsed aside{margin-left:-260px}
   border:1px solid var(--line-2);object-fit:cover;align-self:flex-end}
 
 
-.answer-tools{display:flex;gap:6px;margin-top:8px;opacity:0;
-  transition:opacity var(--t-fast) var(--ease-out)}
-.msg.bot:hover .answer-tools,.answer-tools:focus-within{opacity:1}
+/* 21.2.0: immer zu sehen. Vorher erst beim Darüberfahren: So fand sie kaum jemand. */
+.answer-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .answer-tools button{background:transparent;border:1px solid var(--line-2);
   border-radius:8px;color:var(--text-3);cursor:pointer;font:inherit;font-size:calc(11.5px * var(--fs));
-  padding:4px 9px}
+  padding:4px 9px;display:inline-flex;align-items:center;gap:5px;min-height:28px}
+.answer-tools svg{flex:0 0 auto}
+.answer-tools button.an{color:var(--accent-text);border-color:var(--accent);background:var(--accent-soft)}
+.answer-tools button.laedt svg{animation:laedt-puls 1.1s ease-in-out infinite}
+@keyframes laedt-puls{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.answer-tools button.laedt svg{animation:none}}
+/* Auf schmalen Seiten reicht das Bild; der Name steht im Hinweis und für Vorleser da. */
+@media (max-width:480px){.answer-tools button:not(.format){padding:4px 8px}
+  .answer-tools .wort{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+    white-space:nowrap}}
+.msg.wird-ersetzt{opacity:.45;transition:opacity var(--t-fast) var(--ease-out)}
 @media (hover:hover){.answer-tools button:hover{border-color:var(--accent);color:var(--accent-text);
   background:var(--accent-soft)}}
 
@@ -622,7 +631,41 @@ body.start .slash-liste{max-height:min(320px,36vh)}
 .rf-menu button[aria-checked="true"]{background:var(--accent-soft)}
 .rf-menu button[aria-checked="true"] b{color:var(--accent-text)}
 @media (hover:hover){.rf-menu button:hover{background:var(--surface-2)}}
+.mic-wrap{position:relative;flex:0 0 auto}
+#mic-menu{right:-44px;width:270px}
 .mic.hoert{background:var(--err);border-color:var(--err);color:var(--bg)}
+/* 21.2.0: Das Gespräch. Ein schmaler Streifen über dem Eingabefeld, der Chat bleibt zu sehen. */
+.gespraech{display:flex;align-items:center;gap:12px;padding:10px 12px;margin:0 0 8px;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.gespraech[hidden]{display:none}
+.gs-kreis{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--accent);
+  transform:scale(var(--pegel,.72));transition:transform .09s linear,background .2s}
+.gespraech[data-stand="denken"] .gs-kreis,.gespraech[data-stand="laden"] .gs-kreis{
+  animation:laedt-puls 1.3s ease-in-out infinite}
+.gespraech[data-stand="sprechen"] .gs-kreis{animation:gs-spricht .8s ease-in-out infinite alternate}
+.gespraech[data-stand="pause"] .gs-kreis,.gespraech[data-stand="frage"] .gs-kreis{background:var(--text-3)}
+@keyframes gs-spricht{from{transform:scale(.62)}to{transform:scale(.96)}}
+@media (prefers-reduced-motion:reduce){.gs-kreis{animation:none!important;transition:none}}
+.gs-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.gs-text b{font-size:calc(13.5px * var(--fs))}
+.gs-text span{font-size:calc(12px * var(--fs));color:var(--text-2);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.gespraech .btn{flex:0 0 auto;padding:6px 11px;font-size:calc(12.5px * var(--fs))}
+@media (max-width:480px){.gespraech{flex-wrap:wrap}.gs-text{flex-basis:calc(100% - 46px)}
+  .gespraech .btn{flex:1}}
+#sec-sprache .row label{display:flex;flex-direction:column;justify-content:flex-end}
+/* 21.2.0: Alle Modelle für Bilder, Videos und Sprache. */
+.modell-liste{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
+.modell-liste .gruppe{font-size:calc(12px * var(--fs));color:var(--text-3);padding:12px 0 4px}
+.modell-liste .zeile{display:flex;align-items:center;gap:10px;padding:8px 0;
+  border-top:1px solid var(--line-2)}
+.modell-liste .was{flex:1;min-width:0}
+.modell-liste .was b{font-weight:600;overflow-wrap:anywhere}
+.modell-liste .was div{font-size:calc(12px * var(--fs));color:var(--text-2)}
+.modell-liste .was .bad{color:var(--err)}
+.modell-liste .btn{flex:0 0 auto;padding:5px 10px;font-size:calc(12px * var(--fs))}
+.mehr-modelle{margin-top:10px}
+.mehr-modelle summary{cursor:pointer;font-size:calc(13px * var(--fs));color:var(--accent-text)}
 
 .mic.hoert::before{content:"";position:absolute;inset:-1px;border-radius:50%;
   border:2px solid var(--err);animation:mic-puls 1.4s ease-out infinite;pointer-events:none}
@@ -1725,6 +1768,9 @@ html.vv,html.vv body{height:var(--app-h)}
         <span><b>Aufwand</b></span><span class="why">Denktiefe und Zahl der Agenten</span></button>
       <button type="button" class="picker-act" id="btn-medien">
         <span><b>Bilder und Videos</b></span><span class="why">Modell zum Erstellen wählen</span></button>
+      <button type="button" class="picker-act" id="btn-sprache">
+        <span><b>Sprechen und Zuhören</b></span><span class="why">Stimme und Modelle dafür
+          wählen</span></button>
       <button type="button" class="picker-act" id="btn-weitere">
         <span><b>Weitere Einstellungen</b></span><span class="why">virtual machine, Suche, Strukturieren
           und mehr</span></button>
@@ -1843,6 +1889,13 @@ html.vv,html.vv body{height:var(--app-h)}
       <button type="button" id="limit-banner-open">Nutzung ansehen</button>
     </div>
     <div class="files" id="files"></div>
+    <div class="gespraech" id="gespraech" role="region" aria-label="Gespräch" data-stand="laden" hidden>
+      <span class="gs-kreis" id="gs-kreis" aria-hidden="true"></span>
+      <div class="gs-text"><b id="gs-stand" role="status" aria-live="polite"></b>
+        <span id="gs-mit"></span></div>
+      <button type="button" class="btn" id="gs-weiter" hidden></button>
+      <button type="button" class="btn" id="gs-ende">Beenden</button>
+    </div>
     <div class="composer">
       <div class="slash-liste" id="slash-liste" role="listbox" aria-label="Befehle" hidden></div>
       <div class="input-wrap"><textarea id="input" rows="1" placeholder="Frag etwas …"
@@ -1886,11 +1939,23 @@ html.vv,html.vv body{height:var(--app-h)}
               <span>Fragt nur bei Sicherheit, etwa bei gelöschten Dateien.</span></button>
           </div>
         </div>
-        <button class="mic" id="mic" type="button" title="Sprechen statt tippen"
-                aria-label="Spracheingabe" aria-pressed="false"><svg viewBox="0 0 24 24"
-          width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
-          stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3"
-          width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+        <div class="mic-wrap">
+          <button class="mic" id="mic" type="button" title="Sprechen statt tippen"
+                  aria-label="Spracheingabe" aria-pressed="false" aria-haspopup="menu"
+                  aria-expanded="false" aria-controls="mic-menu"><svg viewBox="0 0 24 24"
+            width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3"
+            width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+          <div class="rf-menu" id="mic-menu" role="menu" aria-label="Sprechen" hidden>
+            <div class="rf-titel">Sprechen</div>
+            <button type="button" role="menuitem" data-tun="gespraech"><b>Gespräch</b>
+              <span>Du sprichst, Aquaticy antwortet laut. Dann bist du wieder dran.</span></button>
+            <button type="button" role="menuitem" data-tun="diktat"><b>Nur diktieren</b>
+              <span>Aquaticy schreibt deine Frage auf und schickt sie ab.</span></button>
+            <button type="button" role="menuitem" data-tun="wahl" id="mic-wahl" hidden><b>Stimme
+              wählen</b><span>Modelle zum Sprechen und Zuhören.</span></button>
+          </div>
+        </div>
         <button class="send" id="send" title="Senden (Enter)" aria-label="Nachricht senden">↑</button>
       </div>
     </div>
@@ -2339,6 +2404,41 @@ html.vv,html.vv body{height:var(--app-h)}
             versuchen</button>
           <button type="button" class="btn primary" id="medien-los" hidden>Jetzt einrichten</button>
         </div>
+        <details class="mehr-modelle" id="medien-mehr" hidden>
+          <summary>Alle Modelle: laden und löschen</summary>
+          <p class="note">Du kannst mehrere Modelle haben. Aquaticy lädt sie nacheinander. Bei „/bild“
+            und „/video“ wählst du im Chat am Modellknopf eins davon aus.</p>
+          <ul class="modell-liste" id="medien-liste"></ul>
+        </details>
+      </fieldset>
+
+      <fieldset id="sec-sprache" hidden><legend>Sprechen und Zuhören</legend>
+        <p class="lead">Aquaticy liest dir Antworten vor und hört dir zu. Mit diesen Modellen geht das
+          ganz auf deinem Rechner. Ohne sie macht es dein Browser.</p>
+        <div class="row">
+          <label><span class="lbl">Stimme zum Vorlesen
+            <span class="why" id="sprache-stimme-why"></span></span>
+            <select id="sprache-stimme" data-art="stimme"><option value="">Stimme des
+              Browsers</option></select></label>
+          <label><span class="lbl">Modell zum Zuhören
+            <span class="why" id="sprache-gehoer-why"></span></span>
+            <select id="sprache-gehoer" data-art="gehoer"><option value="">Spracheingabe des
+              Browsers</option></select></label>
+        </div>
+        <div class="row" id="sprache-wer" hidden>
+          <label><span class="lbl">Wer spricht?</span>
+            <select id="sprache-sprecher"></select></label>
+        </div>
+        <div class="note" id="sprache-stand" role="status" aria-live="polite"></div>
+        <div class="inline" id="sprache-lauf" hidden><div class="meter"><span></span></div></div>
+        <div class="actions">
+          <button type="button" class="btn" id="sprache-stopp" hidden>Abbrechen</button>
+          <button type="button" class="btn" id="sprache-probe">Probehören</button>
+        </div>
+        <details class="mehr-modelle" id="sprache-mehr" hidden>
+          <summary>Alle Modelle: laden und löschen</summary>
+          <ul class="modell-liste" id="sprache-liste"></ul>
+        </details>
       </fieldset>
 
       <fieldset id="sec-schluessel" hidden><legend>Eigene Modelle</legend>
@@ -2353,10 +2453,13 @@ html.vv,html.vv body{height:var(--app-h)}
 <div class="overlay" id="voicebox">
   <div class="sheet voice-sheet" role="dialog" aria-modal="true" aria-labelledby="voice-title">
     <h2 id="voice-title">Spracheingabe</h2>
-    <p class="lead">Tipp auf das Mikrofon und sprich. Hörst du auf, schickt Aquaticy es ab. Noch
-      einmal tippen beendet das Zuhören. Esc bricht ab.</p>
-    <p class="note">Dein Browser macht aus deiner Stimme Text, nicht Aquaticy. Die meisten Browser
-      schicken die Aufnahme dafür an ihre Firma (Chrome: Google, Edge: Microsoft, Safari: Apple).
+    <p class="lead">Sprich einfach los. Hörst du auf, schickt Aquaticy es ab. Tippst du auf das
+      Mikrofon, endet das Zuhören. Esc bricht ab.</p>
+    <p class="note" id="voice-lokal" hidden>Ein Modell auf deinem Rechner macht aus deiner Stimme
+      Text. Die Aufnahme geht nur an den Rechner, auf dem Aquaticy läuft, und an keine Firma.
+      Aquaticy speichert sie nicht.</p>
+    <p class="note" id="voice-browser">Dein Browser macht aus deiner Stimme Text, nicht Aquaticy. Die
+      meisten Browser schicken die Aufnahme dafür an ihre Firma (Chrome: Google, Edge: Microsoft, Safari: Apple).
       Kann dein Browser das auf dem Gerät, nutzt Aquaticy das. Aquaticy bekommt nur den Text, wie
       eine getippte Frage. Die Aufnahme bekommt Aquaticy nie.</p>
     <div class="actions">
@@ -3086,6 +3189,8 @@ document.querySelectorAll(".note").forEach((note) => {
 const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#send");
 let busy = false;
 let hoeren = null;  // Die laufende Spracheingabe, siehe hoerenStarten.
+let gespraech = null;  // 21.2.0: das Gespräch, siehe gespraechStarten
+let vorleser = null;  // 21.2.0: was Aquaticy gerade vorliest, siehe vorlesen
 let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
@@ -3193,7 +3298,7 @@ const PLATZHALTER = {
 // Was im leeren Eingabefeld steht, immer auf Deutsch: Ins Englische bringt es sprachWache, auch
 // beim Umstellen der Sprache. Den Nachtrag (/btw) nennt es nur in Code und Pro (21.1.2).
 function platzhalterSetzen(){
-  $("#input").placeholder = hoeren ? "Ich höre zu …"
+  $("#input").placeholder = hoeren ? (hoeren.schreibt ? "Ich schreibe mit …" : "Ich höre zu …")
     : !busy ? PLATZHALTER[mode] || PLATZHALTER.normal
     : mode === "normal" ? "Aquaticy antwortet gerade …" : "Mit /btw schickst du einen Nachtrag …";
 }
@@ -3469,6 +3574,8 @@ let chatView = 0;
 let chatOpening = 0;
 const chatDrafts = new Map();
 function detachChat(entwurf = {text: input.value, files: pending}, chat = currentChat){
+  gespraechEnde();
+  vorlesenStopp();
   hoerenStoppen(false);
   // 20.2.5: Ein /btw, das noch wartet, gehoert zu diesem Chat. Es kommt in seinen Entwurf --
   // vorher ging es im naechsten Chat als neue Nachricht raus.
@@ -4057,18 +4164,47 @@ function mark(bubble, text){
 
 
 
+const ZEICHEN = {
+  kopieren: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  fertig: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  nochmal: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>',
+  laut: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+  halt: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+  datei: '<path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/>',
+};
+// Ein Knopf mit Bild und Wort. Auf schmalen Seiten bleibt nur das Bild zu sehen.
+function toolSetzen(knopf, bild, wort){
+  knopf.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${
+    ZEICHEN[bild]}</svg><span class="wort"></span>`;
+  knopf.querySelector(".wort").textContent = wort;
+  knopf.title = wort;
+}
+// 21.2.0: Unter jeder Antwort: kopieren, noch einmal fragen, vorlesen, als Datei speichern.
 function answerTools(bubble, text, question){
   if (!bubble || !bubble.parentNode || !text) return;
   bubble.parentNode.querySelector(".answer-tools")?.remove();
   const box = document.createElement("div");
   box.className = "answer-tools";
-  box.innerHTML = '<button type="button" data-do="copy">Kopieren</button>'
-    + '<button type="button" data-do="save" aria-expanded="false">Als Datei</button>';
-  box.querySelector('[data-do="copy"]').addEventListener("click", async (e) => {
+  box.innerHTML = '<button type="button" data-do="copy"></button>'
+    + '<button type="button" data-do="again"></button>'
+    + '<button type="button" data-do="speak" aria-pressed="false"></button>'
+    + '<button type="button" data-do="save" aria-expanded="false"></button>';
+  const kopieren = box.querySelector('[data-do="copy"]');
+  toolSetzen(kopieren, "kopieren", "Kopieren");
+  kopieren.addEventListener("click", async () => {
     const ok = await copyText(text);
-    e.target.textContent = ok ? "Kopiert" : "Ging nicht";
-    setTimeout(() => { e.target.textContent = "Kopieren"; }, 1400);
+    toolSetzen(kopieren, ok ? "fertig" : "kopieren", ok ? "Kopiert" : "Ging nicht");
+    setTimeout(() => toolSetzen(kopieren, "kopieren", "Kopieren"), 1400);
   });
+  const nochmal = box.querySelector('[data-do="again"]');
+  toolSetzen(nochmal, "nochmal", "Wiederholen");
+  nochmal.hidden = secureChat;  // Dort bleibt jede Antwort stehen.
+  nochmal.addEventListener("click", () => wiederholen(bubble, question));
+  const laut = box.querySelector('[data-do="speak"]');
+  toolSetzen(laut, "laut", "Vorlesen");
+  laut.addEventListener("click", () => antwortVorlesen(bubble, laut));
+  toolSetzen(box.querySelector('[data-do="save"]'), "datei", "Als Datei");
   // 20.3.0: PDF, Word, Excel und Text macht der Server, Markdown die Seite selbst.
   const speichern = box.querySelector('[data-do="save"]');
   speichern.addEventListener("click", () => {
@@ -4109,6 +4245,52 @@ async function antwortSpeichern(knopf, art, text, question){
   } catch (fehler) {
     hinweis(nutzerFehler(fehler.message) || "Die Datei ließ sich nicht erstellen.");
   } finally { knopf.disabled = false; }
+}
+
+// 21.2.0: "Wiederholen". Bei der letzten Antwort steht die alte blass da, bis die neue fertig ist.
+// Klappt die neue nicht, bleibt die alte. Bei einer frueheren stellt Aquaticy die Frage unten noch
+// einmal: Sonst passte der Rest des Gespraechs nicht mehr dazu.
+const NUR_DATEI = "Sieh dir das Angehängte an und sag mir, worum es geht.";
+const letzteNachricht = () => [...thread.querySelectorAll(".msg.bot")].at(-1);
+function wiederholen(bubble, frage){
+  if (busy){ toast("Warte, bis Aquaticy fertig ist."); return; }
+  vorlesenStopp();
+  const letzte = bubble.closest(".msg") === letzteNachricht();
+  ask(String(frage || "").trim() || NUR_DATEI, [], { redo: letzte ? "letzte" : "alt" });
+}
+// Der Server sagt am Anfang, ob er die alte Antwort ersetzt ({ersetzt}), und am Ende, ob es
+// geklappt hat ({ersetzt, fertig}). So stimmt es auch nach einem Neuladen mittendrin.
+function ersatzMelden(bubble, ev){
+  const neu = bubble.closest(".msg");
+  if (!neu) return;
+  if (ev.fertig){ neu._ersetzt = ev.ersetzt === true; return; }
+  if (!ev.ersetzt){  // eine ganz normale neue Frage: Die alte Antwort bleibt.
+    if (neu._alt){
+      neu._alt.classList.remove("wird-ersetzt");
+      neu._alt = null;
+      addUser(neu._frage || "");
+      thread.insertBefore(thread.lastElementChild, neu);
+    }
+    return;
+  }
+  if (neu._alt) return;
+  let davor = neu.previousElementSibling;
+  if (davor?.matches(".msg.user") && davor.previousElementSibling?.matches(".msg.bot")){
+    const doppelt = davor;  // nach dem Neuladen: Die Frage steht schon ueber der alten Antwort.
+    davor = davor.previousElementSibling;
+    doppelt.remove();
+  }
+  if (davor?.matches(".msg.bot")){ neu._alt = davor; davor.classList.add("wird-ersetzt"); }
+}
+function ersatzAbschliessen(bubble, grund = ""){
+  const neu = bubble.closest(".msg"), alt = neu?._alt;
+  if (!alt) return false;
+  neu._alt = null;
+  if (neu._ersetzt){ alt.remove(); return true; }
+  alt.classList.remove("wird-ersetzt");
+  neu.remove();
+  if (grund) toast(grund);
+  return true;
 }
 
 // 20.3.0: Dateien, die Aquaticy in den Chat gelegt hat. Namen und Inhalt nur als Text.
@@ -4713,6 +4895,8 @@ function openAsk(bubble, question, options, index, total){
 
   index = Number(index) || 1; total = Number(total) || 1;
   asking = { bubble, question, sent: false, index, total };
+  // 21.2.0: Ein Ja gibt es nur per Klick. Was das Mikrofon hört, kann auch jemand anderes sagen.
+  if (gespraech) gsStand("frage", "Antworte im Fenster per Klick.");
   const zaehler = $("#ask-count");
   zaehler.hidden = total < 2;
   zaehler.textContent = `${index}/${total}`;
@@ -4752,6 +4936,7 @@ async function finishAsk(text, quiet){
   if (!open || open.sent) return;
   open.sent = true;
   asking = null;
+  if (gespraech && busy) gsStand("denken");
 
 
   if (open.index < open.total){
@@ -4889,7 +5074,9 @@ input.addEventListener("input", () => {
 // 20.2.5: `anhang` gibt es nur, wenn der Text nicht aus dem Eingabefeld kommt (Erneut versuchen,
 // Nachtrag). Dann bleibt das Feld, wie es ist -- vorher war Angefangenes weg, und "Erneut
 // versuchen" schickte die Frage ohne ihre Dateien.
-async function ask(text, anhang = null){
+// 21.2.0: `mehr.redo` wiederholt eine Frage, `mehr.gesprochen` kommt aus dem Gespraech. Zurueck kommt
+// die Blase mit der Antwort -- oder nichts, wenn gar keine Frage hinausging.
+async function ask(text, anhang = null, mehr = {}){
   const ausFeld = anhang === null;
   if (neuerChatOffen) await neuerChatOffen;
   if (busy){
@@ -4927,10 +5114,17 @@ async function ask(text, anhang = null){
     return runCommand(eingabe, ausFeld);
   }
   setBusy(true);
+  if (gespraech) gsDenkt(text);
   if (ausFeld){ pending = []; drawFiles(); }
-  addUser(text, attachments); if (ausFeld) feldLeeren();
+  const alt = mehr.redo === "letzte" ? letzteNachricht() : null;
+  if (!alt){ addUser(text, attachments); if (ausFeld) feldLeeren(); }
   noteChat(text.trim() || "Angehängte Datei");
   const { steps, bubble } = addBot();
+  if (alt){
+    Object.assign(bubble.closest(".msg"), { _alt: alt, _frage: text });
+    alt.classList.add("wird-ersetzt");
+  }
+  const view = chatView;
   await verfolge(() => {
     running = new AbortController();
     return api("/api/chat", {
@@ -4939,6 +5133,8 @@ async function ask(text, anhang = null){
         message: text, attachments, mode, structured, recheck, effort, sandbox, agents, fast,
         visual_sources: mode === "code" ? false : visualSources,
         ...(film ? { media_model: medienModell(film) } : {}),
+        ...(mehr.redo ? { redo: mehr.redo } : {}),
+        ...(gespraech ? { spoken: true } : {}),
 
 
 
@@ -4947,6 +5143,8 @@ async function ask(text, anhang = null){
       signal: running.signal,
     });
   }, steps, bubble, text, attachments);
+  if (gespraech && view === chatView) gsAntwort(bubble);
+  return bubble;
 }
 
 
@@ -4997,7 +5195,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
 
   let answer = "", reading = null, readCount = 0, planning = null, thoughtLine = null;
   let malZeile = null;  // 21.0.0: die Zeile zum Bild, das gerade entsteht
-  let laufId = "";
+  let laufId = "", grund = "";
   let completed = false;
   const renderer = streamRenderer(bubble, () => answer, () => view === chatView);
 
@@ -5079,6 +5277,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
       step(steps, "[Abgebrochen]", answer ? "Oben steht, was bis dahin da war." : "");
       if (answer) bubble.innerHTML = md(answer);
       ablauf.ende();
+      ersatzAbschliessen(bubble);
       setBusy(false); input.focus();
       return;
     }
@@ -5100,6 +5299,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
     }
     if (answer) bubble.innerHTML = md(answer);
     if (!(err && err.gezeigt)) wiederholenKnopf(bubble, text, anhang);
+    grund = grund || (broken ? FEHLER_VERBINDUNG : enOderDe(nutzerFehler(err && err.message)));
   } finally {
     renderer.cancel();
   }
@@ -5545,8 +5745,10 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         mark(bubble, ev.text || "");
         step(steps, "[Ai-guard]", "In den Normal-Modus gewechselt (virtual machine aus).");
         break;
+      case "redo": ersatzMelden(bubble, ev); break;
       case "error":
-        step(steps, "[Fehler]", enOderDe(nutzerFehler(ev.message)), "err");
+        grund = enOderDe(nutzerFehler(ev.message));
+        step(steps, "[Fehler]", grund, "err");
         if (!answer) wiederholenKnopf(bubble, text, anhang);
         break;
       case "interim":
@@ -5582,6 +5784,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
     }
   }
   ablauf.ende();
+  ersatzAbschliessen(bubble, grund || sp("Es kam keine neue Antwort. Die alte bleibt stehen.",
+                                         "No new answer came. The old one stays."));
   setBusy(false); input.focus();
 
   pruefeLimits();
@@ -5970,9 +6174,12 @@ document.querySelectorAll(".chip").forEach(c =>
 
 
 const micKnopf = $("#mic"), voiceBox = $("#voicebox");
+const micMenue = $("#mic-menu");
 const Erkenner = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-let stimmeOk = START.voice_ok === true;
+let stimmeOk = START.voice_ok === true, lokalOk = START.voice_lokal_ok === true;
 const KEIN_MIKRO = "Das Mikrofon ist gesperrt. Erlaube es in den Einstellungen deines Browsers.";
+const KEIN_START = "Die Spracheingabe startet nicht.";
+const KEIN_TON = "Dein Browser lässt gerade keinen Ton zu. Tipp noch einmal auf „Vorlesen“.";
 const STIMME_FEHLER = {
   "no-speech": "Ich habe nichts gehört. Tipp auf das Mikrofon und sprich sofort.",
   "audio-capture": "Kein Mikrofon gefunden.",
@@ -5982,6 +6189,208 @@ const STIMME_FEHLER = {
   "language-not-supported": "Diese Sprache erkennt dein Browser nicht.",
 };
 
+// -- Vorlesen (21.2.0) -------------------------------------------------------------------------
+// Zuerst mit der Stimme aus den Einstellungen, auf dem eigenen Rechner (unsloth_sprache.py). Sonst
+// mit einer Stimme des Browsers -- aber nur mit einer, die auf dem Geraet selbst spricht. Die
+// anderen schicken den Text an eine Firma.
+let tonwerk = null, sprechFrei = false;
+function tonAn(){  // noch im Klick: Danach laesst der Browser keinen Ton mehr zu.
+  const Werk = window.AudioContext || window.webkitAudioContext;
+  try {
+    if (!tonwerk && Werk) tonwerk = new Werk();
+    if (tonwerk && tonwerk.state !== "running") tonwerk.resume().catch(() => {});
+    if (window.speechSynthesis && !sprechFrei){  // Das iPhone verlangt es auch fuer seine Stimmen.
+      sprechFrei = true;
+      speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(" "), { volume: 0 }));
+    }
+  } catch {}
+}
+async function tonBereit(){
+  if (!tonwerk) throw new Error(KEIN_TON);
+  if (tonwerk.state !== "running") await Promise.race([tonwerk.resume(), pause(1500)]);
+  if (tonwerk.state !== "running") throw new Error(KEIN_TON);
+}
+const sprachModell = art =>
+  (medien?.sprache?.modelle?.[art] || []).find(m => m.id === medien.sprache.wahl?.[art]);
+const stimmeLokal = () => sprachModell("stimme")?.da === true;
+
+// Was sich vorlesen laesst: Saetze. Kein Code, keine Tabelle, keine Adresse, keine Bildchen.
+function vorleseText(bubble){
+  const kopie = bubble.cloneNode(true);
+  const alle = (wahl, tun) => kopie.querySelectorAll(wahl).forEach(tun);
+  const satz = text => Object.assign(document.createElement("p"), { textContent: text });
+  alle("button, .cursor, .limit-karte, img, svg, hr", el => el.remove());
+  alle(".codeblock", el => el.replaceWith(satz(sp("Der Code steht im Chat.", "The code is in the chat."))));
+  alle("table", el => el.replaceWith(satz(sp("Die Tabelle steht im Chat.",
+                                             "The table is in the chat."))));
+  // "Quellen:" und darunter nur Links: Das hoert sich niemand an.
+  alle("p, h3", el => {
+    if (!/^(?:Quellen?|Sources?|Links?)\s*:?$/i.test(el.textContent.trim())) return;
+    const liste = el.nextElementSibling;
+    if (liste?.matches("ul, ol") && [...liste.children].every(li => li.querySelector("a")))
+      liste.remove();
+    el.remove();
+  });
+  alle("p, li", el => {
+    if (el.querySelector("a") && /^(?:Quellen?|Sources?)\s*:/i.test(el.textContent.trim())) el.remove();
+  });
+  alle("ol", ol => {
+    let nr = ol.start;
+    for (const li of ol.children){ nr = li.value || nr; li.prepend(`${nr++}: `); }
+  });
+  alle("li", el => el.prepend("\n"));
+  alle("p, h3, li, blockquote, br", el => el.after("\n"));
+  return kopie.textContent.split("\n").map(zeile => zeile
+    .replace(/[^.!?:]*:\s*(?:https?:\/\/|www\.)\S+\s*$/i, " ")  // "Mehr dazu: https://..."
+    .replace(/https?:\/\/\S+|www\.\S+/gi, " ")
+    .replace(/\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\]/g, " ")
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u2610\u200D\uFE0F]/gu, " ")
+    .replace(/\s*[→⇒]\s*/g, ", ").replace(/\(\s*\)/g, " ").replace(/\s+/g, " ")
+    .replace(/ ([.,;:!?])/g, "$1").trim())
+    .filter(zeile => /[\p{L}\p{N}]/u.test(zeile))
+    .map(zeile => /[.!?:;…][“"”»)]*$/.test(zeile) ? zeile : zeile + ".").join("\n");
+}
+// Ein kurzer Anfang, damit es schnell losgeht. Danach groessere Stuecke: Das klingt runder.
+function vorleseTeile(text, lang){
+  const saetze = [], teile = [];
+  for (const zeile of text.split("\n")){
+    const roh = window.Intl?.Segmenter
+      ? [...new Intl.Segmenter(lang, { granularity: "sentence" }).segment(zeile)].map(s => s.segment)
+      : zeile.match(/[^.!?…]+[.!?…]*\s*/g) || [zeile];
+    for (let satz of roh.map(s => s.trim()).filter(Boolean)){
+      while (satz.length > 400){  // ein Satz ohne Ende: am letzten Komma oder Leerzeichen teilen
+        const vorn = satz.slice(0, 400);
+        const bis = Math.max(vorn.lastIndexOf(", ") + 1, 0) || vorn.lastIndexOf(" ");
+        saetze.push(satz.slice(0, bis > 80 ? bis : 400).trim());
+        satz = satz.slice(bis > 80 ? bis : 400).trim();
+      }
+      if (satz) saetze.push(satz);
+    }
+  }
+  let teil = "";
+  for (const satz of saetze){
+    if (teil && teil.length + satz.length + 1 > (teile.length ? 240 : 90)){ teile.push(teil); teil = ""; }
+    teil = teil ? teil + " " + satz : satz;
+  }
+  return teil ? [...teile, teil] : teile;
+}
+// Nur fuer die Stimme des Browsers: Deutsch oder Englisch? Sonst gilt die Sprache der Seite.
+function textSprache(text){
+  const zahl = woerter => (text.slice(0, 1500).match(new RegExp(`\\b(?:${woerter})\\b`, "gi")) || []).length;
+  const de = zahl("der|die|das|und|ist|nicht|ein|eine|mit|für|auf|du|ich|sind|wird|im|zu");
+  const en = zahl("the|and|is|are|of|to|with|for|you|that|this|it|not|on|a");
+  return de > en ? "de" : en > de ? "en" : sprache;
+}
+async function browserStimme(lang){
+  const werk = window.speechSynthesis;
+  if (!werk) return null;
+  if (!werk.getVoices().length)  // Chrome kennt seine Stimmen erst nach einem Moment.
+    await Promise.race([pause(1200), new Promise(da =>
+      werk.addEventListener("voiceschanged", da, { once: true }))]);
+  const passt = werk.getVoices().filter(s => s.localService
+    && String(s.lang).toLowerCase().startsWith(lang));
+  return passt.find(s => s.default) || passt[0] || null;
+}
+const keineStimme = () => medien?.erlaubt
+  ? "Dein Browser hat keine eigene Stimme. Lade eine unter „Sprechen und Zuhören“."
+  : "Dein Browser hat keine eigene Stimme für diese Sprache.";
+async function tonHolen(satz, text, lauf, modell, stimme){
+  const res = await api("/api/sprechen?lang=" + sprache, { method: "POST", quietErrors: true,
+    headers: {"Content-Type": "application/json"}, signal: lauf.abbruch.signal,
+    body: JSON.stringify({ text: satz, probe: text.slice(0, 600), modell, stimme }) });
+  if (!res.ok){
+    const d = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(nutzerFehler(sp(d.error, d.error_en || d.error))), { code: d.code });
+  }
+  return tonwerk.decodeAudioData(await res.arrayBuffer());
+}
+function tonSpielen(ton, lauf){
+  return new Promise(weiter => {
+    const quelle = lauf.quelle = tonwerk.createBufferSource();
+    quelle.buffer = ton;
+    quelle.connect(tonwerk.destination);
+    quelle.onended = lauf.weiter = weiter;
+    quelle.start();
+  });
+}
+function browserSatz(satz, stimme, lauf){
+  return new Promise((weiter, schade) => {
+    // Am Lauf festgehalten: Sonst raeumt Chrome den Satz weg, und das Ende kommt nie.
+    const s = lauf.satz = new SpeechSynthesisUtterance(satz);
+    s.voice = stimme; s.lang = stimme.lang;
+    s.onend = lauf.weiter = weiter;
+    s.onerror = ev => ["interrupted", "canceled"].includes(ev.error) ? weiter() : schade(new Error(KEIN_TON));
+    speechSynthesis.speak(s);
+  });
+}
+function vorlesenStopp(){
+  const lauf = vorleser;
+  if (!lauf) return;
+  vorleser = null;
+  lauf.aus = true;
+  lauf.abbruch.abort();
+  try { lauf.quelle?.stop(); } catch {}
+  if (lauf.browser) speechSynthesis.cancel();
+  lauf.weiter?.();
+}
+// Zurueck kommt "fertig", "gestoppt" oder ein Satz, warum es nicht ging. *stand* erfaehrt, ob
+// Aquaticy noch laedt oder schon spricht. *modell* und *stimme* gibt es nur beim Probehoeren.
+async function vorlesen(text, { stand = () => {}, modell = "", stimme = "" } = {}){
+  vorlesenStopp();
+  const lauf = vorleser = { aus: false, abbruch: new AbortController(), browser: false };
+  tonAn();
+  stand("laedt");
+  let wie = "fertig";
+  try { await saetzeVorlesen(lauf, text, stand, modell, stimme); }
+  catch (fehler){ wie = fehler?.netz ? FEHLER_VERBINDUNG : fehler?.message || KEIN_TON; }
+  if (vorleser === lauf) vorleser = null;
+  return lauf.aus ? "gestoppt" : wie;
+}
+async function saetzeVorlesen(lauf, text, stand, modell, stimme){
+  await medienHolen();
+  const lang = textSprache(text), teile = vorleseTeile(text, lang);
+  if (!teile.length) throw new Error("Hier gibt es nichts vorzulesen.");
+  let nr = 0, warum = null;
+  if (modell || stimmeLokal()){
+    const holen = i => i < teile.length ? tonHolen(teile[i], text, lauf, modell, stimme) : null;
+    await tonBereit();
+    for (let naechster = holen(0); nr < teile.length; nr++){
+      let ton;
+      try { ton = await naechster; } catch (fehler){ warum = fehler; break; }
+      if (lauf.aus) return;
+      naechster = holen(nr + 1);  // der naechste Satz, waehrend dieser hier zu hoeren ist
+      naechster?.catch(() => {});
+      stand("spricht");
+      await tonSpielen(ton, lauf);
+      if (lauf.aus) return;
+    }
+    if (!warum || lauf.aus) return;
+    if (modell) throw warum;  // Probehoeren: diese Stimme oder keine
+  }
+  const eigene = await browserStimme(lang);
+  if (lauf.aus) return;
+  if (!eigene) throw warum || new Error(keineStimme());
+  if (warum && warum.code !== "andere_sprache")
+    toast(enOderDe(warum.message) + sp(" Solange spricht dein Browser.", " Your browser speaks for now."));
+  lauf.browser = true;
+  stand("spricht");
+  for (; nr < teile.length && !lauf.aus; nr++) await browserSatz(teile[nr], eigene, lauf);
+}
+async function antwortVorlesen(bubble, knopf){
+  if (knopf.classList.contains("an")){ vorlesenStopp(); return; }
+  if (gespraech){ if (!busy) gsAntwort(bubble); return; }
+  const zeigen = wie => {
+    knopf.classList.toggle("an", !!wie);
+    knopf.classList.toggle("laedt", wie === "laedt");
+    knopf.setAttribute("aria-pressed", String(!!wie));
+    toolSetzen(knopf, wie === "spricht" ? "halt" : "laut", wie ? "Stopp" : "Vorlesen");
+  };
+  const wie = await vorlesen(vorleseText(bubble), { stand: zeigen });
+  zeigen("");
+  if (wie !== "fertig" && wie !== "gestoppt") toast(wie);
+}
+
+// -- Zuhoeren -----------------------------------------------------------------------------------
 function stimmeSprache(){
   const kurz = sprache === "en" ? "en" : "de";
   const browser = String(navigator.language || "");
@@ -6003,6 +6412,103 @@ function hoerenStoppen(senden){
   try { if (senden) hoeren.rec.stop(); else hoeren.rec.abort(); } catch {}
 }
 
+// 21.2.0: Hoert mit dem Modell auf dem eigenen Rechner zu. Nach aussen ist es wie die Spracheingabe
+// des Browsers. Wann jemand fertig ist, merkt es an der Stille. Mitschreiben laesst es danach.
+const OHR = { anfang: 8, ende: 1.3, laengstens: 120, davor: 0.5 };  // Sekunden
+class LokalesOhr {
+  onresult = null; onerror = null; onend = null; onpegel = null; onruhe = null;
+  #strom = null; #eingang = null; #knoten = null; #genug = null; #weg = false;
+  #abbruch = new AbortController();
+  start(){ this.#lauf(); }
+  stop(){ this.#genug?.(true); }  // Was bis hier gesagt ist, zaehlt.
+  abort(){ this.#weg = true; this.#abbruch.abort(); this.#genug?.(); }
+  async #lauf(){
+    let text = "", error = "no-speech", message = "";
+    try {
+      const ton = await this.#aufnehmen();
+      this.#zu();  // Das Mikrofon ist aus, bevor Aquaticy rechnet.
+      if (ton && !this.#weg){ this.onruhe?.(); text = await this.#verstehen(ton); }
+    } catch (fehler){
+      message = fehler?.server ? fehler.message : fehler?.netz ? FEHLER_VERBINDUNG : "";
+      error = message ? "server" : /^(?:NotAllowed|Security)/.test(fehler?.name) ? "not-allowed"
+        : /^(?:NotFound|NotReadable|Overconstrained|Devices)/.test(fehler?.name) ? "audio-capture" : "start";
+    }
+    this.#zu();
+    if (text && !this.#weg)
+      this.onresult?.({ results: [Object.assign([{ transcript: text }], { isFinal: true })] });
+    else this.onerror?.({ error: this.#weg ? "aborted" : error, message });
+    this.onend?.();
+  }
+  #zu(){
+    if (this.#knoten) this.#knoten.onaudioprocess = null;
+    try { this.#eingang?.disconnect(); this.#knoten?.disconnect(); } catch {}
+    this.#strom?.getTracks().forEach(spur => spur.stop());
+  }
+  async #aufnehmen(){
+    this.#strom = await navigator.mediaDevices.getUserMedia({ audio: {
+      channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (this.#weg) return null;
+    tonAn();
+    await tonBereit();
+    const rate = tonwerk.sampleRate, teile = [], takt = 4096 / rate;
+    let boden = 0.004, laut = 0, erster = -1, letzter = -1;
+    return new Promise(fertig => {
+      this.#genug = alles => {
+        this.#genug = null;
+        const von = erster < 0 ? 0 : Math.max(0, erster - Math.ceil(OHR.davor / takt));
+        const bis = alles || letzter < 0 ? teile.length : letzter + Math.ceil(0.3 / takt) + 1;
+        fertig(erster < 0 && !alles ? null : alsWav(teile.slice(von, bis), rate));
+      };
+      this.#strom.getTracks().forEach(spur => { spur.onended = () => this.#genug?.(true); });
+      this.#eingang = tonwerk.createMediaStreamSource(this.#strom);
+      this.#knoten = tonwerk.createScriptProcessor(4096, 1, 1);
+      this.#knoten.onaudioprocess = ev => {
+        const teil = new Float32Array(ev.inputBuffer.getChannelData(0));
+        const pegel = Math.sqrt(teil.reduce((summe, wert) => summe + wert * wert, 0) / teil.length);
+        // Wie laut der Raum ist, lernt es mit: schnell nach unten, langsam nach oben.
+        boden = pegel < boden ? boden * 0.7 + pegel * 0.3 : Math.min(0.02, boden * 1.01);
+        const spricht = pegel > Math.min(0.06, Math.max(0.01, boden * 3.5)), nr = teile.push(teil) - 1;
+        this.onpegel?.(pegel);
+        laut = spricht ? laut + 1 : 0;
+        if (laut >= 2){ if (erster < 0) erster = nr - 1; letzter = nr; }
+        const dauer = teile.length * takt, still = (nr - (erster < 0 ? -1 : letzter)) * takt;
+        if (still > (erster < 0 ? OHR.anfang : OHR.ende) || dauer > OHR.laengstens) this.#genug?.();
+      };
+      this.#eingang.connect(this.#knoten);
+      this.#knoten.connect(tonwerk.destination);  // Er gibt nur Stille aus, laeuft aber sonst nicht.
+    });
+  }
+  async #verstehen(ton){
+    const res = await api("/api/mitschreiben?lang=" + sprache, { method: "POST", quietErrors: true,
+      headers: {"Content-Type": "audio/wav"}, body: ton, signal: this.#abbruch.signal });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.ok) throw Object.assign(
+      new Error(nutzerFehler(sp(d.error, d.error_en || d.error))), { server: true });
+    return String(d.text || "").trim();
+  }
+}
+// Eine WAV-Datei mit 16.000 Werten je Sekunde: Mehr braucht das Modell nicht.
+function alsWav(teile, rate){
+  const roh = new Float32Array(teile.reduce((n, teil) => n + teil.length, 0));
+  let stelle = 0;
+  for (const teil of teile){ roh.set(teil, stelle); stelle += teil.length; }
+  const schritt = Math.max(1, rate / 16000), anzahl = Math.floor(roh.length / schritt);
+  const daten = new DataView(new ArrayBuffer(44 + anzahl * 2));
+  const wort = (ort, text) => [...text].forEach((z, i) => daten.setUint8(ort + i, z.charCodeAt(0)));
+  const ziel = Math.round(rate / schritt);
+  wort(0, "RIFF"); daten.setUint32(4, 36 + anzahl * 2, true); wort(8, "WAVEfmt ");
+  daten.setUint32(16, 16, true); daten.setUint16(20, 1, true); daten.setUint16(22, 1, true);
+  daten.setUint32(24, ziel, true); daten.setUint32(28, ziel * 2, true);
+  daten.setUint16(32, 2, true); daten.setUint16(34, 16, true);
+  wort(36, "data"); daten.setUint32(40, anzahl * 2, true);
+  for (let i = 0; i < anzahl; i++){
+    const von = Math.floor(i * schritt), bis = Math.max(von + 1, Math.floor((i + 1) * schritt));
+    let summe = 0;
+    for (let k = von; k < bis; k++) summe += roh[k];
+    daten.setInt16(44 + i * 2, Math.max(-1, Math.min(1, summe / (bis - von))) * 32767, true);
+  }
+  return new Blob([daten.buffer], { type: "audio/wav" });
+}
 
 async function aufDemGeraet(lang){
   try {
@@ -6010,28 +6516,48 @@ async function aufDemGeraet(lang){
     return await Erkenner.available({ langs: [lang], processLocally: true }) === "available";
   } catch { return false; }
 }
-async function hoerenStarten(){
+// Ist ein Modell zum Zuhoeren ausgesucht, hoert nie der Browser zu: Der schickt die Aufnahme meist
+// an eine Firma. Zurueck kommt, warum es gerade nicht geht.
+const ohrLokal = () => !!medien?.sprache?.wahl?.gehoer;
+function ohrFehlt(){
+  if (!window.isSecureContext)
+    return "Spracheingabe geht nur mit einer sicheren Verbindung (https) oder direkt auf diesem Rechner.";
+  if (ohrLokal()) return sprachModell("gehoer")?.da ? ""
+    : "Das Modell zum Zuhören ist noch nicht geladen. Sieh unter „Sprechen und Zuhören“ nach.";
+  if (Erkenner) return "";
+  return medien?.erlaubt
+    ? "Dein Browser kann keine Spracheingabe. Lade ein Modell unter „Sprechen und Zuhören“."
+    : "Dein Browser kann keine Spracheingabe. Nimm Chrome, Edge oder Safari.";
+}
+// Zuerst steht da, wohin die Aufnahme geht. Fuer das Modell auf dem eigenen Rechner ein eigenes Ja.
+let nachJa = null;
+function zustimmung(weiter){
+  const lokal = ohrLokal();
+  if (lokal ? lokalOk : stimmeOk) return true;
+  nachJa = { lokal, weiter };
+  $("#voice-lokal").hidden = !lokal;
+  $("#voice-browser").hidden = lokal;
+  openOverlay(voiceBox);
+  $("#voice-yes").focus({ preventScroll: true });
+  return false;
+}
+// *fuer* bekommt im Gespraech, was gesagt wurde. Beim Diktieren steht es im Eingabefeld.
+async function hoerenStarten(fuer = null){
   if (busy || hoeren) return;
-  if (!Erkenner){
-    toast("Dein Browser kann keine Spracheingabe. Nimm Chrome, Edge oder Safari.");
-    return;
-  }
-  if (!window.isSecureContext){
-    toast("Spracheingabe geht nur mit einer sicheren Verbindung (https) oder direkt auf diesem Rechner.");
-    return;
-  }
-  if (!stimmeOk){ openOverlay(voiceBox); $("#voice-yes").focus({ preventScroll: true }); return; }
+  const nein = (meldung, fehler = "start") =>
+    fuer ? fuer("", { senden: true, fehler, meldung }) : toast(meldung);
+  const fehlt = ohrFehlt();
+  if (fehlt) return nein(fehlt);
+  if (!zustimmung(() => hoerenStarten(fuer))) return;
+  vorlesenStopp();
   let rec;
-  try { rec = new Erkenner(); } catch {
-    toast("Die Spracheingabe startet nicht.");
-    return;
-  }
+  try { rec = ohrLokal() ? new LokalesOhr() : new Erkenner(); } catch { return nein(KEIN_START); }
   rec.lang = stimmeSprache();
   rec.interimResults = true;
   rec.continuous = false;
   rec.maxAlternatives = 1;
   const stand = { rec, basis: input.value.trim(), fertig: "", vorlaeufig: "",
-                  senden: true, fehler: "" };
+                  senden: true, fehler: "", meldung: "" };
   hoeren = stand;
   zeigeHoeren(true);
   if ("processLocally" in rec && await aufDemGeraet(rec.lang)) rec.processLocally = true;
@@ -6047,11 +6573,22 @@ async function hoerenStarten(){
     }
     stand.fertig = fertig.trim();
     stand.vorlaeufig = vorlaeufig.trim();
+    if (fuer){ $("#gs-mit").textContent = (fertig + vorlaeufig).trim(); return; }
 
     input.value = [stand.basis, (fertig + vorlaeufig).trim()].filter(Boolean).join(" ");
     input.dispatchEvent(new Event("input"));
   };
-  rec.onerror = (e) => { if (hoeren === stand) stand.fehler = String(e.error || "x"); };
+  rec.onpegel = (pegel) => {
+    if (fuer) $("#gs-kreis").style.setProperty("--pegel", (0.62 + Math.min(1, pegel * 7) * 0.38).toFixed(2));
+  };
+  rec.onruhe = () => {  // Es ist still: Jetzt schreibt das Modell mit.
+    if (hoeren !== stand) return;
+    stand.schreibt = true;
+    if (fuer) gsStand("denken"); else platzhalterSetzen();
+  };
+  rec.onerror = (e) => {
+    if (hoeren === stand) Object.assign(stand, { fehler: String(e.error || "x"), meldung: e.message || "" });
+  };
   rec.onend = () => {
     if (hoeren !== stand) return;
     hoeren = null;
@@ -6059,12 +6596,11 @@ async function hoerenStarten(){
 
     const gesagt = stand.fertig || stand.vorlaeufig;
     const ok = stand.senden && (!stand.fehler || stand.fehler === "no-speech") && gesagt;
+    if (fuer){ fuer(ok ? gesagt : "", stand); return; }
     if (!ok){
       input.value = stand.basis;
       input.dispatchEvent(new Event("input"));
-      if (stand.senden && stand.fehler !== "aborted"){
-        toast(STIMME_FEHLER[stand.fehler] || STIMME_FEHLER["no-speech"]);
-      }
+      if (stand.senden && stand.fehler !== "aborted") toast(hoerFehler(stand));
       return;
     }
     input.value = [stand.basis, gesagt].filter(Boolean).join(" ");
@@ -6074,23 +6610,155 @@ async function hoerenStarten(){
   try { rec.start(); } catch {
     hoeren = null;
     zeigeHoeren(false);
-    toast("Die Spracheingabe startet nicht.");
+    nein(KEIN_START);
   }
 }
+const hoerFehler = stand => (stand.fehler === "server" || stand.fehler === "start") && stand.meldung
+  || STIMME_FEHLER[stand.fehler] || (stand.fehler === "start" ? KEIN_START : STIMME_FEHLER["no-speech"]);
+
+// -- Das kleine Fenster ueber dem Mikrofon (21.2.0) ----------------------------------------------
+function micMenueZeigen(offen, zurueck = false){
+  micMenue.hidden = !offen;
+  micKnopf.setAttribute("aria-expanded", String(offen));
+  if (offen){
+    $("#mic-wahl").hidden = !medien?.erlaubt;
+    micMenue.querySelector("button").focus({ preventScroll: true });
+  } else if (zurueck) micKnopf.focus({ preventScroll: true });
+}
 micKnopf.addEventListener("click", () => {
-  if (hoeren) hoerenStoppen(true); else hoerenStarten();
+  if (gespraech){ gespraechEnde(); return; }
+  if (hoeren){ hoerenStoppen(true); return; }
+  micMenueZeigen(micMenue.hidden);
+  if (!micMenue.hidden) medienHolen()?.then(() => { $("#mic-wahl").hidden = !medien?.erlaubt; });
 });
+micMenue.addEventListener("click", async (e) => {
+  const tun = e.target.closest("button")?.dataset.tun;
+  if (!tun) return;
+  micMenueZeigen(false);
+  if (tun === "gespraech" || ohrLokal()) tonAn();
+  await medienHolen();
+  if (tun === "wahl") spracheOeffnen();
+  else if (tun === "gespraech") gespraechStarten();
+  else if (!gespraech) hoerenStarten();
+});
+micMenue.addEventListener("keydown", (e) => {
+  const alle = [...micMenue.querySelectorAll("button:not([hidden])")];
+  const jetzt = alle.indexOf(document.activeElement);
+  const ziel = { ArrowDown: jetzt + 1, ArrowUp: jetzt - 1 + alle.length, Home: 0, End: -1 }[e.key];
+  if (e.key === "Tab") micMenueZeigen(false);
+  if (ziel === undefined) return;
+  e.preventDefault();
+  alle.at(ziel % alle.length).focus();
+});
+document.addEventListener("click", (e) => {
+  if (!micMenue.hidden && !e.target.closest(".mic-wrap")) micMenueZeigen(false);
+}, true);
+
+// -- Das Gespraech (21.2.0) ------------------------------------------------------------------------
+// Du sprichst, Aquaticy denkt nach, antwortet laut und hoert wieder zu. Waehrend es spricht, ist das
+// Mikrofon aus: Sonst hoerte es sich selbst. Rueckfragen vor einer Aktion beantwortet nur ein Klick.
+const GS_TEXT = {
+  laden: "Einen Moment …", hoeren: "Ich höre dir zu …", denken: "Ich denke nach …",
+  sprechen: "Ich spreche …", pause: "Pause", frage: "Ich habe eine Frage an dich",
+};
+const GS_KNOPF = { hoeren: "Fertig", sprechen: "Unterbrechen", pause: "Weiter" };
+function gsStand(stand, mit = ""){
+  if (!gespraech) return;
+  gespraech.stand = stand;
+  $("#gespraech").dataset.stand = stand;
+  $("#gs-stand").textContent = GS_TEXT[stand];
+  $("#gs-mit").textContent = enOderDe(mit);
+  $("#gs-kreis").style.removeProperty("--pegel");
+  $("#gs-weiter").hidden = !GS_KNOPF[stand];
+  $("#gs-weiter").textContent = GS_KNOPF[stand] || "";
+}
+async function gespraechStarten(){
+  if (busy || hoeren || gespraech) return;
+  const fehlt = ohrFehlt();
+  if (fehlt){ toast(fehlt); return; }
+  if (!zustimmung(gespraechStarten)) return;
+  if (!stimmeLokal() && !await browserStimme(sprache)){ hinweis(keineStimme(), "Dafür fehlt eine Stimme"); return; }
+  if (busy || hoeren || gespraech) return;
+  vorlesenStopp();
+  const g = gespraech = { stand: "", leer: 0 };
+  $("#gespraech").hidden = false;
+  gsStand("laden");
+  if (stimmeLokal() || ohrLokal()){
+    gsStand("laden", "Aquaticy macht die Modelle bereit. Beim ersten Mal dauert das etwas.");
+    try {
+      await api("/api/sprechen", { method: "POST", quietErrors: true,
+        headers: {"Content-Type": "application/json"}, body: '{"action":"aufwaermen"}' });
+    } catch {}  // Geht es wirklich nicht, sagt es gleich das Zuhoeren.
+  }
+  if (gespraech === g && g.stand === "laden") gsHoeren();
+}
+function gsHoeren(){
+  const g = gespraech;
+  if (!g || busy || hoeren) return;
+  if (document.hidden){ gsPause(); return; }
+  gsStand("hoeren");
+  hoerenStarten((text, stand) => {
+    if (gespraech !== g || busy) return;
+    if (text){ g.leer = 0; gsFragen(text); }
+    else if (!stand.senden){ if (g.stand === "hoeren") gsPause(); }
+    else if (stand.fehler && stand.fehler !== "no-speech") gsPause(hoerFehler(stand));
+    else if (++g.leer < 3) gsHoeren();
+    else { g.leer = 0; gsPause("Ich habe nichts gehört."); }
+  });
+}
+async function gsFragen(text){
+  const g = gespraech;
+  if (!await ask(text, []) && gespraech === g && !busy) gsPause();
+}
+function gsDenkt(text){ vorlesenStopp(); gsStand("denken", text); }  // auch bei einer getippten Frage
+async function gsAntwort(bubble){
+  const g = gespraech;
+  // Abgebrochen oder gescheitert: Was los ist, steht im Chat.
+  if (!bubble.isConnected || !bubble.parentNode.querySelector(".answer-tools")){ gsPause(); return; }
+  hoerenStoppen(false);
+  gsStand("sprechen");
+  const wie = await vorlesen(vorleseText(bubble));
+  if (gespraech !== g || busy || g.stand !== "sprechen") return;
+  if (wie !== "fertig" && wie !== "gestoppt"){ gsPause(wie); return; }
+  await pause(300);  // Der Nachhall gehoert nicht in die naechste Frage.
+  if (gespraech === g && !busy && g.stand === "sprechen") gsHoeren();
+}
+function gsPause(warum = ""){
+  gsStand("pause", warum);
+  hoerenStoppen(false);
+}
+function gespraechEnde(){
+  if (!gespraech) return;
+  gespraech = null;
+  hoerenStoppen(false);
+  vorlesenStopp();
+  $("#gespraech").hidden = true;
+  if (!busy) input.focus({ preventScroll: true });
+}
+$("#gs-ende").addEventListener("click", gespraechEnde);
+$("#gs-weiter").addEventListener("click", () => {
+  tonAn();
+  const stand = gespraech?.stand;
+  if (stand === "hoeren") hoerenStoppen(true);
+  else if (stand === "sprechen") vorlesenStopp();
+  else if (stand === "pause") gsHoeren();
+});
+
 $("#voice-yes").addEventListener("click", () => {
-  stimmeOk = true;
-  merkeZustand({ voice_ok: true });
+  const ja = nachJa || { lokal: false, weiter: hoerenStarten };
+  nachJa = null;
+  if (ja.lokal){ lokalOk = true; merkeZustand({ voice_lokal_ok: true }); }
+  else { stimmeOk = true; merkeZustand({ voice_ok: true }); }
   closeOverlay(voiceBox);
-  hoerenStarten();
+  tonAn();
+  ja.weiter();
 });
 $("#voice-no").addEventListener("click", () => closeOverlay(voiceBox));
 voiceBox.addEventListener("click", (e) => { if (e.target === voiceBox) closeOverlay(voiceBox); });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) hoerenStoppen(false);
+  if (!document.hidden) return;
+  if (gespraech?.stand === "hoeren") gsPause(); else hoerenStoppen(false);
 });
 
 
@@ -6390,6 +7058,55 @@ try {
 
 
 const EN = {
+"Wiederholen": "Try again",
+"Vorlesen": "Read aloud",
+"Stopp": "Stop",
+"Warte, bis Aquaticy fertig ist.": "Wait until Aquaticy is done.",
+"Hier gibt es nichts vorzulesen.": "There is nothing to read aloud here.",
+"Dein Browser lässt gerade keinen Ton zu. Tipp noch einmal auf „Vorlesen“.": "Your browser does not allow sound right now. Tap “Read aloud” again.",
+"Dein Browser hat keine eigene Stimme. Lade eine unter „Sprechen und Zuhören“.": "Your browser has no voice of its own. Download one under “Speaking and listening”.",
+"Dein Browser hat keine eigene Stimme für diese Sprache.": "Your browser has no voice of its own for this language.",
+"Dafür fehlt eine Stimme": "A voice is missing",
+"Dein Browser kann keine Spracheingabe. Lade ein Modell unter „Sprechen und Zuhören“.": "Your browser can't do voice input. Download a model under “Speaking and listening”.",
+"Das Modell zum Zuhören ist noch nicht geladen. Sieh unter „Sprechen und Zuhören“ nach.": "The model for listening is not downloaded yet. Take a look under “Speaking and listening”.",
+"Ich schreibe mit …": "Writing it down …",
+"Sprechen": "Talk",
+"Gespräch": "Conversation",
+"Du sprichst, Aquaticy antwortet laut. Dann bist du wieder dran.": "You speak, Aquaticy answers out loud. Then it is your turn again.",
+"Nur diktieren": "Dictate only",
+"Aquaticy schreibt deine Frage auf und schickt sie ab.": "Aquaticy writes down your question and sends it.",
+"Stimme wählen": "Choose a voice",
+"Modelle zum Sprechen und Zuhören.": "Models for speaking and listening.",
+"Beenden": "End",
+"Unterbrechen": "Interrupt",
+"Ich höre dir zu …": "I’m listening …",
+"Ich denke nach …": "I’m thinking …",
+"Ich spreche …": "I’m speaking …",
+"Pause": "Paused",
+"Ich habe eine Frage an dich": "I have a question for you",
+"Antworte im Fenster per Klick.": "Answer in the window with a click.",
+"Ich habe nichts gehört.": "I didn’t hear anything.",
+"Aquaticy macht die Modelle bereit. Beim ersten Mal dauert das etwas.": "Aquaticy gets the models ready. The first time takes a moment.",
+"Sprechen und Zuhören": "Speaking and listening",
+"Stimme und Modelle dafür wählen": "Choose the voice and the models for it",
+"Aquaticy liest dir Antworten vor und hört dir zu. Mit diesen Modellen geht das ganz auf deinem Rechner. Ohne sie macht es dein Browser.": "Aquaticy reads answers to you and listens to you. With these models it happens entirely on your computer. Without them your browser does it.",
+"Stimme zum Vorlesen": "Voice for reading aloud",
+"Stimme des Browsers": "The browser’s voice",
+"Modell zum Zuhören": "Model for listening",
+"Spracheingabe des Browsers": "The browser’s voice input",
+"Wer spricht?": "Who speaks?",
+"Probehören": "Listen to a sample",
+"Diese Modelle laufen in Unsloth Studio. Richte es oben unter „Bilder und Videos“ ein.": "These models run in Unsloth Studio. Set it up above under “Images and videos”.",
+"Diese Stimme rechnet auf deinem Rechner langsamer, als sie spricht. Nimm Supertonic 3.": "On your computer, this voice computes more slowly than it speaks. Take Supertonic 3.",
+"Alle Modelle: laden und löschen": "All models: download and delete",
+"Du kannst mehrere Modelle haben. Aquaticy lädt sie nacheinander. Bei „/bild“ und „/video“ wählst du im Chat am Modellknopf eins davon aus.": "You can have several models. Aquaticy downloads them one after another. With “/picture” and “/video” you choose one of them in the chat with the model button.",
+"Für Bilder": "For images",
+"Für Videos": "For videos",
+"Zum Vorlesen": "For reading aloud",
+"Zum Zuhören": "For listening",
+"Laden": "Download",
+"Noch einmal": "Try again",
+"Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, bleiben. Du kannst es später wieder laden.": "Aquaticy deletes the model from your computer. Parts another model still needs stay. You can download it again later.",
 "Chat zusammenfassen und weiterschreiben": "Summarise the chat and keep writing",
 "Nachtrag, während Aquaticy arbeitet": "Add something while Aquaticy works",
 "Rückfragen": "Questions",
@@ -6795,7 +7512,8 @@ const EN = {
 "Aquaticy antwortet gerade …": "Aquaticy is answering …",
 "Mit /btw schickst du einen Nachtrag …": "Use /btw to add something …",
 "Verstanden, zuhören": "Got it, start listening",
-"Tipp auf das Mikrofon und sprich. Hörst du auf, schickt Aquaticy es ab. Noch einmal tippen beendet das Zuhören. Esc bricht ab.": "Tap the microphone and speak. When you stop, Aquaticy sends it. Tap again to stop listening. Esc cancels.",
+"Sprich einfach los. Hörst du auf, schickt Aquaticy es ab. Tippst du auf das Mikrofon, endet das Zuhören. Esc bricht ab.": "Just start speaking. When you stop, Aquaticy sends it. Tap the microphone to stop listening. Esc cancels.",
+"Ein Modell auf deinem Rechner macht aus deiner Stimme Text. Die Aufnahme geht nur an den Rechner, auf dem Aquaticy läuft, und an keine Firma. Aquaticy speichert sie nicht.": "A model on your computer turns your voice into text. The recording only goes to the computer Aquaticy runs on, and to no company. Aquaticy does not store it.",
 "Dein Browser macht aus deiner Stimme Text, nicht Aquaticy. Die meisten Browser schicken die Aufnahme dafür an ihre Firma (Chrome: Google, Edge: Microsoft, Safari: Apple). Kann dein Browser das auf dem Gerät, nutzt Aquaticy das. Aquaticy bekommt nur den Text, wie eine getippte Frage. Die Aufnahme bekommt Aquaticy nie.": "Your browser turns your voice into text, not Aquaticy. Most browsers send the recording to their company for this (Chrome: Google, Edge: Microsoft, Safari: Apple). If your browser can do it on the device, Aquaticy uses that. Aquaticy only gets the text, like a typed question. Aquaticy never gets the recording.",
 "Das Mikrofon ist gesperrt. Erlaube es in den Einstellungen deines Browsers.": "The microphone is blocked. Allow it in your browser settings.",
 "Ich habe nichts gehört. Tipp auf das Mikrofon und sprich sofort.": "I didn't hear anything. Tap the microphone and speak right away.",
@@ -7949,7 +8667,7 @@ const SPRACHEN = ["de", "en"];
 const ATTRIBUTE = ["placeholder", "title", "aria-label"];
 const ORIGINAL = new WeakMap();
 
-const NICHT_UEBERSETZEN = ".bubble, .recent, .recents-leer, .merk, code, pre, textarea, script, style, #account-username, #account-email, #langs";
+const NICHT_UEBERSETZEN = "#gs-mit, .bubble, .recent, .recents-leer, .merk, code, pre, textarea, script, style, #account-username, #account-email, #langs";
 
 
 
@@ -8784,7 +9502,8 @@ async function openChat(sessionId, {force = false} = {}){
 
   thread.classList.add("fresh");
   (data.turns || []).forEach(turn => {
-    addUser(turn.question);
+    addUser(turn.question === NUR_DATEI ? "" : turn.question,
+            (turn.attached || []).map(name => ({ name: String(name) })));
     const { steps, bubble } = addBot();
     steps.remove();
     bubble.innerHTML = md(turn.answer || "");
@@ -9161,6 +9880,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (asking) return;
   if (voiceBox.classList.contains("open")) { closeOverlay(voiceBox); return; }
+  if (!micMenue.hidden) { micMenueZeigen(false, true); return; }
+  if (gespraech && !document.querySelector(".overlay.open")) { gespraechEnde(); return; }
   if (hoeren) { hoerenStoppen(false); return; }
   if (guardBox.classList.contains("open")) { guardSchliessen(false); return; }
   if (qrBox.classList.contains("open")) { qrDialogSchliessen(); return; }
@@ -9280,8 +10001,8 @@ function medienWahl(auswahl, modelle, aktuell){
   if (auswahl.value !== (aktuell || "")) auswahl.value = aktuell || "";
 }
 // Schreibt nur, wenn sich etwas geändert hat: Ein Bildschirmleser liest sonst alles neu vor.
-function medienStand(text, art = "", schritt = ""){
-  const stand = $("#medien-stand"), zeilen = [enOderDe(text), schritt].filter(Boolean);
+function medienStand(text, art = "", schritt = "", wo = "#medien-stand"){
+  const stand = $(wo), zeilen = [enOderDe(text), schritt].filter(Boolean);
   stand.className = "note" + (art ? " " + art : "");
   if (stand.dataset.text === zeilen.join("\n")) return;
   stand.dataset.text = zeilen.join("\n");
@@ -9291,12 +10012,20 @@ function medienStand(text, art = "", schritt = ""){
     return div;
   }));
 }
-function medienZeigen(d, meldung = ""){
+// *sprachlich*: Die Meldung gehoert zu "Sprechen und Zuhoeren".
+const SPRACH_ARTEN = ["stimme", "gehoer"];
+function medienZeigen(d, meldung = "", sprachlich = false){
   const feld = $("#sec-medien"), lauf = $("#medien-lauf");
   feld.hidden = !d.erlaubt;
   clearTimeout(medienTimer);
+  medien = d; medienGeholt = Date.now(); modellKnopf();
+  spracheZeigen(d, sprachlich ? meldung : "");
   if (!d.erlaubt) return;
-  const e = d.einrichtung || {}, l = d.laden || {}, da = !!e.eingerichtet;
+  if (sprachlich) meldung = "";
+  const e = d.einrichtung || {}, da = !!e.eingerichtet;
+  const l = SPRACH_ARTEN.includes(d.laden?.art) ? {} : d.laden || {};
+  $("#medien-mehr").hidden = !da;
+  if (da) modelleZeigen($("#medien-liste"), ["bild", "video"], d);
   medienWahl($("#medien-bild"), d.modelle?.bild || [], d.wahl?.bild);
   medienWahl($("#medien-video"), d.modelle?.video || [], d.wahl?.video);
   $("#medien-bild").disabled = !da || e.laeuft || !e.an;
@@ -9336,7 +10065,7 @@ function medienZeigen(d, meldung = ""){
   // Die Zahlen beim Laden ändern sich ständig: Vorgelesen wird erst das Ergebnis.
   $("#medien-stand").setAttribute("aria-live", l.laeuft ? "off" : "polite");
   medienStand(text, art, e.laeuft ? sp(e.schritt, e.schritt_en || e.schritt) : "");
-  medienLaeuft = !!(e.laeuft || l.laeuft);
+  medienLaeuft = !!(e.laeuft || d.laden?.laeuft);
   const teil = l.laeuft && l.phase === "laden" && l.gesamt ? l.geladen / l.gesamt : 0;
   lauf.hidden = !teil;
   lauf.querySelector("span").style.width = Math.round(100 * Math.min(1, teil)) + "%";
@@ -9345,7 +10074,7 @@ function medienZeigen(d, meldung = ""){
   los.className = da ? "btn" : "btn primary";
   los.textContent = da ? "Unsloth aktualisieren" : e.fehler ? "Noch einmal versuchen"
     : "Jetzt einrichten";
-  $("#medien-stopp").hidden = !medienLaeuft;
+  $("#medien-stopp").hidden = !(e.laeuft || l.laeuft);
   // Dasselbe Modell lässt sich in der Auswahl nicht noch einmal wählen: Es steht ja schon da.
   const nochmal = $("#medien-nochmal");
   nochmal.hidden = !e.an || !da || medienLaeuft || !l.fehler || !l.modell;
@@ -9353,6 +10082,153 @@ function medienZeigen(d, meldung = ""){
   $("#medien-weg").hidden = !da || medienLaeuft;
   if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
 }
+// 21.2.0: Alle Modelle mit Groesse und Knopf. Man darf mehrere haben: Aquaticy laedt sie nacheinander.
+const MODELL_GRUPPEN = { bild: "Für Bilder", video: "Für Videos", stimme: "Zum Vorlesen",
+                         gehoer: "Zum Zuhören" };
+function modelleZeigen(liste, arten, d){
+  const l = d.laden || {}, wartet = l.schlange || [];
+  const gb = n => n.toLocaleString(sprache === "en" ? "en" : "de") + " GB";
+  const zeilen = arten.flatMap(art => {
+    const alle = d.modelle?.[art] || d.sprache?.modelle?.[art] || [];
+    const wahl = d.wahl?.[art] || d.sprache?.wahl?.[art] || "";
+    return alle.map((m, i) => {
+      const laeuft = l.laeuft && l.modell === m.id, reihe = wartet.includes(m.id);
+      const fehler = laeuft || reihe ? "" : sp(l.gescheitert?.[m.id], l.gescheitert_en?.[m.id]
+        || l.gescheitert?.[m.id]);
+      const geht = m.da || art !== "video" || d.video;
+      return { art, id: m.id, name: m.name, kopf: i ? "" : MODELL_GRUPPEN[art], laeuft, fehler,
+        was: [m.von, m.gb && gb(m.gb), m.schnell && sp("schnell", "fast"),
+              m.privat && sp("nur privat, nicht für Geld", "private use only, not for money"),
+              m.empfohlen && sp("empfohlen", "recommended"),
+              !geht && sp("braucht eine Grafikkarte", "needs a graphics card")],
+        stand: reihe ? sp("wartet, bis das vorige fertig ist", "waits for the previous one")
+          : laeuft ? "" : m.da ? sp("auf deinem Rechner", "on your computer")
+            + (wahl === m.id ? sp(" · ausgewählt", " · selected") : "") : "",
+        tun: laeuft || reihe ? "abbrechen" : m.da ? "loeschen" : "laden", geht };
+    });
+  });
+  const neu = JSON.stringify([sprache, zeilen]);
+  if (liste.dataset.stand !== neu){  // sonst verloere ein Knopf staendig den Fokus
+    liste.dataset.stand = neu;
+    const vorher = document.activeElement?.closest?.("[data-modell]")?.dataset.modell;
+    const drin = liste.contains(document.activeElement);
+    liste.replaceChildren(...zeilen.flatMap(z => {
+      const li = document.createElement("li");
+      li.className = "zeile";
+      li.innerHTML = '<div class="was"><b></b><div class="mehr"></div><div class="stand"></div></div>'
+        + '<button type="button" class="btn"></button>';
+      li.querySelector("b").textContent = z.name;
+      li.querySelector(".mehr").textContent = z.was.filter(Boolean).join(" · ");
+      const stand = li.querySelector(".stand"), knopf = li.querySelector("button");
+      stand.textContent = z.fehler || z.stand;
+      stand.classList.toggle("bad", !!z.fehler);
+      if (z.laeuft) stand.dataset.laeuft = "1";
+      knopf.textContent = { laden: z.fehler ? "Noch einmal" : "Laden", loeschen: "Löschen",
+                            abbrechen: "Abbrechen" }[z.tun];
+      knopf.setAttribute("aria-label", `${enOderDe(knopf.textContent)}: ${z.name}`);
+      knopf.disabled = !z.geht;
+      Object.assign(knopf.dataset, { modell: z.id, art: z.art, tun: z.tun });
+      if (!z.kopf) return [li];
+      const kopf = document.createElement("li");
+      kopf.className = "gruppe"; kopf.textContent = z.kopf;
+      return [kopf, li];
+    }));
+    if (drin) [...liste.querySelectorAll("button")].find(k => k.dataset.modell === vorher)
+      ?.focus({ preventScroll: true });
+  }
+  const stand = liste.querySelector("[data-laeuft]");
+  if (stand) stand.textContent = medienPhase(l);
+}
+for (const id of ["#medien-liste", "#sprache-liste"]) $(id).addEventListener("click", async event => {
+  const knopf = event.target.closest("button");
+  if (!knopf) return;
+  const { tun, art, modell } = knopf.dataset;
+  const name = knopf.closest("li").querySelector("b").textContent;
+  if (tun === "loeschen" && !await frage(sp(`${name} löschen?`, `Delete ${name}?`),
+      "Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, "
+      + "bleiben. Du kannst es später wieder laden.")) return;
+  medienTun(tun === "abbrechen" ? { action: tun, modell } : { action: tun, art, modell }, art);
+});
+// "Sprechen und Zuhoeren": die Stimme, das Modell zum Zuhoeren und wer spricht.
+function spracheZeigen(d, meldung = ""){
+  $("#sec-sprache").hidden = !d.erlaubt;
+  if (!d.erlaubt) return;
+  const e = d.einrichtung || {}, da = !!e.eingerichtet && e.an !== false;
+  const l = SPRACH_ARTEN.includes(d.laden?.art) ? d.laden : {};
+  for (const art of SPRACH_ARTEN){
+    const feld = $("#sprache-" + art), dran = sprachModell(art);
+    medienWahl(feld, d.sprache?.modelle?.[art] || [], d.sprache?.wahl?.[art]);
+    feld.disabled = !da || !!e.laeuft;
+    $(`#sprache-${art}-why`).textContent = dran ? sp(dran.satz, dran.satz_en) : "";
+  }
+  const stimme = sprachModell("stimme"), wer = $("#sprache-sprecher");
+  $("#sprache-wer").hidden = !stimme?.stimmen?.length;
+  if (stimme){
+    const neu = JSON.stringify([sprache, stimme.id]);
+    if (wer.dataset.stand !== neu){
+      wer.dataset.stand = neu;
+      wer.replaceChildren(...stimme.stimmen.map(s => new Option(/^(?:Frau|Mann) \d/.test(s.name)
+        ? sp(s.name, s.name.replace("Frau", "Woman").replace("Mann", "Man"))
+        : `${s.name} (${s.frau ? sp("Frau", "woman") : sp("Mann", "man")})`, s.id)));
+    }
+    if (wer.value !== stimme.sprecher) wer.value = stimme.sprecher;
+  }
+  const alle = SPRACH_ARTEN.flatMap(art => d.sprache?.modelle?.[art] || []);
+  const name = alle.find(m => m.id === l.modell)?.name || "";
+  let text = meldung, art = meldung ? "bad" : "";
+  if (!text){
+    if (!da) text = "Diese Modelle laufen in Unsloth Studio. Richte es oben unter „Bilder und Videos“ ein.";
+    else if (l.laeuft) text = name + ": " + medienPhase(l);
+    else if (l.fehler){ text = sp(l.fehler, l.fehler_en || l.fehler); art = "bad"; }
+    else if (l.fertig){ text = name + sp(" ist bereit.", " is ready."); art = "ok"; }
+    else if (stimme?.karte && !d.beschleunigt)
+      text = "Diese Stimme rechnet auf deinem Rechner langsamer, als sie spricht. Nimm Supertonic 3.";
+  }
+  $("#sprache-stand").setAttribute("aria-live", l.laeuft ? "off" : "polite");
+  medienStand(text, art, "", "#sprache-stand");
+  const teil = l.laeuft && l.phase === "laden" && l.gesamt ? l.geladen / l.gesamt : 0;
+  $("#sprache-lauf").hidden = !teil;
+  $("#sprache-lauf span").style.width = Math.round(100 * Math.min(1, teil)) + "%";
+  $("#sprache-stopp").hidden = !l.laeuft;
+  $("#sprache-probe").disabled = !!d.sprache?.wahl?.stimme && !stimme?.da;
+  $("#sprache-mehr").hidden = !da;
+  if (da) modelleZeigen($("#sprache-liste"), SPRACH_ARTEN, d);
+}
+for (const id of ["#sprache-stimme", "#sprache-gehoer"])
+  $(id).addEventListener("change", event => medienTun({ action: "waehlen",
+    art: event.target.dataset.art, modell: event.target.value }, event.target.dataset.art));
+$("#sprache-sprecher").addEventListener("change", async event => {
+  await medienTun({ action: "sprecher", modell: sprachModell("stimme")?.id || "",
+                    stimme: event.target.value }, "stimme");
+  if (sprachModell("stimme")?.da) probeHoeren();
+});
+$("#sprache-stopp").addEventListener("click", () => medienTun({ action: "abbrechen" }, "stimme"));
+// Ein Satz zum Vergleichen. Ist ein Modell ausgesucht, spricht nur das -- kein Ersatz.
+async function probeHoeren(){
+  const knopf = $("#sprache-probe"), stimme = sprachModell("stimme");
+  const zeigen = an => {
+    knopf.classList.toggle("an", an);
+    knopf.textContent = an ? "Stopp" : "Probehören";
+  };
+  zeigen(true);
+  const wie = await vorlesen(sp("Hallo, ich bin Aquaticy. So klingt es, wenn ich dir etwas vorlese.",
+    "Hello, I am Aquaticy. This is what it sounds like when I read something to you."),
+    stimme ? { modell: stimme.id, stimme: $("#sprache-sprecher").value } : {});
+  if (!vorleser) zeigen(false);
+  if (wie !== "fertig" && wie !== "gestoppt") medienStand(wie, "bad", "", "#sprache-stand");
+}
+$("#sprache-probe").addEventListener("click", event => {
+  if (event.target.classList.contains("an")) vorlesenStopp(); else probeHoeren();
+});
+async function spracheOeffnen(){
+  await openModelSettings();
+  await medienLaden();
+  const feld = $("#sec-sprache");
+  if (feld.hidden) return;
+  feld.scrollIntoView({ block: "start" });
+  $("#sprache-stimme").focus({ preventScroll: true });
+}
+$("#btn-sprache").addEventListener("click", spracheOeffnen);
 async function medienLaden(){
   clearTimeout(medienTimer);
   if (document.hidden || !modelOverlay.classList.contains("open")) return;
@@ -9365,9 +10241,12 @@ async function medienLaden(){
   }
   if (nr === medienNr) medienZeigen(d);  // sonst gilt schon eine neuere Auswahl
 }
-const MEDIEN_KNOEPFE = ["#medien-los", "#medien-stopp", "#medien-nochmal", "#medien-weg"];
-async function medienTun(daten){
-  const nr = ++medienNr, feld = $("#sec-medien"), drin = feld.contains(document.activeElement);
+const MEDIEN_KNOEPFE = ["#medien-los", "#medien-stopp", "#medien-nochmal", "#medien-weg",
+                        "#sprache-stopp"];
+async function medienTun(daten, art = daten.art){
+  const sprachlich = SPRACH_ARTEN.includes(art);
+  const feld = $(sprachlich ? "#sec-sprache" : "#sec-medien");
+  const nr = ++medienNr, drin = feld.contains(document.activeElement);
   for (const id of MEDIEN_KNOEPFE) $(id).disabled = true;
   let d = null, meldung = "";
   try {
@@ -9382,9 +10261,12 @@ async function medienTun(daten){
   for (const id of MEDIEN_KNOEPFE) $(id).disabled = false;
   if (nr !== medienNr) return;  // Mit den Pfeiltasten kommt schon die nächste Auswahl.
   if (!d) try { d = await holeDaten("/api/unsloth"); } catch {}
-  if (d) medienZeigen(d, meldung); else medienStand(meldung, "bad");
+  if (d) medienZeigen(d, meldung, sprachlich);
+  else medienStand(meldung, "bad", "", sprachlich ? "#sprache-stand" : "#medien-stand");
   // Der gedrückte Knopf ist jetzt oft weg: Der Fokus bleibt trotzdem hier im Abschnitt.
-  if (drin && !feld.contains(document.activeElement)) medienFokus();
+  if (drin && !feld.contains(document.activeElement)){
+    if (sprachlich) $("#sprache-stimme").focus({ preventScroll: true }); else medienFokus();
+  }
 }
 function medienFokus(){
   ["#medien-bild", "#medien-los", "#medien-stopp"].map(id => $(id))

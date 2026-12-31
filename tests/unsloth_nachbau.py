@@ -12,14 +12,18 @@ Damit laufen die Tests ohne Netz, ohne Grafikkarte und ohne zwei Gigabyte Progra
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import io
 import json
 import os
 import secrets
+import shutil
 import struct
 import sys
 import threading
 import time
+import wave
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -51,6 +55,18 @@ GESPERRT = (
 GESPERRT_VIDEO = (
     "The stable-diffusion.cpp engine that renders video could not be installed or started: %s. "
     "Check that this computer can reach github.com, then load the model again")
+#: So heissen die Sprachmodelle bei Studio, und diese Datei gehoert dazu (selbst nachgesehen).
+SPRACH_REPO = "audio-cpp/audio.cpp-gguf"
+SPRACHDATEIEN = {
+    ("Supertonic-3-GGUF", "Q8_0"): "supertonic-3-q8_0.gguf",
+    ("Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF", "Q8_0"): "qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf",
+    ("PocketTTS-GGUF", "german/Q8_0"): "german/pocket-tts-german-q8_0.gguf",
+    ("Kokoro-82M-GGUF", "kokoro-82m/Q8_0"): "kokoro-82m-q8_0.gguf",
+    ("Parakeet-TDT-0.6B-v3-GGUF", "parakeet-tdt-0.6b-v3/Q8_0"): "parakeet-tdt-0.6b-v3-q8_0.gguf",
+    ("Qwen3-ASR-0.6B-GGUF", "Q8_0"): "qwen3-asr-0.6b-q8_0.gguf",
+    ("Qwen3-ASR-1.7B-GGUF", "Q8_0"): "qwen3-asr-1.7b-q8_0.gguf",
+}
+SPRACH_SKRIPT = "install_audio_cpp_prebuilt.py"
 VORGABEN = {"resolution_presets": [[1280, 704], [704, 1280], [832, 480]],
             "duration_presets": [2.0, 3.0, 5.0], "fps": 24}
 
@@ -70,9 +86,53 @@ def einbauen(data_dir: Path | str, **verhalten_: Any) -> Path:
     programm.parent.mkdir(parents=True, exist_ok=True)
     programm.write_text(starter(), encoding="utf-8")
     programm.chmod(0o755)
+    skripte = ordner / "unsloth_studio" / "lib" / "python3.13" / "site-packages" / "studio"
+    skripte.mkdir(parents=True, exist_ok=True)
+    (skripte / SPRACH_SKRIPT).write_text("# Unsloths Skript; im Nachbau macht main() die Arbeit\n")
+    if verhalten_.pop("sprachprogramm", True):
+        sprachprogramm(ordner / "audio.cpp")
     (ordner.parent / "fertig.json").write_text(json.dumps({"version": VERSION, "zeit": 1}))
     verhalten(data_dir, **verhalten_)
     return ordner
+
+
+def sprachprogramm(ziel: Path) -> None:
+    ziel.mkdir(parents=True, exist_ok=True)
+    (ziel / "audiocpp_server").write_text("#!/bin/sh\n")
+
+
+def modell_ordner() -> Path:
+    """Wo Hugging Face die Modelle ablegt. Tests setzen HF_HOME auf ihren eigenen Ordner."""
+    return Path(os.environ["HF_HOME"]) / "hub"
+
+
+def sprachdatei(ordner: str, variante: str) -> Path:
+    return (modell_ordner() / f"models--{SPRACH_REPO.replace('/', '--')}" / "snapshots" / "abc123"
+            / ordner / SPRACHDATEIEN[(ordner, variante)])
+
+
+def wav(text: str = "", stimme: str = "", sekunden: float = 0.4, laut: int = 9000,
+        rate: int = 16000) -> bytes:
+    """Ein echter Ton. Was gesprochen wurde, steht dahinter -- so kann der Nachbau es "hoeren"."""
+    puffer = io.BytesIO()
+    with wave.open(puffer, "wb") as ton:
+        ton.setnchannels(1)
+        ton.setsampwidth(2)
+        ton.setframerate(rate)
+        ton.writeframes(struct.pack("<hh", laut, -laut) * int(rate * sekunden / 2))
+    daten = puffer.getvalue()
+    if text:
+        merker = json.dumps({"text": text, "stimme": stimme}).encode()
+        merker += b"\0" * (len(merker) % 2)
+        daten += b"note" + struct.pack("<I", len(merker)) + merker
+        daten = daten[:4] + struct.pack("<I", len(daten) - 8) + daten[8:]
+    return daten
+
+
+def gesprochen(ton: bytes) -> dict[str, str]:
+    """Was :func:`wav` hinter den Ton geschrieben hat."""
+    stelle = ton.rfind(b"note")
+    return dict(json.loads(ton[stelle + 8:].rstrip(b"\0"))) if stelle > 0 else {}
 
 
 def starter() -> str:
@@ -144,6 +204,9 @@ class Kern:
         self.stopp = threading.Event()
         self.absage, self.gefragt = "", 0
         self.sperre = ordner / "gesperrt"
+        self.stimme: dict[str, str] = {}
+        self.gehoer = ""
+        self.downloads: dict[tuple[str, str], dict[str, Any]] = {}
 
     def will(self, name: str, sonst: Any = None) -> Any:
         try:
@@ -229,7 +292,9 @@ class Weg(BaseHTTPRequestHandler):
     def alles(self) -> None:
         k, teile = self.kern, urlsplit(self.path)
         laenge = int(self.headers.get("Content-Length") or 0)
-        koerper = json.loads(self.rfile.read(laenge) or b"{}") if laenge else {}
+        roh = self.rfile.read(laenge) if laenge else b""
+        ton = (self.headers.get("Content-Type") or "").startswith("audio/")
+        koerper = {"bytes": len(roh)} if ton else json.loads(roh or b"{}")
         pfad, frage = teile.path, parse_qs(teile.query)
         k.notieren(methode=self.command, pfad=pfad, frage=frage,
                    koerper={**koerper, **({"password": "***"} if "password" in koerper else {})})
@@ -274,6 +339,11 @@ class Weg(BaseHTTPRequestHandler):
                 return self.antwort(404, {"detail": "Not Found"})
             k.sperre.unlink(missing_ok=True)
             return self.antwort(200, {"records": [], "enabled": True, "diverting": False})
+        if pfad.startswith(("/api/hub/", "/api/models/")):
+            return self.dateien(pfad, koerper, {k: v[0] for k, v in frage.items()})
+        if pfad.startswith("/api/inference/audio/") or pfad.count("/") == 3:
+            return self.sprache(pfad.removeprefix("/api/inference/"), koerper, roh,
+                                {k: v[0] for k, v in frage.items()})
         art = {"images": "bild", "video": "video"}.get(pfad.split("/")[3])
         assert art, pfad
         rest = "/".join(pfad.split("/")[4:])
@@ -338,6 +408,110 @@ class Weg(BaseHTTPRequestHandler):
                 del k.bilder[kennung]
                 return self.antwort(200, {"deleted": True})
             return self.roh(200, k.bilder[kennung], "image/png")
+        return self.antwort(404, {"detail": "Not Found"})
+
+    # -- Sprache (21.2.0) ----------------------------------------------------------------------
+
+    def dateien(self, pfad: str, koerper: dict[str, Any], frage: dict[str, str]) -> None:
+        """Herunterladen und Loeschen."""
+        k = self.kern
+        repo = str(koerper.get("repo_id") or frage.get("repo_id") or "")
+        variante = str(koerper.get("gguf_variant") or koerper.get("variant")
+                       or frage.get("gguf_variant") or frage.get("variant") or "")
+        ordner = repo.removeprefix(SPRACH_REPO + "/")
+        gibt_es = (ordner, variante) in SPRACHDATEIEN
+        if pfad == "/api/hub/delete-impact":
+            return self.antwort(200, {"repo_id": repo, "reclaimed_bytes": 1000,
+                                      "retained_companions": [], "freeable_companions": [],
+                                      "blocked_by": (k.will("gebraucht") or {}).get(repo, [])})
+        if pfad == "/api/models/delete-cached":
+            ziel = sprachdatei(ordner, variante) if gibt_es else \
+                modell_ordner() / f"models--{repo.replace('/', '--')}"
+            if not ziel.exists():
+                return self.antwort(404, {"detail": "Model not found in cache"})
+            shutil.rmtree(ziel) if ziel.is_dir() else ziel.unlink()
+            return self.antwort(200, {"status": "deleted", "repo_id": repo})
+        if not gibt_es or k.will("ohne_netz"):
+            return self.antwort(404, {"detail": f"No downloadable GGUF variant in {repo}."})
+        lauf = k.downloads.setdefault((repo, variante), {"state": "idle", "seit": 0.0})
+        dauer = float(k.will("ladezeit", 0.0))
+        if pfad == "/api/hub/download":
+            lauf.update(state="running", seit=time.monotonic())
+            return self.antwort(202, {"state": "running", "accepted": True})
+        if pfad == "/api/hub/download/cancel":
+            lauf["state"] = "cancelled"
+            return self.antwort(202, {"state": "cancelling"})
+        vorbei = time.monotonic() - lauf["seit"]
+        if lauf["state"] == "running" and k.will("ladefehler"):
+            lauf["state"] = "error"
+        elif lauf["state"] == "running" and vorbei >= dauer:
+            datei = sprachdatei(ordner, variante)
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            datei.write_bytes(b"GGUF")
+            lauf["state"] = "complete"
+        if pfad == "/api/hub/download-status":
+            return self.antwort(200, {"state": lauf["state"], "attempt": 1, "error":
+                                      k.will("ladefehler") if lauf["state"] == "error" else None})
+        assert pfad == "/api/models/gguf-download-progress", pfad
+        gesamt = int(frage["expected_bytes"])
+        return self.antwort(200, {"expected_bytes": gesamt, "completed_bytes": 0,
+                                  "downloaded_bytes": int(gesamt * min(1, vorbei / (dauer or 1)))})
+
+    def sprache(self, weg: str, koerper: dict[str, Any], roh: bytes,
+                frage: dict[str, str]) -> None:
+        k = self.kern
+        if weg == "status":
+            return self.antwort(200, {
+                "active_model": k.stimme.get("model_path"), "is_audio": bool(k.stimme),
+                "gguf_variant": k.stimme.get("gguf_variant"), "loaded": list(k.stimme)[:1]})
+        if weg == "load":
+            ordner = koerper["model_path"].removeprefix(SPRACH_REPO + "/")
+            if not sprachdatei(ordner, koerper["gguf_variant"]).exists():
+                return self.antwort(404, {"detail": "Model not found."})
+            time.sleep(float(k.will("stimme_ladezeit", 0.0)))
+            k.stimme = dict(koerper)
+            return self.antwort(200, {"is_audio": True, "audio_type": "audiocpp_tts"})
+        if weg == "unload":
+            k.stimme = {}
+            return self.antwort(200, {"status": "unloaded", "model": koerper["model_path"]})
+        if weg == "audio/stt/status":
+            return self.antwort(200, {"audiocpp": {"available": True,
+                                                   "loaded_model": k.gehoer or None}})
+        if weg == "audio/stt/load":
+            k.gehoer = koerper["model"]
+            return self.antwort(200, {"loaded_model": k.gehoer, "device": koerper["device"]})
+        if weg == "audio/stt/unload":
+            k.gehoer = ""
+            return self.antwort(200, {"loaded_model": None, "released": True})
+        if weg == "audio/transcribe/raw":
+            assert roh[:4] == b"RIFF" and frage["engine"] == "audiocpp"
+            k.gehoer = frage["model"]
+            text = k.will("gehoert", gesprochen(roh).get("text", ""))
+            return self.antwort(200, {"text": text, "language": None, "duration": 1.0})
+        if weg == "audio/run":
+            if not k.stimme:
+                return self.antwort(400, {"detail": "No model loaded."})
+            if k.will("sprechfehler"):
+                return self.antwort(500, {"detail": k.will("sprechfehler")})
+            time.sleep(float(k.will("sprechzeit", 0.0)))
+            daten = b"kein Ton" if k.will("kaputt") else wav(
+                koerper["text"], (koerper.get("options") or {}).get("voice", ""))
+            if k.will("ablage_voll"):  # dann schickt Studio den Ton gleich mit
+                return self.antwort(200, {"clips": [], "audio": {
+                    "data": base64.b64encode(daten).decode(), "sample_rate": 16000}})
+            kennung = "part-" + secrets.token_hex(16)
+            (k.ordner / "audio").mkdir(exist_ok=True)
+            (k.ordner / "audio" / f"{kennung}.wav").write_bytes(daten)
+            return self.antwort(200, {"clips": [{"id": kennung, "role": "output"}], "audio": None,
+                                      "ignored_options": [], "warnings": []})
+        if weg.startswith("audio/gallery/"):
+            datei = k.ordner / "audio" / f"{weg.split('/')[2]}.wav"
+            if not datei.exists():
+                return self.antwort(404, {"detail": "Audio not found."})
+            if self.command == "DELETE":
+                datei.unlink()
+                return self.antwort(200, {"deleted": True})
+            return self.roh(200, datei.read_bytes(), "audio/wav")
         return self.antwort(404, {"detail": "Not Found"})
 
     def laden_stand(self, art: str) -> dict[str, Any]:
@@ -428,6 +602,15 @@ def main(argumente: list[str]) -> int:
         return 0
     ordner = Path(os.environ["UNSLOTH_STUDIO_HOME"])
     kern = Kern(ordner)
+    if any(a.endswith(SPRACH_SKRIPT) for a in argumente):
+        kern.notieren(methode="SKRIPT", pfad=SPRACH_SKRIPT, koerper={})
+        time.sleep(float(kern.will("skriptzeit", 0.0)))
+        if kern.will("skriptfehler"):
+            print(kern.will("skriptfehler"))
+            return 1
+        sprachprogramm(Path(argumente[argumente.index("--install-dir") + 1]))
+        print("audio.cpp: installed")
+        return 0
     kern.notieren(methode="START", pfad=" ".join(argumente), koerper={},
                   umgebung=sorted(os.environ), suchpfad=os.environ.get("LD_LIBRARY_PATH"))
     if argumente[:2] == ["studio", "stop"]:

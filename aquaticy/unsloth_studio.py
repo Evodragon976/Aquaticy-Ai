@@ -10,8 +10,8 @@ Alles laeuft auf dem eigenen Rechner. Was dabei gilt:
   Programm. Studios Werkzeuge (Websuche, Code ausfuehren) und der Cloudflare-Tunnel sind aus.
 * **Mit Schluessel.** Beim ersten Start legt Aquaticy ein zufaelliges Passwort und damit einen
   Schluessel an. Beides liegt verschluesselt in ``<Datenordner>/unsloth/zugang.json``.
-* **Nur bekannte Modelle.** Geladen wird nur, was in Studios eigenem Katalog steht -- nie eine
-  beliebige Adresse.
+* **Nur bekannte Modelle.** Geladen wird nur, was in Studios eigenem Katalog steht oder in den
+  festen Listen von ``unsloth_modelle.py`` (21.2.0) -- nie eine beliebige Adresse.
 * **Nichts bleibt liegen.** Fertige Bilder und Videos holt Aquaticy ab und loescht sie in Studio.
   Verschluesselt liegen sie dann in Aquaticy, beim Chat.
 
@@ -37,8 +37,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from aquaticy import VERSION_LABEL
+from aquaticy import VERSION_LABEL, unsloth_modelle
 from aquaticy import unsloth_setup as setup
+from aquaticy.unsloth_modelle import SPRACH_ARTEN
+from aquaticy.unsloth_sprache import Sprache
 from aquaticy.unsloth_texte import Meldung
 
 #: So lange darf Studio ohne Arbeit laufen.
@@ -208,6 +210,7 @@ class Studio:
         #: Diese Bibliothek fehlt Linux, und auch llama.cpp hat keine Kopie.
         self._fehlt = ""
         self.vorbereitung = Vorbereitung(self)
+        self.sprache = Sprache(self)
 
     # -- Zugang und Katalog (Dateien) ----------------------------------------------------------
 
@@ -281,6 +284,12 @@ class Studio:
         return bool(MODELL_RE.fullmatch(modell)) and \
             modell in {str(m.get("id")) for m in self.modelle(art)}
 
+    def kennt(self, art: str, modell: str) -> bool:
+        """Wie :meth:`bekannt`, auch fuer die Sprachmodelle (21.2.0)."""
+        if art in SPRACH_ARTEN:
+            return unsloth_modelle.sprachmodell(modell, art) is not None
+        return self.bekannt(art, modell)
+
     # -- Prozess -------------------------------------------------------------------------------
 
     def laeuft(self) -> bool:
@@ -299,7 +308,8 @@ class Studio:
             raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es später "
                                "noch einmal.")
         try:
-            self.stoppen()
+            with self.sprache._reihe():  # erst zu Ende sprechen
+                self.stoppen()
             yield
         finally:
             self._arbeit.release()
@@ -453,8 +463,8 @@ class Studio:
         Terminal) gerade daran.
         """
         alt = time.time() - RESTE_SEKUNDEN
-        for name in ("images", "videos"):
-            for datei in (setup.studio_ordner(self.data_dir) / name).rglob("*"):
+        for name, muster in (("images", "*"), ("videos", "*"), ("audio", "part-*")):
+            for datei in (setup.studio_ordner(self.data_dir) / name).rglob(muster):
                 with contextlib.suppress(OSError):
                     if not datei.is_dir() and datei.lstat().st_mtime < alt:
                         datei.unlink()
@@ -463,6 +473,7 @@ class Studio:
         client, prozess = self._client, self._prozess
         self._client = self._prozess = None
         self._geprueft.clear()
+        self.sprache.im_speicher = ""
         if client is not None:
             with contextlib.suppress(Exception):
                 client.close()
@@ -504,7 +515,7 @@ class Studio:
             self._uhr = uhr
 
     def _leerlauf(self) -> None:
-        if not self._arbeit.acquire(blocking=False):
+        if self.sprache.beschaeftigt() or not self._arbeit.acquire(blocking=False):
             self._uhr_stellen()
             return
         try:
@@ -554,7 +565,7 @@ class Studio:
             raise StudioFehler("Unsloth Studio hat unerwartet geantwortet.")
         return wert
 
-    def _nachfragen(self, pfad: str) -> dict[str, Any]:
+    def _nachfragen(self, pfad: str, **angaben: Any) -> dict[str, Any]:
         """Wie weit ist es? Bleibt eine Antwort aus, ist noch nichts verloren (21.0.2 Stable).
 
         Vorher brach ein einziger Aussetzer einen Download von 20 GB ab -- oder ein Video, das schon
@@ -562,7 +573,7 @@ class Studio:
         """
         for versuch in range(1, AUSSETZER + 1):
             try:
-                return self._json_ruf("GET", pfad, timeout=20)
+                return self._json_ruf("GET", pfad, timeout=20, **angaben)
             except StudioFehler:
                 if versuch == AUSSETZER or not self.laeuft():
                     raise
@@ -586,6 +597,10 @@ class Studio:
                     NUR_BEARBEITEN.search(f"{familie} {kennung}"):
                 continue
             modelle.append({"id": kennung, "art": art, "name": anzeigename(kennung)})
+        bekannte = {m["id"] for m in modelle}
+        modelle += [{"id": kennung, "art": art, "name": anzeigename(kennung)}
+                    for art, kennung in unsloth_modelle.ZUSATZ
+                    if bekannte and kennung not in bekannte]
         for art, kandidaten in EMPFOHLEN.items():
             bekannt = {m["id"]: m for m in modelle if m["art"] == art}
             bester = next((k for k in kandidaten if k in bekannt), "")
@@ -625,6 +640,9 @@ class Studio:
         namen = {str(v["filename"]): v for v in varianten}
         if gemerkt in namen and namen[gemerkt].get("downloaded"):
             return gemerkt
+        fest = unsloth_modelle.DATEI.get(modell, "")
+        if fest in namen:
+            return fest
         vorgabe = str(wert.get("default_variant") or "")
         for name, eintrag in namen.items():
             if vorgabe and vorgabe in (name, str(eintrag.get("quant") or "")):
@@ -670,6 +688,7 @@ class Studio:
         if stand.get("loaded") and kennung in (stand.get("repo_id"), stand.get("display_repo_id")):
             return stand
         fortschritt({"phase": "suchen", "geladen": 0, "gesamt": 0})
+        self.sprache.entladen()
         datei = self._datei(kennung)
         koerper = {"model_path": kennung, "gguf_filename": datei, "model_kind": "gguf"}
         self._platz_pruefen(art, koerper, kennung)
@@ -745,6 +764,83 @@ class Studio:
             raise StudioFehler(f"Zu wenig Platz auf der Festplatte: Es fehlen noch "
                                f"{braucht:.0f} GB vom Modell, frei sind {frei:.0f} GB.")
         self._geprueft.add((art, modell))
+        self._teile_merken(modell, plan.get("entries"))
+
+    # -- Mehrere Modelle (21.2.0) --------------------------------------------------------------
+
+    @property
+    def _teile_datei(self) -> Path:
+        return self.ordner / "teile.json"
+
+    def _teile_merken(self, modell: str, eintraege: Any) -> None:
+        """Welche Teile dieses Modell gleich mitbringt (Textmodell, Farbmodell).
+
+        Nur die loescht Aquaticy mit ihm wieder: Der Ordner von Hugging Face gehoert auch anderen
+        Programmen, und was schon vorher da war, geht Aquaticy nichts an.
+        """
+        neu = {str(e.get("repo_id")) for e in eintraege or [] if isinstance(e, dict)}
+        neu = {n for n in neu if MODELL_RE.fullmatch(n) and n != modell}
+        alle = setup.json_lesen(self._teile_datei)
+        gemerkt = alle.get(modell)
+        bisher = {str(n) for n in gemerkt} if isinstance(gemerkt, list) else set()
+        if neu - bisher:
+            with contextlib.suppress(OSError):
+                setup.json_schreiben(self._teile_datei, {**alle, modell: sorted(neu | bisher)})
+
+    def loeschen(self, art: str, modell: str) -> None:
+        """Loescht ein geladenes Modell von der Platte. Raises: StudioFehler, Beschaeftigt.
+
+        Nur Modelle aus Aquaticys Listen. Teile, die sich mehrere Modelle teilen, bleiben, solange
+        eines sie braucht -- das weiss Studio.
+        """
+        sprache = unsloth_modelle.sprachmodell(modell, art)
+        if sprache is None and not self.bekannt(art, modell):
+            raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
+        self.vorbereitung.abbrechen(modell)
+        if not self._arbeit.acquire(timeout=5):
+            raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es später "
+                               "noch einmal.")
+        try:
+            self.starten()
+            if sprache is not None:
+                with self.sprache._reihe():
+                    self.sprache.vergessen(sprache)
+                    self._von_der_platte(sprache.studio_id, sprache.variante)
+                return
+            self.entladen(art)
+            self._von_der_platte(modell)
+            teile = setup.json_lesen(self._teile_datei)
+            eigene = teile.pop(modell, None)
+            dateien = {k: v for k, v in self.katalog_dateien().items() if k != modell}
+            with contextlib.suppress(OSError):
+                setup.json_schreiben(self._teile_datei, teile)
+                setup.json_schreiben(self._dateien_datei, dateien)
+            andere = {str(n) for liste in teile.values() if isinstance(liste, list) for n in liste}
+            for teil in eigene if isinstance(eigene, list) else []:
+                if MODELL_RE.fullmatch(str(teil)) and teil not in andere:
+                    with contextlib.suppress(StudioFehler):  # Braucht es noch jemand, bleibt es.
+                        self._von_der_platte(str(teil))
+            self._geprueft.discard((art, modell))
+        finally:
+            self._arbeit.release()
+            self._uhr_stellen()
+
+    def _von_der_platte(self, kennung: str, variante: str = "") -> None:
+        auftrag = {"repo_id": kennung, **({"variant": variante} if variante else {})}
+        folgen = self._json_ruf("POST", "/api/hub/delete-impact", json=auftrag, timeout=60)
+        if folgen.get("blocked_by"):
+            raise StudioFehler("Ein anderes Modell braucht dieses noch. Lösche zuerst das andere.")
+        antwort = self._ruf("DELETE", "/api/models/delete-cached", json=auftrag, timeout=300)
+        if antwort.status_code not in (200, 404):  # 404: Es ist schon weg.
+            raise StudioFehler(f"Unsloth Studio meldet: {_grund(antwort)}")
+
+    def da(self, modell: str) -> bool:
+        """Liegt ein Modell fuer Bilder oder Videos schon auf der Platte?"""
+        datei = self.katalog_dateien().get(modell, "")
+        ordner = modell_ordner() / f"models--{modell.replace('/', '--')}"
+        # Ohne diesen Ordner weiss Aquaticy nichts Genaues. Dann gilt, was es sich gemerkt hat.
+        return bool(datei) and (not ordner.is_dir()
+                                or any(ordner.glob(f"snapshots/*/{datei}")))
 
     def _auf_laden_warten(self, art: str, fortschritt: Fortschritt, abbruch: Abbruch) -> None:
         ende = time.monotonic() + LADE_SEKUNDEN
@@ -842,6 +938,9 @@ class Studio:
 
         Returns: warum die Grafikkarte nicht mitrechnet (etwa ein alter Treiber), sonst "".
         """
+        if art in SPRACH_ARTEN:
+            self.sprache.bereitstellen(modell, fortschritt, abbruch)
+            return ""
         with self._auftrag(fortschritt, abbruch):
             stand = self.laden(art, modell, fortschritt, abbruch)
         grund = meldung(stand.get("processor_notice"))
@@ -1059,33 +1158,43 @@ def _video_dauer(vorgaben: dict[str, Any], sekunden: float) -> float:
 
 
 class Vorbereitung:
-    """Laedt ein Modell im Hintergrund, sobald es ausgesucht ist -- mit Stand fuer die Seite."""
+    """Laedt Modelle im Hintergrund, sobald sie ausgesucht sind -- mit Stand fuer die Seite.
+
+    Eines nach dem anderen (21.2.0). Bis 21.1.2 brach eine zweite Auswahl den Download der ersten
+    ab: Wer zwei Modelle haben wollte, musste danebensitzen.
+    """
 
     def __init__(self, studio_: Studio) -> None:
         self._studio = studio_
         self._lock = threading.Lock()
         self._stopp = threading.Event()
         self._stand: dict[str, Any] = {"laeuft": False}
+        self._schlange: list[tuple[str, str, Callable[[], bool] | None]] = []
+        self._gescheitert: dict[str, str] = {}
 
     def starten(self, art: str, modell: str, platz: Callable[[], bool] | None = None) -> None:
-        """Beginnt zu laden. Laeuft schon ein Laden, hoert es auf: Es gilt die letzte Auswahl.
+        """Laedt *modell*. Laeuft schon ein Laden, kommt es danach dran.
 
         *platz* raeumt den Grafikspeicher, bevor das Modell dorthin kommt, und sagt, ob dort etwas
         lag. Dann gibt Studio ihn danach auch wieder her (21.0.2 Stable): Beim Laden aus den
         Einstellungen stritten sich sonst Ollamas Modell und das Bildmodell um die Karte.
         """
         with self._lock:
-            self._stopp.set()
-            stopp = self._stopp = threading.Event()
-            self._stand = {"laeuft": True, "art": art, "modell": modell, "phase": "starten",
-                           "geladen": 0, "gesamt": 0, "fertig": False, "fehler": "",
-                           "hinweis": ""}
+            self._gescheitert.pop(modell, None)
+            if not self._stand.get("laeuft"):
+                self._beginnen(art, modell, platz)
+            elif modell not in (self._stand.get("modell"), *(m for _, m, _ in self._schlange)):
+                self._schlange.append((art, modell, platz))
 
-        def melden(**werte: Any) -> None:
-            with self._lock:
-                if self._stopp is stopp:  # sonst gilt schon eine neuere Auswahl
-                    self._stand.update(werte)
+    def _beginnen(self, art: str, modell: str, platz: Callable[[], bool] | None) -> None:
+        stopp = self._stopp = threading.Event()
+        self._stand = {"laeuft": True, "art": art, "modell": modell, "phase": "starten",
+                       "geladen": 0, "gesamt": 0, "fertig": False, "fehler": "", "hinweis": ""}
+        threading.Thread(target=self._arbeiten, args=(art, modell, platz, stopp), daemon=True,
+                         name="aquaticy-unsloth-laden").start()
 
+    def _arbeiten(self, art: str, modell: str, platz: Callable[[], bool] | None,
+                  stopp: threading.Event) -> None:
         lag_etwas, vorige = False, ""
 
         def fortschritt(stand: dict[str, Any]) -> None:
@@ -1094,32 +1203,58 @@ class Vorbereitung:
             if platz is not None and stand["phase"] == "vorbereiten" != vorige:
                 lag_etwas = platz() or lag_etwas
             vorige = str(stand["phase"])
-            melden(**stand)
+            with self._lock:
+                if self._stopp is stopp:  # sonst ist schon das naechste Modell dran
+                    self._stand.update(stand)
 
-        def arbeit() -> None:
-            try:
-                hinweis = self._studio.vorbereiten(art, modell, fortschritt, stopp.is_set)
-                if lag_etwas:
-                    self._studio.entladen(art)
-                melden(laeuft=False, fertig=True, phase="", hinweis=hinweis)
-            except Abgebrochen:
-                melden(laeuft=False, phase="")
-            except StudioFehler as exc:
-                melden(laeuft=False, phase="", fehler=str(exc))
-            except Exception:  # pragma: no cover - der Stand bleibt nie auf "laeuft" stehen
-                melden(laeuft=False, phase="", fehler="Das Modell ließ sich nicht laden.")
-
-        threading.Thread(target=arbeit, daemon=True, name="aquaticy-unsloth-laden").start()
-
-    def abbrechen(self) -> None:
-        """Hoert auf zu laden und vergisst, was war (auch ein altes "ist bereit")."""
+        ergebnis: dict[str, Any] = {}
+        try:
+            hinweis = self._studio.vorbereiten(art, modell, fortschritt, stopp.is_set)
+            # Nur geladen, nicht ausgesucht: Dann braucht es niemand im Grafikspeicher.
+            if art in WEGE and (lag_etwas or self._studio.wahl(art) not in ("", modell)):
+                self._studio.entladen(art)
+            ergebnis = {"fertig": True, "hinweis": hinweis}
+        except Abgebrochen:
+            pass
+        except StudioFehler as exc:
+            ergebnis = {"fehler": str(exc)}
+        except Exception:  # pragma: no cover - der Stand bleibt nie auf "laeuft" stehen
+            ergebnis = {"fehler": "Das Modell ließ sich nicht laden."}
         with self._lock:
+            if self._stopp is not stopp:
+                return
+            if ergebnis.get("fehler"):
+                self._gescheitert[modell] = ergebnis["fehler"]
+            self._stand.update(laeuft=False, phase="", **ergebnis)
+            if self._schlange:
+                self._beginnen(*self._schlange.pop(0))
+
+    def abbrechen(self, modell: str = "") -> None:
+        """Hoert auf zu laden und vergisst, was war (auch ein altes "ist bereit").
+
+        Mit *modell* gilt das nur fuer dieses eine; die uebrigen laedt Aquaticy weiter.
+        """
+        with self._lock:
+            self._gescheitert = {m: f for m, f in self._gescheitert.items()
+                                 if modell and m != modell}
+            if modell and modell != self._stand.get("modell"):
+                self._schlange = [e for e in self._schlange if e[1] != modell]
+                return
             self._stopp.set()
+            rest, self._schlange = self._schlange if modell else [], []
             self._stand = {"laeuft": False}
+            if rest:
+                self._schlange = rest[1:]
+                self._beginnen(*rest[0])
 
     def zustand(self) -> dict[str, Any]:
         with self._lock:
-            return dict(self._stand)
+            wert = dict(self._stand)
+            if self._schlange:
+                wert["schlange"] = [m for _, m, _ in self._schlange]
+            if self._gescheitert:
+                wert["gescheitert"] = dict(self._gescheitert)
+            return wert
 
 
 # ---------------------------------------------------------------------------------------------

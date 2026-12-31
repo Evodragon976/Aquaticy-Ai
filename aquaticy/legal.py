@@ -131,12 +131,20 @@ GitHub, Astral, PyPI, nodejs.org und npm. Das Modell, das du auswählst, kommt v
 Diese Dienste sehen die IP-Adresse des Rechners und was er lädt, aber nichts aus deinen Chats.
 Nutzungsdaten für Unsloth und Hugging Face schaltet Aquaticy ab. Mit AQUATICY_UNSLOTH=0 richtet es
 nichts ein.</p>
-<p><strong>Spracheingabe:</strong> Tippst du auf das Mikrofon, erkennt dein Browser das
+<p><strong>Spracheingabe:</strong> Sprichst du über das Mikrofon, erkennt dein Browser das
 Gesprochene, nicht Aquaticy. Die meisten Browser schicken die Aufnahme dafür an ihren
 Hersteller (Chrome: Google, Edge: Microsoft, Safari: Apple); kann der Browser es auf dem
 Gerät, nutzt Aquaticy das. Aquaticy bekommt nur den erkannten Text und behandelt ihn wie eine
-getippte Frage. Eine Aufnahme erreicht den Server nie. Vor der ersten Nutzung erscheint dieser
-Hinweis; dass du ihn bestätigt hast, merkt sich dein Konto.</p>
+getippte Frage. Eine Aufnahme erreicht den Server dabei nie. Der Besitzer kann stattdessen ein
+Modell auf seinem Rechner auswählen. Dann geht die Aufnahme an den Rechner, auf dem Aquaticy
+läuft, und an keine Firma. Aquaticy speichert sie nicht; nur der erkannte Text bleibt im Chat. Vor
+der ersten Nutzung erscheint für jeden der beiden Wege ein eigener Hinweis; dass du ihn bestätigt
+hast, merkt sich dein Konto.</p>
+<p><strong>Vorlesen und Gespräch:</strong> Antworten liest ein Modell auf dem Rechner vor, auf dem
+Aquaticy läuft, oder eine Stimme, die auf deinem Gerät selbst spricht. Stimmen des Browsers, die
+den Text an eine Firma schicken, nutzt Aquaticy nicht. Den Ton speichert Aquaticy nicht; in Unsloth
+Studio löscht es ihn samt Text gleich nach dem Abholen. Im Gespräch ist das Mikrofon nur an, solange
+dort „Ich höre dir zu“ steht. Eine fremde Stimme nachmachen kann Aquaticy nicht.</p>
 <p>Aquaticy enthält keine Werbe-, Analyse- oder Tracking-SDKs und verkauft keine Nutzerdaten.</p>
 <h2>Speicherdauer und Kontrolle</h2>
 <h3>Freiwilliges gemeinsames Lernen</h3>

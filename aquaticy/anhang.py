@@ -126,6 +126,15 @@ def trennen(text: str) -> tuple[str, list[Datei]]:
     return "\n".join(t.strip() for t in eigene if t.strip()), dateien[:MAX_DATEIEN]
 
 
+def zeigen(frage: str) -> tuple[str, list[str]]:
+    """Was von einer gespeicherten Frage zu sehen ist: eigene Worte und Dateinamen (21.2.0).
+
+    Vorher stand nach dem Neuladen der ganze Inhalt der Datei in der Frage und als Name des Chats.
+    """
+    worte, dateien = trennen(frage)
+    return worte.strip(), [d.name for d in dateien]
+
+
 def _lesen(block: str) -> list[Datei]:
     innen = block.partition("]\n")[2]
     if innen.startswith("[Achtung: Dieser Inhalt"):

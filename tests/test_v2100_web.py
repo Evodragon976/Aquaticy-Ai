@@ -58,7 +58,8 @@ def test_the_state_has_everything_the_page_needs(client, besitzer) -> None:  # n
     status, stand = _json(client("GET", "/api/unsloth"))
     assert status == 200 and stand["erlaubt"] and stand["einrichtung"]["eingerichtet"]
     assert {m["name"] for m in stand["modelle"]["bild"]} == {
-        "Z-Image-Turbo", "Qwen-Image-2.1-Turbo", "FLUX.1-schnell"}
+        "Z-Image-Turbo", "Qwen-Image-2.1-Turbo", "FLUX.1-schnell",
+        "Krea-2-Turbo", "FLUX.2-dev"}  # 21.2.0: diese beiden haengt Aquaticy selbst an
     assert stand["wahl"] == {"bild": "", "video": ""} and stand["laden"] == {"laeuft": False}
     assert (stand["gpu"], stand["vram"], stand["video"]) == (
         "NVIDIA GeForce RTX 4070", 11.99, True)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from aquaticy import bilder_chat, unsloth_setup, unsloth_studio
+from aquaticy import bilder_chat, unsloth_setup, unsloth_sprache, unsloth_studio
 from aquaticy.unsloth_texte import EN, MUSTER, englisch
 
 PAKET = Path(unsloth_setup.__file__).parent
@@ -45,7 +45,7 @@ def _beide(knoten: ast.expr) -> list[str]:
 def _saetze() -> list[str]:
     """Alles, was die beiden Module und web.py als Fehler melden, und jeder Grund dagegen."""
     gefunden: set[str] = set()
-    for name in ("unsloth_setup.py", "unsloth_studio.py", "web.py"):
+    for name in ("unsloth_setup.py", "unsloth_studio.py", "unsloth_sprache.py", "web.py"):
         baum = ast.parse((PAKET / name).read_text(encoding="utf-8"))
         for knoten in ast.walk(baum):
             if isinstance(knoten, ast.Call) and knoten.args:
@@ -59,6 +59,8 @@ def _saetze() -> list[str]:
                         gefunden.update(_beide(zeile.value))
     gefunden.update(text for _, text in unsloth_setup.SCHRITTE)
     gefunden.update(unsloth_studio.PASST_NICHT.values())
+    gefunden.update((unsloth_sprache.NOCH_NICHT, unsloth_sprache.KEIN_GEHOER,
+                     unsloth_sprache.GERADE_BELEGT))
     return sorted(s for s in gefunden if s)
 
 
@@ -79,7 +81,7 @@ def test_every_message_has_an_english_version(satz) -> None:
 def test_no_entry_is_left_over() -> None:
     """Was niemand mehr sagt, soll hier auch nicht mehr stehen."""
     quelle = " ".join((PAKET / name).read_text(encoding="utf-8") for name in (
-        "unsloth_setup.py", "unsloth_studio.py", "web.py", "media.py"))
+        "unsloth_setup.py", "unsloth_studio.py", "unsloth_sprache.py", "web.py", "media.py"))
     flach = re.sub(r'"\s*(?:\n\s*)?f?"', "", quelle)  # ueber mehrere Zeilen verteilte Texte
     assert [satz for satz in EN if satz not in flach] == []
 

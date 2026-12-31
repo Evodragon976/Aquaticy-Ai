@@ -51,10 +51,17 @@ from aquaticy import (
     zeit,
 )
 from aquaticy import zeit as deutsche_zeit
-from aquaticy.anhang import MAX_FILE_CHARS, image_mime, kopf_gekuerzt, looks_like_image, safe_name
+from aquaticy.anhang import (
+    MAX_FILE_CHARS,
+    image_mime,
+    kopf_gekuerzt,
+    looks_like_image,
+    safe_name,
+    zeigen,
+)
 from aquaticy.anhang import block as datei_block
 from aquaticy.auth import Account, AuthStore, KdfBusy, RateLimiter, pro_code_for
-from aquaticy.cache import CHAT_KINDS, Cache, chat_kind_of
+from aquaticy.cache import CHAT_KINDS, Cache, HistoryEntry, chat_kind_of
 from aquaticy.config import (
     DEFAULT_ENV_PATH,
     DRIVE_KEY_NAME,
@@ -104,7 +111,7 @@ HEARTBEAT_SECONDS = 10.0
 MAX_RUN_EVENTS = 20_000
 
 
-PAST_THE_LIMIT = frozenset({"done"})
+PAST_THE_LIMIT = frozenset({"done", "redo"})
 
 
 RESUME_WINDOW = 7 * 24 * 3600
@@ -1087,6 +1094,12 @@ def _chat_privat(entries: list[Any]) -> set[str]:
             for q in (getattr(entry, "meta", None) or {}).get("privat") or ()}
 
 
+def _frage_von(entry: Any) -> dict[str, Any]:
+    """Die eigenen Worte einer gespeicherten Frage und die Namen der Dateien daran (21.2.0)."""
+    worte, dateien = zeigen(entry.question)
+    return {"question": worte, **({"attached": dateien} if dateien else {})}
+
+
 def _files_of(entry: Any) -> list[dict[str, Any]]:
     """Die Dateien einer Antwort, wie sie im Verlauf stehen (aquaticy/dateien.py)."""
     liste = (getattr(entry, "meta", None) or {}).get("files")
@@ -1516,10 +1529,11 @@ class ChatSession:
             entries = cache.chat_history(selected.chat_id())
             run = selected.runs.latest()
             if run is not None and run.resumable and entries and (
-                    entries[-1].question == run.question and entries[-1].created_at >= run.started):
+                    zeigen(entries[-1].question)[0] == zeigen(run.question)[0]
+                    and entries[-1].created_at >= run.started):
                 entries = entries[:-1]
             return selected, {"turns": [
-                {"question": e.question, "answer": e.answer, "files": _files_of(e),
+                {**_frage_von(e), "answer": e.answer, "files": _files_of(e),
                  "products": e.meta.get("products", []), "visuals": [
                      {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
                      if isinstance(v, dict) and v.get("captured_at") else v
@@ -1627,10 +1641,10 @@ class ChatSession:
             self._forget_runs()
         return {
             "session_id": session_id,
-            "title": entries[0].question,
+            "title": zeigen(entries[0].question)[0],
             "turns": [
                 {
-                    "question": entry.question,
+                    **_frage_von(entry),
                     "answer": entry.answer,
                     "files": _files_of(entry),
                     "products": entry.meta.get("products", []),
@@ -1750,10 +1764,15 @@ class ChatSession:
         visual_sources: bool | None = None,
         fast: bool = False,
         medien_modell: str = "",
+        nochmal: str = "",
+        gesprochen: bool = False,
     ) -> Any:
         """Fuehrt eine Anfrage aus und meldet jeden Zwischenschritt an *emit*.
 
         *medien_modell* (21.1.2): zu "/bild" und "/video" im Chat ausgesucht, siehe bilder_chat.py.
+        *nochmal* (21.2.0): "letzte" ersetzt die letzte Antwort, "alt" stellt eine fruehere Frage
+        noch einmal. Beides fragt vor jeder Aktion nach: Sonst ginge dieselbe Mail zweimal raus.
+        *gesprochen* (21.2.0): Der Nutzer fuehrt ein Gespraech, die Antwort wird vorgelesen.
 
         Das abschliessende "done" kommt vom Agenten selbst -- hier noch eines
         zu senden wuerde die Oberflaeche zweimal abschliessen lassen.
@@ -1802,6 +1821,13 @@ class ChatSession:
                     (lambda messenger, text: messenger_to_owner(self, messenger, text))
                     if owner_messenger_ready(self) else None)
                 previous_agent_limit = getattr(agent, "_agent_limit_override", None)
+                alte_runde, davor = None, ""
+                if nochmal == "letzte" and not secure:
+                    alte_runde = self._alte_runde(agent, message)
+                    if alte_runde is not None:  # Die Anhaenge stehen schon in der alten Frage.
+                        attachments, davor = None, alte_runde[2]
+                    emit("redo", {"ersetzt": alte_runde is not None})
+                fertig = False
                 try:
                     def melden(name: str, payload: dict[str, Any]) -> None:
                         if name == "ask":
@@ -1815,6 +1841,7 @@ class ChatSession:
                     agent.toolbox.on_settings_changed = self._settings_dirty
                     agent.toolbox.angehaengt = {}
                     agent.toolbox.medien_modell = medien_modell
+                    agent.gesprochen = gesprochen
                     agent.set_ask_handler(self._ask_browser)
                     agent._agent_limit_override = agents
                     agent.stopp_vorab = lambda: self._stopp
@@ -1834,7 +1861,7 @@ class ChatSession:
                             online = plugin.online
                         if plugin.sandbox is not None:
                             sandbox = plugin.sandbox
-                        context = ""
+                        context = davor
                         if attachments:
                             context = self.attachments_text(
                                 agent, attachments, emit,
@@ -1843,8 +1870,8 @@ class ChatSession:
                                 from aquaticy.injection import wrap_attachment
 
                                 context = wrap_attachment(context)
-                                if getattr(agent, "toolbox", None) is not None:
-                                    agent.toolbox.untrusted_seen = True
+                        if context and getattr(agent, "toolbox", None) is not None:
+                            agent.toolbox.untrusted_seen = True
                         auftrag = plugin.argument or plugin_mod.DEFAULT_QUESTIONS.get(
                             plugin.addon, "")
                         if not auftrag and not context:
@@ -1856,17 +1883,16 @@ class ChatSession:
                         message = f"{context}\n\n{message}" if context else message
                     elif message.startswith("/image"):
                         message = self._image_question(agent, message)
-                    elif attachments:
-                        context = self.attachments_text(
-                            agent, attachments, emit, workshop=self._workshop_wanted(
-                                agent, mode, sandbox
-                            )
-                        )
+                    elif attachments or davor:
+                        context = davor
+                        if attachments:
+                            context = self.attachments_text(
+                                agent, attachments, emit,
+                                workshop=self._workshop_wanted(agent, mode, sandbox))
+                            if context:
+                                from aquaticy.injection import wrap_attachment
 
-                        if context:
-                            from aquaticy.injection import wrap_attachment
-
-                            context = wrap_attachment(context)
+                                context = wrap_attachment(context)
                         message = f"{context}\n\n{message}" if context else message
 
                         if context and getattr(agent, "toolbox", None) is not None:
@@ -1893,10 +1919,18 @@ class ChatSession:
                             agent.set_answer_language(str(zustand.get("lang", "de")))
                             # 19.1.3: Rueckfragen (Schild) -- Auftraege ohne Rueckfrage nur
                             # hier im Browser-Chat, nie im Secure-Pro-Chat.
-                            agent.set_confirm_mode(str(zustand.get("rueckfragen", "normal")),
-                                                   auftrag_erlaubt=not secure)
-                    return agent.ask(message, **ask_options)
+                            agent.set_confirm_mode(
+                                "nachfragen" if nochmal
+                                else str(zustand.get("rueckfragen", "normal")),
+                                auftrag_erlaubt=not secure and not nochmal)
+                    ergebnis = agent.ask(message, **ask_options)
+                    fertig = bool(getattr(ergebnis, "answer", "")) and not (
+                        getattr(ergebnis, "error", "") or getattr(ergebnis, "stopped", False))
+                    return ergebnis
                 finally:
+                    if alte_runde is not None:
+                        self._runde_ersetzen(agent, alte_runde[0], alte_runde[1], fertig)
+                        emit("redo", {"ersetzt": fertig, "fertig": True})
                     agent._agent_limit_override = previous_agent_limit
                     agent.stopp_vorab = None
                     agent.on_event = None
@@ -1904,6 +1938,7 @@ class ChatSession:
                     agent.toolbox.on_settings_changed = None
                     agent.toolbox.angehaengt = {}
                     agent.toolbox.medien_modell = ""
+                    agent.gesprochen = False
                     if self._reload_after:
                         self._reload_after = False
                         reload_after = True
@@ -1912,6 +1947,48 @@ class ChatSession:
             if reload_after or self._reload_after:
                 self._reload_after = False
                 self.reload()
+
+    def _alte_runde(self, agent: Any,
+                    frage: str) -> tuple[HistoryEntry, list[Any], str] | None:
+        """Die letzte Frage samt Antwort, schon aus dem Gespraech genommen (21.2.0).
+
+        Dazu das Gespraech von eben und die Anhaenge, die vor der Frage standen. None: Es wird eine
+        ganz normale neue Frage. So bei einer Antwort mit Bildern oder Dateien (die gingen sonst mit
+        ihr verloren) und wenn *frage* nicht mehr die letzte ist, etwa wegen eines zweiten Fensters.
+        """
+        from aquaticy.dateien import ids_in
+        from aquaticy.injection import bloecke
+        from aquaticy.media import media_ids_in
+
+        letzte = Cache(self.settings().db_path).recent_history(1, self.chat_id())
+        nehmen = getattr(agent, "runde_zuruecknehmen", None)
+        if not letzte or nehmen is None:
+            return None
+        gestellt, frage = letzte[0].question.strip(), frage.strip()
+        if frage not in (gestellt, zeigen(gestellt)[0]):
+            return None
+        if ids_in(letzte[0].meta) or media_ids_in(letzte[0].meta):
+            return None
+        # Eine Datei aus dem Drive holt Aquaticy neu. Angehaengte hat der Browser nicht mehr.
+        davor = "" if frage == gestellt else "\n\n".join(
+            gestellt[a:b] for a, b in bloecke(gestellt)
+            if gestellt.startswith("[Beginn Dateianhang", a))
+        vorher = nehmen(gestellt)
+        return None if vorher is None else (letzte[0], vorher, davor)
+
+    def _runde_ersetzen(self, agent: Any, alte: HistoryEntry, vorher: list[Any],
+                        fertig: bool) -> None:
+        """Die neue Antwort ersetzt die alte erst, wenn sie da ist. Sonst bleibt alles, wie es
+        war -- auch das, was vor dem Abbruch schon dastand, verschwindet dann.
+        """
+        cache = Cache(self.settings().db_path)
+        with contextlib.suppress(OSError, sqlite3.Error):
+            weg = [alte.id] if fertig else [
+                e.id for e in cache.recent_history(2, alte.session_id) if e.id > alte.id]
+            for nummer in weg:
+                cache.delete_turn(alte.session_id, nummer)
+        if not fertig:
+            agent.messages[:] = vorher
 
     @staticmethod
     def _workshop_wanted(agent: Any, mode: str, sandbox: bool | None) -> bool:
@@ -2275,7 +2352,7 @@ class ChatSession:
                 if not entries:
                     return {"text": sp("Noch keine Recherchen im Verlauf.",
                                        "No research in the history yet.")}
-                lines = "\n".join(f"- {entry.question}" for entry in entries)
+                lines = "\n".join(f"- {zeigen(entry.question)[0]}" for entry in entries)
                 return {"text": f"### {sp('Früher gefragt', 'Asked before')}\n{lines}"}
 
             if command == "export":
@@ -5130,8 +5207,10 @@ def chat_markdown(title: str, entries: list[Any]) -> str:
         when = ""
         with contextlib.suppress(Exception):
             when = deutsche_zeit.aus_stempel(entry.created_at).strftime("%d.%m.%Y %H:%M")
-        frage = " ".join(str(entry.question or "").split())
-        zeilen += [f"## {frage or '(ohne Frage)'}", ""]
+        worte, dateien = zeigen(str(entry.question or ""))
+        zeilen += [f"## {' '.join(worte.split()) or '(ohne Frage)'}", ""]
+        if dateien:
+            zeilen += [f"Angehängt: {', '.join(dateien)}", ""]
         if when:
             zeilen += [f"*{when}*", ""]
         zeilen += [str(entry.answer or "").strip(), ""]
@@ -5347,7 +5426,7 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
     """
     if not host_feature_owner(session):
         return {"ok": True, "erlaubt": False}
-    from aquaticy import unsloth_setup, unsloth_studio
+    from aquaticy import unsloth_modelle, unsloth_setup, unsloth_studio
     from aquaticy.unsloth_texte import englisch
 
     data_dir = get_settings().data_dir
@@ -5357,12 +5436,27 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
         stand.update({f"{name}_en": englisch(stand[name])
                       for name in ("schritt", "fehler", "hindernis", "hinweis")
                       if stand.get(name)})
+    if laden.get("gescheitert"):
+        laden["gescheitert_en"] = {m: englisch(f) for m, f in laden["gescheitert"].items()}
     katalog = studio.katalog() if einrichtung["eingerichtet"] else {}
+    karte = bool(katalog.get("beschleunigt"))
     return {
         "ok": True, "erlaubt": True, "einrichtung": einrichtung,
-        "modelle": {art: studio.modelle(art) if katalog else [] for art in unsloth_studio.WEGE},
+        "modelle": {art: [{**m, **unsloth_modelle.angaben(m["id"]), "da": studio.da(m["id"])}
+                          for m in studio.modelle(art)] if katalog else []
+                    for art in unsloth_studio.WEGE},
         "wahl": {art: studio.wahl(art) for art in unsloth_studio.WEGE},
-        "geladen": sorted(studio.katalog_dateien()),  # 21.1.2: Die anderen laedt Studio noch.
+        "geladen": sorted(m for m in studio.katalog_dateien() if studio.da(m)),
+        "sprache": {
+            "modelle": {art: [{
+                "id": k, "name": m.name, "gb": m.gb, "satz": m.satz, "satz_en": m.satz_en,
+                "karte": m.karte, "da": studio.sprache.da(k),
+                "empfohlen": k == unsloth_modelle.empfohlen(art, karte),
+                "stimmen": [{"id": s.kennung, "name": s.name, "frau": s.frau} for s in m.stimmen],
+                "sprecher": studio.sprache.sprecher(k),
+            } for k, m in unsloth_modelle.SPRACHE.items() if m.art == art] if katalog else []
+                for art in unsloth_modelle.SPRACH_ARTEN},
+            "wahl": {art: studio.sprache.wahl(art) for art in unsloth_modelle.SPRACH_ARTEN}},
         "geprueft": bool(session.settings().legal_guard),
         "laden": laden,
         "gpu": str(katalog.get("gpu") or ""), "vram": float(katalog.get("vram") or 0),
@@ -5371,13 +5465,19 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
 
 
 def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
-    """POST /api/unsloth: einrichten, abbrechen, entfernen, waehlen. Raises: RuntimeError."""
+    """POST /api/unsloth: einrichten, abbrechen, entfernen und die Modelle. Raises: RuntimeError.
+
+    21.2.0: "laden" holt ein Modell dazu, ohne es zum Standard zu machen, "loeschen" gibt den Platz
+    wieder frei, "sprecher" waehlt die Stimme eines Sprachmodells.
+    """
     from aquaticy import unsloth_setup, unsloth_studio
+    from aquaticy.unsloth_modelle import SPRACH_ARTEN
 
     data_dir = get_settings().data_dir
     studio = unsloth_studio.studio(data_dir)
     aktion = str(daten.get("action") or "")
-    if aktion in ("einrichten", "waehlen") and unsloth_setup.abgeschaltet():
+    art, modell = str(daten.get("art") or ""), str(daten.get("modell") or "").strip()
+    if aktion in ("einrichten", "waehlen", "laden") and unsloth_setup.abgeschaltet():
         raise unsloth_setup.SetupFehler("Bilder und Videos sind abgeschaltet (AQUATICY_UNSLOTH=0).")
     if aktion == "einrichten":
         grund = unsloth_setup.hindernis(data_dir)
@@ -5386,21 +5486,35 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
         with studio.ruhe():
             unsloth_setup.im_hintergrund(data_dir)
     elif aktion == "abbrechen":
-        if not unsloth_setup.abbrechen(data_dir):
-            studio.vorbereitung.abbrechen()
+        # Beim Nachruesten der Sprache laeuft beides: Die Einrichtung hoert auf, und das Laden auch.
+        if not unsloth_setup.abbrechen(data_dir) or studio.vorbereitung.zustand()["laeuft"]:
+            studio.vorbereitung.abbrechen(modell)
     elif aktion == "entfernen":
         with studio.ruhe():
             unsloth_setup.entfernen(data_dir)
-    elif aktion == "waehlen":
-        art, modell = str(daten.get("art") or ""), str(daten.get("modell") or "").strip()
-        studio.waehlen(art, modell)
-        if modell:
+    elif aktion in ("waehlen", "laden"):
+        sprachlich = art in SPRACH_ARTEN
+        if aktion == "waehlen":
+            (studio.sprache if sprachlich else studio).waehlen(art, modell)
+        elif not (modell and studio.kennt(art, modell)):
+            raise unsloth_studio.StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle "
+                                              "ein anderes.")
+        if modell and sprachlich:  # Ollama behaelt seinen Platz: Die Modelle sind klein.
+            studio.vorbereitung.starten(art, modell)
+        elif modell:
             from aquaticy.bilder_chat import ollama_frei
 
             settings = get_settings()
             studio.vorbereitung.starten(art, modell, lambda: ollama_frei(settings))
         elif studio.vorbereitung.zustand().get("art") == art:
             studio.vorbereitung.abbrechen()
+    elif aktion == "loeschen":
+        studio.loeschen(art, modell)
+        waehler = studio.sprache if art in SPRACH_ARTEN else studio
+        if waehler.wahl(art) == modell:
+            waehler.waehlen(art, "")
+    elif aktion == "sprecher":
+        studio.sprache.sprecher_waehlen(modell, str(daten.get("stimme") or ""))
     else:
         raise unsloth_setup.SetupFehler("Unbekannte Aktion.")
     return unsloth_stand(session)
@@ -5934,6 +6048,58 @@ class Handler(BaseHTTPRequestHandler):
         self._flush_headers()
         self.end_headers()
         self._inhalt(daten)
+
+    def _sprache(self, route: str) -> None:
+        """Vorlesen und Zuhoeren mit den Modellen auf diesem Rechner (21.2.0). Nur der Besitzer.
+
+        Weder der Text noch der Ton stehen in einem Protokoll oder liegen auf der Platte. Geht es
+        gerade nicht, sagt ``code``, woran es liegt: Dann nimmt die Seite die Stimme des Browsers.
+        """
+        from aquaticy import unsloth_studio
+        from aquaticy.unsloth_sprache import MAX_AUFNAHME
+        from aquaticy.unsloth_texte import Meldung
+        from aquaticy.weltsprachen import sprache_von
+
+        sitzung = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
+        if not host_feature_owner(sitzung):
+            nein = Meldung("Das kann nur der Besitzer.")
+            self.close_connection = True  # Die Aufnahme liest niemand mehr.
+            self._json({"ok": False, "error": str(nein), "error_en": nein.en}, 403)
+            return
+        sprache = unsloth_studio.studio(get_settings().data_dir).sprache
+        frage = parse_qs(urlsplit(self.path).query)
+        lang = "en" if (frage.get("lang") or [""])[0] == "en" else "de"
+        try:
+            if route == "/api/mitschreiben":
+                aufnahme = self._read_body(MAX_AUFNAHME)
+                self._json({"ok": True, "text": sprache.mitschreiben(aufnahme, lang)})
+                return
+            daten = self._read_json(limit=AUTH_BODY_BYTES)
+            if daten.get("action") == "aufwaermen":
+                self._json({"ok": True, "bereit": sprache.aufwaermen()})
+                return
+            text = str(daten.get("text") or "")
+            # Ein kurzer Satz verraet seine Sprache nicht immer. Der Anfang der Antwort hilft.
+            erkannt = sprache_von(str(daten.get("probe") or "")[:600] or text) or lang
+            modell = str(daten.get("modell") or "")
+            if not sprache.spricht(erkannt, modell):
+                nein = Meldung("Diese Stimme spricht die Sprache der Antwort nicht.")
+                self._json({"ok": False, "code": "andere_sprache", "lang": erkannt,
+                            "error": str(nein), "error_en": nein.en}, 409)
+                return
+            ton = sprache.sprechen(text, erkannt, modell, str(daten.get("stimme") or ""))
+        except Meldung as exc:
+            belegt = isinstance(exc, unsloth_studio.Beschaeftigt)
+            self._json({"ok": False, "code": "belegt" if belegt else "gescheitert",
+                        "error": str(exc), "error_en": exc.en}, 409)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(ton)))
+        self.send_header("Cache-Control", "no-store")
+        self._flush_headers()
+        self.end_headers()
+        self._inhalt(ton)
 
     def _chat_file(self, kennung: str) -> None:
         """20.3.0: Eine Datei, die Aquaticy in den Chat gelegt hat (aquaticy/dateien.py)."""
@@ -6579,7 +6745,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "Diesen Chat gibt es nicht."}, 404)
                 return
             je_chat = {chat["session_id"]: chat for chat in cache.recent_chats(limit=200)}
-            title = str(je_chat.get(wanted, {}).get("title") or entries[0].question).strip()
+            title = str(je_chat.get(wanted, {}).get("title")
+                        or zeigen(entries[0].question)[0]).strip()
             self._json({"title": title, "markdown": chat_markdown(title, entries),
                         "filename": webview.export_filename(title)})
         elif route == "/api/werkstatt":
@@ -7108,6 +7275,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(unsloth_tun(sitzung, self._read_json()))
             except Meldung as exc:  # SetupFehler und StudioFehler
                 self._json({"ok": False, "error": str(exc), "error_en": exc.en}, 409)
+        elif route in ("/api/sprechen", "/api/mitschreiben"):
+            self._sprache(route)
         elif route == "/api/config":
             try:
                 written = save_values(self._read_json())
@@ -7795,6 +7964,10 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if medien_modell and not host_feature_owner(
                 SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION):
             medien_modell = ""
+        # 21.2.0: "Wiederholen" unter einer Antwort und das Gespraech mit dem Mikrofon.
+        nochmal = str(payload.get("redo") or "")
+        nochmal = nochmal if nochmal in ("letzte", "alt") else ""
+        gesprochen = payload.get("spoken") is True and not secure
         agents = max(1, min(50 if mode == "pro" else 12, agents))
         # 18.0.0: Fast-Modus -- nur in Normal und Code, nie in Secure Pro. Weniger Agenten,
         # kurzes Nachdenken, keine zweite Runde. Strukturieren bleibt (sonst gar keine
@@ -7951,6 +8124,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                     agents=agents,
                     **({"fast": True} if fast else {}),
                     **({"medien_modell": medien_modell} if medien_modell else {}),
+                    **({"nochmal": nochmal} if nochmal else {}),
+                    **({"gesprochen": True} if gesprochen else {}),
                     visual_sources=visual_sources,
                 )
             except Exception as exc:

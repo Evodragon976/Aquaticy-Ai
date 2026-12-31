@@ -43,12 +43,12 @@ GRUND: dict[str, Any] = {
 
 
 @contextlib.contextmanager
-def browser() -> Iterator[Any]:
+def browser(*schalter: str) -> Iterator[Any]:
     """Chromium aus Playwright; fehlt es, wird der Test uebersprungen."""
     api = pytest.importorskip("playwright.sync_api")
     with api.sync_playwright() as pw:
         try:
-            offen = pw.chromium.launch()
+            offen = pw.chromium.launch(args=list(schalter))
         except api.Error:
             pytest.skip("Chromium fehlt")
         try:

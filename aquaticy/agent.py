@@ -1043,7 +1043,15 @@ URL_TRAILING = ".,;:!?*"
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.",
               "\n\n[Diese Frage betrifft die eigenen Dienste", "\n\n[Flipper-App (.fap):",
-              "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /")
+              "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /",
+              "\n\n[Der Nutzer spricht gerade")
+
+# 21.2.0: Im Gespraech liest Aquaticy die Antwort vor.
+GESPRAECH_HINT = (
+    "[Der Nutzer spricht gerade mit dir, und Aquaticy liest deine Antwort laut vor. Antworte so, "
+    "wie man spricht: kurz und in ganzen Sätzen, ohne Tabellen, Listen, Überschriften und "
+    "Internetadressen. Gibt es viel zu sagen, nenn das Wichtigste und biete den Rest an. Will er "
+    "ausdrücklich Code, eine Tabelle oder eine Datei, bekommt er sie.]")
 
 
 def own_words(content: Any) -> str:
@@ -1729,6 +1737,9 @@ class Agent:
     _runde_erlaubt: frozenset[str] | None = None
 
     OWN_HINTS = True
+
+    #: 21.2.0: Der Nutzer fuehrt gerade ein Gespraech (setzt web.ChatSession.ask je Frage).
+    gesprochen = False
 
     def __init__(
         self,
@@ -2656,6 +2667,7 @@ class Agent:
         gehoert dann nicht mehr zum vorherigen, sondern benennt einen neuen.
         """
         self.messages = [{"role": "system", "content": self._compose_system()}]
+        self._vor_der_frage: tuple[str, list[dict[str, Any]]] | None = None
         self.last_result = None
         self._absage = None
 
@@ -2720,6 +2732,29 @@ class Agent:
         from aquaticy.quanten import wanted as _quanten_gewuenscht
 
         self._quanten_an = any(_quanten_gewuenscht(own_words(q)) for q, _ in turns if q)
+
+    def runde_zuruecknehmen(self, frage: str) -> list[dict[str, Any]] | None:
+        """Nimmt die letzte Frage samt Antwort aus dem Gespraech (21.2.0, "Wiederholen").
+
+        Nur das Gespraech geht zurueck. Dass hier schon fremder Text oder Privates zu lesen war,
+        bleibt vermerkt -- die Schranken daraus gelten weiter. Deshalb nicht ueber :meth:`resume`.
+
+        Returns: das Gespraech von eben, um es zurueckzulegen. None: *frage* war nicht die letzte.
+        """
+        from aquaticy.anhang import zeigen
+
+        jetzt = list(self.messages)
+        worte = zeigen(frage)[0]  # Eine Datei aus dem Drive kam erst nach der Frage dazu.
+        gemerkt = getattr(self, "_vor_der_frage", None)
+        if gemerkt is not None and zeigen(gemerkt[0])[0] == worte:
+            davor = gemerkt[1]
+        else:  # Der Chat ist wieder geoeffnet: Dort stehen nur Frage und Antwort.
+            stelle = max((i for i, m in enumerate(jetzt) if m.get("role") == "user"), default=0)
+            if not stelle or zeigen(str(jetzt[stelle].get("content")))[0] != worte:
+                return None
+            davor = jetzt[:stelle]
+        self.messages[:] = davor
+        return jetzt
 
     def remember_clarified(self, pairs: Any) -> None:
         """Nimmt geklaerte Angaben auf: (Rueckfrage, Antwort des Nutzers) (11.4.0 Luna).
@@ -4771,6 +4806,10 @@ class Agent:
         Quantenrechnen oder leerer Frage, die _finish nicht erreichen. Was dann noch offen
         ist, geht als btw_rest an die Oberflaeche, nie still verloren.
         """
+        from aquaticy.keyvault import ohne_drive_schluessel
+
+        # 21.2.0: So stand das Gespraech vor dieser Frage. "Wiederholen" beginnt wieder hier.
+        self._vor_der_frage = (ohne_drive_schluessel(question.strip()), list(self.messages))
         nachtraege = getattr(self, "_nachtraege", None)
         if nachtraege is not None:
             nachtraege.oeffnen()
@@ -6266,6 +6305,8 @@ class Agent:
             from aquaticy.bilder_chat import auftrag
 
             question = f"{question}\n\n{auftrag(self._bild_wunsch)}"
+        if self.gesprochen:
+            question = f"{question}\n\n{GESPRAECH_HINT}"
         geklaert = self._clarified_note()
         if geklaert:
             question = f"{question}\n\n{geklaert}"

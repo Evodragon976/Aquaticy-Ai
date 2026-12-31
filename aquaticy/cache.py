@@ -129,6 +129,14 @@ def cache_key(kind: str, *parts: Any) -> str:
     return f"{kind}:{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]}"
 
 
+def _chat_name(frage: str) -> str:
+    """Ein Chat heisst nach seiner ersten Frage -- ohne den Inhalt angehaengter Dateien (21.2.0)."""
+    from aquaticy.anhang import zeigen
+
+    worte, dateinamen = zeigen(frage.strip())
+    return worte or ", ".join(dateinamen)
+
+
 def _history_metadata(raw: str) -> dict[str, Any]:
     from aquaticy.jsonutil import loads
 
@@ -631,7 +639,7 @@ class Cache:
         title = self._open(row["title"], "chat_titles.title").strip()
         return {
             "session_id": row["session_id"],
-            "title": title or self._open(row["question"], "history.question").strip(),
+            "title": title or _chat_name(self._open(row["question"], "history.question")),
             "renamed": bool(title),
             "turns": int(row["turns"]),
             "touched": float(row["touched"] or 0.0),
@@ -756,6 +764,13 @@ class Cache:
         for kennung in eigene:
             dateien.loeschen(self.db_path.parent, kennung)
         return max(0, removed)
+
+    def delete_turn(self, session_id: str, nummer: int) -> bool:
+        """Loescht einen einzelnen Austausch (21.2.0): "Wiederholen" hat ihn ersetzt."""
+        with self._connect() as conn, closing(conn.cursor()) as cur:
+            cur.execute("DELETE FROM history WHERE id = ? AND session_id = ?",
+                        (int(nummer), str(session_id)))
+            return bool(cur.rowcount)
 
     def chat_history(self, session_id: str, limit: int = 100_000) -> list[HistoryEntry]:
         """Alle Fragen und Antworten eines Chats, aelteste zuerst.
