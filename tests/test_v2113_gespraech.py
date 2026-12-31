@@ -1,4 +1,4 @@
-"""21.2.0: Das Mikrofon -- das kleine Fenster, Diktieren und das Gespraech, im echten Browser."""
+"""21.1.2: Das Mikrofon -- das kleine Fenster, Diktieren und das Gespraech, im echten Browser."""
 
 from __future__ import annotations
 
@@ -15,10 +15,11 @@ import pytest
 
 from aquaticy.unsloth_sprache import pruefe_aufnahme
 from tests.seite import browser, gesendet, seite, vorn
-from tests.test_v2120_oberflaeche import OFFEN, STIMMEN, _chat, _knopf, _offen, _strom
+from tests.test_v2113_oberflaeche import OFFEN, STIMMEN, _chat, _knopf, _offen, _strom
 from tests.unsloth_stand import stand
 
 SICHER = "http://localhost/"
+GESPRAECH = {"voice_ok": True, "voice_lokal_ok": True}
 FREMD = {"ok": True, "erlaubt": False}
 #: Die Spracheingabe eines Browsers. ``hoert`` sagt der Reihe nach, was jemand sagt; "" ist Stille.
 ERKENNER = """
@@ -186,6 +187,35 @@ def test_the_own_model_never_falls_back_to_the_browser(offen: Any) -> None:
         assert pg.evaluate("ohren") == 0 and pg.locator("#gespraech").is_hidden()
 
 
+def test_no_recording_for_a_company_when_the_server_is_away(offen: Any) -> None:
+    """Weiss die Seite gerade nicht, ob ein eigenes Modell gewaehlt ist, hoert niemand zu."""
+    with seite(offen, {"/api/unsloth": (500, {"error": "x"})}, adresse=SICHER, vorher=ERKENNER,
+               zustand={"voice_ok": True, "voice_lokal_ok": True}) as pg:
+        pg.click("#mic")
+        pg.click('#mic-menu [data-tun="diktat"]')
+        pg.wait_for_function("$('#toast').classList.contains('on')")
+        assert "Keine Verbindung" in pg.inner_text("#toast") and pg.evaluate("ohren") == 0
+    # Wer noch nie ein eigenes Modell benutzt hat, diktiert wie bisher.
+    with seite(offen, {"/api/unsloth": (500, {"error": "x"})}, adresse=SICHER, vorher=ERKENNER,
+               zustand={"voice_ok": True}) as pg:
+        pg.click("#mic")
+        pg.click('#mic-menu [data-tun="diktat"]')
+        pg.wait_for_function("window.ohren === 1")
+
+
+def test_reading_aloud_ends_the_dictation(offen: Any) -> None:
+    """Sonst stand in der naechsten Frage, was Aquaticy gerade vorliest."""
+    with seite(offen, {"/api/unsloth": FREMD, "/api/open": OFFEN}, adresse=SICHER,
+               zustand=GESPRAECH, vorher=ERKENNER + STIMMEN) as pg:
+        _offen(pg)
+        pg.click("#mic")
+        pg.click('#mic-menu [data-tun="diktat"]')
+        pg.wait_for_function("window.ohren === 1")
+        pg.click(_knopf("speak"))
+        pg.wait_for_function("window.gesagt.length === 1 && hoeren === null")
+        assert pg.evaluate("ohr.an") is False
+
+
 def test_a_browser_that_cannot_listen(offen: Any) -> None:
     ohne = ("delete window.SpeechRecognition; delete window.webkitSpeechRecognition;")
     for daten, satz in ((FREMD, "Nimm Chrome, Edge oder Safari."),
@@ -210,9 +240,6 @@ def test_a_blocked_microphone_is_explained(offen: Any) -> None:
 
 
 # -- Das Gespraech --------------------------------------------------------------------------------
-
-GESPRAECH = {"voice_ok": True, "voice_lokal_ok": True}
-
 
 def _antworten(pg: Any, *texte: str) -> list[Any]:
     """Je Frage eine Antwort."""
@@ -247,6 +274,8 @@ def test_a_conversation_goes_back_and_forth(offen: Any) -> None:
         assert _chat(pg) == ["F: Hallo", "A: Guten Tag.", "F: Und morgen?", "A: Morgen regnet es."]
         assert pg.evaluate("zugleich") == 0, "beim Sprechen ist das Mikrofon aus"
         assert _stand(pg) == "hoeren" and pg.inner_text("#gs-stand") == "Ich höre dir zu …"
+        kasten = [pg.locator(k).bounding_box() for k in ("#gespraech", ".composer")]
+        assert (kasten[0]["x"], kasten[0]["width"]) == (kasten[1]["x"], kasten[1]["width"])
         assert pg.input_value("#input") == "", "das Eingabefeld bleibt frei"
         pg.click("#gs-ende")
         assert pg.locator("#gespraech").is_hidden()
@@ -308,6 +337,21 @@ def test_a_typed_question_belongs_to_the_conversation(offen: Any) -> None:
         pg.wait_for_function("window.gesagt.length === 1 && window.ohren === 2")
         assert geschickt[0]["message"] == "Lieber getippt" and geschickt[0]["spoken"] is True
         _warte_stand(pg, "hoeren")
+
+
+def test_a_command_in_the_middle_of_a_conversation(offen: Any) -> None:
+    """Nach „/help“ stand „Ich höre dir zu“ da, aber niemand hoerte zu."""
+    with seite(offen, {"/api/unsloth": FREMD, "/api/command": {"ok": True, "text": "Hilfe"}},
+               adresse=SICHER, zustand=GESPRAECH, vorher=ERKENNER + STIMMEN) as pg:
+        _los(pg)
+        _warte_stand(pg, "hoeren")
+        pg.fill("#input", "/help")
+        pg.press("#input", "Enter")
+        _warte_stand(pg, "pause")
+        pg.wait_for_function("!busy")
+        pg.click("#gs-weiter")
+        _warte_stand(pg, "hoeren")
+        assert pg.evaluate("ohren") == 2
 
 
 def test_a_failed_answer_pauses_and_says_so_in_the_chat(offen: Any) -> None:

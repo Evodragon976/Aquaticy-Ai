@@ -106,6 +106,18 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     entsteht kein Bild.
     Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
     `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
+  - Sprechen und Zuhören (seit 21.1.2): `unsloth_modelle.py` ist die feste Liste aller Modelle (Größe,
+    Hersteller, Stimmen), `unsloth_sprache.py` spricht und hört über Studio (`/api/sprechen`,
+    `/api/mitschreiben`). Nur eingebaute Stimmen: **nie eine fremde Stimme nachmachen** („clone“).
+    Studio hebt jeden gesprochenen Satz auf, deshalb löscht `_abholen` ihn sofort. Aufnahmen speichert
+    niemand. Ist ein Modell zum Zuhören gewählt, hört nie der Browser zu (`ohrFehlt` in `webui.html`);
+    der Browser spricht nur mit Stimmen auf dem Gerät (`localService`). Im Gespräch gibt es ein Ja nur
+    per Klick, nie per Stimme: Was das Mikrofon hört, kann auch jemand anderes sagen.
+    `aussprache.py` schreibt Zahlen, Einheiten und Abkürzungen vorher aus (21.1.3). Klingt etwas
+    falsch: erst eine Zeile in `tests/test_v2113_aussprache.py`, dann am echten Studio nachhören.
+  - „Wiederholen“ (seit 21.1.2, `ChatSession._alte_runde`, `_runde_ersetzen`): Die alte Antwort geht erst,
+    wenn die neue da ist, und nie, wenn Bilder oder Dateien daran hängen. Vor jeder Aktion wird gefragt.
+    Was die Seite von einer gespeicherten Frage zeigt, sagt `anhang.zeigen` (ohne Dateiinhalt).
   - `budget.py` begrenzt jedes Konto auf 400 MB. Im Terminal ist der ganze Datenordner das Profil:
     Lädt Aquaticy ein Programm dorthin, kommt der Ordner in `budget.NICHT_GEZAEHLT`. Dateien der
     Installation schreibt `privacy.write_private(..., zaehlt=False)` (21.0.1: „StorageFull“).
@@ -155,6 +167,8 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - Ohne Rückfrage geht nur, was klar in der eigenen Nachricht des Nutzers steht, eine
     gemerkte Antwort im selben Chat (ein Ja nur für wiederholbare Aktionen) oder der Modus
     „Selbstständig“ im Code-Modus. Messenger, Coworker und Secure Pro bekommen das nicht.
+  - Im Gespräch mit dem Mikrofon und bei „Wiederholen“ gilt keine Ausnahme (`Toolbox.immer_fragen`,
+    seit 21.1.3).
   - Diese Ausnahmen nie erweitern, ohne dass der Nutzer es ausdrücklich will.
 - **Tests nie abschwächen, überspringen oder löschen**, um grün zu werden.
   Ändert sich ein Text absichtlich, wird der Test an den neuen Text angepasst;

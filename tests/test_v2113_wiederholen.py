@@ -1,8 +1,9 @@
-"""21.2.0: "Wiederholen" auf dem Server -- die neue Antwort ersetzt die alte, sonst bleibt alles."""
+"""21.1.2: "Wiederholen" auf dem Server -- die neue Antwort ersetzt die alte, sonst bleibt alles."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -199,11 +200,41 @@ def test_a_repeat_asks_first(fragen, session, monkeypatch, redo) -> None:  # noq
     fragen("Schick die Mail", "Erledigt.")
     fragen.client("POST", "/api/prefs", {"rueckfragen": "selbststaendig"})
     monkeypatch.setattr(session.agent(), "set_confirm_mode",
-                        lambda modus, auftrag_erlaubt=False: gesetzt.append(
-                            (modus, auftrag_erlaubt)))
+                        lambda modus, auftrag_erlaubt=False, immer=False: gesetzt.append(
+                            (modus, auftrag_erlaubt, immer)))
     fragen("Schick die Mail", "Erledigt.", redo=redo)
+    fragen("Schick die Mail", "Erledigt.", spoken=True)
     fragen("Etwas Neues", "Erledigt.")
-    assert gesetzt == [("nachfragen", False), ("selbststaendig", True)]
+    assert gesetzt == [("nachfragen", False, True)] * 2 + [("selbststaendig", True, False)]
+
+
+@pytest.mark.parametrize("mehr", [{"spoken": True}, {"redo": "letzte"}, {"redo": "alt"}, {}],
+                         ids=["gesprochen", "letzte", "alt", "getippt"])
+def test_nothing_skips_the_question(fragen, session, monkeypatch, mehr) -> None:  # noqa: F811
+    """Was das Mikrofon hoert, kann auch der Fernseher sagen: Ein Auftrag darin zaehlt nicht als Ja.
+
+    Auch eine gemerkte Antwort und "Auf Befehl ohne Rückfrage ändern" gelten dann nicht.
+    """
+    from aquaticy import rueckfrage
+
+    fragen("Trag morgen um 9 den Zahnarzt ein", "Erledigt.")
+    box, gefragt = session.agent().toolbox, []
+    ergebnis: list[str] = []
+    monkeypatch.setattr(rueckfrage, "auftrag", lambda *a: True)  # der Auftrag steht klar darin
+
+    def modell(**_was: Any) -> Any:
+        box.ask_handler = lambda frage, _: gefragt.append(frage) or "nein"
+        ergebnis.append(box._confirm("Eintragen?", "calendar_add", art="calendar_add"))
+        box.settings = replace(box.settings, google_direct=True, google_write=True)
+        ergebnis.append(box._confirm("Eintragen?", "calendar_add", art="calendar_add"))
+        return _stream("Fertig.")
+
+    monkeypatch.setattr("litellm.completion", modell)
+    fragen("Trag morgen um 9 den Zahnarzt ein", **mehr)
+    if mehr:
+        assert len(gefragt) == 2 and all("nicht bestaetigt" in e for e in ergebnis)
+    else:
+        assert gefragt == [] and ergebnis == ["", ""], "getippt gilt der Auftrag weiter"
 
 
 @pytest.mark.parametrize("unsinn", ["", "x", None, 1, ["letzte"], {"a": 1}])

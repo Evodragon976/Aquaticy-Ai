@@ -1,4 +1,4 @@
-"""21.2.0: Mehrere Modelle laden und loeschen, Stimme und Zuhoeren waehlen -- im echten Browser."""
+"""21.1.2: Mehrere Modelle laden und loeschen, Stimme und Zuhoeren waehlen -- im echten Browser."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pytest
 
 from aquaticy import unsloth_modelle as um
 from tests.seite import browser, gesendet, seite, vorn
-from tests.test_v2120_gespraech import LOKAL, _spricht
-from tests.test_v2120_oberflaeche import STIMMEN
+from tests.test_v2113_gespraech import LOKAL, _spricht
+from tests.test_v2113_oberflaeche import STIMMEN
 from tests.unsloth_stand import BILD, stand
 
 ANDERES = "unsloth/Qwen-Image-2512-GGUF"
@@ -156,8 +156,11 @@ def test_choosing_a_voice_and_who_speaks(offen: Any) -> None:
         assert pg.eval_on_selector_all("#sprache-sprecher option",
                                        "o => o.map(x => x.textContent)")[:2] == ["Frau 1", "Frau 2"]
         pg.select_option("#sprache-sprecher", "M2")
-        pg.wait_for_function("!vorleser")
-        pg.wait_for_function("$('#sprache-probe').textContent === 'Probehören'")
+        for _ in range(200):  # erst merkt es sich die Stimme, dann ist sie zu hoeren
+            if gebeten:
+                break
+            pg.wait_for_timeout(50)
+        pg.wait_for_function("!vorleser && $('#sprache-probe').textContent === 'Probehören'")
         assert _tun(pg) == [{"action": "waehlen", "art": "stimme", "modell": "supertonic-3"},
                             {"action": "sprecher", "modell": "supertonic-3", "stimme": "M2"}]
         assert (gebeten[-1]["modell"], gebeten[-1]["stimme"]) == ("supertonic-3", "M2")

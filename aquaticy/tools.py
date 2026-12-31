@@ -2221,6 +2221,7 @@ class Toolbox:
         self.auftrag_erlaubt = False
         self.rueckfragen = STANDARD
         self.sicher_fragen = False
+        self.immer_fragen = False  # 21.1.3: im Gespraech und beim Wiederholen
         self._gemerkt = Gemerkt()
         #: 20.3.0: Dateien, die Aquaticy in diesem Chat erstellt hat: Name -> Kennung.
         self.chat_files: dict[str, str] = {}
@@ -2644,6 +2645,8 @@ class Toolbox:
         Mit "Auf Befehl ohne Rueckfrage aendern" -- aber nie nach Mails oder Webseiten.
         Ein Coworker mit der Regel "erlauben" meldet sich ueber coworker_write_ok.
         """
+        if getattr(self, "immer_fragen", False):
+            return False
         s = self.settings
         if (getattr(s, "google_direct", False) and getattr(s, "google_write", False)
                 and not getattr(self, "_untrusted_hard", False)):
@@ -2690,7 +2693,8 @@ class Toolbox:
         """19.1.3: "" = ohne Rueckfrage erlaubt, Text = ohne Rueckfrage abgelehnt, None = fragen."""
         from aquaticy import rueckfrage
 
-        if not art or sicher or getattr(self, "_untrusted_hard", False):
+        if (not art or sicher or getattr(self, "_untrusted_hard", False)
+                or getattr(self, "immer_fragen", False)):
             return None
         modus = rueckfrage.sauber(getattr(self, "rueckfragen", rueckfrage.STANDARD))
         if modus == "nachfragen" or getattr(self, "sicher_fragen", False):

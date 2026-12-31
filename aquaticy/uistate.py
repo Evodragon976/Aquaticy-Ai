@@ -105,7 +105,7 @@ FIELDS: dict[str, tuple[Any, Any]] = {
 
     "autoscroll": (True, bool),
     "voice_ok": (False, bool),
-    # 21.2.0: Zuhoeren mit dem Modell auf dem eigenen Rechner -- eine eigene Zustimmung.
+    # 21.1.2: Zuhoeren mit dem Modell auf dem eigenen Rechner -- eine eigene Zustimmung.
     "voice_lokal_ok": (False, bool),
 }
 

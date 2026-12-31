@@ -1095,7 +1095,7 @@ def _chat_privat(entries: list[Any]) -> set[str]:
 
 
 def _frage_von(entry: Any) -> dict[str, Any]:
-    """Die eigenen Worte einer gespeicherten Frage und die Namen der Dateien daran (21.2.0)."""
+    """Die eigenen Worte einer gespeicherten Frage und die Namen der Dateien daran (21.1.2)."""
     worte, dateien = zeigen(entry.question)
     return {"question": worte, **({"attached": dateien} if dateien else {})}
 
@@ -1770,9 +1770,10 @@ class ChatSession:
         """Fuehrt eine Anfrage aus und meldet jeden Zwischenschritt an *emit*.
 
         *medien_modell* (21.1.2): zu "/bild" und "/video" im Chat ausgesucht, siehe bilder_chat.py.
-        *nochmal* (21.2.0): "letzte" ersetzt die letzte Antwort, "alt" stellt eine fruehere Frage
+        *nochmal* (21.1.2): "letzte" ersetzt die letzte Antwort, "alt" stellt eine fruehere Frage
         noch einmal. Beides fragt vor jeder Aktion nach: Sonst ginge dieselbe Mail zweimal raus.
-        *gesprochen* (21.2.0): Der Nutzer fuehrt ein Gespraech, die Antwort wird vorgelesen.
+        *gesprochen* (21.1.2): Der Nutzer fuehrt ein Gespraech, die Antwort wird vorgelesen. Auch
+        hier fragt Aquaticy immer: Was das Mikrofon hoert, kann jemand anderes gesagt haben.
 
         Das abschliessende "done" kommt vom Agenten selbst -- hier noch eines
         zu senden wuerde die Oberflaeche zweimal abschliessen lassen.
@@ -1919,10 +1920,11 @@ class ChatSession:
                             agent.set_answer_language(str(zustand.get("lang", "de")))
                             # 19.1.3: Rueckfragen (Schild) -- Auftraege ohne Rueckfrage nur
                             # hier im Browser-Chat, nie im Secure-Pro-Chat.
+                            immer = bool(nochmal) or gesprochen
                             agent.set_confirm_mode(
-                                "nachfragen" if nochmal
+                                "nachfragen" if immer
                                 else str(zustand.get("rueckfragen", "normal")),
-                                auftrag_erlaubt=not secure and not nochmal)
+                                auftrag_erlaubt=not secure and not immer, immer=immer)
                     ergebnis = agent.ask(message, **ask_options)
                     fertig = bool(getattr(ergebnis, "answer", "")) and not (
                         getattr(ergebnis, "error", "") or getattr(ergebnis, "stopped", False))
@@ -1950,7 +1952,7 @@ class ChatSession:
 
     def _alte_runde(self, agent: Any,
                     frage: str) -> tuple[HistoryEntry, list[Any], str] | None:
-        """Die letzte Frage samt Antwort, schon aus dem Gespraech genommen (21.2.0).
+        """Die letzte Frage samt Antwort, schon aus dem Gespraech genommen (21.1.2).
 
         Dazu das Gespraech von eben und die Anhaenge, die vor der Frage standen. None: Es wird eine
         ganz normale neue Frage. So bei einer Antwort mit Bildern oder Dateien (die gingen sonst mit
@@ -5467,7 +5469,7 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
 def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
     """POST /api/unsloth: einrichten, abbrechen, entfernen und die Modelle. Raises: RuntimeError.
 
-    21.2.0: "laden" holt ein Modell dazu, ohne es zum Standard zu machen, "loeschen" gibt den Platz
+    21.1.2: "laden" holt ein Modell dazu, ohne es zum Standard zu machen, "loeschen" gibt den Platz
     wieder frei, "sprecher" waehlt die Stimme eines Sprachmodells.
     """
     from aquaticy import unsloth_setup, unsloth_studio
@@ -5496,9 +5498,8 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
         sprachlich = art in SPRACH_ARTEN
         if aktion == "waehlen":
             (studio.sprache if sprachlich else studio).waehlen(art, modell)
-        elif not (modell and studio.kennt(art, modell)):
-            raise unsloth_studio.StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle "
-                                              "ein anderes.")
+        else:
+            studio.pruefe(art, modell)
         if modell and sprachlich:  # Ollama behaelt seinen Platz: Die Modelle sind klein.
             studio.vorbereitung.starten(art, modell)
         elif modell:
@@ -6050,7 +6051,7 @@ class Handler(BaseHTTPRequestHandler):
         self._inhalt(daten)
 
     def _sprache(self, route: str) -> None:
-        """Vorlesen und Zuhoeren mit den Modellen auf diesem Rechner (21.2.0). Nur der Besitzer.
+        """Vorlesen und Zuhoeren mit den Modellen auf diesem Rechner (21.1.2). Nur der Besitzer.
 
         Weder der Text noch der Ton stehen in einem Protokoll oder liegen auf der Platte. Geht es
         gerade nicht, sagt ``code``, woran es liegt: Dann nimmt die Seite die Stimme des Browsers.
@@ -7964,7 +7965,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if medien_modell and not host_feature_owner(
                 SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION):
             medien_modell = ""
-        # 21.2.0: "Wiederholen" unter einer Antwort und das Gespraech mit dem Mikrofon.
+        # 21.1.2: "Wiederholen" unter einer Antwort und das Gespraech mit dem Mikrofon.
         nochmal = str(payload.get("redo") or "")
         nochmal = nochmal if nochmal in ("letzte", "alt") else ""
         gesprochen = payload.get("spoken") is True and not secure

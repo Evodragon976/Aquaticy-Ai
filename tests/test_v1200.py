@@ -56,7 +56,7 @@ def test_voice_input_explains_first_and_then_sends_by_itself() -> None:
     skript = html[html.index("const micKnopf = $(\"#mic\"), voiceBox = $(\"#voicebox\");"):]
     skript = skript[: skript.index("const narrow = ")]
     assert "window.SpeechRecognition || window.webkitSpeechRecognition" in skript
-    # 21.2.0: Der Browser und das Modell auf dem eigenen Rechner brauchen je ein eigenes Ja.
+    # 21.1.2: Der Browser und das Modell auf dem eigenen Rechner brauchen je ein eigenes Ja.
     assert "if (!zustimmung(() => hoerenStarten(fuer))) return;" in skript, "erst der Hinweis"
     assert "if (lokal ? lokalOk : stimmeOk) return true;" in skript
     assert "merkeZustand({ voice_ok: true });" in skript
@@ -72,7 +72,7 @@ def test_voice_input_explains_first_and_then_sends_by_itself() -> None:
 
     roh = legal_page("/privacy")
     seite = " ".join((roh.decode("utf-8") if isinstance(roh, bytes) else str(roh)).split())
-    # 21.2.0: "dabei" -- beim Browser. Beim Modell auf dem eigenen Rechner geht sie dorthin.
+    # 21.1.2: "dabei" -- beim Browser. Beim Modell auf dem eigenen Rechner geht sie dorthin.
     assert "Spracheingabe" in seite and "Eine Aufnahme erreicht den Server dabei nie" in seite
     assert "an den Rechner, auf dem Aquaticy läuft, und an keine Firma" in seite
     assert "Eine fremde Stimme nachmachen kann Aquaticy nicht" in seite

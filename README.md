@@ -1,4 +1,4 @@
-# Aquaticy AI 21.1.2
+# Aquaticy AI 21.1.3
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -9,7 +9,6 @@ $ aquaticy
 
 > Finde mir gute Cafés in Mönchengladbach mit WLAN
 
-  [Suche] cafés mönchengladbach
   [Suche] café mönchengladbach wlan arbeiten
   [Lese]  4 Seiten...
 
@@ -18,7 +17,6 @@ $ aquaticy
   1. Café Nordwand — Hindenburgstr. 12
      WLAN steht auf der Website, Steckdosen an den Fensterplätzen.
      Quelle: die Seite des Cafés
-  ...
 
 > davon nur die, die sonntags offen haben
 ```
@@ -89,7 +87,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   nichts freigeben.
 - **Design:** Hell, Dunkel oder wie das System. Standard (grün), Schlicht oder eigene Farben.
   Auto-Scroll beim Schreiben an oder aus.
-- **Spracheingabe:** 🎤 neben dem Senden-Knopf. Sprechen, und das Gesagte geht als Frage los.
+- **Sprechen und Zuhören:** 🎤 startet ein Gespräch oder schreibt nur deine Frage auf. Unter jeder
+  Antwort: kopieren, wiederholen, vorlesen. Siehe [Die Weboberfläche](#die-weboberfläche).
 - **Sprache:** Deutsch oder Englisch.
 - **Dateien im Chat** (seit 20.3.0): „Schreib eine Kündigung als PDF“ oder „Mach daraus eine
   Word-Datei“. Auch Excel, Python und jede andere Textdatei. Siehe
@@ -144,7 +143,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.1.2
+aquaticy --version            # 21.1.3
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -461,20 +460,33 @@ Beim Start stehen alle Adressen im Terminal.
 **Chat.** Links unter dem Logo Normal, Pro und Code, darunter die letzten Chats
 (durchsuchbar). In der Mitte das Gespräch, unten die Eingabe: 📎 Anhängen, die Modellauswahl,
 🎤 Mikrofon und Senden. Während einer Recherche kannst du in einen anderen Chat wechseln. Die
-Recherche läuft weiter. Auf dem Handy liegt die Seitenleiste hinter ☰, Fenster füllen den
-ganzen Bildschirm.
+Recherche läuft weiter. Auf dem Handy liegt die Seitenleiste hinter ☰, Fenster füllen den ganzen
+Bildschirm, und „Infos“ zeigt Ortsfilter und Chat-Status.
 
 **Code-Chats für sich.** Ein Klick auf **Code** zeigt links nur die Code-Chats und beginnt einen
 neuen. Normal und Pro zeigen die anderen Chats, mit dem Schild „Normal“ oder „Pro“. Zwischen Normal
 und Pro wechselst du im selben Chat, für Code beginnt ein neuer. Öffnest du einen Chat aus der
 Liste, stellt sich der Modus darauf ein.
 
-**Spracheingabe.** Tipp auf 🎤 und sprich. Sobald du aufhörst, geht das Gesagte als Frage los;
-nochmal tippen beendet das Zuhören, Esc bricht ab. Die Sprache erkennt dein Browser, nicht
-Aquaticy: Die meisten Browser schicken die Aufnahme dafür an ihren Hersteller (Chrome: Google,
-Edge: Microsoft, Safari: Apple); kann er es auf dem Gerät, nutzt Aquaticy das. Aquaticy bekommt
-nur den erkannten Text. Vor der ersten Nutzung steht dieser Hinweis da. Geht nur über https oder
-auf dem eigenen Rechner (localhost), nicht in Firefox.
+**Sprechen und Zuhören.** Ein Klick auf 🎤 öffnet ein kleines Fenster. Bei **Gespräch** sprichst du,
+Aquaticy denkt nach, antwortet laut und hört dir wieder zu. Solange es spricht, ist das Mikrofon
+aus. Rückfragen vor einer Aktion beantwortest du nur per Klick. Bei **Nur diktieren** geht das
+Gesagte als Frage los, sobald du aufhörst. Esc beendet beides. Das Mikrofon geht nur über https oder
+auf dem eigenen Rechner (localhost).
+
+- **Auf deinem Rechner:** Im Modellmenü unter **Sprechen und Zuhören** wählst du die Modelle dafür.
+  Sie laufen in [Unsloth Studio](#bilder-und-videos). Es sprechen Supertonic 3 (schnell, auch ohne
+  Grafikkarte), Qwen3-TTS 1.7B (mit Grafikkarte), Pocket TTS Deutsch und Kokoro (Englisch). Es hören
+  zu: Parakeet v3 und Qwen3-ASR. Die Aufnahme geht an keine Firma, und niemand speichert sie. Eine
+  fremde Stimme nachmachen kann Aquaticy nicht.
+- **Ohne Modell** hört dein Browser zu (nicht in Firefox). Die meisten schicken die Aufnahme an
+  ihren Hersteller (Chrome: Google, Edge: Microsoft, Safari: Apple); kann er es auf dem Gerät, nutzt
+  Aquaticy das und bekommt nur den Text. Vor der ersten Nutzung steht das da. Zum Vorlesen nimmt
+  Aquaticy nur Stimmen, die auf deinem Gerät selbst sprechen.
+
+**Unter jeder Antwort** stehen Kopieren, Wiederholen, Vorlesen und Als Datei. **Wiederholen**
+ersetzt die letzte Antwort, sobald die neue da ist; klappt sie nicht, bleibt die alte. Antworten mit
+Bildern oder Dateien bleiben immer stehen. Vor jeder Aktion fragt Aquaticy dabei nach.
 
 **Weg und wieder da.** Eine Anfrage läuft auf dem Server weiter, auch wenn du die App verlässt, das
 Handy sperrst oder den Tab schließt. Kommst du zurück, hängt sich die Seite wieder an oder öffnet
@@ -493,18 +505,16 @@ zeigt, was darin passiert ist. Fehler und Sperren bleiben sichtbar. „↻ Erneu
 die Frage noch einmal.
 
 **Modellauswahl** (gleich nach 📎 Anhängen):
-- **Modelle:** Mistral und NVIDIA NIM, lokal und das **Verbund-Modell**. Es steht nur da, was wirklich antwortet: ein Cloud-Modell nur mit
-  Schlüssel, ein lokales nur, wenn es in Ollama installiert ist. Die Liste fragt Ollama bei jedem
-  Öffnen neu; `aquaticy web` zeigt beim Start, welche Modelle Ollama hat, und startet Ollama,
-  wenn das eingestellte Modell lokal ist.
-- **Kontextfenster** (nur lokale Modelle): Ein Regler unter der Liste stellt ein, wie viel vom
-  Gespräch das Modell auf einmal überblickt. Daneben steht, wie viel Arbeitsspeicher das kostet:
-  höchstens 5 GB, dazu kommt das Modell selbst. Kennt Aquaticy den Aufbau des Modells nicht, sind es
-  höchstens 16.384 Tokens. `0` („Ollama-Standard“) überlässt das Fenster Ollama, ohne diese Grenze.
+- **Modelle:** Mistral und NVIDIA NIM, lokal und das **Verbund-Modell**. Es steht nur da, was
+  wirklich antwortet: ein Cloud-Modell nur mit Schlüssel, ein lokales nur, wenn Ollama es hat.
+  `aquaticy web` startet Ollama, wenn das eingestellte Modell lokal ist.
+- **Kontextfenster** (nur lokale Modelle): Der Regler unter der Liste sagt, wie viel vom Gespräch
+  das Modell überblickt und wie viel Arbeitsspeicher das kostet: höchstens 5 GB, dazu das Modell
+  selbst, bei unbekanntem Aufbau höchstens 16.384 Tokens. `0` („Ollama-Standard“) überlässt es
+  Ollama, ohne Grenze.
 - **Modelle und Verbindungen:** Hier richtest du Haupt-, Vision-, Helfer- und Code-Modell sowie die
   eigene Modelladresse ein. Anbieter-Schlüssel bleiben im jeweiligen Add-on.
-- **Bilder und Videos:** je ein Modell für Bilder und für Videos. Siehe
-  [Bilder und Videos](#bilder-und-videos).
+- **Bilder und Videos**, **Sprechen und Zuhören:** die Modelle dafür laden, wählen und löschen.
 - **⚡ Aufwand:** Denktiefe Low, Medium oder High und die Zahl der Helfer (Normal und Code
   1–12, Pro 1–50).
 - **⚙ Weitere Einstellungen:** Websuche, Webcams und Satellitenbilder, Denken, Strukturieren,
@@ -516,13 +526,8 @@ Ultra darf, trägt ein 🔒.
 - **Konto:** Name, E-Mail, Kontotyp, Nutzung, Abmelden. **Ort & Sprache** hat einen Knopf
   zum eigenen Fenster: Standard-Ort, Sprache und Land. **Sicherheit** mit deinen Geräten,
   Passwort ändern, überall sonst abmelden. **Daten und Konto löschen**.
-- Dazu: Gemeinsames Lernen, virtual machine, Speicher,
-  Auslastung (Ultra), Nutzung, Gmail & Kalender, Zuhause & Netz (Ultra), Suche,
-  **Dev settings** (Ultra). Bei **Secure Pro** (unter Zuhause & Netz) stehen der Schalter und
-  ein Knopf, der das Fenster mit den Einstellungen öffnet.
-
-**Auf dem Handy** wird die Kopfzeile nach dem Senden kompakter. „Infos“ klappt Ortsfilter und
-Chat-Status wieder auf.
+- Dazu: Gemeinsames Lernen, virtual machine, Speicher, Auslastung (Ultra), Nutzung, Gmail &
+  Kalender, Zuhause & Netz (Ultra, mit **Secure Pro**), Suche und **Dev settings** (Ultra).
 
 **Design** (links unten): Hell, Dunkel oder wie das System. Standard, Schlicht oder eigene
 Farben. Dazu Schriftgröße, **Auto-Scroll** (an: der Chat läuft beim Schreiben mit, aus: er
@@ -637,12 +642,11 @@ Kontensystem für mehrere Nutzer mehr, keine Gäste und keine Tarife. Das alles 
 - **Passwort vergessen:** `aquaticy account` am Rechner setzt Nutzername und Passwort neu und
   meldet alle Geräte ab.
 - **Umstieg von früher:** Gab es schon mehrere Konten, gilt das älteste Ultra-Konto (sonst das
-  älteste Konto, es wird Ultra). Ein anderes wählst du mit `aquaticy account --use NAME`. Die
-  anderen Konten bleiben gespeichert, können sich aber nicht anmelden. Mit `aquaticy list`
-  siehst du sie, mit `aquaticy remove NAME` löschst du sie. Im Terminal steht beim Start,
-  welches Konto gilt. Löschst du das eine Konto, rückt kein anderes nach: Ein neues legst du mit
-  dem Einrichtungscode oder `aquaticy account` an. Ein altes `AQUATICY_ACCOUNTS=true` in der
-  `.env` schaltet nichts mehr ein. Alte Gastkonten löscht Aquaticy nach höchstens 12 Stunden.
+  älteste, es wird Ultra). Ein anderes wählst du mit `aquaticy account --use NAME`. Die anderen
+  bleiben gespeichert, können sich aber nicht anmelden: `aquaticy list` zeigt sie, `aquaticy remove
+  NAME` löscht sie. Löschst du das eine Konto, rückt kein anderes nach. Ein altes
+  `AQUATICY_ACCOUNTS=true` in der `.env` schaltet nichts mehr ein. Alte Gastkonten löscht Aquaticy
+  nach höchstens 12 Stunden.
 
 **Mehrere Chats gleichzeitig.** Jeder Chat arbeitet für sich, auch mit Ollama. Ein Stopp gilt nur für
 den Chat, den du gerade siehst. Weitere Fragen im selben Chat warten auf die laufende Antwort,
@@ -652,22 +656,21 @@ Läuft Ollama schon, stellt Aquaticy daran nichts um, auch nicht auf einem ander
 **Nutzung.** Unter *Einstellungen → Nutzung* stehen deine Token: heute, die letzten 7 Tage und
 insgesamt. Das eine Konto ist Ultra und hat keine Grenze.
 
-**Verschlüsselung.** Chats, Uploads, Bilder, IP-Adressen, Geräte und E-Mail-Adressen liegen
-mit AES-256-GCM verschlüsselt. Jedes Konto hat einen eigenen Schlüssel, abgeleitet aus
-`data.key`. Passwörter: Argon2id (64 MiB, 3 Durchläufe) mit Salz und geheimem Serverwert
-(`auth.key`). Sichere `data.key` und `auth.key` nie zusammen mit den Daten. Ohne sie sind die
-Daten nicht mehr lesbar. Der Server braucht den Schlüssel, um mit Chats zu arbeiten. Geschützt
-ist gegen gestohlene Datenbanken und Sicherungen.
+**Verschlüsselung.** Chats, Uploads, Bilder, IP-Adressen, Geräte und E-Mail-Adressen liegen mit
+AES-256-GCM verschlüsselt. Jedes Konto hat einen eigenen Schlüssel, abgeleitet aus `data.key`.
+Passwörter: Argon2id (64 MiB, 3 Durchläufe) mit Salz und geheimem Serverwert (`auth.key`). Sichere
+`data.key` und `auth.key` nie zusammen mit den Daten: Ohne sie sind die Daten nicht mehr lesbar. Der
+Server braucht den Schlüssel, um mit Chats zu arbeiten. Geschützt ist gegen gestohlene Datenbanken
+und Sicherungen.
 
 **Quantensicher (seit 19.0.0).** Auch Speicher-Notizen, eigene API-Schlüssel und die
-Google-Anmeldung liegen jetzt mit AES-256-GCM verschlüsselt. Vorher war es Fernet (AES-128).
-Alte Einträge bleiben lesbar und werden beim Start umgestellt. Ein Quantenrechner halbiert
-grob die Stärke eines AES-Schlüssels. AES-256 behält so etwa 128 Bit Reserve. Den
-Server-Verbund koppelt Aquaticy mit X25519 und ML-KEM-1024 (FIPS 203) zusammen. Ehrlich: Noch
-nicht quantensicher sind die HTTPS-Zertifikate (Let's Encrypt, ECDSA), TLS über Pythons
-OpenSSL 3.0 (ohne ML-KEM) und die SSH-Signaturen (Ed25519). Den SSH-Schlüsseltausch macht
-OpenSSH ab 9.0 schon hybrid quantensicher. Der Cloudflare-Tunnel nutzt zwischen `cloudflared`
-und Cloudflare schon X25519MLKEM768.
+Google-Anmeldung liegen mit AES-256-GCM verschlüsselt, vorher mit Fernet (AES-128). Alte Einträge
+bleiben lesbar und werden beim Start umgestellt. Ein Quantenrechner halbiert grob die Stärke eines
+AES-Schlüssels, AES-256 behält so etwa 128 Bit Reserve. Den Server-Verbund koppelt Aquaticy mit
+X25519 und ML-KEM-1024 (FIPS 203). Ehrlich: Noch nicht quantensicher sind die HTTPS-Zertifikate
+(Let's Encrypt, ECDSA), TLS über Pythons OpenSSL 3.0 (ohne ML-KEM) und die SSH-Signaturen (Ed25519).
+Den SSH-Schlüsseltausch macht OpenSSH ab 9.0 schon hybrid quantensicher, der Cloudflare-Tunnel nutzt
+X25519MLKEM768.
 
 ---
 
@@ -677,9 +680,9 @@ und Cloudflare schon X25519MLKEM768.
 installieren, an- und ausschalten und entfernen. Anbieter und Schlüssel verwaltest du im jeweiligen Add-on. Anmelden musst du dich selbst –
 Aquaticy kennt keine Passwörter. Unter **Rechte** stellst du ein, was Aquaticy damit darf.
 
-Für WhatsApp, Signal und Blender baut Aquaticy den Desktop beim ersten Installieren.
-Die Bauvorlage und Hilfsprogramme sind auch im Python-Paket enthalten. Ein Git-Projektordner
-ist dafür nicht nötig. Docker oder Podman und eine Internetverbindung werden benötigt.
+Für WhatsApp, Signal und Blender baut Aquaticy den Desktop beim ersten Installieren. Bauvorlage und
+Hilfsprogramme sind auch im Python-Paket enthalten, ein Git-Projektordner ist nicht nötig. Docker
+oder Podman und eine Internetverbindung werden benötigt.
 
 **Empfohlen: ohne virtual machine.** In der Karte von WhatsApp Web und Signal steht **Ohne
 virtual machine verbinden** (nur Ultra). Aquaticy wird wie ein weiteres Gerät an dein Handy
@@ -704,20 +707,15 @@ Beides sind inoffizielle Wege. Die Sitzungsdaten liegen unverschlüsselt im Ordn
 am Handy unter „Verknüpfte Geräte“.
 
 **Ältere Methode über die virtual machine:** Bei WhatsApp Web und Signal öffnet „Anmelden“ ein
-eigenes Fenster mit dem QR-Code.
-Scanne ihn mit der Handy-App und bestätige danach „Ich bin angemeldet“.
-Der Code wird lokal erkannt, nicht an ein KI-Modell geschickt und nicht im Chat gespeichert.
-Beim Schließen wird die Anzeige geleert. Die Anmeldung läuft nach zehn Minuten ab.
-Aquaticy liest auch dichte Codes (WhatsApp) und zeichnet sie scharf neu. Zeigt das Fenster
-keinen Code, steht dort der Grund: Fenster noch zu, ein anderes Fenster vorn oder noch kein
-Code auf dem Bildschirm. Nach etwa zehn Sekunden ohne Code gibt es „Bildschirm selbst
-bedienen“: Du siehst den Bildschirm der virtual machine und meldest dich dort selbst an.
-Stürzt Firefox ab („Der Tab ist gerade abgestürzt“), startet Aquaticy ihn einmal neu. Die
-virtual machine im User mode bekommt dafür mindestens 2 GB Speicher und 2 Kerne (mehr, wenn
-du mehr eingestellt hast). Firefox schickt keine Absturzberichte an Mozilla.
-Du musst die virtual machine dafür nicht selbst bedienen.
-Aktuelle WhatsApp-Codes mit `wa.me/settings/linked_devices` werden ebenso erkannt wie ältere Codes.
-Bei kurzen Verbindungsfehlern versucht das Anmeldefenster es automatisch erneut.
+eigenes Fenster mit dem QR-Code. Scanne ihn mit der Handy-App und bestätige danach „Ich bin
+angemeldet“. Aquaticy erkennt den Code lokal, schickt ihn an kein KI-Modell und speichert ihn nicht
+im Chat. Beim Schließen wird die Anzeige geleert, nach zehn Minuten läuft die Anmeldung ab. Aquaticy
+liest auch dichte Codes und zeichnet sie scharf neu. Zeigt das Fenster keinen Code, steht dort der
+Grund. Nach etwa zehn Sekunden ohne Code gibt es „Bildschirm selbst bedienen“: Du siehst den
+Bildschirm der virtual machine und meldest dich dort selbst an. Stürzt Firefox ab, startet Aquaticy
+ihn einmal neu. Die virtual machine im User mode bekommt dafür mindestens 2 GB Speicher und 2 Kerne.
+Firefox schickt keine Absturzberichte an Mozilla. Bei kurzen Verbindungsfehlern versucht das Fenster
+es von selbst noch einmal.
 
 ### KI-Modelle: NVIDIA NIM und Mistral
 
@@ -978,6 +976,8 @@ Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und
   kleiner, und Videos gehen gar nicht. Im Container geht beides nicht.
 - **Zu wenig Speicher?** Dann richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du
   es trotzdem versuchen.
+- **Mehrere Modelle:** Unter „Alle Modelle“ stehen 25 für Bilder und Videos und 7 für Sprache, mit
+  Größe und Hersteller. Du lädst und löschst sie einzeln, Aquaticy lädt sie nacheinander.
 - **Mit jedem Modell im Chat.** Sind die Rechts-Leitplanken an, prüft vorher ein Sprachmodell die
   Beschreibung. Standard und Max nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
 - **Nie erlaubt** sind Nacktheit und Sexuelles, auch ohne Leitplanken: Die Bildmodelle haben selbst

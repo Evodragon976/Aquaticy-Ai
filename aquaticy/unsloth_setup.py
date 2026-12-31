@@ -123,7 +123,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _VOLL = re.compile(r"no space left on device|disk quota exceeded|not enough space on the disk|"
                    r"nicht genug speicherplatz auf dem datentr", re.IGNORECASE)
 
-#: Studios Programm zum Sprechen und Zuhoeren (21.2.0). Bis 21.1.2 richtete Aquaticy es nicht mit
+#: Studios Programm zum Sprechen und Zuhoeren (21.1.2). Bis 21.0.2 richtete Aquaticy es nicht mit
 #: ein. Wo es fehlt, holt es Unsloths eigenes Skript nach -- es liegt schon bei Studio.
 SPRACHPROGRAMM = "audio.cpp"
 SPRACH_SKRIPT = "install_audio_cpp_prebuilt.py"
@@ -737,7 +737,7 @@ def _einrichten(data_dir: Path | str, schritt: Callable[[str], None],
 
 
 def sprachprogramm(data_dir: Path | str, abbruch: Callable[[], bool] = lambda: False) -> None:
-    """Holt Studios Programm zum Sprechen und Zuhoeren nach, wenn es fehlt (21.2.0).
+    """Holt Studios Programm zum Sprechen und Zuhoeren nach, wenn es fehlt (21.1.2).
 
     Studio muss dabei beendet sein: Es merkt sich beim Start, was es findet. Scheitert es, bleibt
     alles andere, wie es ist. Raises: SetupFehler.

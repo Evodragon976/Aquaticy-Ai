@@ -127,7 +127,7 @@ def trennen(text: str) -> tuple[str, list[Datei]]:
 
 
 def zeigen(frage: str) -> tuple[str, list[str]]:
-    """Was von einer gespeicherten Frage zu sehen ist: eigene Worte und Dateinamen (21.2.0).
+    """Was von einer gespeicherten Frage zu sehen ist: eigene Worte und Dateinamen (21.1.2).
 
     Vorher stand nach dem Neuladen der ganze Inhalt der Datei in der Frage und als Name des Chats.
     """

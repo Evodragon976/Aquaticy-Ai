@@ -1,4 +1,4 @@
-"""Sprechen und Zuhoeren mit Unsloth Studio, ganz auf dem eigenen Rechner (21.2.0).
+"""Sprechen und Zuhoeren mit Unsloth Studio, ganz auf dem eigenen Rechner (21.1.2).
 
 Studio bringt dafuer ein eigenes kleines Programm mit (audio.cpp). Aquaticy spricht nur ueber HTTP
 damit, wie bei Bildern und Videos. Was dabei gilt:
@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from aquaticy import unsloth_modelle as modelle
 from aquaticy import unsloth_setup as setup
+from aquaticy.aussprache import sprechbar
 from aquaticy.unsloth_modelle import SPRACH_ARTEN, SPRACH_REPO, SPRACHE, Sprachmodell
 
 if TYPE_CHECKING:
@@ -147,7 +148,7 @@ class Sprache:
                 self._in_den_speicher(modell)
 
     def _programm(self, abbruch: Callable[[], bool]) -> None:
-        """Bis 21.1.2 richtete Aquaticy Studio ohne das Sprachprogramm ein."""
+        """Bis 21.0.2 richtete Aquaticy Studio ohne das Sprachprogramm ein."""
         from aquaticy.unsloth_studio import Abgebrochen, StudioFehler
 
         if setup.sprachprogramm_da(self._studio.data_dir):
@@ -321,10 +322,11 @@ class Sprache:
         with self._reihe():
             dran = self._bereit("stimme", modell)
             kennung = modell or self.wahl("stimme")
+            kann = _sprache(dran, sprache)
             wert = self._studio._json_ruf(
                 "POST", "/api/inference/audio/run", timeout=SPRECH_SEKUNDEN, json={
-                    "workflow": "speak", "text": sauber, "part": True,
-                    "language": _sprache(dran, sprache),
+                    "workflow": "speak", "text": sprechbar(sauber, kann), "part": True,
+                    "language": kann,
                     "options": {"voice": dran.stimme(stimme or self.sprecher(kennung))},
                     "cancel_id": "aquaticy-" + secrets.token_hex(12)})
             return self._abholen(wert)

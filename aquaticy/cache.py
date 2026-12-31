@@ -130,7 +130,7 @@ def cache_key(kind: str, *parts: Any) -> str:
 
 
 def _chat_name(frage: str) -> str:
-    """Ein Chat heisst nach seiner ersten Frage -- ohne den Inhalt angehaengter Dateien (21.2.0)."""
+    """Ein Chat heisst nach seiner ersten Frage -- ohne den Inhalt angehaengter Dateien (21.1.2)."""
     from aquaticy.anhang import zeigen
 
     worte, dateinamen = zeigen(frage.strip())
@@ -766,7 +766,7 @@ class Cache:
         return max(0, removed)
 
     def delete_turn(self, session_id: str, nummer: int) -> bool:
-        """Loescht einen einzelnen Austausch (21.2.0): "Wiederholen" hat ihn ersetzt."""
+        """Loescht einen einzelnen Austausch (21.1.2): "Wiederholen" hat ihn ersetzt."""
         with self._connect() as conn, closing(conn.cursor()) as cur:
             cur.execute("DELETE FROM history WHERE id = ? AND session_id = ?",
                         (int(nummer), str(session_id)))

@@ -410,7 +410,7 @@ class Weg(BaseHTTPRequestHandler):
             return self.roh(200, k.bilder[kennung], "image/png")
         return self.antwort(404, {"detail": "Not Found"})
 
-    # -- Sprache (21.2.0) ----------------------------------------------------------------------
+    # -- Sprache (21.1.2) ----------------------------------------------------------------------
 
     def dateien(self, pfad: str, koerper: dict[str, Any], frage: dict[str, str]) -> None:
         """Herunterladen und Loeschen."""

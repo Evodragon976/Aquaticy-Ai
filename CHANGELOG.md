@@ -3,6 +3,28 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.1.3:** Nach der vollen Prüfung von 21.1.2. Aquaticy spricht Zahlen, Preise und Uhrzeiten
+jetzt richtig aus, und beim Zuhören ist eine Lücke zu.
+
+- **Zahlen, Einheiten und Abkürzungen:** Die Stimmen auf deinem Rechner verschluckten sie. „12,50 €“
+  klang wie „zwölf von fünfzig“, „250 g Mehl“ wie „Gemäl“. Aquaticy schreibt sie jetzt vorher aus:
+  Preise, Uhrzeiten, Datum, Maße, Prozente, Telefonnummern und Abkürzungen wie „z. B.“. Das geht auf
+  Deutsch und Englisch.
+- **Deine Aufnahme bleibt auf deinem Rechner:** Hast du dort ein Modell zum Zuhören gewählt und die
+  Seite erreicht Aquaticy kurz nicht, hört jetzt niemand zu. Vorher hätte in diesem Moment der Browser
+  zugehört, und der schickt die Aufnahme meist an eine Firma.
+- **Im Gespräch fragt Aquaticy vor jeder Aktion.** Vorher galt, was das Mikrofon hörte, als klarer
+  Auftrag, und Aquaticy legte ohne Rückfrage los. Das hätte auch der Fernseher sein können. Auch „ohne
+  Rückfrage ändern“ für den Google-Kalender gilt im Gespräch und beim Wiederholen nicht.
+- **Wiederholen und dann den Chat wechseln:** Kamst du zurück, fehlte eine andere Antwort auf der Seite.
+  Gespeichert war sie noch. Jetzt bleibt sie auch zu sehen.
+- **Vorlesen beendet das Diktieren.** Sonst schrieb das Mikrofon mit, was Aquaticy gerade vorlas.
+- **Ein Befehl wie `/help` mitten im Gespräch:** Danach stand „Ich höre dir zu“ da, aber das Mikrofon
+  war aus. Jetzt steht dort „Ich höre gerade nicht zu“ und ein Knopf zum Weitermachen.
+- **Kein Fehlerfenster mehr über dem Mikrofon,** wenn Aquaticy die Modelle kurz nicht findet.
+- **Verständliche Gründe,** wenn ein Ton nicht kommt. Vorher stand dort manchmal „Failed to fetch“.
+- **Anleitung:** Sprechen, Zuhören, Wiederholen und die Modelle stehen jetzt in der README.
+
 **Neu in 21.1.2:** Aquaticy spricht mit dir. Unter jeder Antwort kannst du kopieren, wiederholen und
 vorlesen lassen. Bilder und Videos gibt es jetzt auch per Befehl. Und sind die Rechts-Leitplanken
 aus, prüft Aquaticy keine Fragen, Antworten, Bilder und Videos mehr. Zwei feste Grenzen bleiben.

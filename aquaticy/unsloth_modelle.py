@@ -1,4 +1,4 @@
-"""Welche Modelle es fuer Bilder, Videos und Sprache gibt, und was Aquaticy dazu weiss (21.2.0).
+"""Welche Modelle es fuer Bilder, Videos und Sprache gibt, und was Aquaticy dazu weiss (21.1.2).
 
 Geladen wird nur, was in Studios eigenem Katalog steht oder in einer der festen Listen hier -- nie
 eine beliebige Adresse.

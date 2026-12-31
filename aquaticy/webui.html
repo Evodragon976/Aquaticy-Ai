@@ -148,7 +148,7 @@ body.collapsed aside{margin-left:-260px}
   border:1px solid var(--line-2);object-fit:cover;align-self:flex-end}
 
 
-/* 21.2.0: immer zu sehen. Vorher erst beim Darüberfahren: So fand sie kaum jemand. */
+/* 21.1.2: immer zu sehen. Vorher erst beim Darüberfahren: So fand sie kaum jemand. */
 .answer-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .answer-tools button{background:transparent;border:1px solid var(--line-2);
   border-radius:8px;color:var(--text-3);cursor:pointer;font:inherit;font-size:calc(11.5px * var(--fs));
@@ -634,8 +634,8 @@ body.start .slash-liste{max-height:min(320px,36vh)}
 .mic-wrap{position:relative;flex:0 0 auto}
 #mic-menu{right:-44px;width:270px}
 .mic.hoert{background:var(--err);border-color:var(--err);color:var(--bg)}
-/* 21.2.0: Das Gespräch. Ein schmaler Streifen über dem Eingabefeld, der Chat bleibt zu sehen. */
-.gespraech{display:flex;align-items:center;gap:12px;padding:10px 12px;margin:0 0 8px;
+/* 21.1.2: Das Gespräch. Ein schmaler Streifen über dem Eingabefeld, der Chat bleibt zu sehen. */
+.gespraech{display:flex;align-items:center;gap:12px;padding:10px 12px;max-width:46rem;margin:0 auto 8px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .gespraech[hidden]{display:none}
 .gs-kreis{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--accent);
@@ -654,7 +654,7 @@ body.start .slash-liste{max-height:min(320px,36vh)}
 @media (max-width:480px){.gespraech{flex-wrap:wrap}.gs-text{flex-basis:calc(100% - 46px)}
   .gespraech .btn{flex:1}}
 #sec-sprache .row label{display:flex;flex-direction:column;justify-content:flex-end}
-/* 21.2.0: Alle Modelle für Bilder, Videos und Sprache. */
+/* 21.1.2: Alle Modelle für Bilder, Videos und Sprache. */
 .modell-liste{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
 .modell-liste .gruppe{font-size:calc(12px * var(--fs));color:var(--text-3);padding:12px 0 4px}
 .modell-liste .zeile{display:flex;align-items:center;gap:10px;padding:8px 0;
@@ -3189,13 +3189,13 @@ document.querySelectorAll(".note").forEach((note) => {
 const thread = $("#thread"), main = $("#main"), input = $("#input"), send = $("#send");
 let busy = false;
 let hoeren = null;  // Die laufende Spracheingabe, siehe hoerenStarten.
-let gespraech = null;  // 21.2.0: das Gespräch, siehe gespraechStarten
-let vorleser = null;  // 21.2.0: was Aquaticy gerade vorliest, siehe vorlesen
+let gespraech = null;  // 21.1.2: das Gespräch, siehe gespraechStarten
+let vorleser = null;  // 21.1.2: was Aquaticy gerade vorliest, siehe vorlesen
 let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.2";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.3";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3680,8 +3680,8 @@ function api(path, options = {}, versuch = 0){
 }
 // 20.4.1: Nur eine gute Antwort zählt. Vorher galt auch die Fehlermeldung des Servers als Daten:
 // Dann stand da „Der Speicher ist aus“, obwohl er an war.
-async function holeDaten(pfad){
-  const res = await api(pfad);
+async function holeDaten(pfad, options = {}){
+  const res = await api(pfad, options);
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "");
   return res.json();
 }
@@ -4113,11 +4113,12 @@ function leaveStart(){
   document.body.classList.remove("start");
   document.body.classList.add("chat-compact");
 }
-function addUser(text, files = []){
+function addUser(text, files = [], frage = text){
   leaveStart();
   chatDetails(false);
   const el = document.createElement("div");
   el.className = "msg user";
+  el._frage = String(frage).trim();  // siehe ersatzMelden
   el.innerHTML = `<div class="bubble"></div>`;
   const bubble = el.querySelector(".bubble");
   bubble.textContent = text;
@@ -4180,7 +4181,7 @@ function toolSetzen(knopf, bild, wort){
   knopf.querySelector(".wort").textContent = wort;
   knopf.title = wort;
 }
-// 21.2.0: Unter jeder Antwort: kopieren, noch einmal fragen, vorlesen, als Datei speichern.
+// 21.1.2: Unter jeder Antwort: kopieren, noch einmal fragen, vorlesen, als Datei speichern.
 function answerTools(bubble, text, question){
   if (!bubble || !bubble.parentNode || !text) return;
   bubble.parentNode.querySelector(".answer-tools")?.remove();
@@ -4247,7 +4248,7 @@ async function antwortSpeichern(knopf, art, text, question){
   } finally { knopf.disabled = false; }
 }
 
-// 21.2.0: "Wiederholen". Bei der letzten Antwort steht die alte blass da, bis die neue fertig ist.
+// 21.1.2: "Wiederholen". Bei der letzten Antwort steht die alte blass da, bis die neue fertig ist.
 // Klappt die neue nicht, bleibt die alte. Bei einer frueheren stellt Aquaticy die Frage unten noch
 // einmal: Sonst passte der Rest des Gespraechs nicht mehr dazu.
 const NUR_DATEI = "Sieh dir das Angehängte an und sag mir, worum es geht.";
@@ -4274,13 +4275,14 @@ function ersatzMelden(bubble, ev){
     return;
   }
   if (neu._alt) return;
-  let davor = neu.previousElementSibling;
-  if (davor?.matches(".msg.user") && davor.previousElementSibling?.matches(".msg.bot")){
-    const doppelt = davor;  // nach dem Neuladen: Die Frage steht schon ueber der alten Antwort.
-    davor = davor.previousElementSibling;
-    doppelt.remove();
-  }
-  if (davor?.matches(".msg.bot")){ neu._alt = davor; davor.classList.add("wird-ersetzt"); }
+  // Nach dem Neuladen steht die Frage zweimal da: ueber der alten und ueber der neuen Antwort. Ist
+  // die alte schon weg, steht davor eine ganz andere -- die bleibt.
+  const frage = neu.previousElementSibling, alt = frage?.previousElementSibling;
+  if (!frage?.matches(".msg.user") || !alt?.matches(".msg.bot")
+      || alt.previousElementSibling?._frage !== frage._frage) return;
+  frage.remove();
+  neu._alt = alt;
+  alt.classList.add("wird-ersetzt");
 }
 function ersatzAbschliessen(bubble, grund = ""){
   const neu = bubble.closest(".msg"), alt = neu?._alt;
@@ -4895,7 +4897,7 @@ function openAsk(bubble, question, options, index, total){
 
   index = Number(index) || 1; total = Number(total) || 1;
   asking = { bubble, question, sent: false, index, total };
-  // 21.2.0: Ein Ja gibt es nur per Klick. Was das Mikrofon hört, kann auch jemand anderes sagen.
+  // 21.1.2: Ein Ja gibt es nur per Klick. Was das Mikrofon hört, kann auch jemand anderes sagen.
   if (gespraech) gsStand("frage", "Antworte im Fenster per Klick.");
   const zaehler = $("#ask-count");
   zaehler.hidden = total < 2;
@@ -5074,7 +5076,7 @@ input.addEventListener("input", () => {
 // 20.2.5: `anhang` gibt es nur, wenn der Text nicht aus dem Eingabefeld kommt (Erneut versuchen,
 // Nachtrag). Dann bleibt das Feld, wie es ist -- vorher war Angefangenes weg, und "Erneut
 // versuchen" schickte die Frage ohne ihre Dateien.
-// 21.2.0: `mehr.redo` wiederholt eine Frage, `mehr.gesprochen` kommt aus dem Gespraech. Zurueck kommt
+// 21.1.2: `mehr.redo` wiederholt eine Frage, `mehr.gesprochen` kommt aus dem Gespraech. Zurueck kommt
 // die Blase mit der Antwort -- oder nichts, wenn gar keine Frage hinausging.
 async function ask(text, anhang = null, mehr = {}){
   const ausFeld = anhang === null;
@@ -5195,7 +5197,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
 
   let answer = "", reading = null, readCount = 0, planning = null, thoughtLine = null;
   let malZeile = null;  // 21.0.0: die Zeile zum Bild, das gerade entsteht
-  let laufId = "", grund = "";
+  let laufId = "";
+  let grund = "";  // Warum es nicht ging -- fuer "Wiederholen"
   let completed = false;
   const renderer = streamRenderer(bubble, () => answer, () => view === chatView);
 
@@ -5747,8 +5750,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         break;
       case "redo": ersatzMelden(bubble, ev); break;
       case "error":
+        step(steps, "[Fehler]", enOderDe(nutzerFehler(ev.message)), "err");
         grund = enOderDe(nutzerFehler(ev.message));
-        step(steps, "[Fehler]", grund, "err");
         if (!answer) wiederholenKnopf(bubble, text, anhang);
         break;
       case "interim":
@@ -6019,7 +6022,8 @@ const medienBereit = () => !!medien?.einrichtung?.eingerichtet && medien.einrich
 function medienHolen(){
   if (medienAnfrage || Date.now() - medienGeholt < 5000) return medienAnfrage;
   medienGeholt = Date.now();
-  medienAnfrage = holeDaten("/api/unsloth").then(d => {
+  // Still: Ein Fehlerfenster laege sonst ueber dem Mikrofon oder dem angefangenen Text.
+  medienAnfrage = holeDaten("/api/unsloth", { quietErrors: true }).then(d => {
     medien = d;
     modellKnopf();
     if (!slashListe.hidden || slashOffen()) slashZeigen();  // Jetzt stehen auch /bild und /video da.
@@ -6189,7 +6193,7 @@ const STIMME_FEHLER = {
   "language-not-supported": "Diese Sprache erkennt dein Browser nicht.",
 };
 
-// -- Vorlesen (21.2.0) -------------------------------------------------------------------------
+// -- Vorlesen (21.1.2) -------------------------------------------------------------------------
 // Zuerst mit der Stimme aus den Einstellungen, auf dem eigenen Rechner (unsloth_sprache.py). Sonst
 // mit einer Stimme des Browsers -- aber nur mit einer, die auf dem Geraet selbst spricht. Die
 // anderen schicken den Text an eine Firma.
@@ -6241,10 +6245,10 @@ function vorleseText(bubble){
   alle("li", el => el.prepend("\n"));
   alle("p, h3, li, blockquote, br", el => el.after("\n"));
   return kopie.textContent.split("\n").map(zeile => zeile
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u2610\u200D\uFE0F]/gu, " ")
+    .replace(/\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\]/g, " ")
     .replace(/[^.!?:]*:\s*(?:https?:\/\/|www\.)\S+\s*$/i, " ")  // "Mehr dazu: https://..."
     .replace(/https?:\/\/\S+|www\.\S+/gi, " ")
-    .replace(/\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\]/g, " ")
-    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u2610\u200D\uFE0F]/gu, " ")
     .replace(/\s*[→⇒]\s*/g, ", ").replace(/\(\s*\)/g, " ").replace(/\s+/g, " ")
     .replace(/ ([.,;:!?])/g, "$1").trim())
     .filter(zeile => /[\p{L}\p{N}]/u.test(zeile))
@@ -6257,7 +6261,14 @@ function vorleseTeile(text, lang){
     const roh = window.Intl?.Segmenter
       ? [...new Intl.Segmenter(lang, { granularity: "sentence" }).segment(zeile)].map(s => s.segment)
       : zeile.match(/[^.!?…]+[.!?…]*\s*/g) || [zeile];
-    for (let satz of roh.map(s => s.trim()).filter(Boolean)){
+    // "am 3. Mai", "z. B.", "Dr. Maier": Dieser Punkt beendet keinen Satz.
+    const ganz = [];
+    for (const stueck of roh){
+      if (/(?:^|[\s(])(?:\d{1,3}|\p{L}|\p{L}\.\s?\p{L}|ca|bzw|usw|etc|evtl|ggf|inkl|zzgl|vgl|bspw|sog|mind|max|min|Nr|Tel|Dr|Prof|Hr|Fr|St|Str|\p{L}+str|Abb|Kap|Mio|Mrd|Std|Min|Sek|Mr|Mrs|vs|approx|incl|No)\.\s*$/u
+          .test(ganz.at(-1) || "")) ganz.push(ganz.pop() + stueck);
+      else ganz.push(stueck);
+    }
+    for (let satz of ganz.map(s => s.trim()).filter(Boolean)){
       while (satz.length > 400){  // ein Satz ohne Ende: am letzten Komma oder Leerzeichen teilen
         const vorn = satz.slice(0, 400);
         const bis = Math.max(vorn.lastIndexOf(", ") + 1, 0) || vorn.lastIndexOf(" ");
@@ -6302,8 +6313,11 @@ async function tonHolen(satz, text, lauf, modell, stimme){
     const d = await res.json().catch(() => ({}));
     throw Object.assign(new Error(nutzerFehler(sp(d.error, d.error_en || d.error))), { code: d.code });
   }
-  return tonwerk.decodeAudioData(await res.arrayBuffer());
+  try { return await tonwerk.decodeAudioData(await res.arrayBuffer()); }
+  catch { throw new Error("Der Ton ließ sich nicht abspielen."); }
 }
+// Der Browser nennt eine abgerissene Verbindung "Failed to fetch".
+const tonGrund = fehler => fehler?.netz ? FEHLER_VERBINDUNG : fehler?.message || KEIN_TON;
 function tonSpielen(ton, lauf){
   return new Promise(weiter => {
     const quelle = lauf.quelle = tonwerk.createBufferSource();
@@ -6342,7 +6356,7 @@ async function vorlesen(text, { stand = () => {}, modell = "", stimme = "" } = {
   stand("laedt");
   let wie = "fertig";
   try { await saetzeVorlesen(lauf, text, stand, modell, stimme); }
-  catch (fehler){ wie = fehler?.netz ? FEHLER_VERBINDUNG : fehler?.message || KEIN_TON; }
+  catch (fehler){ wie = tonGrund(fehler); }
   if (vorleser === lauf) vorleser = null;
   return lauf.aus ? "gestoppt" : wie;
 }
@@ -6371,7 +6385,8 @@ async function saetzeVorlesen(lauf, text, stand, modell, stimme){
   if (lauf.aus) return;
   if (!eigene) throw warum || new Error(keineStimme());
   if (warum && warum.code !== "andere_sprache")
-    toast(enOderDe(warum.message) + sp(" Solange spricht dein Browser.", " Your browser speaks for now."));
+    toast(enOderDe(tonGrund(warum)) + sp(" Solange spricht dein Browser.",
+                                         " Your browser speaks for now."));
   lauf.browser = true;
   stand("spricht");
   for (; nr < teile.length && !lauf.aus; nr++) await browserSatz(teile[nr], eigene, lauf);
@@ -6379,6 +6394,7 @@ async function saetzeVorlesen(lauf, text, stand, modell, stimme){
 async function antwortVorlesen(bubble, knopf){
   if (knopf.classList.contains("an")){ vorlesenStopp(); return; }
   if (gespraech){ if (!busy) gsAntwort(bubble); return; }
+  hoerenStoppen(false);  // Sonst schreibt das Mikrofon mit, was Aquaticy vorliest.
   const zeigen = wie => {
     knopf.classList.toggle("an", !!wie);
     knopf.classList.toggle("laedt", wie === "laedt");
@@ -6412,7 +6428,7 @@ function hoerenStoppen(senden){
   try { if (senden) hoeren.rec.stop(); else hoeren.rec.abort(); } catch {}
 }
 
-// 21.2.0: Hoert mit dem Modell auf dem eigenen Rechner zu. Nach aussen ist es wie die Spracheingabe
+// 21.1.2: Hoert mit dem Modell auf dem eigenen Rechner zu. Nach aussen ist es wie die Spracheingabe
 // des Browsers. Wann jemand fertig ist, merkt es an der Stille. Mitschreiben laesst es danach.
 const OHR = { anfang: 8, ende: 1.3, laengstens: 120, davor: 0.5 };  // Sekunden
 class LokalesOhr {
@@ -6420,7 +6436,9 @@ class LokalesOhr {
   #strom = null; #eingang = null; #knoten = null; #genug = null; #weg = false;
   #abbruch = new AbortController();
   start(){ this.#lauf(); }
-  stop(){ this.#genug?.(true); }  // Was bis hier gesagt ist, zaehlt.
+  stop(){  // Was bis hier gesagt ist, zaehlt. Ist das Mikrofon noch nicht an, war es das.
+    if (this.#genug) this.#genug(true); else if (!this.#knoten) this.abort();
+  }
   abort(){ this.#weg = true; this.#abbruch.abort(); this.#genug?.(); }
   async #lauf(){
     let text = "", error = "no-speech", message = "";
@@ -6522,6 +6540,7 @@ const ohrLokal = () => !!medien?.sprache?.wahl?.gehoer;
 function ohrFehlt(){
   if (!window.isSecureContext)
     return "Spracheingabe geht nur mit einer sicheren Verbindung (https) oder direkt auf diesem Rechner.";
+  if (!medien && lokalOk) return FEHLER_VERBINDUNG;  // Vielleicht ist ein eigenes Modell gewaehlt.
   if (ohrLokal()) return sprachModell("gehoer")?.da ? ""
     : "Das Modell zum Zuhören ist noch nicht geladen. Sieh unter „Sprechen und Zuhören“ nach.";
   if (Erkenner) return "";
@@ -6616,7 +6635,7 @@ async function hoerenStarten(fuer = null){
 const hoerFehler = stand => (stand.fehler === "server" || stand.fehler === "start") && stand.meldung
   || STIMME_FEHLER[stand.fehler] || (stand.fehler === "start" ? KEIN_START : STIMME_FEHLER["no-speech"]);
 
-// -- Das kleine Fenster ueber dem Mikrofon (21.2.0) ----------------------------------------------
+// -- Das kleine Fenster ueber dem Mikrofon (21.1.2) ----------------------------------------------
 function micMenueZeigen(offen, zurueck = false){
   micMenue.hidden = !offen;
   micKnopf.setAttribute("aria-expanded", String(offen));
@@ -6654,12 +6673,12 @@ document.addEventListener("click", (e) => {
   if (!micMenue.hidden && !e.target.closest(".mic-wrap")) micMenueZeigen(false);
 }, true);
 
-// -- Das Gespraech (21.2.0) ------------------------------------------------------------------------
+// -- Das Gespraech (21.1.2) ------------------------------------------------------------------------
 // Du sprichst, Aquaticy denkt nach, antwortet laut und hoert wieder zu. Waehrend es spricht, ist das
 // Mikrofon aus: Sonst hoerte es sich selbst. Rueckfragen vor einer Aktion beantwortet nur ein Klick.
 const GS_TEXT = {
   laden: "Einen Moment …", hoeren: "Ich höre dir zu …", denken: "Ich denke nach …",
-  sprechen: "Ich spreche …", pause: "Pause", frage: "Ich habe eine Frage an dich",
+  sprechen: "Ich spreche …", pause: "Ich höre gerade nicht zu", frage: "Ich habe eine Frage an dich",
 };
 const GS_KNOPF = { hoeren: "Fertig", sprechen: "Unterbrechen", pause: "Weiter" };
 function gsStand(stand, mit = ""){
@@ -6698,9 +6717,13 @@ function gsHoeren(){
   if (document.hidden){ gsPause(); return; }
   gsStand("hoeren");
   hoerenStarten((text, stand) => {
-    if (gespraech !== g || busy) return;
+    if (gespraech !== g) return;
+    // Esc, eine versteckte Seite, ein getippter Befehl wie /help: Weiter geht es per Knopf.
+    if (busy || !stand.senden || stand.fehler === "aborted"){
+      if (g.stand === "hoeren") gsPause();
+      return;
+    }
     if (text){ g.leer = 0; gsFragen(text); }
-    else if (!stand.senden){ if (g.stand === "hoeren") gsPause(); }
     else if (stand.fehler && stand.fehler !== "no-speech") gsPause(hoerFehler(stand));
     else if (++g.leer < 3) gsHoeren();
     else { g.leer = 0; gsPause("Ich habe nichts gehört."); }
@@ -7062,6 +7085,7 @@ const EN = {
 "Vorlesen": "Read aloud",
 "Stopp": "Stop",
 "Warte, bis Aquaticy fertig ist.": "Wait until Aquaticy is done.",
+"Der Ton ließ sich nicht abspielen.": "The sound could not be played.",
 "Hier gibt es nichts vorzulesen.": "There is nothing to read aloud here.",
 "Dein Browser lässt gerade keinen Ton zu. Tipp noch einmal auf „Vorlesen“.": "Your browser does not allow sound right now. Tap “Read aloud” again.",
 "Dein Browser hat keine eigene Stimme. Lade eine unter „Sprechen und Zuhören“.": "Your browser has no voice of its own. Download one under “Speaking and listening”.",
@@ -7082,7 +7106,7 @@ const EN = {
 "Ich höre dir zu …": "I’m listening …",
 "Ich denke nach …": "I’m thinking …",
 "Ich spreche …": "I’m speaking …",
-"Pause": "Paused",
+"Ich höre gerade nicht zu": "I’m not listening right now",
 "Ich habe eine Frage an dich": "I have a question for you",
 "Antworte im Fenster per Klick.": "Answer in the window with a click.",
 "Ich habe nichts gehört.": "I didn’t hear anything.",
@@ -9503,7 +9527,7 @@ async function openChat(sessionId, {force = false} = {}){
   thread.classList.add("fresh");
   (data.turns || []).forEach(turn => {
     addUser(turn.question === NUR_DATEI ? "" : turn.question,
-            (turn.attached || []).map(name => ({ name: String(name) })));
+            (turn.attached || []).map(name => ({ name: String(name) })), turn.question);
     const { steps, bubble } = addBot();
     steps.remove();
     bubble.innerHTML = md(turn.answer || "");
@@ -10082,7 +10106,7 @@ function medienZeigen(d, meldung = "", sprachlich = false){
   $("#medien-weg").hidden = !da || medienLaeuft;
   if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
 }
-// 21.2.0: Alle Modelle mit Groesse und Knopf. Man darf mehrere haben: Aquaticy laedt sie nacheinander.
+// 21.1.2: Alle Modelle mit Groesse und Knopf. Man darf mehrere haben: Aquaticy laedt sie nacheinander.
 const MODELL_GRUPPEN = { bild: "Für Bilder", video: "Für Videos", stimme: "Zum Vorlesen",
                          gehoer: "Zum Zuhören" };
 function modelleZeigen(liste, arten, d){

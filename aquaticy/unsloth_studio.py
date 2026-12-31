@@ -11,7 +11,7 @@ Alles laeuft auf dem eigenen Rechner. Was dabei gilt:
 * **Mit Schluessel.** Beim ersten Start legt Aquaticy ein zufaelliges Passwort und damit einen
   Schluessel an. Beides liegt verschluesselt in ``<Datenordner>/unsloth/zugang.json``.
 * **Nur bekannte Modelle.** Geladen wird nur, was in Studios eigenem Katalog steht oder in den
-  festen Listen von ``unsloth_modelle.py`` (21.2.0) -- nie eine beliebige Adresse.
+  festen Listen von ``unsloth_modelle.py`` (21.1.2) -- nie eine beliebige Adresse.
 * **Nichts bleibt liegen.** Fertige Bilder und Videos holt Aquaticy ab und loescht sie in Studio.
   Verschluesselt liegen sie dann in Aquaticy, beim Chat.
 
@@ -284,11 +284,12 @@ class Studio:
         return bool(MODELL_RE.fullmatch(modell)) and \
             modell in {str(m.get("id")) for m in self.modelle(art)}
 
-    def kennt(self, art: str, modell: str) -> bool:
-        """Wie :meth:`bekannt`, auch fuer die Sprachmodelle (21.2.0)."""
-        if art in SPRACH_ARTEN:
-            return unsloth_modelle.sprachmodell(modell, art) is not None
-        return self.bekannt(art, modell)
+    def pruefe(self, art: str, modell: str) -> None:
+        """Gibt es das Modell, auch unter denen fuer Sprache (21.1.2)? Raises: StudioFehler."""
+        bekannt = (unsloth_modelle.sprachmodell(modell, art) is not None if art in SPRACH_ARTEN
+                   else self.bekannt(art, modell))
+        if not bekannt:
+            raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
 
     # -- Prozess -------------------------------------------------------------------------------
 
@@ -766,7 +767,7 @@ class Studio:
         self._geprueft.add((art, modell))
         self._teile_merken(modell, plan.get("entries"))
 
-    # -- Mehrere Modelle (21.2.0) --------------------------------------------------------------
+    # -- Mehrere Modelle (21.1.2) --------------------------------------------------------------
 
     @property
     def _teile_datei(self) -> Path:
@@ -793,9 +794,8 @@ class Studio:
         Nur Modelle aus Aquaticys Listen. Teile, die sich mehrere Modelle teilen, bleiben, solange
         eines sie braucht -- das weiss Studio.
         """
+        self.pruefe(art, modell)
         sprache = unsloth_modelle.sprachmodell(modell, art)
-        if sprache is None and not self.bekannt(art, modell):
-            raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
         self.vorbereitung.abbrechen(modell)
         if not self._arbeit.acquire(timeout=5):
             raise Beschaeftigt("Unsloth Studio arbeitet noch an etwas anderem. Versuche es später "
@@ -1160,7 +1160,7 @@ def _video_dauer(vorgaben: dict[str, Any], sekunden: float) -> float:
 class Vorbereitung:
     """Laedt Modelle im Hintergrund, sobald sie ausgesucht sind -- mit Stand fuer die Seite.
 
-    Eines nach dem anderen (21.2.0). Bis 21.1.2 brach eine zweite Auswahl den Download der ersten
+    Eines nach dem anderen (21.1.2). Bis 21.0.2 brach eine zweite Auswahl den Download der ersten
     ab: Wer zwei Modelle haben wollte, musste danebensitzen.
     """
 

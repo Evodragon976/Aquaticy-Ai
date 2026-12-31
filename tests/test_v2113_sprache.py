@@ -1,4 +1,4 @@
-"""21.2.0: Sprechen und Zuhoeren mit Unsloth Studio -- Modelle, Ton, Aufnahmen, mehrere zugleich."""
+"""21.1.2: Sprechen und Zuhoeren mit Unsloth Studio -- Modelle, Ton, Aufnahmen, mehrere zugleich."""
 
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ def test_choosing_downloads_it_and_reports_progress(studio, daten) -> None:
 
 @nur_mit_sh
 def test_an_older_installation_gets_the_missing_program(daten) -> None:
-    """Bis 21.1.2 richtete Aquaticy Studio ohne das Sprachprogramm ein."""
+    """Bis 21.0.2 richtete Aquaticy Studio ohne das Sprachprogramm ein."""
     einbauen(daten, sprachprogramm=False)
     studio = us.studio(daten)
     try:
@@ -239,7 +239,7 @@ def test_a_failed_download_is_explained(studio, daten) -> None:
 
 @nur_mit_sh
 def test_several_models_one_after_the_other(studio, daten) -> None:
-    """Bis 21.1.2 brach eine zweite Auswahl den Download der ersten ab."""
+    """Bis 21.0.2 brach eine zweite Auswahl den Download der ersten ab."""
     verhalten(daten, ladezeit=0.4)
     laden = studio.vorbereitung
     for art, modell in (("stimme", STIMME), ("gehoer", OHR), ("stimme", "kokoro")):
@@ -340,7 +340,7 @@ def test_two_sentences_wait_for_each_other(studio, daten) -> None:
         faden.start()
     for faden in faeden:
         faden.join(20)
-    assert sorted(fertig) == ["Satz 0", "Satz 1", "Satz 2"]
+    assert sorted(fertig) == ["Satz eins", "Satz null", "Satz zwei"], "Zahlen als Woerter"
 
 
 # -- Die Wege des Servers -------------------------------------------------------------------------

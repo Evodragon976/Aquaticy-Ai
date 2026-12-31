@@ -1046,7 +1046,7 @@ ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /",
               "\n\n[Der Nutzer spricht gerade")
 
-# 21.2.0: Im Gespraech liest Aquaticy die Antwort vor.
+# 21.1.2: Im Gespraech liest Aquaticy die Antwort vor.
 GESPRAECH_HINT = (
     "[Der Nutzer spricht gerade mit dir, und Aquaticy liest deine Antwort laut vor. Antworte so, "
     "wie man spricht: kurz und in ganzen Sätzen, ohne Tabellen, Listen, Überschriften und "
@@ -1738,7 +1738,7 @@ class Agent:
 
     OWN_HINTS = True
 
-    #: 21.2.0: Der Nutzer fuehrt gerade ein Gespraech (setzt web.ChatSession.ask je Frage).
+    #: 21.1.2: Der Nutzer fuehrt gerade ein Gespraech (setzt web.ChatSession.ask je Frage).
     gesprochen = False
 
     def __init__(
@@ -2734,7 +2734,7 @@ class Agent:
         self._quanten_an = any(_quanten_gewuenscht(own_words(q)) for q, _ in turns if q)
 
     def runde_zuruecknehmen(self, frage: str) -> list[dict[str, Any]] | None:
-        """Nimmt die letzte Frage samt Antwort aus dem Gespraech (21.2.0, "Wiederholen").
+        """Nimmt die letzte Frage samt Antwort aus dem Gespraech (21.1.2, "Wiederholen").
 
         Nur das Gespraech geht zurueck. Dass hier schon fremder Text oder Privates zu lesen war,
         bleibt vermerkt -- die Schranken daraus gelten weiter. Deshalb nicht ueber :meth:`resume`.
@@ -3536,16 +3536,20 @@ class Agent:
         self._emit("guard", **event_payload(verdict, "anfrage"))
         return refusal_text(verdict, getattr(self, "answer_language", "de"))
 
-    def set_confirm_mode(self, modus: str, *, auftrag_erlaubt: bool = False) -> None:
+    def set_confirm_mode(self, modus: str, *, auftrag_erlaubt: bool = False,
+                         immer: bool = False) -> None:
         """19.1.3: Rueckfragen im Code-Modus ("nachfragen", "normal", "selbststaendig").
 
         *auftrag_erlaubt* setzt nur der Browser-Chat des Besitzers: Dort darf ein Auftrag in
         der eigenen Nachricht die Rueckfrage ersetzen. Messenger und Coworker nie.
+        *immer* (21.1.3, Gespraech und "Wiederholen"): Es fragt vor jeder Aktion, auch wenn sonst
+        eine gemerkte Antwort oder "Auf Befehl ohne Rückfrage ändern" gilt.
         """
         from aquaticy.rueckfrage import sauber
 
         self.confirm_mode = sauber(modus)
         self.auftrag_erlaubt = bool(auftrag_erlaubt)
+        self.immer_fragen = bool(immer)
 
     def _rueckfragen_setzen(self, question: str) -> None:
         """19.1.3: Was in dieser Nachricht steht und welcher Modus gilt -- je Turn."""
@@ -3554,6 +3558,7 @@ class Agent:
         box = self.toolbox
         box.auftrag_text = user_words([own_words(question)])
         box.auftrag_erlaubt = bool(getattr(self, "auftrag_erlaubt", False))
+        box.immer_fragen = bool(getattr(self, "immer_fragen", False))
         # Der Modus gilt nur im Code-Modus; sonst wie bisher ("normal").
         box.rueckfragen = (sauber(getattr(self, "confirm_mode", STANDARD))
                            if clean_mode(self.mode) == "code" else STANDARD)
@@ -4808,7 +4813,7 @@ class Agent:
         """
         from aquaticy.keyvault import ohne_drive_schluessel
 
-        # 21.2.0: So stand das Gespraech vor dieser Frage. "Wiederholen" beginnt wieder hier.
+        # 21.1.2: So stand das Gespraech vor dieser Frage. "Wiederholen" beginnt wieder hier.
         self._vor_der_frage = (ohne_drive_schluessel(question.strip()), list(self.messages))
         nachtraege = getattr(self, "_nachtraege", None)
         if nachtraege is not None:

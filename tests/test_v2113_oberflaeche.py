@@ -1,4 +1,4 @@
-"""21.2.0: Unter jeder Antwort kopieren, wiederholen und vorlesen -- im echten Browser."""
+"""21.1.2: Unter jeder Antwort kopieren, wiederholen und vorlesen -- im echten Browser."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _knopf(tun: str, nr: int = -1) -> str:
 
 @pytest.mark.parametrize("breite", [1280, 390])
 def test_the_buttons_are_always_there(offen: Any, breite: int) -> None:
-    """Bis 21.1.2 erschien „Kopieren“ erst beim Darueberfahren: So fand es kaum jemand."""
+    """Bis 21.0.2 erschien „Kopieren“ erst beim Darueberfahren: So fand es kaum jemand."""
     with seite(offen, {"/api/open": OFFEN}, breite=breite) as pg:
         _offen(pg)
         for tun, wort in (("copy", "Kopieren"), ("again", "Wiederholen"), ("speak", "Vorlesen"),
@@ -187,6 +187,24 @@ def test_a_reload_in_the_middle_does_not_show_the_question_twice(offen: Any) -> 
         assert _chat(pg) == ["F: Erste Frage", "A: Erste Antwort.", "F: Zweite Frage", "A: Neu."]
 
 
+def test_coming_back_after_it_finished_keeps_the_other_answers(offen: Any) -> None:
+    """Der Server hat die alte Antwort schon ersetzt. Die davor gehoert zu einer anderen Frage."""
+    fertig = {"resume": True, "running": False, "id": "r1", "chat": "c2",
+              "question": "Zweite Frage", "events": 4}
+    nur_erste = {**OFFEN, "turns": OFFEN["turns"][:1]}
+    with seite(offen, {"/api/open": nur_erste}) as pg:
+        pg.route("**/api/run?**", lambda r: r.fulfill(
+            status=200, content_type="text/event-stream", body="".join(
+                f"data: {json.dumps(e)}\n\n" for e in (
+                    {"type": "redo", "ersetzt": True}, {"type": "chunk", "text": "Neu."},
+                    {"type": "done"}, {"type": "redo", "ersetzt": True, "fertig": True}))))
+        pg.tabelle["/api/runstate"] = fertig
+        pg.evaluate("openChat('c2')")
+        pg.wait_for_function("document.body.innerText.includes('Neu.') && !busy")
+        assert _chat(pg) == ["F: Erste Frage", "A: Erste Antwort.", "F: Zweite Frage", "A: Neu."]
+        assert pg.locator(".wird-ersetzt").count() == 0
+
+
 def test_a_question_with_only_a_file(offen: Any) -> None:
     turns = {**OFFEN, "turns": [{"question": "Worum geht es?", "answer": "Um Geld.",
                                  "attached": ["rechnung.pdf"]}]}
@@ -224,7 +242,7 @@ def test_no_repeat_in_secure_pro_or_while_answering(offen: Any) -> None:
     ("Drei\n\n3. Bronze\n2. Silber\n1. Gold", "Drei.\n3: Bronze.\n2: Silber.\n1: Gold."),
     ("Nimm `ls`:\n```bash\nls -la\n```\nFertig.", "Nimm ls:\nDer Code steht im Chat.\nFertig."),
     ("| a | b |\n|---|---|\n| 1 | 2 |\n\nDas war es", "Die Tabelle steht im Chat.\nDas war es."),
-    ("Bremen ist schön 🎉 [1], sagt [die Zeit](https://zeit.de/x). Mehr: https://a.de/b",
+    ("Bremen ist schön 🎉 [1], sagt [die Zeit](https://zeit.de/x). Mehr: https://a.de/b 🍝",
      "Bremen ist schön, sagt die Zeit."),
     ("Es regnet.\n\nQuellen:\n- [DWD](https://dwd.de)\n- [Kachelmann](https://k.de)",
      "Es regnet."),
@@ -253,6 +271,23 @@ def test_the_text_is_cut_into_sentences(offen: Any) -> None:
         teile = pg.evaluate("t => vorleseTeile(t, 'de')", ohne_punkt)
         assert max(map(len, teile)) <= 400 < MAX_TEXT
         assert "".join(teile).replace(" ", "") == ohne_punkt.replace(" ", "")
+
+
+def test_dates_and_abbreviations_are_not_cut(offen: Any) -> None:
+    """„am 3. | Mai“ klang wie „am drei. Mai“: Der Punkt beendet hier keinen Satz."""
+    from aquaticy.aussprache import sprechbar
+
+    text = ("Der nächste Termin ist am 3. Mai 2026 um 18:30 Uhr in der Goethestr. 12, danach "
+            "gehen wir mit Dr. Maier essen. Nimm z. B. 12 g Salz, das reicht für ca. 4 Personen.")
+    with seite(offen) as pg:
+        teile = pg.evaluate("t => vorleseTeile(t, 'de')", text)
+        assert " ".join(teile) == text
+        assert teile[0].endswith("essen.") and teile[1].startswith("Nimm z. B. 12 g Salz")
+        assert "am dritten Mai zweitausendsechsundzwanzig um achtzehn Uhr dreißig" in sprechbar(
+            teile[0], "de")
+        # Ein echtes Satzende bleibt eines.
+        assert len(pg.evaluate("t => vorleseTeile(t, 'de')",
+                               "Das ist ein ganz normaler Satz ohne Besonderheiten. " * 6)) > 1
 
 
 def test_the_browser_speaks_only_with_its_own_voice(offen: Any) -> None:
