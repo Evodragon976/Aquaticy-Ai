@@ -295,6 +295,7 @@ body.hat-neues #btn-side::after{content:"";position:absolute;top:5px;right:5px;
 .pick .note{font-size:calc(12px * var(--fs));color:var(--text-3);margin-top:2px;line-height:1.35}
 .picker-foot{border-top:1px solid var(--line);padding:10px 16px;font-size:calc(12px * var(--fs));
   color:var(--text-3)}
+.picker-hin{display:block;margin:0 16px 14px}
 .linkish{background:none;border:0;padding:0;color:var(--accent-text);cursor:pointer;
   text-decoration:underline;font-size:calc(12px * var(--fs))}
 .backdrop{position:fixed;inset:0;z-index:25}
@@ -375,6 +376,7 @@ body:not(.start) .hint{display:none}
 .result-card.visual img{object-fit:cover}
 /* 21.0.0: Was Aquaticy erstellt hat, zeigt die Karte ganz -- nicht nur einen Ausschnitt. */
 .result-card.erstellt{grid-column:1/-1;max-width:34rem}
+.result-card.erstellt audio{display:block;width:calc(100% - 26px);margin:13px 13px 0}
 .result-card.erstellt img,.result-card.erstellt video{display:block;width:100%;height:auto;
   max-height:70vh;object-fit:contain;background:var(--surface-2)}
 .result-card .body{padding:11px 13px}
@@ -653,19 +655,23 @@ body.start .slash-liste{max-height:min(320px,36vh)}
 .gespraech .btn{flex:0 0 auto;padding:6px 11px;font-size:calc(12.5px * var(--fs))}
 @media (max-width:480px){.gespraech{flex-wrap:wrap}.gs-text{flex-basis:calc(100% - 46px)}
   .gespraech .btn{flex:1}}
-#sec-sprache .row label{display:flex;flex-direction:column;justify-content:flex-end}
-/* 21.1.2: Alle Modelle für Bilder, Videos und Sprache. */
+/* 21.1.2: Alle Modelle für Bilder, Videos und Sprache. 21.1.4: installieren und Standard. */
 .modell-liste{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
-.modell-liste .gruppe{font-size:calc(12px * var(--fs));color:var(--text-3);padding:12px 0 4px}
-.modell-liste .zeile{display:flex;align-items:center;gap:10px;padding:8px 0;
+.modell-liste[hidden]{display:none}
+.modell-liste .gruppe{padding:16px 0 6px;font-weight:600}
+.modell-liste .gruppe span{display:block;font-weight:400;font-size:calc(12px * var(--fs));
+  color:var(--text-3)}
+.modell-liste .zeile{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:8px 0;
   border-top:1px solid var(--line-2)}
-.modell-liste .was{flex:1;min-width:0}
+.modell-liste .was{flex:1 1 210px;min-width:0}
+.modell-liste .tun{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.modell-liste .marke{font-size:calc(12px * var(--fs));font-weight:600;color:var(--accent-text);
+  background:var(--accent-soft);border-radius:999px;padding:3px 10px}
+.modell-liste .weitere{padding:8px 0;border-top:1px solid var(--line-2)}
 .modell-liste .was b{font-weight:600;overflow-wrap:anywhere}
 .modell-liste .was div{font-size:calc(12px * var(--fs));color:var(--text-2)}
 .modell-liste .was .bad{color:var(--err)}
 .modell-liste .btn{flex:0 0 auto;padding:5px 10px;font-size:calc(12px * var(--fs))}
-.mehr-modelle{margin-top:10px}
-.mehr-modelle summary{cursor:pointer;font-size:calc(13px * var(--fs));color:var(--accent-text)}
 
 .mic.hoert::before{content:"";position:absolute;inset:-1px;border-radius:50%;
   border:2px solid var(--err);animation:mic-puls 1.4s ease-out infinite;pointer-events:none}
@@ -1767,9 +1773,10 @@ html.vv,html.vv body{height:var(--app-h)}
       <button type="button" class="picker-act" id="btn-aufwand">
         <span><b>Aufwand</b></span><span class="why">Denktiefe und Zahl der Agenten</span></button>
       <button type="button" class="picker-act" id="btn-medien">
-        <span><b>Bilder und Videos</b></span><span class="why">Modell zum Erstellen wählen</span></button>
+        <span><b>Bilder und Videos</b></span><span class="why">Modelle installieren und den
+          Standard wählen</span></button>
       <button type="button" class="picker-act" id="btn-sprache">
-        <span><b>Sprechen und Zuhören</b></span><span class="why">Stimme und Modelle dafür
+        <span><b>Sprechen und Zuhören</b></span><span class="why">Stimmen installieren und
           wählen</span></button>
       <button type="button" class="picker-act" id="btn-weitere">
         <span><b>Weitere Einstellungen</b></span><span class="why">virtual machine, Suche, Strukturieren
@@ -1777,8 +1784,8 @@ html.vv,html.vv body{height:var(--app-h)}
     </div>
     <div class="picker-foot eigene">Eigene Modelle und Anbieter richtest du hier ein:
       <button class="linkish" id="picker-settings">Modelle und Verbindungen</button>.</div>
-    <div class="picker-foot befehl">Gilt nur für /bild und /video. Schreibst du „Erstelle ein Bild …“,
-      nimmt Aquaticy das Modell aus den
+    <div class="picker-foot befehl">Deine Wahl gilt nur für diesen Befehl. Weitere Modelle und den
+      Standard findest du in den
       <button class="linkish" id="picker-medien">Einstellungen</button>.</div>
   </div>
 
@@ -2379,25 +2386,9 @@ html.vv,html.vv body{height:var(--app-h)}
       </fieldset>
 
       <fieldset id="sec-medien" hidden><legend>Bilder und Videos</legend>
-        <p class="lead">Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner und bearbeitet
-          deine Bilder. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.</p>
-        <div class="row">
-          <label><span class="lbl">Modell für Bilder
-            <span class="why">Schreib dann im Chat: „Erstelle ein Bild von …“</span></span>
-            <select id="medien-bild" data-art="bild"><option value="">Aus</option></select></label>
-          <label><span class="lbl">Modell zum Bearbeiten
-            <span class="why">Häng ein Bild an und schreib: „Mach den Himmel rot“</span></span>
-            <select id="medien-bearbeiten" data-art="bearbeiten"><option value="">Aus</option></select></label>
-          <label><span class="lbl">Modell für Videos
-            <span class="why" id="medien-video-why">Schreib dann im Chat: „Erstelle ein Video
-              von …“</span></span>
-            <select id="medien-video" data-art="video"><option value="">Aus</option></select></label>
-        </div>
-        <p class="note">Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis
-          20 GB.</p>
-        <p class="note" id="medien-pruefung">Vorher prüft ein Sprachmodell jede Beschreibung.
-          Standard und Max sind keine Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein
-          Modell in Ollama.</p>
+        <p class="lead">Aquaticy erstellt Bilder und Videos auf deinem Rechner und bearbeitet deine
+          Bilder. Das macht das Programm Unsloth Studio. Installiere hier die Modelle dafür. Eins
+          hat oft 5 bis 20 GB.</p>
         <div class="note" id="medien-stand" role="status" aria-live="polite"></div>
         <div class="inline" id="medien-lauf" hidden><div class="meter"><span></span></div></div>
         <div class="actions section">
@@ -2407,41 +2398,27 @@ html.vv,html.vv body{height:var(--app-h)}
             versuchen</button>
           <button type="button" class="btn primary" id="medien-los" hidden>Jetzt einrichten</button>
         </div>
-        <details class="mehr-modelle" id="medien-mehr" hidden>
-          <summary>Alle Modelle: laden und löschen</summary>
-          <p class="note">Du kannst mehrere Modelle haben. Aquaticy lädt sie nacheinander. Bei „/bild“
-            und „/video“ wählst du im Chat am Modellknopf eins davon aus.</p>
-          <ul class="modell-liste" id="medien-liste"></ul>
-        </details>
+        <ul class="modell-liste" id="medien-liste" hidden></ul>
+        <p class="note" id="medien-pruefung">Vorher prüft ein Sprachmodell jede Beschreibung.
+          Standard und Max sind keine Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein
+          Modell in Ollama.</p>
       </fieldset>
 
       <fieldset id="sec-sprache" hidden><legend>Sprechen und Zuhören</legend>
-        <p class="lead">Aquaticy liest dir Antworten vor und hört dir zu. Mit diesen Modellen geht das
-          ganz auf deinem Rechner. Ohne sie macht es dein Browser.</p>
-        <div class="row">
-          <label><span class="lbl">Stimme zum Vorlesen
-            <span class="why" id="sprache-stimme-why"></span></span>
-            <select id="sprache-stimme" data-art="stimme"><option value="">Stimme des
-              Browsers</option></select></label>
-          <label><span class="lbl">Modell zum Zuhören
-            <span class="why" id="sprache-gehoer-why"></span></span>
-            <select id="sprache-gehoer" data-art="gehoer"><option value="">Spracheingabe des
-              Browsers</option></select></label>
-        </div>
+        <p class="lead">Aquaticy liest dir Antworten vor, hört dir zu und erstellt Audiodateien. Mit
+          diesen Modellen geht das ganz auf deinem Rechner. Vorlesen und Zuhören kann auch dein
+          Browser.</p>
+        <div class="note" id="sprache-stand" role="status" aria-live="polite"></div>
+        <div class="inline" id="sprache-lauf" hidden><div class="meter"><span></span></div></div>
         <div class="row" id="sprache-wer" hidden>
           <label><span class="lbl">Wer spricht?</span>
             <select id="sprache-sprecher"></select></label>
         </div>
-        <div class="note" id="sprache-stand" role="status" aria-live="polite"></div>
-        <div class="inline" id="sprache-lauf" hidden><div class="meter"><span></span></div></div>
         <div class="actions">
           <button type="button" class="btn" id="sprache-stopp" hidden>Abbrechen</button>
           <button type="button" class="btn" id="sprache-probe">Probehören</button>
         </div>
-        <details class="mehr-modelle" id="sprache-mehr" hidden>
-          <summary>Alle Modelle: laden und löschen</summary>
-          <ul class="modell-liste" id="sprache-liste"></ul>
-        </details>
+        <ul class="modell-liste" id="sprache-liste" hidden></ul>
       </fieldset>
 
       <fieldset id="sec-schluessel" hidden><legend>Eigene Modelle</legend>
@@ -3198,7 +3175,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.4";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.1.4 Stable";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -4386,6 +4363,19 @@ function eigenesVideo(id, titel){
   film.src = "/api/media?id=" + encodeURIComponent(id);
   return film;
 }
+// 21.1.4: Ein Text, den Aquaticy gesprochen hat.
+function eigenesAudio(id, titel){
+  if (!/^[0-9]{13}-[0-9a-f]{16}-ki\.(?:mp3|wav)$/.test(id)) return null;
+  const ton = document.createElement("audio");
+  ton.controls = true; ton.preload = "metadata";
+  ton.setAttribute("aria-label", titel);
+  ton.src = "/api/media?id=" + encodeURIComponent(id);
+  return ton;
+}
+// Bis 21.1.4 stand „KI-Bild“ über jedem Werk. In alten Chats fällt das beim Anzeigen weg.
+const ohneKi = titel => String(titel || "").replace(/^KI-(?=Bild|Video)/, "")
+  .replace(/^Mit KI bearbeitet/, "Bild").replace(/^AI i(?=mage)/, "I").replace(/^AI v(?=ideo)/, "V")
+  .replace(/^Edited with AI/, "Image");
 function sourceLink(raw, label){
   const safe = safeHttpUrl(raw);
   if (!safe) return null;
@@ -4408,13 +4398,15 @@ function renderResultMedia(bubble, products = [], visuals = []){
       const erstellt = visual.kind === "erstellt", quanten = visual.kind === "quanten";
       const vmBild = visual.kind === "vm_bild";
       const film = erstellt && visual.mime_type === "video/mp4";
-      const standard = film ? "KI-Video" : erstellt ? "KI-Bild"
+      const ton = erstellt && String(visual.mime_type || "").startsWith("audio/");
+      const standard = film ? "Video" : ton ? "Audio" : erstellt ? "Bild"
         : quanten ? sp("Quanten-Grafik", "Quantum chart")
         : vmBild ? sp("Bild aus der virtual machine", "Image from the virtual machine")
         : "Bildschirm der virtual machine";
       const id = String(visual.media_id || "");
       if (!id || seen.has(id)) return; seen.add(id);
       const image = film ? eigenesVideo(id, visual.caption || standard)
+        : ton ? eigenesAudio(id, visual.title || standard)
         : resultImage("", visual.caption || visual.title || standard, id);
       if (!image) return;
       const card = document.createElement("article");
@@ -4422,11 +4414,11 @@ function renderResultMedia(bubble, products = [], visuals = []){
       card.appendChild(image);
       const body = document.createElement("div"); body.className = "body";
       const title = document.createElement("div"); title.className = "title";
-      title.textContent = visual.title || standard; body.appendChild(title);
+      title.textContent = (erstellt ? ohneKi(visual.title) : visual.title) || standard;
+      body.appendChild(title);
       if ((erstellt || quanten || vmBild) && visual.caption){
         const text = document.createElement("div"); text.className = "meta";
-        text.textContent = (erstellt ? sp("KI-erstellt · ", "AI-generated · ") : quanten
-          ? sp("Gerechnet: ", "Computed: ") : "") + visual.caption;
+        text.textContent = (quanten ? sp("Gerechnet: ", "Computed: ") : "") + visual.caption;
         body.appendChild(text);
       }
       if (erstellt || quanten || vmBild){
@@ -4434,7 +4426,8 @@ function renderResultMedia(bubble, products = [], visuals = []){
         holen.className = "source holen"; holen.textContent = sp("Herunterladen", "Download");
         holen.href = "/api/media?id=" + encodeURIComponent(id);
         holen.download = (quanten ? "aquaticy-quanten" : vmBild ? "aquaticy-vm-bild"
-          : film ? "aquaticy-ki-video" : "aquaticy-ki-bild") + id.slice(id.lastIndexOf("."));
+          : film ? "aquaticy-video" : ton ? "aquaticy-audio" : "aquaticy-bild")
+          + id.slice(id.lastIndexOf("."));
         body.appendChild(holen);
       }
       card.appendChild(body); grid.appendChild(card);
@@ -5111,10 +5104,12 @@ async function ask(text, anhang = null, mehr = {}){
     const rest = eingabe.slice(befehl[0].length).trim();
     if (!rest && !attachments.length && plugin.needs_text) return runCommand(eingabe, ausFeld);
   } else if (film){
-    // Noch kein Modell dafür gewählt: gleich hier wählen lassen, der Text bleibt stehen.
+    // Noch kein Modell dafür: gleich wählen oder installieren lassen, der Text bleibt stehen.
     if (ausFeld && medienArt() && medienBereit() && !medienModell(film)){
-      toast("Wähle zuerst ein Modell. Dein Text bleibt stehen.");
-      return openPicker();
+      const gibtEs = medienDa(film).length;
+      toast(gibtEs ? "Wähle zuerst ein Modell. Dein Text bleibt stehen."
+        : "Installiere zuerst ein Modell. Dein Text bleibt stehen.");
+      return gibtEs ? openPicker() : film === "audio" ? spracheOeffnen() : bilderOeffnen();
     }
   } else if (!secureChat && eingabe.startsWith("/") && !/^\/image\b/i.test(eingabe)
       && !/^\/max\s+\S/i.test(eingabe)){
@@ -5617,13 +5612,15 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         const wo = medienPhase(ev);
         if (ev.phase === "start" || !malZeile?.isConnected)
           malZeile = step(steps, "[Erstellt]", "", "");
-        malZeile.querySelector(".txt").textContent = ev.phase === "fehler"
-          ? sp(ev.detail || "", ev.detail_en || ev.detail || "")
-          : [ev.modell || "", wo].filter(Boolean).join(": ");
+        const satz = sp(ev.detail || "", ev.detail_en || ev.detail || "");
+        malZeile.querySelector(".txt").textContent = ev.phase === "fehler" ? satz
+          : [ev.modell || "", wo].filter(Boolean).join(": ")
+            + (ev.phase === "fertig" && satz ? ". " + satz : "");
         malZeile.classList.toggle("warn", ev.phase === "fehler");
         const kopf = steps._ablauf?.phase;
         if (kopf?.art === "malen")
           kopf.name.textContent = (film ? sp("Video erstellen", "Creating a video")
+            : ev.art === "audio" ? sp("Audio erstellen", "Creating audio")
             : ev.art === "bearbeiten" ? sp("Bild bearbeiten", "Editing an image")
             : sp("Bild erstellen", "Creating an image"))
             + (wo && ev.phase !== "fertig" ? " · " + wo : "");
@@ -5969,7 +5966,7 @@ async function wiederAufnehmen(){
 
 const slashBefehle = new Set(["btw","compact","location","model","max","image","export",
   "history","notes","clear","memory","uploads","forget","help","quit","exit","q",
-  "bild","picture","video"]);
+  "bild","picture","video","sprache","speech"]);
 
 
 let pluginBefehle = [];
@@ -6014,14 +6011,26 @@ function markiereBefehl(){
 // 21.1.2: „/bild ein Fuchs“ und „/video Wellen“. Solange so ein Befehl dasteht, zeigen der
 // Modellknopf und die Auswahl die Modelle dafür. /image sieht sich ein vorhandenes Bild an,
 // deshalb heißt der Befehl auf Englisch /picture.
-const MEDIEN_BEFEHLE = { bild: "bild", picture: "bild", video: "video" };
+const MEDIEN_BEFEHLE = { bild: "bild", picture: "bild", video: "video", sprache: "audio",
+                         speech: "audio" };  // 21.1.4: /sprache macht aus Text eine Audiodatei
 // Was hier ausgesucht wird, gilt nur für die Befehle. Sonst gilt das Modell aus den Einstellungen.
-const medienBefehlsModell = { bild: "", video: "", bearbeiten: "" };
+const medienBefehlsModell = { bild: "", video: "", bearbeiten: "", audio: "" };
 // 21.1.4: Hängt ein Bild an der Nachricht, bearbeitet „/bild“ es.
 const medienZiel = (befehl, dateien) => befehl === "bild" && dateien.length
   && dateien.every(d => /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(d.name)) ? "bearbeiten" : befehl;
 let medien = null, medienGeholt = 0, medienAnfrage = null, modellName = "Modell wählen";
-const medienModell = art => medienBefehlsModell[art] || medien?.wahl?.[art] || "";
+// Zur Wahl stehen nur installierte Modelle (21.1.4). Bei Audiodateien sind es die Stimmen.
+const medienDa = (art, d = medien) => (art === "audio" ? d?.sprache?.modelle?.stimme || []
+  : d?.modelle?.[art] || []).filter(m => m.da);
+// Eine Karte zu sehen heißt nicht, dass Studio auf ihr rechnet.
+const keineVideos = d => d.gpu
+  ? "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos."
+  : "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.";
+function medienModell(art){
+  const da = medienDa(art).map(m => m.id);
+  return [medienBefehlsModell[art], art === "audio" ? medien?.sprache?.wahl?.stimme
+    : medien?.wahl?.[art], art === "audio" ? da[0] : ""].find(id => da.includes(id)) || "";
+}
 function medienArt(text = input.value){
   const m = medien?.erlaubt && !secureChat ? BEFEHL_RE.exec(text) : null;
   return (m && medienZiel(MEDIEN_BEFEHLE[m[2].toLowerCase()], pending)) || "";
@@ -6039,23 +6048,28 @@ function medienHolen(){
   }).catch(() => {}).finally(() => { medienAnfrage = null; });
   return medienAnfrage;
 }
-const medienSchild = art => ({ video: "Video", bearbeiten: "Bearbeiten" }[art] || "Bild");
+const medienSchild = art => ({ video: "Video", bearbeiten: "Bearbeiten", audio: "Audio" }[art]
+  || "Bild");
 function modellKnopf(){
   const art = medienArt(), wahl = art && medienModell(art), schild = $("#model-art");
-  flash($("#model-name"), !art ? modellName : wahl ? medienName(wahl) : "Modell wählen");
+  flash($("#model-name"), !art ? modellName : !wahl ? medienDa(art).length ? "Modell wählen"
+    : "Modell installieren" : art === "audio" ? medienDa(art).find(m => m.id === wahl).name
+    : medienName(wahl));
   if (schild.dataset.art === art) return;
   schild.dataset.art = art;
   schild.hidden = !art;
   schild.textContent = medienSchild(art);
   $("#btn-model").title = art === "video" ? "Modell für Videos wechseln"
     : art === "bearbeiten" ? "Modell zum Bearbeiten wechseln"
+    : art === "audio" ? "Stimme wechseln"
     : art ? "Modell für Bilder wechseln" : "Modell wechseln";
 }
 
 const EINGEBAUT = [
   ["help", "Alle Befehle"], ["btw", "Nachtrag, während Aquaticy arbeitet"],
   ["bild", "Ein Bild erstellen", "de"], ["picture", "Ein Bild erstellen", "en"],
-  ["video", "Ein kurzes Video erstellen"],
+  ["video", "Ein Video erstellen"],
+  ["sprache", "Eine Audiodatei erstellen", "de"], ["speech", "Eine Audiodatei erstellen", "en"],
   ["compact", "Chat zusammenfassen und weiterschreiben"],
   ["model", "Modell wechseln"],
   ["max", "Pro-Modus mit voller Mannschaft"], ["image", "Ein Bild ansehen lassen"],
@@ -6553,10 +6567,10 @@ function ohrFehlt(){
     return "Spracheingabe geht nur mit einer sicheren Verbindung (https) oder direkt auf diesem Rechner.";
   if (!medien && lokalOk) return FEHLER_VERBINDUNG;  // Vielleicht ist ein eigenes Modell gewaehlt.
   if (ohrLokal()) return sprachModell("gehoer")?.da ? ""
-    : "Das Modell zum Zuhören ist noch nicht geladen. Sieh unter „Sprechen und Zuhören“ nach.";
+    : "Das Modell zum Zuhören ist noch nicht installiert. Sieh unter „Sprechen und Zuhören“ nach.";
   if (Erkenner) return "";
   return medien?.erlaubt
-    ? "Dein Browser kann keine Spracheingabe. Lade ein Modell unter „Sprechen und Zuhören“."
+    ? "Dein Browser kann keine Spracheingabe. Installiere ein Modell unter „Sprechen und Zuhören“."
     : "Dein Browser kann keine Spracheingabe. Nimm Chrome, Edge oder Safari.";
 }
 // Zuerst steht da, wohin die Aufnahme geht. Fuer das Modell auf dem eigenen Rechner ein eigenes Ja.
@@ -7102,8 +7116,8 @@ const EN = {
 "Dein Browser hat keine eigene Stimme. Lade eine unter „Sprechen und Zuhören“.": "Your browser has no voice of its own. Download one under “Speaking and listening”.",
 "Dein Browser hat keine eigene Stimme für diese Sprache.": "Your browser has no voice of its own for this language.",
 "Dafür fehlt eine Stimme": "A voice is missing",
-"Dein Browser kann keine Spracheingabe. Lade ein Modell unter „Sprechen und Zuhören“.": "Your browser can't do voice input. Download a model under “Speaking and listening”.",
-"Das Modell zum Zuhören ist noch nicht geladen. Sieh unter „Sprechen und Zuhören“ nach.": "The model for listening is not downloaded yet. Take a look under “Speaking and listening”.",
+"Dein Browser kann keine Spracheingabe. Installiere ein Modell unter „Sprechen und Zuhören“.": "Your browser can't do voice input. Install a model under “Speaking and listening”.",
+"Das Modell zum Zuhören ist noch nicht installiert. Sieh unter „Sprechen und Zuhören“ nach.": "The model for listening isn’t installed yet. Take a look under “Speaking and listening”.",
 "Ich schreibe mit …": "Writing it down …",
 "Sprechen": "Talk",
 "Gespräch": "Conversation",
@@ -7123,25 +7137,15 @@ const EN = {
 "Ich habe nichts gehört.": "I didn’t hear anything.",
 "Aquaticy macht die Modelle bereit. Beim ersten Mal dauert das etwas.": "Aquaticy gets the models ready. The first time takes a moment.",
 "Sprechen und Zuhören": "Speaking and listening",
-"Stimme und Modelle dafür wählen": "Choose the voice and the models for it",
-"Aquaticy liest dir Antworten vor und hört dir zu. Mit diesen Modellen geht das ganz auf deinem Rechner. Ohne sie macht es dein Browser.": "Aquaticy reads answers to you and listens to you. With these models it happens entirely on your computer. Without them your browser does it.",
-"Stimme zum Vorlesen": "Voice for reading aloud",
-"Stimme des Browsers": "The browser’s voice",
-"Modell zum Zuhören": "Model for listening",
-"Spracheingabe des Browsers": "The browser’s voice input",
 "Wer spricht?": "Who speaks?",
 "Probehören": "Listen to a sample",
 "Diese Modelle laufen in Unsloth Studio. Richte es oben unter „Bilder und Videos“ ein.": "These models run in Unsloth Studio. Set it up above under “Images and videos”.",
 "Diese Stimme rechnet auf deinem Rechner langsamer, als sie spricht. Nimm Supertonic 3.": "On your computer, this voice computes more slowly than it speaks. Take Supertonic 3.",
-"Alle Modelle: laden und löschen": "All models: download and delete",
-"Du kannst mehrere Modelle haben. Aquaticy lädt sie nacheinander. Bei „/bild“ und „/video“ wählst du im Chat am Modellknopf eins davon aus.": "You can have several models. Aquaticy downloads them one after another. With “/picture” and “/video” you choose one of them in the chat with the model button.",
 "Für Bilder": "For images",
 "Für Videos": "For videos",
-"Zum Vorlesen": "For reading aloud",
 "Zum Zuhören": "For listening",
 "Laden": "Download",
 "Noch einmal": "Try again",
-"Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, bleiben. Du kannst es später wieder laden.": "Aquaticy deletes the model from your computer. Parts another model still needs stay. You can download it again later.",
 "Chat zusammenfassen und weiterschreiben": "Summarise the chat and keep writing",
 "Nachtrag, während Aquaticy arbeitet": "Add something while Aquaticy works",
 "Rückfragen": "Questions",
@@ -8139,18 +8143,34 @@ const EN = {
 "Aufwand": "Effort",
 "Denktiefe und Zahl der Agenten": "Thinking depth and number of agents",
 "Weitere Einstellungen": "More settings",
+"Aquaticy erstellt Bilder und Videos auf deinem Rechner und bearbeitet deine Bilder. Das macht das Programm Unsloth Studio. Installiere hier die Modelle dafür. Eins hat oft 5 bis 20 GB.": "Aquaticy creates images and videos on your computer and edits your images. The program Unsloth Studio does that. Install the models for it here. One is often 5 to 20 GB.",
+"Aquaticy liest dir Antworten vor, hört dir zu und erstellt Audiodateien. Mit diesen Modellen geht das ganz auf deinem Rechner. Vorlesen und Zuhören kann auch dein Browser.": "Aquaticy reads answers to you, listens to you and creates audio files. With these models it happens entirely on your computer. Your browser can also read aloud and listen.",
+"Modelle installieren und den Standard wählen": "Install models and pick the default",
+"Stimmen installieren und wählen": "Install and pick voices",
+"Deine Wahl gilt nur für diesen Befehl. Weitere Modelle und den Standard findest du in den": "Your choice only counts for this command. You find more models and the default in the",
+"Als Standard": "Set as default",
+"Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, bleiben. Du kannst es später wieder installieren.": "Aquaticy deletes the model from your computer. Parts another model still needs stay. You can install it again later.",
+"Schreib dann im Chat: „Erstelle ein Video von …, 30 Sekunden“": "Then write in the chat: “Create a video of …, 30 seconds”",
+"Zum Vorlesen und für Audiodateien": "For reading aloud and for audio files",
+"Schreib dann im Chat: „/sprache Guten Morgen“": "Then write in the chat: “/speech Good morning”",
+"Damit versteht Aquaticy, was du sagst.": "With it, Aquaticy understands what you say.",
+"Stimme deines Browsers": "Your browser’s voice",
+"Spracheingabe deines Browsers": "Your browser’s voice input",
+"Dein Standard": "Your default",
+"Stimme für Audiodateien": "Voice for audio files",
+"Stimme wechseln": "Change the voice",
+"Du hast dafür noch kein Modell installiert.": "You haven’t installed a model for this yet.",
+"Braucht eine Grafikkarte, auf der Unsloth Studio rechnet.": "Needs a graphics card that Unsloth Studio can use.",
+"Modell installieren": "Install a model",
+"Zu den Einstellungen": "To the settings",
+"Installiere zuerst ein Modell. Dein Text bleibt stehen.": "Install a model first. Your text stays there.",
+"Ein Video erstellen": "Create a video",
+"Eine Audiodatei erstellen": "Create an audio file",
 "Bilder und Videos": "Images and videos",
-"Modell zum Erstellen wählen": "Pick a model to create them",
-"Aquaticy erstellt Bilder und kurze Videos auf deinem Rechner und bearbeitet deine Bilder. Das macht das Programm Unsloth Studio. Wähle nur noch ein Modell.": "Aquaticy creates images and short videos on your computer and edits your images. The program Unsloth Studio does that. All you do is pick a model.",
-"Modell zum Bearbeiten": "Model for editing",
 "Häng ein Bild an und schreib: „Mach den Himmel rot“": "Attach an image and write: “Make the sky red”",
 "Zum Bearbeiten von Bildern": "For editing images",
 "Bearbeiten": "Edit",
-"Modell für Bilder": "Model for images",
-"Modell für Videos": "Model for videos",
 "Schreib dann im Chat: „Erstelle ein Bild von …“": "Then write in the chat: “Create an image of …”",
-"Schreib dann im Chat: „Erstelle ein Video von …“": "Then write in the chat: “Create a video of …”",
-"Beim ersten Mal lädt Aquaticy das Modell aus dem Internet. Es hat oft 5 bis 20 GB.": "The first time, Aquaticy downloads the model from the internet. It is often 5 to 20 GB.",
 "Die Rechts-Leitplanken sind aus: Aquaticy prüft deine Beschreibung nicht. Nur Sexuelles bleibt gesperrt.": "The legal guardrails are off: Aquaticy doesn't check your description. Only sexual content stays blocked.",
 "Vorher prüft ein Sprachmodell jede Beschreibung. Standard und Max sind keine Sprachmodelle: Mit ihnen brauchst du dafür zum Beispiel ein Modell in Ollama.": "A language model checks every description first. Standard and Max are not language models: With them you need, for example, a model in Ollama.",
 "Unsloth entfernen": "Remove Unsloth",
@@ -8161,17 +8181,11 @@ const EN = {
 "Noch einmal versuchen": "Try again",
 "Da war nichts zu exportieren.": "There was nothing to export.",
 "Ein Bild erstellen": "Create an image",
-"Lädt beim ersten Mal, oft 5 bis 20 GB": "Downloads the first time, often 5 to 20 GB",
-"Aus den Einstellungen": "From the settings",
-"Gilt nur für /bild und /video. Schreibst du „Erstelle ein Bild …“, nimmt Aquaticy das Modell aus den": "Only for /picture and /video. If you write “Create an image …”, Aquaticy takes the model from the",
-"Empfohlen": "Recommended",
-"Ein kurzes Video erstellen": "Create a short video",
 "Modell für Bilder oder Videos": "Model for images or videos",
 "Modell für Bilder wechseln": "Change the model for images",
 "Modell zum Bearbeiten wechseln": "Change the model for editing",
 "Modell für Videos wechseln": "Change the model for videos",
 "Wähle zuerst ein Modell. Dein Text bleibt stehen.": "Pick a model first. Your text stays there.",
-"Braucht eine Grafikkarte, auf der Unsloth Studio rechnet.": "Needs a graphics card that Unsloth Studio can use.",
 "Nutzung neu laden": "Reload usage",
 "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.": "Videos need a graphics card from NVIDIA, AMD or Intel, or a Mac with an Apple chip.",
 "Abgeschaltet mit AQUATICY_UNSLOTH=0.": "Switched off with AQUATICY_UNSLOTH=0.",
@@ -8181,7 +8195,6 @@ const EN = {
 "Aquaticy findet keine Grafikkarte. Ein Bild dauert dann mehrere Minuten.": "Aquaticy finds no graphics card. An image then takes several minutes.",
 "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Ein Bild dauert dann mehrere Minuten.": "Unsloth Studio does not compute on your graphics card. An image then takes several minutes.",
 "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos.": "Unsloth Studio does not compute on your graphics card. That's why videos don't work here.",
-"KI-Video": "AI video",
 "Erstellen": "Creating",
 "[Erstellt]": "[Creates]",
 "virtual machine, Suche, Strukturieren und mehr": "virtual machine, search, structuring and more",
@@ -8222,7 +8235,6 @@ const EN = {
 "Diese Schrift kann ich nicht als PDF schreiben. Als Word-Datei geht es.": "I can't write this script as a PDF. A Word file works.",
 "Der Text ist zu lang.": "The text is too long.",
 "Ging nicht": "Didn't work",
-"KI-Bild": "AI image",
 "Bildschirm der virtual machine": "Screen of the virtual machine",
 "Öffentliches Bild": "Public image",
 "Aktuelles öffentliches Bild": "Current public image",
@@ -9630,36 +9642,45 @@ function pickZeile(name, schild, hinweis, aktiv){
   return item;
 }
 
-// Die Modelle für Bilder und Videos, die zum Befehl passenden zuerst. Daneben steht, wofür.
+// Die installierten Modelle für Bilder und Videos, die zum Befehl passenden zuerst. Daneben steht,
+// wofür. Bei „/sprache“ sind es die Stimmen.
 async function medienAuswahl(art){
-  const list = $("#model-list");
-  $("#picker-head").textContent = "Modell für Bilder oder Videos";
+  const list = $("#model-list"), laut = art === "audio";
+  $("#picker-head").textContent = laut ? "Stimme für Audiodateien" : "Modell für Bilder oder Videos";
   let d = null;
   try { d = await holeDaten("/api/unsloth"); } catch {}
   if (!pickerOpen() || !modelBox.classList.contains("medien")) return;
   if (d){ medien = d; medienGeholt = Date.now(); modellKnopf(); }
   list.innerHTML = "";
+  const ohneKarte = art === "video" && d && medienBereit() && !d.video;
   const modelle = d && medienBereit()
-    ? (art === "bearbeiten" ? [art] : [art, art === "bild" ? "video" : "bild"])
-      .flatMap(a => d.modelle?.[a] || []) : [];
+    ? (["bearbeiten", "audio"].includes(art) ? [art] : [art, art === "bild" ? "video" : "bild"])
+      .flatMap(a => medienDa(a, d).map(m => ({ ...m, art: a }))) : [];
   if (!modelle.length){
     const leer = document.createElement("div");
     leer.className = "picker-foot";
     leer.textContent = !d ? "Die Modelle ließen sich nicht laden. Versuch es gleich noch einmal."
       : d.einrichtung?.laeuft
       ? "Aquaticy richtet Unsloth Studio ein. Das dauert einige Minuten."
-      : "Unsloth Studio ist noch nicht eingerichtet.";
+      : !d.einrichtung?.eingerichtet ? "Unsloth Studio ist noch nicht eingerichtet."
+      : ohneKarte ? keineVideos(d) : "Du hast dafür noch kein Modell installiert.";
     list.appendChild(leer);
+    if (!d || d.einrichtung?.laeuft || ohneKarte) return;
+    const hin = document.createElement("button");
+    hin.type = "button"; hin.className = "btn primary picker-hin";
+    hin.textContent = d.einrichtung?.eingerichtet ? "Modell installieren" : "Zu den Einstellungen";
+    hin.addEventListener("click", laut && d.einrichtung?.eingerichtet ? spracheOeffnen
+      : bilderOeffnen);
+    list.appendChild(hin);
     return;
   }
+  const standard = laut ? d.sprache?.wahl?.stimme : null;
   for (const m of modelle){
-    const film = m.art === "video", geht = !film || d.video;
+    const geht = m.art !== "video" || d.video;
     const item = pickZeile(m.name, medienSchild(m.art),
       !geht ? "Braucht eine Grafikkarte, auf der Unsloth Studio rechnet."
-        : [d.wahl?.[m.art] === m.id ? "Aus den Einstellungen" : m.empfohlen ? "Empfohlen" : "",
-           d.geladen && !d.geladen.includes(m.id) ? "Lädt beim ersten Mal, oft 5 bis 20 GB" : ""]
-          .filter(Boolean).join(" · "),
-      m.art === art && medienModell(art) === m.id);
+        : (laut ? standard : d.wahl?.[m.art]) === m.id ? "Dein Standard"
+        : laut ? sp(m.satz, m.satz_en) : "", m.art === art && medienModell(art) === m.id);
     item.title = m.id;
     item.disabled = !geht;
     item.addEventListener("click", () => medienNehmen(m));
@@ -9667,8 +9688,8 @@ async function medienAuswahl(art){
   }
   stagger(list.querySelectorAll(".pick"), 22);
   if (document.activeElement === $("#btn-model") || document.activeElement === document.body)
-    (list.querySelector(".pick.active") || list.querySelector(".pick:not(:disabled)"))
-      ?.focus({ preventScroll: true });
+    (list.querySelector(".pick.active:not(:disabled)")
+      || list.querySelector(".pick:not(:disabled)"))?.focus({ preventScroll: true });
 }
 function medienNehmen(m){
   closePicker();
@@ -10023,24 +10044,19 @@ function medienPhase(d){
       : sp("lädt das Modell", "downloads the model");
     case "vorbereiten": return sp("macht das Modell bereit", "gets the model ready");
     case "rechnen": return !d.gesamt ? sp("rechnet", "computing")
+      : d.teile ? sp(`Teil ${d.teil} von ${d.teile} · ${d.geladen} %`,
+                     `part ${d.teil} of ${d.teile} · ${d.geladen}%`)
       : d.art === "video" ? sp(`${d.geladen} %`, `${d.geladen}%`)
       : sp(`Schritt ${d.geladen} von ${d.gesamt}`, `step ${d.geladen} of ${d.gesamt}`);
+    case "schneiden": return sp("setzt die Teile zusammen", "puts the parts together");
+    case "sprechen": return d.gesamt > 1
+      ? sp(`spricht Teil ${d.geladen + 1} von ${d.gesamt}`, `speaks part ${d.geladen + 1} of ${d.gesamt}`)
+      : sp("spricht", "speaking");
     case "fertig": return sp("fertig", "done");
     default: return "";
   }
 }
 const medienName = id => String(id || "").split("/").pop().replace(/[-_.]?GGUF$/i, "");
-function medienWahl(auswahl, modelle, aktuell){
-  const neu = modelle.map(m =>
-    [m.name + (m.empfohlen ? sp(" (empfohlen)", " (recommended)") : ""), m.id]);
-  if (aktuell && !neu.some(([, id]) => id === aktuell)) neu.push([medienName(aktuell), aktuell]);
-  if (auswahl.dataset.stand !== JSON.stringify(neu)){  // sonst klappte eine offene Liste zu
-    auswahl.dataset.stand = JSON.stringify(neu);
-    auswahl.length = 1;
-    for (const [name, id] of neu) auswahl.add(new Option(name, id));
-  }
-  if (auswahl.value !== (aktuell || "")) auswahl.value = aktuell || "";
-}
 // Schreibt nur, wenn sich etwas geändert hat: Ein Bildschirmleser liest sonst alles neu vor.
 function medienStand(text, art = "", schritt = "", wo = "#medien-stand"){
   const stand = $(wo), zeilen = [enOderDe(text), schritt].filter(Boolean);
@@ -10065,18 +10081,8 @@ function medienZeigen(d, meldung = "", sprachlich = false){
   if (sprachlich) meldung = "";
   const e = d.einrichtung || {}, da = !!e.eingerichtet;
   const l = SPRACH_ARTEN.includes(d.laden?.art) ? {} : d.laden || {};
-  $("#medien-mehr").hidden = !da;
+  $("#medien-liste").hidden = !da;
   if (da) modelleZeigen($("#medien-liste"), ["bild", "bearbeiten", "video"], d);
-  medienWahl($("#medien-bild"), d.modelle?.bild || [], d.wahl?.bild);
-  medienWahl($("#medien-bearbeiten"), d.modelle?.bearbeiten || [], d.wahl?.bearbeiten);
-  medienWahl($("#medien-video"), d.modelle?.video || [], d.wahl?.video);
-  $("#medien-bild").disabled = $("#medien-bearbeiten").disabled = !da || e.laeuft || !e.an;
-  $("#medien-video").disabled = !da || e.laeuft || !e.an || !d.video;
-  // Eine Karte zu sehen heißt nicht, dass Studio auf ihr rechnet.
-  $("#medien-video-why").textContent = !da || d.video
-    ? "Schreib dann im Chat: „Erstelle ein Video von …“" : d.gpu
-    ? "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos."
-    : "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.";
   $("#medien-pruefung").textContent = d.geprueft === false
     ? "Die Rechts-Leitplanken sind aus: Aquaticy prüft deine Beschreibung nicht. Nur Sexuelles bleibt gesperrt."
     : "Vorher prüft ein Sprachmodell jede Beschreibung. Standard und Max sind keine Sprachmodelle: "
@@ -10089,7 +10095,7 @@ function medienZeigen(d, meldung = "", sprachlich = false){
     else if (da && l.laeuft) text = name + ": " + medienPhase(l);
     else if (da && l.fehler){ text = sp(l.fehler, l.fehler_en || l.fehler); art = "bad"; }
     else if (da && l.fertig){
-      text = name + sp(" ist bereit.", " is ready.")
+      text = name + sp(" ist installiert.", " is installed.")
         + (l.hinweis ? " " + sp(l.hinweis, l.hinweis_en || l.hinweis) : "");
       art = l.hinweis ? "" : "ok";
     }
@@ -10117,93 +10123,148 @@ function medienZeigen(d, meldung = "", sprachlich = false){
   los.textContent = da ? "Unsloth aktualisieren" : e.fehler ? "Noch einmal versuchen"
     : "Jetzt einrichten";
   $("#medien-stopp").hidden = !(e.laeuft || l.laeuft);
-  // Dasselbe Modell lässt sich in der Auswahl nicht noch einmal wählen: Es steht ja schon da.
   const nochmal = $("#medien-nochmal");
   nochmal.hidden = !e.an || !da || medienLaeuft || !l.fehler || !l.modell;
   Object.assign(nochmal.dataset, { art: l.art || "", modell: l.modell || "" });
   $("#medien-weg").hidden = !da || medienLaeuft;
   if (medienLaeuft) medienTimer = setTimeout(medienLaden, 1500);
 }
-// 21.1.2: Alle Modelle mit Groesse und Knopf. Man darf mehrere haben: Aquaticy laedt sie nacheinander.
-const MODELL_GRUPPEN = { bild: "Für Bilder", bearbeiten: "Zum Bearbeiten von Bildern",
-                         video: "Für Videos", stimme: "Zum Vorlesen",
-                         gehoer: "Zum Zuhören" };
-function modelleZeigen(liste, arten, d){
-  const l = d.laden || {}, wartet = l.schlange || [];
+// Alle Modelle mit Größe (21.1.2). 21.1.4: Hier installiert man sie und macht eins zum Standard. Nur
+// installierte stehen dann im Chat zur Wahl. Man darf mehrere haben: Aquaticy lädt sie nacheinander.
+const MODELL_GRUPPEN = {
+  bild: ["Für Bilder", "Schreib dann im Chat: „Erstelle ein Bild von …“"],
+  bearbeiten: ["Zum Bearbeiten von Bildern", "Häng ein Bild an und schreib: „Mach den Himmel rot“"],
+  video: ["Für Videos", "Schreib dann im Chat: „Erstelle ein Video von …, 30 Sekunden“"],
+  stimme: ["Zum Vorlesen und für Audiodateien", "Schreib dann im Chat: „/sprache Guten Morgen“"],
+  gehoer: ["Zum Zuhören", "Damit versteht Aquaticy, was du sagst."],
+};
+const BROWSER_MACHT_ES = { stimme: "Stimme deines Browsers",
+                           gehoer: "Spracheingabe deines Browsers" };
+const offeneGruppen = new Set();
+function modellZeilen(art, d){
+  const l = d.laden || {}, wartet = l.schlange || [], laut = SPRACH_ARTEN.includes(art);
   const gb = n => n.toLocaleString(sprache === "en" ? "en" : "de") + " GB";
-  const zeilen = arten.flatMap(art => {
-    const alle = d.modelle?.[art] || d.sprache?.modelle?.[art] || [];
-    const wahl = d.wahl?.[art] || d.sprache?.wahl?.[art] || "";
-    return alle.map((m, i) => {
-      const laeuft = l.laeuft && l.modell === m.id, reihe = wartet.includes(m.id);
-      const fehler = laeuft || reihe ? "" : sp(l.gescheitert?.[m.id], l.gescheitert_en?.[m.id]
-        || l.gescheitert?.[m.id]);
-      const geht = m.da || art !== "video" || d.video;
-      return { art, id: m.id, name: m.name, kopf: i ? "" : MODELL_GRUPPEN[art], laeuft, fehler,
-        was: [m.von, m.gb && gb(m.gb), m.schnell && sp("schnell", "fast"),
-              m.privat && sp("nur privat, nicht für Geld", "private use only, not for money"),
-              m.empfohlen && sp("empfohlen", "recommended"),
-              !geht && sp("braucht eine Grafikkarte", "needs a graphics card")],
-        stand: reihe ? sp("wartet, bis das vorige fertig ist", "waits for the previous one")
-          : laeuft ? "" : m.da ? sp("auf deinem Rechner", "on your computer")
-            + (wahl === m.id ? sp(" · ausgewählt", " · selected") : "") : "",
-        tun: laeuft || reihe ? "abbrechen" : m.da ? "loeschen" : "laden", geht };
-    });
-  });
-  const neu = JSON.stringify([sprache, zeilen]);
+  const alle = (laut ? d.sprache?.modelle : d.modelle)?.[art] || [];
+  const wahl = (laut ? d.sprache?.wahl : d.wahl)?.[art] || "";
+  const zeilen = alle.map(m => {
+    const laeuft = !!l.laeuft && l.modell === m.id, reihe = wartet.includes(m.id);
+    const fehler = laeuft || reihe ? "" : sp(l.gescheitert?.[m.id], l.gescheitert_en?.[m.id]
+      || l.gescheitert?.[m.id]) || "";
+    const geht = m.da || art !== "video" || d.video;
+    return { id: m.id, name: m.name, laeuft, fehler, da: m.da, geht, standard: wahl === m.id,
+      vorn: m.da || laeuft || reihe || !!fehler || m.empfohlen,
+      satz: laut ? sp(m.satz, m.satz_en) : "",
+      was: [m.von, m.gb && gb(m.gb), m.schnell && sp("schnell", "fast"),
+            art === "video" && (m.ton ? sp("mit Ton", "with sound") : sp("ohne Ton", "no sound")),
+            m.privat && sp("nur privat, nicht für Geld", "private use only, not for money"),
+            m.empfohlen && sp("empfohlen", "recommended"),
+            !geht && sp("braucht eine Grafikkarte", "needs a graphics card")],
+      stand: reihe ? sp("wartet, bis das vorige fertig ist", "waits for the previous one")
+        : laeuft ? "" : m.da ? sp("installiert", "installed")
+        : wahl === m.id ? sp("dein Standard, aber nicht mehr installiert",
+                             "your default, but no longer installed") : "",
+      tun: laeuft || reihe ? ["abbrechen"] : !m.da ? ["laden"]
+        : wahl === m.id ? ["loeschen"] : ["waehlen", "loeschen"] };
+  }).sort((a, b) => b.da - a.da);  // Installierte zuerst
+  if (laut && alle.length) zeilen.unshift({ id: "", name: BROWSER_MACHT_ES[art], da: true,
+    vorn: true, geht: true, standard: !wahl, was: [], stand: "", tun: wahl ? ["waehlen"] : [] });
+  return zeilen;
+}
+const MODELL_KNOEPFE = { laden: "Installieren", nochmal: "Noch einmal", waehlen: "Als Standard",
+                         loeschen: "Deinstallieren", abbrechen: "Abbrechen" };
+function modelleZeigen(liste, arten, d){
+  const gruppen = arten.map(art => {
+    const alle = modellZeilen(art, d);
+    let platz = 3 - alle.filter(z => z.vorn).length;
+    const zeigen = alle.length <= 6 || offeneGruppen.has(art) ? alle
+      : alle.filter(z => z.vorn || platz-- > 0);
+    let hinweis = MODELL_GRUPPEN[art][1];
+    if (art === "video" && !d.video) hinweis = keineVideos(d);
+    return { art, hinweis, zeigen, rest: alle.length - zeigen.length,
+             offen: alle.length > 6 && offeneGruppen.has(art) };
+  }).filter(g => g.zeigen.length);
+  const aus = !!d.einrichtung?.laeuft || d.einrichtung?.an === false;
+  const neu = JSON.stringify([sprache, aus, gruppen]);
   if (liste.dataset.stand !== neu){  // sonst verloere ein Knopf staendig den Fokus
     liste.dataset.stand = neu;
-    const vorher = document.activeElement?.closest?.("[data-modell]")?.dataset.modell;
-    const drin = liste.contains(document.activeElement);
-    liste.replaceChildren(...zeilen.flatMap(z => {
-      const li = document.createElement("li");
-      li.className = "zeile";
-      li.innerHTML = '<div class="was"><b></b><div class="mehr"></div><div class="stand"></div></div>'
-        + '<button type="button" class="btn"></button>';
-      li.querySelector("b").textContent = z.name;
-      li.querySelector(".mehr").textContent = z.was.filter(Boolean).join(" · ");
-      const stand = li.querySelector(".stand"), knopf = li.querySelector("button");
-      stand.textContent = z.fehler || z.stand;
-      stand.classList.toggle("bad", !!z.fehler);
-      if (z.laeuft) stand.dataset.laeuft = "1";
-      knopf.textContent = { laden: z.fehler ? "Noch einmal" : "Laden", loeschen: "Löschen",
-                            abbrechen: "Abbrechen" }[z.tun];
-      knopf.setAttribute("aria-label", `${enOderDe(knopf.textContent)}: ${z.name}`);
-      knopf.disabled = !z.geht;
-      Object.assign(knopf.dataset, { modell: z.id, art: z.art, tun: z.tun });
-      if (!z.kopf) return [li];
-      const kopf = document.createElement("li");
-      kopf.className = "gruppe"; kopf.textContent = z.kopf;
-      return [kopf, li];
-    }));
-    if (drin) [...liste.querySelectorAll("button")].find(k => k.dataset.modell === vorher)
-      ?.focus({ preventScroll: true });
+    const vorher = liste.contains(document.activeElement)
+      ? document.activeElement.closest("[data-zeile]")?.dataset.zeile : null;
+    liste.replaceChildren(...gruppen.flatMap(g => [modellKopf(g),
+      ...g.zeigen.map(z => modellZeile(g.art, z, aus)),
+      ...(g.rest || g.offen ? [modellMehr(g)] : [])]));
+    if (vorher) [...liste.querySelectorAll("[data-zeile]")].find(x => x.dataset.zeile === vorher)
+      ?.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
   }
   const stand = liste.querySelector("[data-laeuft]");
-  if (stand) stand.textContent = medienPhase(l);
+  if (stand) stand.textContent = medienPhase(d.laden || {});
 }
-for (const id of ["#medien-liste", "#sprache-liste"]) $(id).addEventListener("click", async event => {
-  const knopf = event.target.closest("button");
-  if (!knopf) return;
-  const { tun, art, modell } = knopf.dataset;
-  const name = knopf.closest("li").querySelector("b").textContent;
-  if (tun === "loeschen" && !await frage(sp(`${name} löschen?`, `Delete ${name}?`),
-      "Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, "
-      + "bleiben. Du kannst es später wieder laden.")) return;
-  medienTun(tun === "abbrechen" ? { action: tun, modell } : { action: tun, art, modell }, art);
-});
+function modellKopf(g){
+  const li = document.createElement("li"), hinweis = document.createElement("span");
+  li.className = "gruppe"; li.textContent = MODELL_GRUPPEN[g.art][0];
+  hinweis.textContent = g.hinweis;
+  li.append(hinweis);
+  return li;
+}
+function modellZeile(art, z, aus){
+  const li = document.createElement("li");
+  li.className = "zeile"; li.dataset.zeile = art + " " + z.id;
+  li.innerHTML = '<div class="was"><b></b><div class="mehr"></div><div class="satz"></div>'
+    + '<div class="stand"></div></div><div class="tun"></div>';
+  li.querySelector("b").textContent = z.name;
+  li.querySelector(".mehr").textContent = z.was.filter(Boolean).join(" · ");
+  li.querySelector(".satz").textContent = z.satz || "";
+  const stand = li.querySelector(".stand"), tun = li.querySelector(".tun");
+  stand.textContent = z.fehler || z.stand;
+  stand.classList.toggle("bad", !!z.fehler);
+  if (z.laeuft) stand.dataset.laeuft = "1";
+  if (z.standard && z.da){
+    const marke = document.createElement("span");
+    marke.className = "marke"; marke.textContent = sp("Standard", "Default");
+    tun.append(marke);
+  }
+  for (const was of z.tun){
+    const knopf = document.createElement("button");
+    knopf.type = "button"; knopf.className = "btn" + (was === "laden" ? " primary" : "");
+    knopf.textContent = MODELL_KNOEPFE[was === "laden" && z.fehler ? "nochmal" : was];
+    knopf.setAttribute("aria-label", `${enOderDe(knopf.textContent)}: ${enOderDe(z.name)}`);
+    knopf.disabled = aus || !z.geht;
+    Object.assign(knopf.dataset, { modell: z.id, art, tun: was });
+    tun.append(knopf);
+  }
+  return li;
+}
+function modellMehr(g){
+  const li = document.createElement("li"), knopf = document.createElement("button");
+  li.className = "weitere"; li.dataset.zeile = g.art + " mehr";
+  knopf.type = "button"; knopf.className = "linkish"; knopf.dataset.gruppe = g.art;
+  knopf.setAttribute("aria-expanded", String(g.offen));
+  knopf.textContent = g.offen ? sp("Weniger zeigen", "Show less")
+    : sp(`${g.rest} weitere Modelle zeigen`, `Show ${g.rest} more models`);
+  li.append(knopf);
+  return li;
+}
+for (const [id, arten] of [["#medien-liste", ["bild", "bearbeiten", "video"]],
+                           ["#sprache-liste", SPRACH_ARTEN]])
+  $(id).addEventListener("click", async event => {
+    const knopf = event.target.closest("button");
+    if (!knopf) return;
+    const { tun, art, modell, gruppe } = knopf.dataset;
+    if (gruppe){
+      if (!offeneGruppen.delete(gruppe)) offeneGruppen.add(gruppe);
+      return modelleZeigen($(id), arten, medien);
+    }
+    const name = knopf.closest("li").querySelector("b").textContent;
+    if (tun === "loeschen" && !await frage(sp(`${name} deinstallieren?`, `Uninstall ${name}?`),
+        "Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, "
+        + "bleiben. Du kannst es später wieder installieren.", "Deinstallieren")) return;
+    medienTun(tun === "abbrechen" ? { action: tun, modell } : { action: tun, art, modell }, art);
+  });
 // "Sprechen und Zuhoeren": die Stimme, das Modell zum Zuhoeren und wer spricht.
 function spracheZeigen(d, meldung = ""){
   $("#sec-sprache").hidden = !d.erlaubt;
   if (!d.erlaubt) return;
   const e = d.einrichtung || {}, da = !!e.eingerichtet && e.an !== false;
   const l = SPRACH_ARTEN.includes(d.laden?.art) ? d.laden : {};
-  for (const art of SPRACH_ARTEN){
-    const feld = $("#sprache-" + art), dran = sprachModell(art);
-    medienWahl(feld, d.sprache?.modelle?.[art] || [], d.sprache?.wahl?.[art]);
-    feld.disabled = !da || !!e.laeuft;
-    $(`#sprache-${art}-why`).textContent = dran ? sp(dran.satz, dran.satz_en) : "";
-  }
   const stimme = sprachModell("stimme"), wer = $("#sprache-sprecher");
   $("#sprache-wer").hidden = !stimme?.stimmen?.length;
   if (stimme){
@@ -10223,7 +10284,7 @@ function spracheZeigen(d, meldung = ""){
     if (!da) text = "Diese Modelle laufen in Unsloth Studio. Richte es oben unter „Bilder und Videos“ ein.";
     else if (l.laeuft) text = name + ": " + medienPhase(l);
     else if (l.fehler){ text = sp(l.fehler, l.fehler_en || l.fehler); art = "bad"; }
-    else if (l.fertig){ text = name + sp(" ist bereit.", " is ready."); art = "ok"; }
+    else if (l.fertig){ text = name + sp(" ist installiert.", " is installed."); art = "ok"; }
     else if (stimme?.karte && !d.beschleunigt)
       text = "Diese Stimme rechnet auf deinem Rechner langsamer, als sie spricht. Nimm Supertonic 3.";
   }
@@ -10234,12 +10295,9 @@ function spracheZeigen(d, meldung = ""){
   $("#sprache-lauf span").style.width = Math.round(100 * Math.min(1, teil)) + "%";
   $("#sprache-stopp").hidden = !l.laeuft;
   $("#sprache-probe").disabled = !!d.sprache?.wahl?.stimme && !stimme?.da;
-  $("#sprache-mehr").hidden = !da;
+  $("#sprache-liste").hidden = !da;
   if (da) modelleZeigen($("#sprache-liste"), SPRACH_ARTEN, d);
 }
-for (const id of ["#sprache-stimme", "#sprache-gehoer"])
-  $(id).addEventListener("change", event => medienTun({ action: "waehlen",
-    art: event.target.dataset.art, modell: event.target.value }, event.target.dataset.art));
 $("#sprache-sprecher").addEventListener("change", async event => {
   await medienTun({ action: "sprecher", modell: sprachModell("stimme")?.id || "",
                     stimme: event.target.value }, "stimme");
@@ -10269,7 +10327,7 @@ async function spracheOeffnen(){
   const feld = $("#sec-sprache");
   if (feld.hidden) return;
   feld.scrollIntoView({ block: "start" });
-  $("#sprache-stimme").focus({ preventScroll: true });
+  medienFokus(feld);
 }
 $("#btn-sprache").addEventListener("click", spracheOeffnen);
 async function medienLaden(){
@@ -10307,22 +10365,18 @@ async function medienTun(daten, art = daten.art){
   if (d) medienZeigen(d, meldung, sprachlich);
   else medienStand(meldung, "bad", "", sprachlich ? "#sprache-stand" : "#medien-stand");
   // Der gedrückte Knopf ist jetzt oft weg: Der Fokus bleibt trotzdem hier im Abschnitt.
-  if (drin && !feld.contains(document.activeElement)){
-    if (sprachlich) $("#sprache-stimme").focus({ preventScroll: true }); else medienFokus();
-  }
+  if (drin && !feld.contains(document.activeElement)) medienFokus(feld);
 }
-function medienFokus(){
-  ["#medien-bild", "#medien-los", "#medien-stopp"].map(id => $(id))
-    .find(x => !x.disabled && !x.hidden)?.focus({ preventScroll: true });
+function medienFokus(feld){
+  [...feld.querySelectorAll(".modell-liste button"),
+   ...feld.querySelectorAll(".actions .btn:not(.danger)")]
+    .find(x => !x.disabled && x.getClientRects().length)?.focus({ preventScroll: true });
 }
-for (const id of ["#medien-bild", "#medien-bearbeiten", "#medien-video"])
-  $(id).addEventListener("change", event =>
-    medienTun({ action: "waehlen", art: event.target.dataset.art, modell: event.target.value }));
 $("#medien-los").addEventListener("click", () => medienTun({ action: "einrichten" }));
 $("#medien-stopp").addEventListener("click", () => medienTun({ action: "abbrechen" }));
 $("#medien-nochmal").addEventListener("click", event => {
   const { art, modell } = event.target.dataset;
-  medienTun({ action: "waehlen", art, modell });
+  medienTun({ action: "laden", art, modell });
 });
 $("#medien-weg").addEventListener("click", async () => {
   if (await frage("Unsloth entfernen?", "Aquaticy löscht Unsloth Studio aus seinem Ordner. Geladene "
@@ -10330,14 +10384,17 @@ $("#medien-weg").addEventListener("click", async () => {
     medienTun({ action: "entfernen" });
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) medienLaden(); });
-for (const id of ["#btn-medien", "#picker-medien"]) $(id).addEventListener("click", async () => {
+async function bilderOeffnen(){
   await openModelSettings();
   const feld = $("#sec-medien");
   await medienLaden();
   if (feld.hidden) return;
   feld.scrollIntoView({ block: "start" });
-  medienFokus();
-});
+  medienFokus(feld);
+}
+$("#btn-medien").addEventListener("click", bilderOeffnen);
+$("#picker-medien").addEventListener("click", () => medienArt() === "audio" ? spracheOeffnen()
+  : bilderOeffnen());
 async function openModelSettings(){
   closePicker();
   try {
@@ -14516,8 +14573,9 @@ function greet(){
 }
 
 
+// 21.1.4: Nur etwa jede zehnte Begrüßung nennt den Namen, vorher war es jede zweite.
 function grussZiehen(saetze, gruss, name, wurf = Math.random()){
-  const mitName = Boolean(name) && wurf < 0.5;
+  const mitName = Boolean(name) && wurf < 0.1;
   const auswahl = mitName ? saetze.filter(s => String(s).includes("{name}")) : saetze;
   return grussSatz(zufaellig(auswahl.length ? auswahl : saetze), gruss, mitName ? name : "");
 }

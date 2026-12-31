@@ -454,14 +454,15 @@ class ChatRenderer:
         jedem Viertel.
         """
         phase, film = str(payload.get("phase") or ""), payload.get("art") == "video"
-        marke = "[Video]" if film else "[Bild]"
+        marke = {"video": "[Video]", "audio": "[Audio]"}.get(str(payload.get("art")), "[Bild]")
         if phase == "start":
             self._bild_stand = ("", 0)
             self._zeile(marke, f"{payload.get('modell', '')}: "
                                f"{shorten(str(payload.get('detail') or ''), 70)}")
             return
         fertig, gesamt = int(payload.get("geladen") or 0), int(payload.get("gesamt") or 0)
-        stand = (phase, 4 * fertig // gesamt if gesamt else 0)
+        teil, teile = payload.get("teil"), payload.get("teile")  # 21.1.4: ein langes Video
+        stand = (f"{phase}{teil or ''}", 4 * fertig // gesamt if gesamt else 0)
         if stand == self._bild_stand:
             return
         self._bild_stand = stand
@@ -474,10 +475,12 @@ class ChatRenderer:
             "vorbereiten": "macht das Modell bereit",
             "rechnen": "rechnet" if not gesamt else f"{fertig} %" if film
                        else f"Schritt {fertig} von {gesamt}",
-            "fertig": "ist fertig",
+            "schneiden": "setzt die Teile zusammen",
+            "sprechen": f"spricht Teil {fertig + 1} von {gesamt}" if gesamt > 1 else "spricht",
+            "fertig": " ".join(["ist fertig.", str(payload.get("detail") or "")]).strip(" ."),
         }.get(phase)
         if text:
-            self._zeile(marke, text)
+            self._zeile(marke, f"Teil {teil} von {teile}: {text}" if teile else text)
 
     def _on_btw_done(self, payload: dict[str, Any]) -> None:
         """19.1.3: /btw -- ob der Nachtrag uebernommen wurde."""
@@ -835,8 +838,8 @@ def print_visuals(console: Console, visuals: list[dict[str, str]],
                   data_dir: Any = None) -> None:
     """Zeigt geprüfte öffentliche Bilder und eigene Grafiken (seit 19.0.0) im Terminal."""
     for visual in visuals[:6]:
-        if visual.get("mime_type") == "video/mp4":
-            continue  # 21.0.0: Ein Video zeigt kein Terminal. Es liegt in ./exports.
+        if str(visual.get("mime_type") or "").startswith(("video/", "audio/")):
+            continue  # 21.0.0: Das zeigt kein Terminal. Es liegt in ./exports.
         if visual.get("kind") in EIGENE_BILDER and visual.get("media_id"):
             titel = ohne_steuerzeichen(str(visual.get("title") or "Bild"))[:100]
             geladen = None

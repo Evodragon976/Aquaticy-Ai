@@ -379,7 +379,7 @@ def test_the_same_model_can_be_tried_again(offen, sprache, text) -> None:  # noq
         pg.click(f"#medien-nochmal:has-text('{text}')")
         pg.wait_for_function("() => $('#medien-stand').classList.contains('ok')")
         assert [inhalt for inhalt in gesendet(pg, "/api/unsloth") if inhalt] == [
-            {"action": "waehlen", "art": "bild", "modell": BILD}]
+            {"action": "laden", "art": "bild", "modell": BILD}]
         assert not pg.is_visible("#medien-nochmal")
 
 
@@ -390,7 +390,7 @@ def test_the_settings_do_not_deny_the_card(offen) -> None:  # noqa: F811
         assert pg.inner_text("#medien-stand") == (
             "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Ein Bild dauert dann mehrere "
             "Minuten.")
-        assert pg.inner_text("#medien-video-why") == (
+        assert pg.inner_text("#medien-liste .gruppe:has-text('Für Videos') span") == (
             "Unsloth Studio rechnet nicht auf deiner Grafikkarte. Deshalb gehen hier keine Videos.")
 
 
@@ -534,8 +534,8 @@ def test_a_wish_during_the_download_sees_how_far_it_is(tmp_path, monkeypatch) ->
         studio.stoppen()
 
 
-def test_choosing_a_model_makes_room_on_the_card(monkeypatch, tmp_path) -> None:
-    """Der Weg ueber die Oberflaeche: Die Auswahl gibt Ollama Bescheid."""
+def test_installing_a_model_makes_room_on_the_card(monkeypatch, tmp_path) -> None:
+    """Der Weg ueber die Oberflaeche: Das Installieren gibt Ollama Bescheid."""
     from types import SimpleNamespace
 
     from aquaticy import bilder_chat, web
@@ -550,7 +550,7 @@ def test_choosing_a_model_makes_room_on_the_card(monkeypatch, tmp_path) -> None:
     try:
         studio.starten()
         sitzung = SimpleNamespace(settings=lambda: SimpleNamespace(legal_guard=True))
-        web.unsloth_tun(sitzung, {"action": "waehlen", "art": "bild", "modell": BILD})
+        web.unsloth_tun(sitzung, {"action": "laden", "art": "bild", "modell": BILD})
         ende = time.monotonic() + 20
         while studio.vorbereitung.zustand()["laeuft"]:
             assert time.monotonic() < ende

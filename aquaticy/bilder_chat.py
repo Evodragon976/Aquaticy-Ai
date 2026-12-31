@@ -14,9 +14,15 @@ Vergisst ein Sprachmodell das Werkzeug, holt :func:`nachholen` das Bild nach (21
 Sprachmodell fragt nicht zurueck, und antwortet es gar nicht, zaehlen die eigenen Worte. Und nur
 beim Befehl laesst sich das Bildmodell im Chat aussuchen -- sonst gilt das aus den Einstellungen.
 
+Videos (21.1.4) werden so lang, wie jemand sagt, und klingen so, wie er es will: Aquaticy liest
+beides aus den eigenen Worten (``unsloth_film.py``). Musik gibt es nur auf Wunsch.
+
 Ein vorhandenes Bild veraendern (21.1.4): Haengt eines an der Nachricht, gilt "/bild" ihm. Sonst
 geht es um das letzte Bild, das Aquaticy in diesem Chat erstellt hat (:func:`vorlagen`). Dafuer gibt
 es :data:`EDIT_SCHEMA` und eigene Modelle (``unsloth_modelle.BEARBEITEN``).
+
+Audiodateien (21.1.4, "/sprache") laufen denselben Weg. Was nur sie betrifft, steht in
+``audio_chat.py``.
 
 Alles landet in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem Bild prueft:
 
@@ -29,7 +35,8 @@ Alles landet in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem B
    das -- und erstellt nichts. Sind die Leitplanken aus, prueft hier niemand mehr (21.1.2): Es
    entscheidet nur noch das Sprachmodell selbst, wenn eines antwortet.
 
-Jedes Bild und jedes Video ist als KI-erstellt beschriftet.
+Dass eine KI es erstellt hat, steht unsichtbar in jeder Datei (``media.save_ai_media``). Im Chat
+sagt Aquaticy es seit 21.1.4 nicht mehr dazu: Wer es bestellt hat, weiss es.
 """
 
 from __future__ import annotations
@@ -42,6 +49,16 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
+from aquaticy import audio_chat
+from aquaticy.unsloth_film import (
+    MAX_SEKUNDEN,
+    OHNE_MUSIK,
+    dauer,
+    ohne_dauer,
+    ohne_musik,
+    will_musik,
+)
+from aquaticy.unsloth_texte import Meldung
 from aquaticy.unsloth_texte import englisch as auf_englisch
 
 #: Was Aquaticy dem Sprachmodell zu Bildern und Videos sagt. Sind die Rechts-Leitplanken aus, bleibt
@@ -77,20 +94,32 @@ VIDEO_SCHEMA: dict[str, Any] = {
     "function": {
         "name": "create_video",
         "description": (
-            "Erstellt ein neues kurzes Video (wenige Sekunden) aus einer Beschreibung "
+            "Erstellt ein neues Video aus einer Beschreibung, mit Ton und bis zu 3 Minuten lang "
             "(KI-Videomodell auf dem Rechner des Nutzers). Nur, wenn der Nutzer ein Video "
-            "ERSTELLT haben will. Schreib die Beschreibung auf Englisch: was zu sehen ist, wie es "
-            f"sich bewegt, Kamera, Licht. {GRENZEN} Es dauert mehrere Minuten. Das Video steht "
-            "danach unter deiner Antwort."
+            "ERSTELLT haben will. Ein Aufruf liefert das ganze Video: Teil ein langes nie selbst "
+            f"auf. Schreib alle Texte auf Englisch. {GRENZEN} Es dauert Minuten, ein langes Video "
+            "auch viel laenger. Es steht danach unter deiner Antwort."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "Die Videobeschreibung."},
+                "prompt": {"type": "string", "description": (
+                    "Was zu sehen ist: Motiv, Ort, Bewegung, Kamera, Licht. Nichts ueber Musik.")},
+                "sound": {"type": "string", "description": (
+                    "Was zu hoeren ist. Will der Nutzer bestimmte Geraeusche, dann genau die: wer "
+                    "oder was klingt wie, zum Beispiel \"The dog barks loudly.\" Sonst die "
+                    "Geraeusche, die zum Bild passen. Keine Musik.")},
+                "music": {"type": "string", "description": (
+                    "Nur, wenn der Nutzer Musik will: welche. Sonst weglassen.")},
+                "seconds": {"type": "number", "description": (
+                    "Die Laenge in Sekunden, genau wie der Nutzer sie nennt. 1 Minute ist 60, "
+                    "hoechstens gehen 180. Nennt er keine, lass es weg.")},
+                "scenes": {"type": "array", "items": {"type": "string"}, "description": (
+                    "Nur ab 15 Sekunden: was nacheinander passiert, ein Eintrag fuer je rund 10 "
+                    "Sekunden. `prompt` gilt fuer alle.")},
                 "format": {"type": "string", "enum": ["quer", "hoch", "quadrat"]},
-                "seconds": {"type": "number", "description": "Gewuenschte Dauer, etwa 5."},
             },
-            "required": ["prompt"],
+            "required": ["prompt", "sound"],
         },
     },
 }
@@ -116,12 +145,15 @@ EDIT_SCHEMA: dict[str, Any] = {
     },
 }
 
-WERKZEUGE = {"create_image": "bild", "create_video": "video", "edit_image": "bearbeiten"}
+WERKZEUGE = {"create_image": "bild", "create_video": "video", "edit_image": "bearbeiten",
+             "create_audio": "audio"}
 #: So lang ist die laengste Seite eines Bildes, das sich aendern soll, hoechstens.
 MAX_VORLAGE = 2_048
 #: So viel Platz muss im Speicher des Kontos vorher frei sein. Wie gross die Datei wird, zeigt sich
 #: erst danach.
 PLATZ = 3_000_000
+#: Dazu kommt bei einem Video je Sekunde so viel.
+PLATZ_SEKUNDE = 500_000
 
 
 # ---------------------------------------------------------------------------------------------
@@ -312,7 +344,8 @@ def gesperrt(text: str, aendern: bool = False) -> bool:
 class Wunsch:
     """Was jemand haben will. *beschreibung* leer: Er fragt nur, ob es geht.
 
-    *sicher*: mit "/bild" oder "/video" bestellt -- es soll auf jeden Fall eines entstehen.
+    *sicher*: mit "/bild", "/video" oder "/sprache" bestellt -- es soll auf jeden Fall entstehen.
+    Bei "audio" ist *beschreibung* der Text zum Sprechen. Leer: Den schreibt das Sprachmodell.
     """
 
     art: str
@@ -413,8 +446,6 @@ _QUER = re.compile(r"\b(?:quer(?:format)?|breitbild|landscape\s+(?:format|mode|o
                    r"horizontal\w*|widescreen|16\s?[:x]\s?9|3\s?:\s?2|desktop-?hintergrund\w*|"
                    r"titelbild\w*|headerbild\w*|bannerbild\w*|thumbnails?)\b", re.IGNORECASE)
 _QUADRAT = re.compile(r"\b(?:quadrat\w*|square|1\s?:\s?1)\b", re.IGNORECASE)
-_DAUER = re.compile(r"\b(\d{1,2})(?:[.,]\d)?\s*-?\s*(?:s|sek|sekunden?|seconds?|secs?)\b",
-                    re.IGNORECASE)
 #: Wuensche an die Form gehoeren nicht in die Beschreibung.
 _FORM = re.compile(
     r"[,;]?\s*\b(?:im|in|als|as|in\s+a|in\s+the)?\s*(?:hochkant\w*|hochformat|querformat|breitbild|"
@@ -465,14 +496,21 @@ def wunsch(text: str) -> Wunsch | None:
         if _STRICH.match(was):
             return None
         beschreibung = _FORM.sub("", was).strip(" .!?")
-    dauer = _DAUER.search(worte) if art == "video" else None
-    return Wunsch(art, beschreibung[:2_000], _format(worte),
-                  float(dauer.group(1)) if dauer else 0.0)
+    return _bestellt(art, beschreibung, worte)
+
+
+def _bestellt(art: str, beschreibung: str, worte: str, sicher: bool = False) -> Wunsch:
+    """Bei Videos zaehlt auch die Laenge. In der Beschreibung steht sie dann nicht mehr."""
+    sekunden = dauer(worte) if art == "video" else 0.0
+    if sekunden:
+        beschreibung = ohne_dauer(beschreibung)
+    return Wunsch(art, beschreibung[:2_000], _format(worte), sekunden, sicher)
 
 
 #: Die Befehle (21.1.2). "/image" gab es schon: Es sieht sich ein vorhandenes Bild an. Auf Englisch
-#: heisst es deshalb "/picture".
-BEFEHLE = {"bild": "bild", "picture": "bild", "video": "video"}
+#: heisst es deshalb "/picture". "/sprache" heisst dort "/speech" (21.1.4).
+BEFEHLE = {"bild": "bild", "picture": "bild", "video": "video", "sprache": "audio",
+           "speech": "audio"}
 _BEFEHLSZEILE = re.compile(rf"^\s*/({'|'.join(BEFEHLE)})(?!\S)\s*(.*)$", re.IGNORECASE | re.DOTALL)
 
 
@@ -482,11 +520,11 @@ def befehl(text: str) -> Wunsch | None:
     if treffer is None:
         return None
     art, worte = BEFEHLE[treffer.group(1).lower()], " ".join(treffer.group(2).split())
+    if art == "audio":  # Absaetze bleiben: Dort macht die Stimme eine Pause.
+        return Wunsch(art, audio_chat.gesagt(treffer.group(2)), sicher=True)
     gesagt = wunsch(worte)  # "/bild Erstelle ein Bild von einem Fuchs"
     beschreibung = gesagt.beschreibung if gesagt else _FORM.sub("", worte)
-    dauer = _DAUER.search(worte) if art == "video" else None
-    return Wunsch(art, beschreibung.strip(" .,:;!?-–")[:2_000], _format(worte),
-                  float(dauer.group(1)) if dauer else 0.0, sicher=True)
+    return _bestellt(art, beschreibung.strip(" .,:;!?-–"), worte, sicher=True)
 
 
 def _hinter_dem_befehl(text: str) -> str:
@@ -547,8 +585,17 @@ def aenderung(text: str, sicher: bool = False) -> bool:
 AUFTRAG = "[Der Nutzer hat den Befehl /"
 
 
-def auftrag(w: Wunsch) -> str:
-    """Der Hinweis an das Sprachmodell zu "/bild" und "/video"."""
+def auftrag(w: Wunsch, werkzeuge: bool = True) -> str:
+    """Der Hinweis an das Sprachmodell zu "/bild", "/video" und "/sprache"."""
+    if w.art == "audio" and not werkzeuge:
+        return ("[Der Nutzer will eine Audiodatei. Schreib nur den Text, der gesprochen werden "
+                "soll: ohne Vorrede, Überschrift und Formatierung. Aquaticy spricht ihn danach "
+                "selbst.]")
+    if w.art == "audio":
+        return (f"{AUFTRAG}sprache benutzt. Er will auf jeden Fall eine Audiodatei. Ruf dafür "
+                "jetzt `create_audio` auf, ohne Rückfrage und ohne Suche im Netz. Steht hinter dem "
+                "Befehl schon der Text, nimm ihn wörtlich. Ist es ein Auftrag (etwa „erzähl eine "
+                "Geschichte“), schreib den Text dazu selbst.]")
     if w.art == "bearbeiten":
         return (f"{AUFTRAG}bild benutzt. Er will auf jeden Fall, dass sich das Bild ändert. Ruf "
                 "dafür jetzt `edit_image` auf, ohne Rückfrage und ohne Suche im Netz. Fehlt etwas, "
@@ -584,21 +631,24 @@ def _eigenschaften(text: str, nomen: str) -> str:
 # ---------------------------------------------------------------------------------------------
 
 def gewaehlt(settings: Any, art: str) -> str:
-    """Das Modell, das der Mensch fuer *art* ausgesucht hat -- "", wenn keines."""
+    """Der Standard aus den Einstellungen -- "", wenn es keinen gibt oder er nicht mehr da ist."""
     from aquaticy import unsloth_setup, unsloth_studio
 
     if unsloth_setup.abgeschaltet():
         return ""
-    return unsloth_studio.studio(settings.data_dir).wahl(art)
+    if art == "audio":
+        return audio_chat.stimme(settings)
+    return unsloth_studio.studio(settings.data_dir).standard(art)
 
 
 def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
-    """Die Werkzeuge fuer das Sprachmodell -- nur die, fuer die ein Modell ausgesucht ist.
+    """Die Werkzeuge fuer das Sprachmodell -- nur die, fuer die ein Modell installiert ist.
 
     *box*: Zu "/bild" zaehlt auch das im Chat ausgesuchte (:func:`_aus_dem_chat`).
     """
     da = [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA),
-                                     ("bearbeiten", EDIT_SCHEMA))
+                                     ("bearbeiten", EDIT_SCHEMA),
+                                     ("audio", audio_chat.AUDIO_SCHEMA))
           if gewaehlt(settings, art) or (box is not None and _aus_dem_chat(box, art))]
     if getattr(settings, "legal_guard", True):
         return da
@@ -607,12 +657,14 @@ def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
 
 
 def _aus_dem_chat(box: Any, art: str) -> str:
-    """Das Modell, das der Mensch zu "/bild" oder "/video" im Chat ausgesucht hat -- sonst ""."""
+    """Das installierte Modell, das der Mensch zum Befehl im Chat ausgesucht hat -- sonst ""."""
     from aquaticy import unsloth_studio
 
     modell = str(getattr(box, "medien_modell", "") or "")
-    return modell if modell and unsloth_studio.studio(box.settings.data_dir).bekannt(
-        art, modell) else ""
+    studio = unsloth_studio.studio(box.settings.data_dir)
+    if not modell or art == "audio":  # siehe audio_chat.stimme
+        return modell and audio_chat.stimme(box.settings, box)
+    return modell if studio.bekannt(art, modell) and studio.da(modell) else ""
 
 
 def fehlt(settings: Any, art: str, englisch: bool = False, modell: str = "") -> str:
@@ -622,23 +674,27 @@ def fehlt(settings: Any, art: str, englisch: bool = False, modell: str = "") -> 
     """
     from aquaticy import unsloth_setup
 
-    was = ("Videos" if art == "video" else "Bilder") if not englisch else (
-        "videos" if art == "video" else "images")
+    was = {"video": ("Videos", "videos"), "audio": ("Audiodateien", "audio files")}.get(
+        art, ("Bilder", "images"))[englisch]
     tun = ("Editing" if englisch else "bearbeiten") if art == "bearbeiten" else (
         "Creating" if englisch else "erstellen")
-    wofuer = f"für {was}" if art != "bearbeiten" else "zum Bearbeiten von Bildern"
+    wofuer = {"bearbeiten": ("zum Bearbeiten von Bildern", "for editing images"),
+              "audio": ("zum Sprechen", "for speaking")}.get(
+                  art, (f"für {was}", f"for {was}"))[englisch]
     if unsloth_setup.abgeschaltet():
         return (f"{tun} {was} is switched off (AQUATICY_UNSLOTH=0)." if englisch else
                 f"{was} {tun} ist abgeschaltet (AQUATICY_UNSLOTH=0).")
     stand = unsloth_setup.stand(settings.data_dir)
     if stand["laeuft"] and not stand["eingerichtet"]:
         return (f"Almost: Aquaticy is still setting up Unsloth Studio. That takes a few minutes. "
-                f"After that you pick a model for {'editing ' * (art == 'bearbeiten')}{was}."
+                f"After that you install a model {wofuer}."
                 if englisch else
                 f"Gleich geht es: Aquaticy richtet gerade noch Unsloth Studio ein. Das dauert ein "
-                f"paar Minuten. Danach wählst du ein Modell {wofuer} aus.")
-    wo = ("Open “Images and videos” in the model menu below the chat." if englisch else
-          "Öffne dafür im Modell-Menü unten im Chat „Bilder und Videos“.")
+                f"paar Minuten. Danach installierst du ein Modell {wofuer}.")
+    wo = (("Open “Speaking and listening” in the model menu below the chat." if englisch else
+           "Öffne dafür im Modell-Menü unten im Chat „Sprechen und Zuhören“.") if art == "audio"
+          else ("Open “Images and videos” in the model menu below the chat." if englisch else
+                "Öffne dafür im Modell-Menü unten im Chat „Bilder und Videos“."))
     if not stand["eingerichtet"]:
         if stand["hindernis"]:
             return (f"{tun} {was} doesn't work on this computer yet. "
@@ -646,14 +702,34 @@ def fehlt(settings: Any, art: str, englisch: bool = False, modell: str = "") -> 
                     f"{was} {tun} geht auf diesem Rechner noch nicht. {stand['hindernis']}")
         grund = stand["fehler"] and " " + (auf_englisch(stand["fehler"]) if englisch
                                            else stand["fehler"])
+        wo = ("Open “Images and videos” in the model menu below the chat." if englisch else
+              "Öffne dafür im Modell-Menü unten im Chat „Bilder und Videos“.")
         return (f"{tun} {was} needs Unsloth Studio, and it isn't set up yet.{grund} {wo}"
                 if englisch else
                 f"Für {was} braucht Aquaticy Unsloth Studio. Es ist noch nicht eingerichtet."
                 f"{grund} {wo}")
-    if not (modell or gewaehlt(settings, art)):
-        return (f"First pick a model for {'editing ' * (art == 'bearbeiten')}{was}. {wo}"
-                if englisch else f"Wähle zuerst ein Modell {wofuer} aus. {wo}")
-    return ""
+    if modell or gewaehlt(settings, art):
+        return ""
+    return _kein_modell(settings, art, wofuer, wo, englisch)
+
+
+def _kein_modell(settings: Any, art: str, wofuer: str, wo: str, englisch: bool) -> str:
+    """Es fehlt nur noch ein Modell. 21.1.4: Der Chat laedt keines mehr von selbst herunter."""
+    from aquaticy import unsloth_modelle, unsloth_studio
+
+    studio = unsloth_studio.studio(settings.data_dir)
+    laedt = studio.vorbereitung.zustand()
+    dran = str(laedt.get("modell") or "") if laedt.get("laeuft") else ""
+    stimme = unsloth_modelle.sprachmodell(dran, "stimme")
+    if (stimme is not None) if art == "audio" else (dran and studio.bekannt(art, dran)):
+        name = stimme.name if stimme is not None else unsloth_studio.anzeigename(dran)
+        return (f"Aquaticy is installing {name} right now. Ask me again after that." if englisch
+                else f"Aquaticy installiert gerade {name}. Frag mich danach noch einmal.")
+    if art != "audio" and studio.installiert(art):  # In den Einstellungen steht "Aus".
+        return (f"First pick a model {wofuer}. {wo}" if englisch else
+                f"Wähle zuerst ein Modell {wofuer} aus. {wo}")
+    return (f"First install a model {wofuer}. {wo}" if englisch else
+            f"Installiere zuerst ein Modell {wofuer}. {wo}")
 
 
 def vorlagen(box: Any) -> list[bytes]:
@@ -686,8 +762,21 @@ def ollama_frei(settings: Any) -> bool:
     return False
 
 
-def _text(arguments: dict[str, Any]) -> str:
-    return " ".join(str(arguments.get("prompt") or "").split())
+def _text(arguments: dict[str, Any], feld: str = "prompt") -> str:
+    return " ".join(str(arguments.get(feld) or "").split())
+
+
+def _szenen(arguments: dict[str, Any]) -> list[str]:
+    """Was in einem langen Video nacheinander passiert (21.1.4)."""
+    wert = arguments.get("scenes")
+    alle = wert if isinstance(wert, list) else [wert]
+    return [t for t in (" ".join(str(s or "").split()) for s in alle) if t][:MAX_SEKUNDEN // 5]
+
+
+def _alles(arguments: dict[str, Any]) -> str:
+    """Alles, was das Modell zu lesen bekommt: Auch im Ton oder in einer Szene gilt die Sperre."""
+    return "\n".join([_text(arguments), _text(arguments, "sound"), _text(arguments, "music"),
+                      *_szenen(arguments)])
 
 
 def vorab(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
@@ -697,9 +786,12 @@ def vorab(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any] | No
     if not getattr(box, "files_allowed", False):
         return {"error": NUR_IM_CHAT[englisch]}
     aendern = art == "bearbeiten"
+    if art == "audio":
+        grund = fehlt(box.settings, art, englisch, _aus_dem_chat(box, art))
+        return {"error": grund} if grund else None
     # Beim Veraendern zaehlen auch die eigenen Worte: Das Sprachmodell koennte sie umschreiben. Und
     # was schon auf dem Bild zu sehen ist, soweit ein Vision-Modell es beschrieben hat.
-    if gesperrt(_text(arguments), aendern) or (aendern and (
+    if gesperrt(_alles(arguments), aendern) or (aendern and (
             gesperrt(str(getattr(box, "auftrag_text", "") or ""), aendern=True)
             or any(gesperrt(t) for _, t in box.bildvorlagen))):
         box._emit("bild", art=art, phase="fehler", detail=SPERRE[0], detail_en=SPERRE[1])
@@ -722,30 +814,15 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     art, text = WERKZEUGE[name], _text(arguments)
     englisch = str(getattr(box, "answer_language", "") or "").startswith("en")
+    fortschritt, abbruch = _melder(box, art)
+    if art == "audio":
+        return _sprechen(box, arguments, fortschritt, abbruch, englisch)
     format_ = str(arguments.get("format") or "").strip().lower()
     format_ = format_ if format_ in us.FORMATE else ("quer" if art == "video" else "quadrat")
-
-    marke = box._stopp_marke()
-    abgefragt = getattr(box, "cancel_check", None)
-
-    def abbruch() -> bool:
-        return bool((marke is not None and marke.is_set())
-                    or (callable(abgefragt) and abgefragt()))
-
-    zuletzt: tuple[Any, ...] = ()
-
-    def fortschritt(stand: dict[str, Any]) -> None:
-        # Nur, was man auch sieht: beim Laden je 0,1 GB. Sonst kaemen bei einem grossen Modell und
-        # langsamem Netz Zehntausende Meldungen zusammen, und der Lauf wuerde gekuerzt.
-        nonlocal zuletzt
-        teil = 100_000_000 if stand["phase"] == "laden" else 1
-        gesehen = (stand["phase"], stand["geladen"] // teil, stand["gesamt"] // teil)
-        if gesehen != zuletzt:
-            zuletzt = gesehen
-            box._emit("bild", art=art, **stand)
-
+    film = _film(box, arguments) if art == "video" else {}
+    platz = PLATZ + int(min(film.get("sekunden") or 10, MAX_SEKUNDEN) * PLATZ_SEKUNDE) * bool(film)
     try:
-        ensure_room(box.settings.data_dir, PLATZ)  # sonst rechnet er minutenlang umsonst
+        ensure_room(box.settings.data_dir, platz)  # sonst rechnet er minutenlang umsonst
         # Neu geschrieben: ohne Ort und andere Angaben aus der Kamera, und nicht riesig.
         quellen = [reencode_image(daten, seite=MAX_VORLAGE) for daten in vorlagen(box)
                    ] if art == "bearbeiten" else []
@@ -761,8 +838,8 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         elif art == "bild":
             werk = studio.bild(text, modell, format_, fortschritt, abbruch)
         else:
-            werk = studio.video(text, modell, format_, _zahl(arguments.get("seconds")),
-                                fortschritt, abbruch)
+            werk = studio.video(film.pop("text"), modell, format_, film.pop("sekunden"),
+                                fortschritt, abbruch, **film)
     except us.Abgebrochen:
         return {"error": "Abgebrochen."}
     except us.StudioFehler as exc:
@@ -777,22 +854,121 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return _gescheitert(box, art, exc)
     if art != "video":
         box.letztes_bild = kennung  # "Mach den Himmel darauf rot" meint dieses.
-    titel = {"bild": ("KI-Bild", "AI image"), "video": ("KI-Video", "AI video"),
-             "bearbeiten": ("Mit KI bearbeitet", "Edited with AI")}[art][englisch]
+    titel = (("Video", "Video") if art == "video" else ("Bild", "Image"))[englisch]
     box.stats.visuals.append({
         "kind": "erstellt", "media_id": kennung, "mime_type": mime,
         "title": f"{titel} ({werk.modell})", "caption": text[:300],
         "captured_at": datetime.now(UTC).isoformat(timespec="seconds"),
     })
     box.stats.images_created += 1
-    box._emit("bild", art=art, phase="fertig", modell=werk.modell, media_id=kennung)
+    kuerzer = str(getattr(werk, "hinweis", "") or "")  # 21.1.4: nicht so lang wie gewuenscht
+    box._emit("bild", art=art, phase="fertig", modell=werk.modell, media_id=kennung,
+              **({"detail": kuerzer, "detail_en": auf_englisch(kuerzer)} if kuerzer else {}))
     return {
         "erstellt": True, "modell": werk.modell, "groesse": f"{werk.breite}x{werk.hoehe}",
+        **({"laenge": f"{werk.sekunden:g} Sekunden"} if art == "video" and werk.sekunden else {}),
+        **({"kuerzer": kuerzer} if kuerzer else {}),
         "hinweis": ("Es steht unter deiner Antwort. Sag in einem kurzen Satz, "
-                    + ("was sich ändern sollte, und dass eine KI es bearbeitet hat."
-                       if art == "bearbeiten" else
-                       "was darauf zu sehen sein soll, und dass eine KI es erstellt hat.")
-                    + " Beschreib es nicht lang und schreib keinen Link."),
+                    + ("was sich geändert hat." if art == "bearbeiten" else
+                       "was darauf zu sehen ist.")
+                    + " Dass eine KI es gemacht hat, weiß der Nutzer: Erwähne es nicht. Beschreib "
+                      "es nicht lang und schreib keinen Link."
+                    + (f" Sag ihm auch: {kuerzer}" if kuerzer else "")),
+    }
+
+
+def _melder(box: Any, art: str) -> tuple[Callable[[dict[str, Any]], None], Callable[[], bool]]:
+    """Meldet, wie weit es ist, und fragt, ob jemand auf "Stopp" gedrueckt hat."""
+    marke = box._stopp_marke()
+    abgefragt = getattr(box, "cancel_check", None)
+
+    def abbruch() -> bool:
+        return bool((marke is not None and marke.is_set())
+                    or (callable(abgefragt) and abgefragt()))
+
+    zuletzt: tuple[Any, ...] = ()
+
+    def fortschritt(stand: dict[str, Any]) -> None:
+        # Nur, was man auch sieht: beim Laden je 0,1 GB. Sonst kaemen bei einem grossen Modell und
+        # langsamem Netz Zehntausende Meldungen zusammen, und der Lauf wuerde gekuerzt.
+        nonlocal zuletzt
+        teil = 100_000_000 if stand["phase"] == "laden" else 1
+        gesehen = (stand["phase"], stand.get("teil"), stand["geladen"] // teil,
+                   stand["gesamt"] // teil)
+        if gesehen != zuletzt:
+            zuletzt = gesehen
+            box._emit("bild", art=art, **stand)
+
+    return fortschritt, abbruch
+
+
+def _sprechen(box: Any, arguments: dict[str, Any], fortschritt: Callable[[dict[str, Any]], None],
+              abbruch: Callable[[], bool], englisch: bool) -> dict[str, Any]:
+    """Das Werkzeug ``create_audio`` (21.1.4): ein Text, gesprochen, als Datei im Chat."""
+    from aquaticy import unsloth_modelle
+    from aquaticy.budget import StorageFull, ensure_room
+    from aquaticy.media import save_ai_media
+    from aquaticy.unsloth_studio import Abgebrochen
+
+    text = str(arguments.get("text") or "")
+    modell = unsloth_modelle.SPRACHE.get(_aus_dem_chat(box, "audio")
+                                         or gewaehlt(box.settings, "audio"))
+    box._emit("bild", art="audio", phase="start", modell=modell.name if modell else "",
+              detail=" ".join(text.split())[:160])
+    try:
+        ensure_room(box.settings.data_dir, PLATZ)
+        daten, mime, wer, sekunden = audio_chat.sprechen(
+            box.settings, box, text, str(arguments.get("voice") or ""), fortschritt, abbruch)
+        kennung, mime = save_ai_media(box.settings.data_dir, daten, mime)
+    except Abgebrochen:
+        return {"error": "Abgebrochen."}
+    except (Meldung, OSError, StorageFull, ValueError) as exc:
+        return _gescheitert(box, "audio", exc)
+    titel = " ".join(str(arguments.get("title") or "").split())[:80] or "Audio"
+    gesprochen = audio_chat.sprechtext(text)
+    box.stats.visuals.append({
+        "kind": "erstellt", "media_id": kennung, "mime_type": mime, "title": f"{titel} ({wer})",
+        "caption": " ".join(gesprochen.split())[:300],
+        "captured_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    })
+    box.stats.gesprochen.append(gesprochen)
+    box.stats.images_created += 1
+    box._emit("bild", art="audio", phase="fertig", modell=wer, media_id=kennung)
+    return {
+        "erstellt": True, "stimme": wer, "laenge": f"{sekunden:.0f} Sekunden",
+        "hinweis": ("Die Audiodatei steht unter deiner Antwort. Sag in einem kurzen Satz, was zu "
+                    "hören ist. Schreib den Text nicht noch einmal hin und schreib keinen Link."),
+    }
+
+
+def _film(box: Any, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Wie lang das Video wird und was zu hoeren ist (21.1.4).
+
+    Die eigenen Worte gehen vor: Kleine Sprachmodelle machen aus "1 Minute" gern fuenf Sekunden
+    und erfinden Klaviermusik dazu. Schliesst die Nachricht an ein Video an ("Noch einmal, aber mit
+    einer Katze"), gilt, was fuer jenes galt.
+    """
+    worte = str(getattr(box, "auftrag_text", "") or "")
+    folgt = wunsch(worte) is None and befehl(worte) is None
+    mit_musik, lang = getattr(box, "letztes_video", None) or (False, 0.0)
+    if not folgt:
+        mit_musik, lang = False, 0.0
+    gesagt = dauer(worte)
+    schon = any(v.get("mime_type") == "video/mp4" for v in box.stats.visuals)
+    # Das zweite Video in derselben Antwort: Da weiss nur das Sprachmodell, wie lang es sein soll.
+    sekunden = (0.0 if schon else gesagt) or _zahl(arguments.get("seconds")) or gesagt or lang
+    musik = will_musik(worte) or (mit_musik and not OHNE_MUSIK.search(worte))
+    box.letztes_video = (musik, sekunden)
+
+    def sauber(text: str) -> str:
+        return text if musik else ohne_musik(text)
+
+    text = _text(arguments)
+    return {
+        "text": sauber(text) or text, "sekunden": sekunden, "ohne_musik": not musik,
+        "geraeusche": sauber(_text(arguments, "sound")),
+        "musik": _text(arguments, "music") if musik else "",
+        "szenen": [sauber(s) or s for s in _szenen(arguments)],
     }
 
 
@@ -806,7 +982,7 @@ def _zahl(wert: Any) -> float:
         zahl = float(wert or 0)
     except (TypeError, ValueError):
         return 0.0
-    return zahl if 0 < zahl <= 60 else 0.0
+    return zahl if 0 < zahl <= 24 * 3600 else 0.0
 
 
 # ---------------------------------------------------------------------------------------------
@@ -828,10 +1004,14 @@ HINTER_DEM_BEFEHL = {
              "Sturm, quer`",
              "Write after /picture what it should show. For example: `/picture a lighthouse in a "
              "storm, landscape format`"),
-    "video": ("Schreib hinter /video, was zu sehen sein soll. Zum Beispiel: `/video Wellen am "
-              "Strand, 5 Sekunden`",
-              "Write after /video what it should show. For example: `/video waves on a beach, "
-              "5 seconds`"),
+    "video": ("Schreib hinter /video, was zu sehen und zu hören sein soll. Zum Beispiel: `/video "
+              "ein Hund bellt am Strand, 30 Sekunden`",
+              "Write after /video what it should show and sound like. For example: `/video a dog "
+              "barks on a beach, 30 seconds`"),
+    "audio": ("Schreib hinter /sprache, was ich sprechen soll. Zum Beispiel: `/sprache Erstelle "
+              "ein Audio: Guten Morgen, hier ist Aquaticy`",
+              "Write after /speech what I should say. For example: `/speech Create an audio file: "
+              "Good morning, this is Aquaticy`"),
     "bearbeiten": ("Schreib hinter /bild, was sich an deinem Bild ändern soll. Zum Beispiel: "
                    "`/bild Mach den Himmel rot`",
                    "Write after /picture what should change in your image. For example: `/picture "
@@ -847,8 +1027,9 @@ KEIN_BILD = (
     "Es gibt noch kein Bild zum Bearbeiten. Häng eines an deine Nachricht an.",
     "There is no image to edit yet. Attach one to your message.")
 NUR_IM_CHAT = (
-    "Bilder und Videos gibt es nur im Chat im Browser und im Terminal.",
-    "Images and videos are only available in the chat in the browser and in the terminal.")
+    "Bilder, Videos und Audiodateien gibt es nur im Chat im Browser und im Terminal.",
+    "Images, videos and audio files are only available in the chat in the browser and in the "
+    "terminal.")
 KEIN_PRUEFER = (
     "Für Bilder und Videos brauche ich ein Sprachmodell: Es prüft vorher, ob die Beschreibung in "
     "Ordnung ist. Standard und Max sind keine Sprachmodelle. Wähle im Modell-Menü ein anderes "
@@ -860,18 +1041,14 @@ KEIN_PRUEFER = (
 
 
 def _antwort(ergebnis: dict[str, Any], art: str, ohne_modell: bool, englisch: bool) -> str:
-    if ergebnis.get("erstellt") and art == "bearbeiten":
-        return (f"Here is your edited image. An AI changed it ({ergebnis.get('modell')})."
-                if englisch else
-                f"Hier ist dein bearbeitetes Bild. Eine KI hat es verändert "
-                f"({ergebnis.get('modell')}).")
     if ergebnis.get("erstellt"):
-        modell = ergebnis.get("modell")
-        if englisch:
-            return (f"Here is your {'image' if art == 'bild' else 'video'}. An AI created it "
-                    f"({modell}).")
-        return f"Hier ist dein {'Bild' if art == 'bild' else 'Video'}. Eine KI hat es erstellt " \
-               f"({modell})."
+        satz = {"bild": ("Hier ist dein Bild.", "Here is your image."),
+                "video": ("Hier ist dein Video.", "Here is your video."),
+                "audio": ("Hier ist deine Audiodatei.", "Here is your audio file."),
+                "bearbeiten": ("Hier ist dein geändertes Bild.",
+                               "Here is your edited image.")}[art][englisch]
+        kuerzer = str(ergebnis.get("kuerzer") or "")
+        return f"{satz} {auf_englisch(kuerzer) if englisch else kuerzer}".strip()
     if ergebnis.get("skipped_reason") == "legal_guard":
         if ohne_modell and ergebnis.get("ausfall"):
             return KEIN_PRUEFER[englisch]
@@ -922,6 +1099,8 @@ def schritt(agent: Any, question: str, stream: bool,
     # Nur Bilder haengen an der Nachricht -- oder nichts, und im Chat steht schon eines.
     nur_bilder = 0 < len(dateien) <= len(getattr(box, "bildvorlagen", ()))
     vorhanden = bool(getattr(box, "letztes_bild", "")) and not (dateien or agent._drive_block)
+    if direkt is not None and direkt.art == "audio":
+        return _audio(agent, direkt, question, stream, fertig, englisch)
     if direkt is not None:
         allein = agent._standard_model() or not agent._model_can_use_tools()
         angehaengt = bool(dateien or agent._drive_block)
@@ -946,6 +1125,10 @@ def schritt(agent: Any, question: str, stream: bool,
         return None
     w = Wunsch("bearbeiten", agent._memory_words[:2_000]) if (
         nur_bilder or vorhanden) and aenderung(agent._memory_words, nur_bilder) else None
+    if w is None and clean_mode(agent.mode) != "code" and not unsloth_setup.abgeschaltet() \
+            and audio_chat.will_audio(agent._memory_words):
+        return _audio(agent, Wunsch("audio", audio_chat.gesagt(agent._memory_words)), question,
+                      stream, fertig, englisch)
     if dateien and w is None:
         return None
     ohne_modell = agent._standard_model()
@@ -980,6 +1163,42 @@ def schritt(agent: Any, question: str, stream: bool,
     return _malen(agent, w, question, stream, fertig)
 
 
+def _audio(agent: Any, w: Wunsch, question: str, stream: bool,
+           fertig: Callable[[str, str, bool], Any], englisch: bool) -> Any:
+    """ "/sprache ..." und "Erstelle ein Audio ..." (21.1.4). None: Ein Sprachmodell ist dran.
+
+    Es schreibt den Text und spricht ihn mit seinem Werkzeug. Hat es keine Werkzeuge, spricht
+    :func:`nachholen` seine Antwort. Standard und Max sprechen nur, was schon dasteht.
+    """
+    from aquaticy.anhang import trennen
+
+    box, worte = agent.toolbox, agent._memory_words
+    agent._datei_wunsch = None  # "als Audiodatei" ist keine Textdatei.
+    auftrag_ = _hinter_dem_befehl(worte) if w.sicher else worte
+    angehaengt = bool(trennen(question)[1] or agent._drive_block)
+    antwort = ""
+    if not getattr(box, "files_allowed", False):
+        antwort = NUR_IM_CHAT[englisch]
+    elif not (auftrag_ or angehaengt):
+        antwort = HINTER_DEM_BEFEHL["audio"][englisch]
+    elif audio_chat.kein_sprechen(auftrag_):
+        antwort = audio_chat.NUR_SPRACHE[englisch]
+    else:
+        antwort = fehlt(agent.settings, "audio", englisch, _aus_dem_chat(box, "audio"))
+    if not antwort and not agent._standard_model():
+        if not agent._model_can_use_tools() and w.beschreibung and not angehaengt:
+            return _malen(agent, w, question, stream, fertig)  # Der Text steht schon da.
+        agent._bild_wunsch = w
+        return None
+    if not antwort and not w.beschreibung:
+        davor = agent._daraus()[1] if audio_chat.meint_antwort(auftrag_) else ""
+        w = replace(w, beschreibung=davor)
+    if not antwort and w.beschreibung:
+        return _malen(agent, w, question, stream, fertig)
+    box.stats.reset()
+    return fertig(question, antwort or audio_chat.NUR_AUFTRAG[englisch], stream)
+
+
 def _malen(agent: Any, w: Wunsch, question: str, stream: bool,
            fertig: Callable[[str, str, bool], Any]) -> Any:
     agent.toolbox.stats.reset()
@@ -1004,7 +1223,9 @@ _FLOSKEL = re.compile(
     r"^\W*(?:(?:oh|es|sehr|very|so|aber|but|i|i['’]?m|am|my|tut|mir|leid|leider|entschuldig\w*|"
     r"verzeihung|sorry|apologi[sz]e|apologies|unfortunately)\W*)+$", re.IGNORECASE)
 _BILDER = (r"(?:bild\w*|foto\w*|grafik\w*|video\w*|illustration\w*|zeichnung\w*|visuell\w*|images?|"
-           r"pictures?|photos?|graphics?|drawings?|illustrations?|visuals?|artworks?)")
+           r"pictures?|photos?|graphics?|drawings?|illustrations?|visuals?|artworks?|audio\w*|"
+           r"mp3\w*|sprach(?:nachricht|datei|aufnahme)\w*|tondatei\w*|voice\s+messages?|"
+           r"sound\s+files?|recordings?)")
 #: "Ich kann keine Bilder erstellen" -- es geht um das Koennen, nicht um diesen Wunsch.
 _KANN_KEINE = re.compile(
     rf"\bkeine?n?\s+(?:\w+\s+){{0,3}}?{_BILDER}\b|"
@@ -1109,6 +1330,8 @@ def nachholen(agent: Any, result: Any) -> None:
 
     w, agent._bild_wunsch = getattr(agent, "_bild_wunsch", None), None
     box = agent.toolbox
+    if w is not None and w.art == "audio":
+        w = _audio_text(w, result)
     if (w is None or not w.beschreibung or getattr(box, "medien_gefragt", False)
             or result.stopped or result.guarded or agent.stopped
             or (result.error and (not w.sicher or result.error == UNAVAILABLE))):
@@ -1150,8 +1373,31 @@ def nachholen(agent: Any, result: Any) -> None:
     result.error = ""
 
 
+def _audio_text(w: Wunsch, result: Any) -> Wunsch:
+    """Was gesprochen wird, wenn das Sprachmodell sein Werkzeug nicht benutzt hat (21.1.4).
+
+    Stand der Text schon in der Nachricht, gilt der. Sonst ist es die Antwort: Dort steht die
+    Geschichte, um die jemand gebeten hat. Eine Rueckfrage oder Ausrede spricht Aquaticy nicht.
+    """
+    text = "" if result.error else result.answer.strip()
+    if w.beschreibung or not text or _lesart(text) != "text":
+        return w
+    kopf, _, rest = text.partition("\n")
+    if len(kopf) < 200 and kopf.rstrip(" *_").endswith(":") and rest.strip():
+        text = rest.strip()  # "Hier ist die Geschichte:"
+    if len(text) < 300 and text.rstrip(" *_").endswith("?"):
+        return w
+    return replace(w, beschreibung=text)
+
+
 def _hinweis_auf_befehl(agent: Any, art: str) -> None:
     """Das Modell kann es vielleicht nur nicht: Mit dem Befehl weiss Aquaticy es sicher."""
+    if art == "audio":
+        agent._emit("note", text="Das Sprachmodell hat keine Audiodatei erstellt. Mit /sprache "
+                                 "davor klappt es sicher.",
+                    text_en="The language model didn't create an audio file. Put /speech in front "
+                            "to make sure.")
+        return
     if art == "bearbeiten":
         agent._emit("note", text="Das Sprachmodell hat das Bild nicht verändert. Mit /bild davor "
                                  "klappt es sicher.",
@@ -1171,7 +1417,7 @@ def _ausfuehren(agent: Any, w: Wunsch) -> str:
     """Erstellt das Bild oder Video aus den eigenen Worten. Returns: die Antwort dazu."""
     box, englisch = agent.toolbox, str(getattr(agent, "answer_language", "") or "").startswith("en")
     werkzeug = next(n for n, art in WERKZEUGE.items() if art == w.art)
-    angaben: dict[str, Any] = {"prompt": w.beschreibung}
+    angaben: dict[str, Any] = {"text" if w.art == "audio" else "prompt": w.beschreibung}
     if w.format:
         angaben["format"] = w.format
     if w.sekunden:

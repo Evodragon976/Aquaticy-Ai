@@ -221,7 +221,8 @@ def test_with_the_web_off_only_calculation_remains() -> None:
     "ask_user", "remember", "save_memory", "recall_memory", "change_setting", "vm_run",
     "vm_write", "vm_read", "vm_files", "blender_run", "desktop_look", "desktop_click",
     "desktop_type", "desktop_key", "desktop_open", "lan_scan", "lan_check", "create_image",
-    "research_subtasks", "find_profiles", "inspect_public_visual",
+    "create_video", "create_audio", "edit_image", "research_subtasks", "find_profiles",
+    "inspect_public_visual",
 ])
 def test_these_tools_are_never_offered(name: str) -> None:
     voll = {"web": "an", "haus": "schalten", "mail": "aendern", "kalender": "aendern",

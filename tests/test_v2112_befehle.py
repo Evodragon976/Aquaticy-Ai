@@ -20,13 +20,13 @@ from aquaticy.bilder_chat import Wunsch, befehl
 from tests.seite import gesendet, seite
 from tests.test_agent import ScriptedLLM, _message
 from tests.test_v2100_bilder import _agent, _aufruf, bereit, nur_mit_sh  # noqa: F401
-from tests.test_v2100_web import LEER, _stand, offen  # noqa: F401 -- offen ist der Browser
+from tests.test_v2100_web import LEER, MODELLE, _stand, offen  # noqa: F401 -- der Browser
 from tests.test_web import client, session, web_settings  # noqa: F401
 from tests.unsloth_nachbau import BILD, VIDEO, rufe
 
 FLUX = "unsloth/FLUX.1-schnell-GGUF"
 GEWAEHLT = {"bild": BILD, "video": VIDEO}
-FERTIG = "Hier ist dein Bild. Eine KI hat es erstellt (Z-Image-Turbo)."
+FERTIG = "Hier ist dein Bild."
 
 
 # -- Den Befehl verstehen ---------------------------------------------------------------------
@@ -42,7 +42,7 @@ FERTIG = "Hier ist dein Bild. Eine KI hat es erstellt (Z-Image-Turbo)."
     ("/bild wie sieht die Zukunft aus?", Wunsch("bild", "wie sieht die Zukunft aus")),
     ("/bild", Wunsch("bild")), ("/bild   ", Wunsch("bild")), ("/video", Wunsch("video")),
     ("/video Wellen am Strand", Wunsch("video", "Wellen am Strand")),
-    ("/video Wellen, 5 Sekunden, 9:16", Wunsch("video", "Wellen, 5 Sekunden", "hoch", 5.0)),
+    ("/video Wellen, 5 Sekunden, 9:16", Wunsch("video", "Wellen", "hoch", 5.0)),
 ])
 def test_the_command_is_understood(text, erwartet) -> None:
     assert befehl(text) == erwartet
@@ -72,12 +72,12 @@ def test_the_command_works_like_the_sentence(settings, bereit,  # noqa: F811
     dann sicher, dass es ein Bild machen soll. Das Sprachmodell arbeitet die Beschreibung aus."""
     llm = ScriptedLLM(
         _aufruf("create_image", prompt="a red fox in snow, soft light", format="quer"),
-        _message(content="Da ist dein Fuchs, von einer KI erstellt."))
+        _message(content="Da ist dein Fuchs."))
     monkeypatch.setattr("litellm.completion", llm)
     ereignisse: list = []
     ergebnis = _agent(settings, ereignisse=ereignisse).ask(
         "/bild ein Fuchs im Schnee, quer", stream=False, mode=modus, structured=True, recheck=True)
-    assert ergebnis.answer == "Da ist dein Fuchs, von einer KI erstellt."
+    assert ergebnis.answer == "Da ist dein Fuchs."
     (bild,) = ergebnis.visuals
     assert bild["caption"] == "a red fox in snow, soft light" and len(llm.calls) == 2
     (auftrag,) = _aufrufe(settings)
@@ -179,7 +179,7 @@ def test_a_video_by_command_and_the_answer_in_english(settings, bereit) -> None:
     agent = _agent(settings)
     agent.set_answer_language("en")
     ergebnis = agent.ask("/video waves on a beach, 5 seconds", stream=False)
-    assert ergebnis.answer.startswith("Here is your video. An AI created it")
+    assert ergebnis.answer == "Here is your video."
     assert ergebnis.visuals[0]["mime_type"] == "video/mp4"
 
 
@@ -216,7 +216,7 @@ def test_what_is_missing_is_said(settings, bereit) -> None:  # noqa: F811
         return agent.ask(text, stream=False).answer
 
     assert sagt("/bild") == bilder_chat.HINTER_DEM_BEFEHL["bild"][0]
-    assert "/video Wellen am Strand" in sagt("/video ")
+    assert "/video ein Hund bellt am Strand, 30 Sekunden" in sagt("/video ")
     assert sagt("/bild ein Fuchs", files_allowed=False) == bilder_chat.NUR_IM_CHAT[0]
     bereit.waehlen("bild", "")
     assert sagt("/bild ein Fuchs").startswith("Wähle zuerst ein Modell für Bilder aus.")
@@ -260,11 +260,12 @@ def test_a_model_chosen_with_the_command_counts_for_it_only(settings, bereit,  #
     agent = _agent(settings)
     agent.toolbox.medien_modell = FLUX
     ergebnis = agent.ask("/bild ein Fuchs", stream=False)
-    assert ergebnis.answer == "Hier ist dein Bild. Eine KI hat es erstellt (FLUX.1-schnell)."
+    assert ergebnis.answer == "Hier ist dein Bild."
     assert bereit.wahl("bild") == BILD, "die Einstellung bleibt, wie sie ist"
     # In Worten gilt immer die Einstellung -- auch, wenn der Browser ein anderes mitschickt.
     agent.toolbox.medien_modell = FLUX
-    assert "(Z-Image-Turbo)" in agent.ask("Erstelle ein Bild von einem Hund", stream=False).answer
+    (bild,) = agent.ask("Erstelle ein Bild von einem Hund", stream=False).visuals
+    assert bild["title"] == "Bild (Z-Image-Turbo)"
     assert _benutzt(settings) == [FLUX, BILD]
 
 
@@ -273,7 +274,8 @@ def test_a_model_chosen_with_the_command_counts_for_it_only(settings, bereit,  #
 def test_an_unknown_model_is_ignored(settings, bereit, fremd) -> None:  # noqa: F811
     agent = _agent(settings)
     agent.toolbox.medien_modell = fremd
-    assert "(Z-Image-Turbo)" in agent.ask("/bild ein Fuchs", stream=False).answer
+    (bild,) = agent.ask("/bild ein Fuchs", stream=False).visuals
+    assert bild["title"] == "Bild (Z-Image-Turbo)"
     assert _benutzt(settings) == [BILD]
 
 
@@ -282,7 +284,8 @@ def test_the_command_needs_no_model_in_the_settings(settings, bereit) -> None:  
     bereit.waehlen("bild", "")
     agent = _agent(settings)
     agent.toolbox.medien_modell = FLUX
-    assert "(FLUX.1-schnell)" in agent.ask("/bild ein Fuchs", stream=False).answer
+    (bild,) = agent.ask("/bild ein Fuchs", stream=False).visuals
+    assert bild["title"] == "Bild (FLUX.1-schnell)"
     assert agent.ask("Erstelle ein Bild von einem Hund", stream=False).answer.startswith(
         "Wähle zuerst ein Modell für Bilder aus.")
 
@@ -329,7 +332,7 @@ def test_a_forgotten_tool_is_caught_up(settings, bereit,  # noqa: F811
     ereignisse: list = []
     agent = _agent(settings, ereignisse=ereignisse)
     ergebnis = agent.ask("Erstelle ein Bild von einem Fuchs im Schnee", stream=False)
-    assert ergebnis.answer == "Hier ist dein Bild. Eine KI hat es erstellt (Z-Image-Turbo)."
+    assert ergebnis.answer == "Hier ist dein Bild."
     assert len(ergebnis.visuals) == 1 and _benutzt(settings) == [BILD]
     assert agent.messages[-1] == {"role": "assistant", "content": ergebnis.answer}
     namen = [art for art, _ in ereignisse]
@@ -555,9 +558,13 @@ SPRACHMODELLE = {"picker": {"heading": "Modell wählen", "field": "AQUATICY_MODE
     {"id": "mistral/mistral-large", "label": "Mistral Large", "kind": "Cloud", "note": ""}]}}
 
 
+#: Alle Modelle sind installiert. Nur dann bietet der Chat sie an (21.1.4).
+DA = {art: [{**m, "da": True} for m in alle] for art, alle in MODELLE.items()}
+
+
 def _wege(**werte: Any) -> dict[str, Any]:
-    return {"/api/unsloth": _stand(wahl=GEWAEHLT, **werte), "/api/header": KOPF,
-            "/api/models": SPRACHMODELLE}
+    return {"/api/unsloth": _stand(**{"wahl": GEWAEHLT, "modelle": DA, **werte}),
+            "/api/header": KOPF, "/api/models": SPRACHMODELLE}
 
 
 def _tippe(pg: Any, text: str) -> None:
@@ -581,7 +588,8 @@ def test_the_list_of_commands_offers_both(offen) -> None:  # noqa: F811
         pg.wait_for_selector(".slash-item:has-text('/bild')")
         zeilen = pg.locator(".slash-item").all_inner_texts()
         assert any("/bild" in z and "Ein Bild erstellen" in z for z in zeilen)
-        assert any("/video" in z and "Ein kurzes Video erstellen" in z for z in zeilen)
+        assert any("/video" in z and "Ein Video erstellen" in z for z in zeilen)
+        assert any("/sprache" in z and "Eine Audiodatei erstellen" in z for z in zeilen)
         assert not any("/picture" in z for z in zeilen), "das ist der englische Name"
         _tippe(pg, "/vi")
         pg.keyboard.press("Enter")
@@ -649,7 +657,7 @@ def test_the_picker_lists_image_and_video_models_only(offen, wort, erwartet) -> 
 
 
 def test_choosing_a_video_model_makes_it_a_video(offen) -> None:  # noqa: F811
-    with seite(offen, {**_wege(), "/api/unsloth": _stand(wahl={"bild": BILD, "video": ""}),
+    with seite(offen, {**_wege(wahl={"bild": BILD, "video": ""}),
                        "/api/chat": (409, {"error": "Testende"})}) as pg:
         _tippe(pg, "/bild Wellen am Strand")
         _warte_knopf(pg, "Z-Image-Turbo Bild")
@@ -671,21 +679,18 @@ def test_choosing_a_video_model_makes_it_a_video(offen) -> None:  # noqa: F811
         assert not gesendet(pg, "/api/config"), "das Sprachmodell auch"
 
 
-def test_the_picker_says_what_has_to_be_loaded_first(offen) -> None:  # noqa: F811
-    """Sonst wartet jemand nach "/bild" ohne Vorwarnung auf 12 GB."""
-    laden = "Lädt beim ersten Mal, oft 5 bis 20 GB"
-    with seite(offen, _wege(geladen=[BILD])) as pg:
+def test_the_picker_offers_installed_models_only(offen) -> None:  # noqa: F811
+    """21.1.4: Sonst wartet jemand nach "/bild" ohne Vorwarnung auf 12 GB."""
+    da = {**DA, "bild": [DA["bild"][0], MODELLE["bild"][1]]}
+    with seite(offen, _wege(modelle=da)) as pg:
         _tippe(pg, "/bild ein Fuchs")
         pg.wait_for_selector("#model-art:visible")
         pg.click("#btn-model")
         pg.wait_for_selector("#model-list .pick")
-
-        def hinweise() -> list[str]:
-            return [z.inner_text() for z in pg.locator("#model-list .pick .note").all()]
-
-        assert hinweise() == ["Aus den Einstellungen", laden, f"Aus den Einstellungen · {laden}"]
+        assert _auswahl(pg) == [("Z-Image-Turbo", "Bild"), ("Wan2.2-TI2V-5B", "Video")]
+        assert pg.locator("#model-list .pick .note").all_inner_texts() == ["Dein Standard"] * 2
         pg.evaluate("setSprache('en')")
-        assert hinweise()[2] == "From the settings · Downloads the first time, often 5 to 20 GB"
+        assert pg.locator("#model-list .pick .note").all_inner_texts() == ["Your default"] * 2
 
 
 @pytest.mark.parametrize(("geprueft", "deutsch", "englisch"), [
@@ -747,7 +752,7 @@ def test_the_server_sends_both(client, session, monkeypatch, tmp_path) -> None: 
     for an in (True, False):
         session.settings().legal_guard = an
         stand = json.loads(client("GET", "/api/unsloth")[1])
-        assert stand["geprueft"] is an and stand["geladen"] == sorted([FLUX, BILD])
+        assert stand["geprueft"] is an and stand["erlaubt"]
     us._studios.clear()
 
 
@@ -763,9 +768,9 @@ def test_the_picker_explains_the_difference(offen) -> None:  # noqa: F811
         pg.click("#btn-model")
         pg.wait_for_selector("#model-list .pick")
         assert " ".join(pg.inner_text(".picker-foot.befehl").split()) == (
-            "Gilt nur für /bild und /video. Schreibst du „Erstelle ein Bild …“, nimmt Aquaticy das "
-            "Modell aus den Einstellungen.")
-        assert "Aus den Einstellungen" in pg.inner_text("#model-list .pick.active")
+            "Deine Wahl gilt nur für diesen Befehl. Weitere Modelle und den Standard findest du in "
+            "den Einstellungen.")
+        assert "Dein Standard" in pg.inner_text("#model-list .pick.active")
         pg.click("#picker-medien")
         pg.wait_for_selector("#modelbox.open #sec-medien")
 
@@ -780,8 +785,26 @@ def test_a_video_without_a_graphics_card_cannot_be_chosen(offen) -> None:  # noq
         assert zeile.is_disabled() and "Braucht eine Grafikkarte" in zeile.inner_text()
 
 
-def test_sending_without_a_model_opens_the_picker(offen) -> None:  # noqa: F811
-    with seite(offen, {**_wege(), "/api/unsloth": _stand()}) as pg:
+@pytest.mark.parametrize(("befehl_", "abschnitt"), [
+    ("/bild ein Fuchs", "#sec-medien"), ("/sprache Hallo", "#sec-sprache")])
+def test_without_an_installed_model_it_leads_to_the_settings(offen, befehl_,  # noqa: F811
+                                                             abschnitt) -> None:
+    with seite(offen, _wege(wahl={"bild": "", "video": ""}, modelle=MODELLE)) as pg:
+        _tippe(pg, befehl_)
+        _warte_knopf(pg, f"Modell installieren {'Bild' if 'bild' in befehl_ else 'Audio'}")
+        pg.click("#btn-model")
+        pg.wait_for_selector("#model-list:has-text('noch kein Modell installiert')")
+        pg.keyboard.press("Escape")
+        pg.click("#input")
+        pg.keyboard.press("Enter")
+        pg.wait_for_selector(f"#modelbox.open {abschnitt}")
+        assert "Installiere zuerst ein Modell" in pg.inner_text("body")
+        assert pg.input_value("#input") == befehl_, "der Text bleibt stehen"
+        assert not gesendet(pg, "/api/chat") and not gesendet(pg, "/api/command")
+
+
+def test_sending_without_a_standard_opens_the_picker(offen) -> None:  # noqa: F811
+    with seite(offen, _wege(wahl={"bild": "", "video": ""})) as pg:
         _tippe(pg, "/bild ein Fuchs")
         _warte_knopf(pg, "Modell wählen Bild")
         pg.keyboard.press("Enter")
@@ -820,7 +843,7 @@ def test_pasted_and_sent_at_once_it_still_works(offen) -> None:  # noqa: F811
     """Eingefuegt und gleich Enter: Da kennt die Seite die Modelle noch gar nicht."""
     def spaet(anfrage: Any) -> Any:
         pg.wait_for_timeout(300)
-        return _stand(wahl=GEWAEHLT)
+        return _stand(wahl=GEWAEHLT, modelle=DA)
 
     with seite(offen, {**_wege(), "/api/unsloth": spaet,
                        "/api/chat": (409, {"error": "Testende"})}) as pg:
@@ -839,17 +862,18 @@ def test_in_english_it_is_called_picture(offen) -> None:  # noqa: F811
         _tippe(pg, "/")
         pg.wait_for_selector(".slash-item:has-text('/picture')")
         zeilen = " ".join(pg.locator(".slash-item").all_inner_texts())
-        assert "Create an image" in zeilen and "Create a short video" in zeilen
-        assert "/bild" not in zeilen
+        assert "Create an image" in zeilen and "Create a video" in zeilen
+        assert "/speech" in zeilen and "Create an audio file" in zeilen
+        assert "/bild" not in zeilen and "/sprache" not in zeilen
         _tippe(pg, "/picture a fox")
         _warte_knopf(pg, "Z-Image-Turbo Image")
         pg.click("#btn-model")
         pg.wait_for_selector("#model-list .pick")
         assert ("Z-Image-Turbo", "Image") in _auswahl(pg)
-        assert "From the settings" in pg.inner_text("#model-list")
+        assert "Your default" in pg.inner_text("#model-list")
         assert " ".join(pg.inner_text(".picker-foot.befehl").split()) == (
-            "Only for /picture and /video. If you write “Create an image …”, Aquaticy takes the "
-            "model from the Settings.")
+            "Your choice only counts for this command. You find more models and the default in the "
+            "Settings.")
         pg.click("#model-list .pick:has-text('Wan2.2')")
         _warte_knopf(pg, "Wan2.2-TI2V-5B Video")
         pg.click("#btn-model")

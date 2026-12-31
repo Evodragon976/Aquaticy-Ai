@@ -1,4 +1,4 @@
-# Aquaticy AI 21.1.4
+# Aquaticy AI 21.1.4 Stable
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -111,8 +111,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Eigene Dienste zuerst:** Fragst du nach deinen Mails, Terminen, Lichtern oder deinem
   Lager, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
-- **Bilder und Videos** (seit 21.0.0): „Erstelle ein Bild von …“ oder `/bild …`. Sie entstehen auf
-  deinem eigenen Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
+- **Bilder, Videos und Audio** (seit 21.0.0): „Erstelle ein Bild von …“, `/video …` oder `/sprache …`.
+  Alles entsteht auf deinem Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
 - **Automatische Modellwahl:** auf Wunsch für jede Nachricht das passende Modell.
 - **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
   das H₂-Molekül mit VQE. Die Grafik erscheint im Chat. Alles läuft auf deinem Rechner, ohne
@@ -143,7 +143,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.1.4
+aquaticy --version            # 21.1.4 Stable
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -382,7 +382,7 @@ aquaticy install-browser
 | `/max <frage>` | im Pro-Modus mit allen Helfern recherchieren |
 | `/location <ort>` | Ortsfilter setzen (ohne Ort: aufheben) |
 | `/model <name>` | Modell wechseln, z. B. `mistral/mistral-large-latest` |
-| `/bild <text>`, `/video <text>` | Ein Bild oder ein kurzes Video erstellen |
+| `/bild <text>`, `/video <text>`, `/sprache <text>` | Ein Bild, ein Video oder eine Audiodatei erstellen |
 | `/image <pfad>` | Bild beschreiben lassen und damit weitersuchen |
 | `/export html\|md\|csv` | Recherche dieser Sitzung speichern |
 | `/history` | frühere Recherchen |
@@ -960,31 +960,31 @@ Ohne Qiskit rechnet ein eingebauter Simulator dasselbe, mit denselben Grenzen. A
 
 ## Bilder und Videos
 
-Aquaticy erstellt Bilder und kurze Videos auf deinem eigenen Rechner (seit 21.0.0). Das macht das
-Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und keinen Schlüssel.
+Aquaticy erstellt Bilder, Videos und Audiodateien auf deinem eigenen Rechner (seit 21.0.0). Das macht
+das Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto und keinen Schlüssel.
 
 1. **Einrichten** macht Aquaticy von selbst: beim Installieren oder beim ersten Start nach dem
    Aktualisieren. Das sind rund 2 GB und ein paar Minuten, ohne Verwalterrechte.
-2. **Modell wählen:** im Chat im Modellmenü auf **Bilder und Videos**. Aquaticy lädt es dann aus dem
-   Internet, oft 5 bis 20 GB.
-3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“. Mit `/bild …` und
-   `/video …` geht es genauso, nur entsteht dann sicher eines, und du suchst das Modell dafür im Chat
-   aus (seit 21.1.2). Im Terminal landen Bilder und Videos im Ordner `exports`.
+2. **Modell installieren:** im Modellmenü unten im Chat auf **Bilder und Videos**. Eins hat oft 5 bis
+   20 GB. Das erste wird dein Standard. Hast du mehrere, wählst du ihn dort aus.
+3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“. Mit `/bild …` oder
+   `/video …` entsteht sicher eines, und du wählst im Chat unter deinen installierten Modellen. Im
+   Terminal landet alles im Ordner `exports`.
 
 - **Dein Rechner:** Schnell geht es mit einer Grafikkarte von NVIDIA, AMD oder Intel oder auf einem Mac
   mit Apple-Chip. Ohne sie braucht es 16 GB Arbeitsspeicher, ein Bild dauert mehrere Minuten und wird
   kleiner, und Videos gehen gar nicht. Im Container geht beides nicht. Hast du weniger Speicher,
   richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du es trotzdem versuchen.
-- **Bilder bearbeiten** (seit 21.1.4): Häng ein Bild an und schreib „Mach den Himmel rot“, auch mit
-  `/bild` davor. Ohne Anhang gilt es dem letzten Bild im Chat. Dafür gibt es vier Modelle von Qwen.
-- **Mehrere Modelle:** Unter „Alle Modelle“ stehen 27 für Bilder und Videos und 7 für Sprache, mit
-  Größe und Hersteller. Du lädst und löschst sie einzeln, Aquaticy lädt sie nacheinander.
+- **Bilder bearbeiten:** Häng ein Bild an und schreib „Mach den Himmel rot“, auch mit `/bild` davor.
+  Ohne Anhang gilt es dem letzten Bild im Chat. Dafür gibt es vier Modelle von Qwen.
+- **Videos** werden so lang, wie du sagst, höchstens 3 Minuten. Ton haben nur LTX und MiniMax-H3.
+- **Audio:** „Erstelle ein Audio mit einem Gedicht“ oder `/sprache …`. Stimmen: „Sprechen und Zuhören“.
 - **Mit jedem Modell im Chat.** Sind die Rechts-Leitplanken an, prüft vorher ein Sprachmodell die
   Beschreibung. Standard und Max nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
 - **Nie erlaubt** sind Nacktheit und Sexuelles, auch ohne Leitplanken: Die Bildmodelle haben selbst
   keinen Filter. Beim Bearbeiten zieht Aquaticy auch niemanden aus oder knapper an.
-- **Privat:** Bilder und Videos liegen verschlüsselt bei deinem Chat und gehen mit ihm. In der Datei
-  steht, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
+- **Privat:** Alles liegt verschlüsselt bei deinem Chat und geht mit ihm. In der Datei steht
+  unsichtbar, dass eine KI sie erstellt hat, aber nicht deine Beschreibung.
 - **Wo es liegt:** das Programm in `~/.aquaticy/unsloth`, die Modelle im Ordner von Hugging Face
   (`~/.cache/huggingface`). Halte rund 15 GB frei. Für eine andere Festplatte trag
   `HF_HOME=/dein/ordner` in die `.env` ein. Dein eigenes Unsloth Studio (`~/.unsloth`) bleibt, wie es ist.

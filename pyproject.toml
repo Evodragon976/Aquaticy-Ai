@@ -64,6 +64,10 @@ dev = [
 
     "mypy>=1.10,<2",
     "bandit>=1.7,<2",
+    # 21.1.4: Damit prueft tests/test_v2114_schnitt.py den Schnitt an echten Videos. Aquaticy selbst
+    # nimmt dafuer das PyAV von Unsloth Studio.
+    "av>=18,<19",
+    "numpy>=1.24,<2.4",
 ]
 
 [project.scripts]
@@ -113,7 +117,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 
 module = ["yaml", "term_image", "term_image.*", "neonize", "neonize.*", "faster_whisper.*",
-          "qiskit", "qiskit.*", "defusedxml", "defusedxml.*"]
+          "qiskit", "qiskit.*", "defusedxml", "defusedxml.*", "av"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

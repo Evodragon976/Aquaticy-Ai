@@ -81,7 +81,8 @@ def test_every_message_has_an_english_version(satz) -> None:
 def test_no_entry_is_left_over() -> None:
     """Was niemand mehr sagt, soll hier auch nicht mehr stehen."""
     quelle = " ".join((PAKET / name).read_text(encoding="utf-8") for name in (
-        "unsloth_setup.py", "unsloth_studio.py", "unsloth_sprache.py", "web.py", "media.py"))
+        "unsloth_setup.py", "unsloth_studio.py", "unsloth_sprache.py", "web.py", "media.py",
+        "unsloth_film.py", "audio_chat.py"))
     flach = re.sub(r'"\s*(?:\n\s*)?f?"', "", quelle)  # ueber mehrere Zeilen verteilte Texte
     assert [satz for satz in EN if satz not in flach] == []
 

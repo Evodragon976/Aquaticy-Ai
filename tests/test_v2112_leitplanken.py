@@ -25,7 +25,7 @@ from tests.test_web import FakeAgent, client, session, web_settings  # noqa: F40
 from tests.unsloth_nachbau import VIDEO, rufe
 
 FUCHS = "Erstelle ein Bild von einem Fuchs im Wald mit Schnee"
-DA = "Hier ist dein Bild. Eine KI hat es erstellt (Z-Image-Turbo)."
+DA = "Hier ist dein Bild."
 
 
 @pytest.fixture
@@ -70,10 +70,10 @@ def test_the_fox_with_a_model_without_tools(aus, bereit, monkeypatch, satz) -> N
 @nur_mit_sh
 def test_the_fox_with_a_model_that_calls_the_tool(aus, bereit, monkeypatch) -> None:  # noqa: F811
     llm = ScriptedLLM(_aufruf("create_image", prompt="a red fox in a snowy forest"),
-                      _message(content="Ein Fuchs im Schnee, von einer KI erstellt."))
+                      _message(content="Ein Fuchs im Schnee."))
     monkeypatch.setattr("litellm.completion", llm)
     ergebnis = _agent(aus).ask(FUCHS, stream=False)
-    assert ergebnis.answer == "Ein Fuchs im Schnee, von einer KI erstellt."
+    assert ergebnis.answer == "Ein Fuchs im Schnee."
     assert len(ergebnis.visuals) == 1 and len(llm.calls) == 2
 
 

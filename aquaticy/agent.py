@@ -620,8 +620,9 @@ Pro und Secure Pro:
 
 Klare Saetze wie "ich heisse Louis" oder "ich mag Pizza" legt Aquaticy schon von selbst \
 ab; sie stehen unten unter "Was du ueber den Nutzer weisst". NUTZE dieses Wissen aktiv: \
-sprich den Nutzer mit Namen an, wo es natuerlich ist, beachte Vorlieben, Abneigungen, \
-Wohnort und Ausstattung bei Empfehlungen, ohne es jedes Mal aufzuzaehlen.
+Beachte Vorlieben, Abneigungen, Wohnort und Ausstattung bei Empfehlungen, ohne es jedes Mal \
+aufzuzaehlen. Seinen NAMEN laesst du weg, ausser er gruesst dich, fragt danach oder braucht ihn, \
+etwa als Unterschrift.
 
 VON SELBST ABLEGEN, ohne dass jemand darum bittet: Erzaehlt der Nutzer beilaeufig \
 etwas ueber sich, das dauerhaft gilt und noch nicht dasteht, legst du es sofort ab -- \
@@ -1042,6 +1043,7 @@ URL_TRAILING = ".,;:!?*"
 
 ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Rückfrage vor der Recherche:", "\n\n[Der Nutzer will eine Datei.",
+              "\n\n[Der Nutzer will eine Audiodatei.",
               "\n\n[Diese Frage betrifft die eigenen Dienste", "\n\n[Flipper-App (.fap):",
               "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /",
               "\n\n[Der Nutzer spricht gerade")
@@ -2054,7 +2056,7 @@ class Agent:
             return True
         if any(_PLACE_HINT_RE.search(frage) for frage, _ in getattr(self, "clarified", [])):
             return True
-        # 20.2.5: nur in den Angaben selbst. Im festen Vorspann steht "Anrede, Vorlieben, Ort" --
+        # 20.2.5: nur in den Angaben selbst. Im festen Vorspann steht "Vorlieben, Ort" --
         # sobald irgendetwas gemerkt war, galt der Ort als bekannt.
         return any(zeile.startswith("- ") and _PLACE_HINT_RE.search(zeile)
                    for zeile in self._person_prompt().splitlines())
@@ -2694,7 +2696,7 @@ class Agent:
         self._datei_zu = {}
         if isinstance(getattr(self.toolbox, "chat_files", None), dict):
             self.toolbox.chat_files.clear()
-        self.toolbox.letztes_bild = ""
+        self.toolbox.letztes_bild, self.toolbox.letztes_video = "", (False, 0.0)
         if new_chat:
             self.session_id = new_session_id()
 
@@ -3629,8 +3631,9 @@ class Agent:
         if lines:
             text += (
                 "\n\nWas du ueber den Nutzer weisst (aus deinem Gedaechtnis). Nutze es von "
-                "selbst, wo es passt -- Anrede, Vorlieben, Ort --, ohne es aufzuzaehlen. Sagt "
-                "der Nutzer jetzt etwas anderes, gilt das Neue:\n"
+                "selbst, wo es passt -- Vorlieben, Ort, Ausstattung --, ohne es aufzuzaehlen. "
+                "Sprich den Nutzer nicht mit seinem Namen an, ausser er will es. Sagt er jetzt "
+                "etwas anderes, gilt das Neue:\n"
                 + wrap_block("\n".join(f"- {line}" for line in lines), "Gespeicherte Fakten")
             )
         if passend:
@@ -5581,6 +5584,9 @@ class Agent:
         6. Als letztes Mittel die aeltesten Nachrichten ganz verwerfen. Nie
            einzeln: ein Werkzeugaufruf ohne Antwort macht den Verlauf
            ungueltig. Der laufende Turn bleibt dabei unangetastet.
+
+        Die Zusammenfassung des Chats steht vorn, kommt aber immer zuletzt dran
+        (21.1.4): In ihr steckt alles, was davor war. Vorher flog sie zuerst.
         """
 
         keep = max(1, self.settings.keep_full_results)
@@ -5629,12 +5635,18 @@ class Agent:
             budget,
         )
 
+    def _zusammengefasst(self) -> int:
+        """So viele Nachrichten vorn sind die Zusammenfassung des Chats (:meth:`kompaktieren`)."""
+        vorn = [str(m.get("content") or "") for m in self.messages[1:3]]
+        return 2 if len(vorn) == 2 and vorn[0].startswith(KOMPAKT_PREFIX) else 0
+
     def _shrink_role(self, role: str, stop: int, budget: int) -> bool:
         """Dampft Nachrichten einer Rolle ein, aelteste zuerst.
 
         `True`, wenn der Verlauf danach passt.
         """
-        for index in range(1, stop):
+        anfang = 1 + self._zusammengefasst()
+        for index in (*range(anfang, stop), *range(1, min(anfang, stop))):
             if self._history_chars() <= budget:
                 return True
             message = self.messages[index]
@@ -5651,16 +5663,24 @@ class Agent:
         Vorsichtig: eine Assistant-Nachricht mit Werkzeugaufrufen darf nie
         ohne ihre Antworten stehenbleiben, und eine Tool-Antwort nie ohne
         ihren Aufruf -- beides macht den Verlauf fuer die API ungueltig.
-        Deshalb wird nach jedem Wurf so lange weiter verworfen, bis vorne
-        wieder eine eigenstaendige Nachricht steht.
+        Deshalb geht ein Aufruf nur zusammen mit allen Antworten (21.1.4:
+        auch, wenn sie bis in die geschuetzten letzten Nachrichten reichen;
+        dann bleibt er). Gibt es eine Zusammenfassung des Chats, gehen ganze
+        Runden: Hinter ihr muss wieder eine Frage stehen. Erst wenn keine mehr
+        uebrig ist, geht sie selbst, samt der Antwort darauf.
         """
-        while self._history_chars() > budget and len(self.messages) > PROTECTED_TAIL + 1:
-            del self.messages[1]
-
-            while len(self.messages) > PROTECTED_TAIL + 1 and (
-                self.messages[1].get("role") == "tool"
-            ):
-                del self.messages[1]
+        while self._history_chars() > budget:
+            zusammen = self._zusammengefasst()
+            dazu = ("tool", "assistant") if zusammen else ("tool",)
+            for vorn in dict.fromkeys((1 + zusammen, 1)):
+                ende = vorn + 1
+                while ende < len(self.messages) and self.messages[ende].get("role") in dazu:
+                    ende += 1
+                if len(self.messages) - ende >= PROTECTED_TAIL:
+                    del self.messages[vorn:ende]
+                    break
+            else:
+                return
 
     def _shrink_range(self, start: int, stop: int, budget: int) -> bool:
         """Dampft Nachrichten von *start* bis *stop* ein. `True`, wenn es reicht."""
@@ -6170,11 +6190,11 @@ class Agent:
         """Was in den Dateien dieser Antwort steht (20.3.0) -- sonst ginge "als PDF" an der
         Schlusspruefung vorbei."""
         eintraege = getattr(self.toolbox.stats, "files", None)
+        teile = [f"[Audiodatei]\n{t}" for t in getattr(self.toolbox.stats, "gesprochen", ())]
         if not eintraege:
-            return ""
+            return "\n\n".join(teile)
         from aquaticy import dateien
 
-        teile = []
         for eintrag in eintraege:
             datei = dateien.laden(self.settings.data_dir, eintrag.get("id"))
             text = dateien.als_text(*datei) if datei else ""
@@ -6197,6 +6217,8 @@ class Agent:
             if isinstance(bild, dict) and bild.get("kind") == "erstellt":
                 delete_snapshot(self.settings.data_dir, str(bild.get("media_id") or ""))
                 self.toolbox.stats.visuals.remove(bild)
+        if getattr(self.toolbox.stats, "gesprochen", None):
+            self.toolbox.stats.gesprochen.clear()
         self._datei_wunsch = None  # Sonst wuerde die Absage zur gewuenschten Datei.
 
     def _finish(self, result: AgentResult, question: str = "") -> AgentResult:
@@ -6307,10 +6329,11 @@ class Agent:
         if getattr(self, "_datei_wunsch", None) is not None and not self._model_can_use_tools():
             question = (f"{question}\n\n[Der Nutzer will eine Datei. Schreib den fertigen Inhalt "
                         "in die Antwort, ohne Vorrede. Aquaticy macht daraus selbst die Datei.]")
-        if getattr(getattr(self, "_bild_wunsch", None), "sicher", False):
+        bestellt, kann = getattr(self, "_bild_wunsch", None), self._model_can_use_tools()
+        if bestellt is not None and (bestellt.sicher or (bestellt.art == "audio" and not kann)):
             from aquaticy.bilder_chat import auftrag
 
-            question = f"{question}\n\n{auftrag(self._bild_wunsch)}"
+            question = f"{question}\n\n{auftrag(bestellt, kann)}"
         if self.gesprochen:
             question = f"{question}\n\n{GESPRAECH_HINT}"
         geklaert = self._clarified_note()

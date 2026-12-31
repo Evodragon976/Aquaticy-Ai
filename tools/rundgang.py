@@ -962,7 +962,7 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
               .getBoundingClientRect();
             return r.height > 0 && r.top >= k.top && r.bottom <= k.bottom; }"""),
             "„Bilder und Videos“ öffnet das Fenster gleich an der richtigen Stelle")
-        log.pruefe(pg.is_disabled("#medien-bild") and not pg.is_visible("#medien-los"),
+        log.pruefe(not pg.is_visible("#medien-liste") and not pg.is_visible("#medien-los"),
                    "ist es abgeschaltet, lässt sich dort nichts starten")
         foto("04d-bilder-und-videos")
         pg.click("#model-close")
@@ -1475,9 +1475,11 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
         log.pruefe("[Modell]" in schritte and "Recherche und Fragen" in schritte,
                    f"die Wahl steht im Verlauf: {schritte[-140:]!r}")
         log.pruefe("erstellt mit" not in schritte, "keine neue Bilderstellung im Verlauf")
-        karte = pg.locator(".result-card.visual").filter(has_text="KI-Bild")
+        karte = pg.locator(".result-card.erstellt")
         log.pruefe(karte.count() == 1, "das Bild steht als Karte unter der Antwort")
-        log.pruefe("KI-erstellt" in karte.inner_text(), "beschriftet als KI-erstellt")
+        text = karte.inner_text() if karte.count() else ""
+        log.pruefe("Bild" in text and "KI-" not in text,
+                   f"seit 21.1.4 ohne „KI-erstellt“, auch in alten Chats: {text!r}")
         log.pruefe(karte.locator("a", has_text="Herunterladen").count() == 1,
                    "mit Herunterladen statt einer Bildquelle")
         log.pruefe(pg.eval_on_selector(".result-card.visual img", "e => e.naturalWidth") > 0,

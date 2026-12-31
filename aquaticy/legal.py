@@ -130,7 +130,7 @@ Bearbeitest du ein Foto, bekommt es Unsloth Studio ohne Ort und andere Angaben a
 Vorher sieht es sich, wie jedes angehängte Foto, das Vision-Modell an. Läuft es bei einem Anbieter,
 geht das Foto dafür an ihn. Was darauf zu sehen ist, geht als Text mit in die Prüfung.
 Fehlt Unsloth Studio, richtet Aquaticy es von selbst ein. Das Programm kommt von unsloth.ai,
-GitHub, Astral, PyPI, nodejs.org und npm. Das Modell, das du auswählst, kommt von Hugging Face.
+GitHub, Astral, PyPI, nodejs.org und npm. Das Modell, das du installierst, kommt von Hugging Face.
 Diese Dienste sehen die IP-Adresse des Rechners und was er lädt, aber nichts aus deinen Chats.
 Nutzungsdaten für Unsloth und Hugging Face schaltet Aquaticy ab. Mit AQUATICY_UNSLOTH=0 richtet es
 nichts ein.</p>
@@ -146,8 +146,10 @@ hast, merkt sich dein Konto.</p>
 <p><strong>Vorlesen und Gespräch:</strong> Antworten liest ein Modell auf dem Rechner vor, auf dem
 Aquaticy läuft, oder eine Stimme, die auf deinem Gerät selbst spricht. Stimmen des Browsers, die
 den Text an eine Firma schicken, nutzt Aquaticy nicht. Den Ton speichert Aquaticy nicht; in Unsloth
-Studio löscht es ihn samt Text gleich nach dem Abholen. Im Gespräch ist das Mikrofon nur an, solange
-dort „Ich höre dir zu“ steht. Eine fremde Stimme nachmachen kann Aquaticy nicht.</p>
+Studio löscht es ihn samt Text gleich nach dem Abholen. Bestellst du eine Audiodatei, liegt sie
+verschlüsselt bei deinem Chat und wird mit ihm gelöscht. Darin steht, dass eine KI sie erstellt hat.
+Im Gespräch ist das Mikrofon nur an, solange dort „Ich höre dir zu“ steht. Eine fremde Stimme
+nachmachen kann Aquaticy nicht.</p>
 <p>Aquaticy enthält keine Werbe-, Analyse- oder Tracking-SDKs und verkauft keine Nutzerdaten.</p>
 <h2>Speicherdauer und Kontrolle</h2>
 <h3>Freiwilliges gemeinsames Lernen</h3>

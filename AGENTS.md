@@ -100,6 +100,12 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     …“, nur entsteht dann sicher eines (`Wunsch.sicher`). Nur dort gilt das im Chat ausgesuchte Modell
     (`Toolbox.medien_modell`), sonst immer das aus den Einstellungen. Vergisst ein Sprachmodell das
     Werkzeug: `bilder_chat.nachholen`. Lehnt es den Wunsch ab, gilt sein Nein (`_lesart`).
+    Installiert wird nur in den Einstellungen (seit 21.1.4): `Studio.waehlen` nimmt nur Installiertes
+    (`da`), `Studio.standard` ist das Modell für den Chat, und der Chat lädt nie selbst eins herunter.
+    Lange Videos und der Ton (seit 21.1.4): `unsloth_film.py` liest Länge und Musik aus den eigenen
+    Worten, dreht in Teilen und schreibt in jeden Auftrag, was zu hören ist. `unsloth_schnitt.py` setzt
+    die Teile zusammen; es läuft als eigenes Programm mit Studios Python, denn PyAV liegt nur dort.
+    Dass eine KI das Werk erstellt hat, steht nur in der Datei (`media.save_ai_media`): nicht entfernen.
     Bilder bearbeiten (seit 21.1.4): Art „bearbeiten“, Modelle in `unsloth_modelle.BEARBEITEN`,
     Werkzeug `edit_image`. Vorlage sind die Bilder an der Nachricht (`Toolbox.bildvorlagen`), sonst das
     letzte im Chat (`Toolbox.letztes_bild`). Hier sperrt `gesperrt(..., aendern=True)` auch Ausziehen und
@@ -117,6 +123,7 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     niemand. Ist ein Modell zum Zuhören gewählt, hört nie der Browser zu (`ohrFehlt` in `webui.html`);
     der Browser spricht nur mit Stimmen auf dem Gerät (`localService`). Im Gespräch gibt es ein Ja nur
     per Klick, nie per Stimme: Was das Mikrofon hört, kann auch jemand anderes sagen.
+    `/sprache` und `create_audio` (seit 21.1.4, `audio_chat.py`) sprechen einen Text als MP3 in den Chat.
     `aussprache.py` schreibt Zahlen, Einheiten und Abkürzungen vorher aus (21.1.3). Klingt etwas
     falsch: erst eine Zeile in `tests/test_v2113_aussprache.py`, dann am echten Studio nachhören.
   - „Wiederholen“ (seit 21.1.2, `ChatSession._alte_runde`, `_runde_ersetzen`): Die alte Antwort geht erst,

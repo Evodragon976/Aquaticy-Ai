@@ -3,6 +3,32 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.1.4 Stable:** Videos werden so lang und klingen so, wie du es willst. Aquaticy erstellt
+auch Audiodateien, und Modelle installierst du in den Einstellungen.
+
+- **Videos mit deiner Länge:** Schreib „1 Minute“ oder „30 Sekunden“ dazu. Vorher hörte jedes Video
+  nach fünf Sekunden auf. Ein langes Video entsteht in Teilen: Jeder beginnt mit dem letzten Bild des
+  vorigen, und Aquaticy setzt sie zusammen. Höchstens gehen 3 Minuten. Modelle, die das nicht können,
+  machen Schnitte. Reicht der Speicher der Grafikkarte nicht, versucht Aquaticy es kleiner.
+- **Geräusche statt Klaviermusik:** Aquaticy sagt dem Modell jetzt immer, was zu hören sein soll, zum
+  Beispiel das Bellen. Musik gibt es nur, wenn du welche willst. Ton haben LTX und MiniMax-H3, die
+  Modelle von Wan sind stumm.
+- **`/sprache` macht Audiodateien:** „Erstelle ein Audio mit einer Gutenachtgeschichte“ oder „Mach
+  daraus eine Audiodatei“ geht auch ohne den Befehl. Ein Sprachmodell schreibt den Text, eine Stimme
+  auf deinem Rechner spricht ihn, und du bekommst eine MP3. Standard und Max sprechen, was du ihnen
+  hinschreibst. Musik und Geräusche allein gehen nicht.
+- **Modelle installieren:** Unter „Bilder und Videos“ und „Sprechen und Zuhören“ steht jetzt eine
+  Liste mit „Installieren“, „Deinstallieren“ und „Als Standard“. Im Chat stehen bei `/bild`, `/video`
+  und `/sprache` nur noch installierte Modelle, und der Chat lädt keins mehr von selbst herunter.
+- **Kein „von einer KI erstellt“ mehr:** Aquaticy sagt es nicht mehr bei jedem Bild und Video. In der
+  Datei steht es weiter, unsichtbar.
+- **Dein Name kommt kaum noch vor:** In Antworten steht er nur noch, wenn du Aquaticy begrüßt, danach
+  fragst oder er für etwas nötig ist, zum Beispiel als Unterschrift. Die Startseite nennt ihn etwa
+  jedes zehnte Mal, vorher jedes zweite.
+- **Behoben:** Wurde in langen Chats der Platz knapp, ging die Zusammenfassung zuerst verloren. Jetzt
+  bleibt sie bis zuletzt. Und mit Standard und Max stand im Terminal manchmal eine rote Zeile
+  „Provider List“.
+
 **Neu in 21.1.4:** Aquaticy bearbeitet jetzt auch Bilder, mit den Modellen von Qwen.
 
 - **So geht es:** Häng ein Bild an und schreib, was sich ändern soll: „Mach den Himmel rot“ oder

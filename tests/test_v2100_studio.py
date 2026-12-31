@@ -15,7 +15,15 @@ import pytest
 from aquaticy import unsloth_setup as setup
 from aquaticy import unsloth_studio as us
 from tests import unsloth_nachbau as nachbau
-from tests.unsloth_nachbau import ANDERES_BILD, BILD, VIDEO, einbauen, rufe, verhalten
+from tests.unsloth_nachbau import (
+    ANDERES_BILD,
+    BILD,
+    VIDEO,
+    einbauen,
+    installieren,
+    rufe,
+    verhalten,
+)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="Der Nachbau ist ein sh-Skript")
 
@@ -174,8 +182,9 @@ def test_the_catalog_only_offers_models_that_create(studio) -> None:
     assert studio.modelle("bild"), "die Auswahl braucht kein laufendes Studio"
 
 
-def test_only_known_models_can_be_chosen(studio) -> None:
+def test_only_known_models_can_be_chosen(studio, tmp_path) -> None:
     studio.starten()
+    installieren(tmp_path, BILD, VIDEO)
     studio.waehlen("bild", BILD)
     assert studio.wahl("bild") == BILD and studio.wahl("video") == ""
     for fremd in ("boese/modell", "../../etc/passwd", "https://boese.example/x", VIDEO,
@@ -404,8 +413,8 @@ def test_two_wishes_wait_for_each_other(studio, tmp_path) -> None:
 
 
 @pytest.mark.parametrize(("format_", "sekunden", "groesse", "dauer"), [
-    ("quer", 0, "1280x704", None), ("hoch", 5, "704x1280", "5"), ("quadrat", 30, "1280x704", "5"),
-    ("quer", 2.4, "1280x704", "2")])
+    ("quer", 0, "1280x704", "5"), ("hoch", 5, "704x1280", "5"), ("quadrat", 4, "1280x704", "4"),
+    ("quer", 2.4, "1280x704", "2.4")])
 def test_a_video_uses_what_the_model_offers(studio, tmp_path, format_, sekunden, groesse,
                                             dauer) -> None:
     werk = studio.video("Wellen am Strand", VIDEO, format_, sekunden)
@@ -441,7 +450,7 @@ def test_a_failed_video_is_an_error(studio, tmp_path, stellung, text) -> None:
         studio.video("Wellen", VIDEO)
 
 
-# -- Nach der Auswahl gleich laden ------------------------------------------------------------
+# -- Installieren -----------------------------------------------------------------------------
 
 
 def _warte(bedingung, sekunden: float = 15) -> None:
@@ -451,7 +460,7 @@ def _warte(bedingung, sekunden: float = 15) -> None:
         time.sleep(0.05)
 
 
-def test_choosing_a_model_loads_it_in_the_background(studio, tmp_path) -> None:
+def test_a_model_installs_in_the_background(studio, tmp_path) -> None:
     verhalten(tmp_path, ladezeit=1.2)
     lader = studio.vorbereitung
     lader.starten("bild", BILD)
@@ -461,7 +470,8 @@ def test_choosing_a_model_loads_it_in_the_background(studio, tmp_path) -> None:
     assert lader.zustand()["laeuft"] is False and not lader.zustand()["fehler"]
 
 
-def test_the_last_choice_wins(studio, tmp_path) -> None:
+def test_the_first_model_stays_the_standard(studio, tmp_path) -> None:
+    """21.1.4: Installieren macht nur das erste zum Standard. Ein zweites kommt dazu."""
     verhalten(tmp_path, ladezeit=1.0)
     lader = studio.vorbereitung
     lader.starten("bild", BILD)
@@ -469,7 +479,8 @@ def test_the_last_choice_wins(studio, tmp_path) -> None:
     lader.starten("bild", ANDERES_BILD)
     _warte(lambda: lader.zustand().get("fertig"))
     assert lader.zustand()["modell"] == ANDERES_BILD
-    assert studio._geladen("bild")["repo_id"] == ANDERES_BILD
+    assert studio.installiert("bild") == [BILD, ANDERES_BILD] and studio.standard("bild") == BILD
+    _warte(lambda: not studio._geladen("bild")["loaded"])  # Den Grafikspeicher braucht es nicht.
 
 
 def test_cancel_and_errors_while_loading(studio, tmp_path) -> None:

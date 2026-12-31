@@ -71,6 +71,7 @@ def _call(**kwargs: Any) -> Any:
     global _OHNE_MCP
     import litellm
 
+    litellm.suppress_debug_info = True  # sonst druckt es Hinweise fuer Entwickler ins Terminal
     if _OHNE_MCP and kwargs.get("tools"):
         return litellm.completion(**kwargs, _skip_mcp_handler=True)
     try:

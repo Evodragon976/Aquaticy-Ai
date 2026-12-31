@@ -74,6 +74,7 @@ EN: dict[str, str] = {
     "Das gibt es nicht.": "That doesn't exist.",
     "Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.":
         "Unsloth Studio doesn't know this model. Pick another one.",
+    "Dieses Modell ist noch nicht installiert.": "This model isn't installed yet.",
     "Die Auswahl ließ sich nicht speichern.": "The choice couldn't be saved.",
     "Unsloth Studio wird gerade eingerichtet. Danach geht es los.":
         "Unsloth Studio is being set up right now. It starts after that.",
@@ -135,6 +136,11 @@ EN: dict[str, str] = {
     "Das Video dauert zu lange. Aquaticy hat es abgebrochen.":
         "The video takes too long. Aquaticy cancelled it.",
     "Das Video ist nicht gelungen.": "The video didn't work out.",
+    "Die Teile ließen sich nicht zusammensetzen.": "The parts couldn't be put together.",
+    "Dieses Modell kann ein Video nicht fortsetzen, deshalb hat es Schnitte. Ohne Schnitte geht es "
+    "mit LTX, MiniMax-H3 oder Wan2.2-TI2V-5B.":
+        "This model can't continue a video, so it has cuts. Without cuts it works with LTX, "
+        "MiniMax-H3 or Wan2.2-TI2V-5B.",
     "Unsloth Studio gibt das Ergebnis nicht heraus.":
         "Unsloth Studio does not hand over the result.",
     "Das Ergebnis ist zu groß für den Chat.": "The result is too big for the chat.",
@@ -146,10 +152,14 @@ EN: dict[str, str] = {
     "Dieses Modell kennt Aquaticy nicht. Wähle ein anderes.":
         "Aquaticy doesn't know this model. Pick another one.",
     "Diese Stimme gibt es nicht.": "This voice doesn't exist.",
-    "Diese Stimme ist noch nicht geladen. Wähle sie unter „Sprechen und Zuhören“ aus.":
-        "This voice isn't downloaded yet. Pick it under “Speaking and listening”.",
-    "Das Modell zum Zuhören ist noch nicht geladen. Wähle es unter „Sprechen und Zuhören“ aus.":
-        "The model for listening isn't downloaded yet. Pick it under “Speaking and listening”.",
+    "Diese Stimme ist noch nicht installiert. Das geht in den Einstellungen unter „Sprechen und "
+    "Zuhören“.":
+        "This voice isn't installed yet. You can do that in the settings under “Speaking and "
+        "listening”.",
+    "Das Modell zum Zuhören ist noch nicht installiert. Das geht in den Einstellungen unter "
+    "„Sprechen und Zuhören“.":
+        "The model for listening isn't installed yet. You can do that in the settings under "
+        "“Speaking and listening”.",
     "Gerade entsteht ein Bild oder Video. Danach hat Aquaticy wieder Zeit zum Sprechen und "
     "Zuhören.":
         "An image or video is being made right now. After that, Aquaticy has time to speak and "
@@ -164,7 +174,14 @@ EN: dict[str, str] = {
         "That is not a recording Aquaticy understands.",
     "Diese Stimme spricht die Sprache der Antwort nicht.":
         "This voice doesn't speak the language of the answer.",
+    # audio_chat.py: Audiodateien
+    "Es gibt nichts zu sprechen.": "There is nothing to speak.",
+    "Keine installierte Stimme spricht diese Sprache. Supertonic 3 spricht viele Sprachen. Du "
+    "kannst es in den Einstellungen installieren.":
+        "No installed voice speaks this language. Supertonic 3 speaks many languages. You can "
+        "install it in the settings.",
     # media.py: beim Ablegen im Chat
+    "Das ist keine lesbare Audiodatei.": "That is not a readable audio file.",
     "Das ist kein lesbares Video.": "That is not a readable video.",
     "Das ist kein lesbares Bild.": "That is not a readable image.",
     "Das Bild ist zu groß.": "The image is too big.",
@@ -197,12 +214,15 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
      r"package for it and try again."),
     (r"^Die Beschreibung ist zu lang\. Höchstens (\d+) Zeichen gehen\.$",
      r"The description is too long. At most \1 characters work."),
+    (r"^Länger als (\d+) Minuten geht nicht\.$", r"Longer than \1 minutes doesn't work."),
     (r"^Dieses Modell nimmt höchstens (\d+) Bilder auf einmal\.$",
      r"This model takes at most \1 images at once."),
     (r"^Das Sprachprogramm ließ sich nicht einrichten\.(?: Letzte Meldung: (.*))?$",
      r"The speech program couldn't be set up. Last message: \1"),
     (r"^Der Text ist zu lang\. Höchstens (\d+) Zeichen gehen auf einmal\.$",
      r"The text is too long. At most \1 characters work at once."),
+    (r"^Der Text ist zu lang\. Höchstens (\d+) Zeichen gehen in eine Audiodatei\.$",
+     r"The text is too long. At most \1 characters fit into one audio file."),
     # budget.py: beim Ablegen im Chat
     (r"^Dein Speicher ist voll \((\d+) MB\)\. Lösche alte Chats, Notizen oder hochgeladene "
      r"Dateien in den Einstellungen unter Speicher\.$",
@@ -211,6 +231,8 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
 ))
 #: "Das Modell ließ sich nicht laden. Unsloth Studio meldet: <Studios eigene Worte, englisch>"
 _MELDET = re.compile(r"^(.*?)\s*Unsloth Studio meldet: (.*)$", re.DOTALL)
+#: Ein langes Video, das mittendrin endete (21.1.4). Danach steht der Grund.
+_MITTENDRIN = re.compile(r"^Nach (\d+) Sekunden ging es nicht weiter\. (.*)$")
 #: Danach steht noch ein ganzer Satz.
 VORNE = {
     "Unsloth Studio ist installiert, läuft aber nicht. ":
@@ -228,6 +250,9 @@ def englisch(text: object) -> str:
     for vorne, neu in VORNE.items():
         if satz.startswith(vorne):
             return neu + englisch(satz[len(vorne):])
+    mittendrin = _MITTENDRIN.match(satz)
+    if mittendrin:
+        return f"It stopped after {mittendrin[1]} seconds. {englisch(mittendrin[2])}"
     gemeldet = _MELDET.match(satz)
     if gemeldet:
         vorn = englisch(gemeldet.group(1)) + " " if gemeldet.group(1) else ""

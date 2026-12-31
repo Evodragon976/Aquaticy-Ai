@@ -996,11 +996,16 @@ def ask_model(settings: Any, prompt: str) -> str:
 
 
 def cloud_model(settings: Any) -> bool:
-    """Laeuft das schnelle Modell in der Cloud? Lokal bleibt es beim festen Weg."""
+    """Laeuft das schnelle Modell in der Cloud? Lokal bleibt es beim festen Weg.
+
+    21.1.4: Standard und Max ("aquaticy") sind keine Sprachmodelle. Vorher rief Aquaticy sie
+    trotzdem, und im Terminal stand eine rote Zeile von LiteLLM.
+    """
     from aquaticy.config import provider_of
 
     model = str(getattr(settings, "effective_subagent_model", "") or settings.model)
-    return provider_of(model) not in ("ollama", "ollama_chat", "llamacpp", "hosted_vllm", "")
+    return provider_of(model) not in (
+        "ollama", "ollama_chat", "llamacpp", "hosted_vllm", "aquaticy", "")
 
 
 def learn_with_model(settings: Any, store: Any, nachricht: str, *,

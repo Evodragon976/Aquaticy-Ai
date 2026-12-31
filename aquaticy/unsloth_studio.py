@@ -12,6 +12,8 @@ Alles laeuft auf dem eigenen Rechner. Was dabei gilt:
   Schluessel an. Beides liegt verschluesselt in ``<Datenordner>/unsloth/zugang.json``.
 * **Nur bekannte Modelle.** Geladen wird nur, was in Studios eigenem Katalog steht oder in den
   festen Listen von ``unsloth_modelle.py`` (21.1.2) -- nie eine beliebige Adresse.
+* **Installiert wird nur in den Einstellungen** (21.1.4). Dort steht auch, welches Modell der
+  Standard ist (:meth:`Studio.standard`). Der Chat laedt nie von selbst eines herunter.
 * **Nichts bleibt liegen.** Fertige Bilder und Videos holt Aquaticy ab und loescht sie in Studio.
   Verschluesselt liegen sie dann in Aquaticy, beim Chat.
 
@@ -152,6 +154,7 @@ class Werk:
     breite: int
     hoehe: int
     sekunden: float = 0.0
+    hinweis: str = ""  # 21.1.4: warum ein Video kuerzer ist als gewuenscht
 
 
 def anzeigename(modell: str) -> str:
@@ -273,22 +276,45 @@ class Studio:
         return [m for m in alle if m.get("art") == art]
 
     def wahl(self, art: str) -> str:
-        """Das Modell, das der Mensch fuer *art* (:data:`WEGE`) ausgesucht hat -- sonst ""."""
+        """Das Modell, das fuer *art* (:data:`WEGE`) gemerkt ist -- sonst ""."""
         wert = str(setup.json_lesen(self.ordner / "wahl.json").get(art) or "")
         return wert if art in WEGE and MODELL_RE.fullmatch(wert) else ""
 
+    def standard(self, art: str) -> str:
+        """Das Modell, das der Chat fuer *art* nimmt: das gemerkte, wenn es installiert ist."""
+        modell = self.wahl(art)
+        return modell if modell and self.da(modell) else ""
+
     def waehlen(self, art: str, modell: str) -> None:
-        """Merkt sich die Auswahl. Leer: aus. Raises: StudioFehler bei einem fremden Modell."""
+        """Macht ein installiertes Modell zum Standard. Leer: aus. Raises: StudioFehler."""
         if art not in WEGE:
             raise StudioFehler("Das gibt es nicht.")
         kennung = str(modell or "").strip()
         if kennung and not self.bekannt(art, kennung):
             raise StudioFehler("Dieses Modell kennt Unsloth Studio nicht. Wähle ein anderes.")
+        if kennung and not self.da(kennung):
+            raise StudioFehler("Dieses Modell ist noch nicht installiert.")
         datei = self.ordner / "wahl.json"
         try:
             setup.json_schreiben(datei, {**setup.json_lesen(datei), art: kennung})
         except OSError as exc:
             raise StudioFehler("Die Auswahl ließ sich nicht speichern.") from exc
+
+    def installiert(self, art: str) -> list[str]:
+        """Alle Modelle fuer *art*, die auf der Platte liegen."""
+        return [str(m["id"]) for m in self.modelle(art) if self.da(str(m["id"]))]
+
+    def nach_dem_installieren(self, art: str, modell: str) -> None:
+        """Gibt es noch keinen Standard, ist es jetzt dieses Modell -- auch zum Bearbeiten, wenn es
+        beides kann.
+        """
+        if art in SPRACH_ARTEN:
+            if not self.sprache.standard(art):
+                self.sprache.waehlen(art, modell)
+            return
+        for eine in WEGE:
+            if self.bekannt(eine, modell) and not self.standard(eine):
+                self.waehlen(eine, modell)
 
     def bekannt(self, art: str, modell: str) -> bool:
         """Steht *modell* fuer *art* im Katalog? Nur dann laedt Aquaticy es."""
@@ -730,6 +756,9 @@ class Studio:
             raise StudioFehler("Das Modell ließ sich nicht laden.")
         with contextlib.suppress(OSError):
             setup.json_schreiben(self._dateien_datei, {**self.katalog_dateien(), kennung: datei})
+            if self._liegt_da(kennung, datei) == (kennung in self._verborgen()):
+                rest = self._verborgen() ^ {kennung}
+                setup.json_schreiben(self._verborgen_datei, {"modelle": sorted(rest)})
         return stand
 
     def _bestellen(self, art: str, koerper: dict[str, Any], fortschritt: Fortschritt,
@@ -848,12 +877,29 @@ class Studio:
             raise StudioFehler(f"Unsloth Studio meldet: {_grund(antwort)}")
 
     def da(self, modell: str) -> bool:
-        """Liegt ein Modell fuer Bilder oder Videos schon auf der Platte?"""
+        """Ist ein Modell fuer Bilder oder Videos installiert?
+
+        21.1.4: Fehlt die Datei, ist es das nicht. Nur wenn Aquaticy sie schon nach dem Laden nicht
+        fand (Studio legt sie auf diesem Rechner woanders ab), gilt, was es sich gemerkt hat.
+        """
         datei = self.katalog_dateien().get(modell, "")
-        ordner = modell_ordner() / f"models--{modell.replace('/', '--')}"
-        # Ohne diesen Ordner weiss Aquaticy nichts Genaues. Dann gilt, was es sich gemerkt hat.
-        return bool(datei) and (not ordner.is_dir()
-                                or any(ordner.glob(f"snapshots/*/{datei}")))
+        return bool(datei) and (self._liegt_da(modell, datei) or modell in self._verborgen())
+
+    @staticmethod
+    def _liegt_da(modell: str, datei: str) -> bool:
+        with contextlib.suppress(OSError):
+            staende = modell_ordner() / f"models--{modell.replace('/', '--')}" / "snapshots"
+            return any((stand / datei).is_file() for stand in staende.iterdir())
+        return False
+
+    @property
+    def _verborgen_datei(self) -> Path:
+        return self.ordner / "verborgen.json"
+
+    def _verborgen(self) -> set[str]:
+        """Modelle, die Studio geladen hat und deren Datei Aquaticy trotzdem nicht sah."""
+        liste = setup.json_lesen(self._verborgen_datei).get("modelle")
+        return {str(m) for m in liste} if isinstance(liste, list) else set()
 
     def _auf_laden_warten(self, art: str, fortschritt: Fortschritt, abbruch: Abbruch) -> None:
         ende = time.monotonic() + LADE_SEKUNDEN
@@ -947,7 +993,7 @@ class Studio:
 
     def vorbereiten(self, art: str, modell: str, fortschritt: Fortschritt = _still,
                     abbruch: Abbruch = _nie) -> str:
-        """Laedt das Modell gleich nach der Auswahl -- nicht erst beim ersten Bild.
+        """Installiert ein Modell und prueft dabei, ob es auf diesem Rechner laeuft.
 
         Returns: warum die Grafikkarte nicht mitrechnet (etwa ein alter Treiber), sonst "".
         """
@@ -955,6 +1001,8 @@ class Studio:
             self.sprache.bereitstellen(modell, fortschritt, abbruch)
             return ""
         with self._auftrag(fortschritt, abbruch):
+            if not self.da(modell):
+                self.entladen(art)  # Liegt es nur noch im Speicher, holte Studio die Datei nicht.
             stand = self.laden(art, modell, fortschritt, abbruch)
         grund = meldung(stand.get("processor_notice"))
         return ("Die Grafikkarte rechnet nicht mit, deshalb dauert es länger. Unsloth Studio "
@@ -1045,39 +1093,47 @@ class Studio:
             self._ruf("POST", f"/api/inference/{weg}/generate/cancel", timeout=30)
 
     def video(self, beschreibung: str, modell: str, format_: str = "quer", sekunden: float = 0,
-              fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie) -> Werk:
-        """Erstellt ein kurzes Video. Raises: StudioFehler, Abgebrochen, Beschaeftigt."""
+              fortschritt: Fortschritt = _still, abbruch: Abbruch = _nie, *,
+              szenen: Sequence[str] = (), geraeusche: str = "", musik: str = "",
+              ohne_musik: bool = True) -> Werk:
+        """Erstellt ein Video, so lang wie gewuenscht (``unsloth_film.py``, 21.1.4).
+
+        Args:
+            szenen: Was nacheinander passiert. *beschreibung* gilt fuer alle.
+            geraeusche: Was zu hoeren ist. *musik*: welche Musik, wenn jemand welche will.
+            ohne_musik: Das Modell soll keine eigene Musik dazu erfinden.
+
+        Raises: StudioFehler, Abgebrochen, Beschaeftigt.
+        """
+        from aquaticy.unsloth_film import Dreh
+
         text = _beschreibung(beschreibung)
+        texte = [f"{text.rstrip(' .')}. {_beschreibung(s)}" for s in szenen] or [text]
         with self._auftrag(fortschritt, abbruch):
             stand = self.laden("video", modell, fortschritt, abbruch)
-            vorgaben = stand.get("defaults") if isinstance(stand.get("defaults"), dict) else {}
-            koerper: dict[str, Any] = {"prompt": text}
-            groesse = _video_groesse(vorgaben or {}, format_)
-            if groesse:
-                koerper["size"] = f"{groesse[0]}x{groesse[1]}"
-            dauer = _video_dauer(vorgaben or {}, sekunden)
-            if dauer:
-                koerper["seconds"] = f"{dauer:g}"
-            auftrag = self._json_ruf("POST", "/v1/videos", json=koerper, timeout=300)
-            kennung = str(auftrag.get("id") or "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", kennung):
-                raise StudioFehler("Unsloth Studio hat das Video nicht angenommen.")
-            try:
-                auftrag = self._auf_video_warten(auftrag, kennung, fortschritt, abbruch)
-                daten = self._holen(f"/v1/videos/{kennung}/content", MAX_VIDEO)
-            except BaseException:
-                self._stopp("video")
-                raise
-            finally:
-                with contextlib.suppress(StudioFehler):
-                    self._ruf("DELETE", f"/v1/videos/{kennung}")
-            if daten[4:8] != b"ftyp":
-                raise StudioFehler("Unsloth Studio hat kein Video geliefert.")
-            masse = re.fullmatch(r"(\d{2,5})x(\d{2,5})", str(auftrag.get("size") or ""))
-            breite, hoehe = (int(masse.group(1)), int(masse.group(2))) if masse else (0, 0)
-            with contextlib.suppress(ValueError):
-                dauer = float(auftrag.get("seconds") or dauer)
-            return Werk("video", daten, "video/mp4", anzeigename(modell), breite, hoehe, dauer)
+            return Dreh(self, modell, stand, fortschritt, abbruch).drehen(
+                texte, format_, sekunden, " ".join(geraeusche.split()), " ".join(musik.split()),
+                ohne_musik)
+
+    def _video_auftrag(self, koerper: dict[str, Any], fortschritt: Fortschritt,
+                       abbruch: Abbruch) -> tuple[bytes, dict[str, Any]]:
+        """Laesst Studio ein Stueck Video rechnen. Returns: das Video und Studios Angaben dazu."""
+        auftrag = self._json_ruf("POST", "/v1/videos", json=koerper, timeout=300)
+        kennung = str(auftrag.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", kennung):
+            raise StudioFehler("Unsloth Studio hat das Video nicht angenommen.")
+        try:
+            auftrag = self._auf_video_warten(auftrag, kennung, fortschritt, abbruch)
+            daten = self._holen(f"/v1/videos/{kennung}/content", MAX_VIDEO)
+        except BaseException:
+            self._stopp("video")
+            raise
+        finally:
+            with contextlib.suppress(StudioFehler):
+                self._ruf("DELETE", f"/v1/videos/{kennung}")
+        if daten[4:8] != b"ftyp":
+            raise StudioFehler("Unsloth Studio hat kein Video geliefert.")
+        return daten, auftrag
 
     def _auf_video_warten(self, auftrag: dict[str, Any], kennung: str, fortschritt: Fortschritt,
                           abbruch: Abbruch) -> dict[str, Any]:
@@ -1170,32 +1226,8 @@ def _form(breite: int, hoehe: int, seite: int) -> tuple[int, int]:
     return (round(seite * math.sqrt(form) / 32) * 32, round(seite / math.sqrt(form) / 32) * 32)
 
 
-def _video_groesse(vorgaben: dict[str, Any], format_: str) -> tuple[int, int] | None:
-    """Die erste Groesse, die das Modell anbietet und die zum Format passt."""
-    paare: list[tuple[int, int]] = []
-    for eintrag in vorgaben.get("resolution_presets") or []:
-        with contextlib.suppress(TypeError, ValueError, IndexError):
-            paare.append((int(eintrag[0]), int(eintrag[1])))
-    if not paare:
-        return None
-    passt = {"quer": lambda b, h: b > h, "hoch": lambda b, h: h > b,
-             "quadrat": lambda b, h: b == h}.get(format_, lambda b, h: b > h)
-    return next((p for p in paare if passt(*p)), paare[0])
-
-
-def _video_dauer(vorgaben: dict[str, Any], sekunden: float) -> float:
-    """Die angebotene Dauer, die dem Wunsch am naechsten kommt. 0 = Vorgabe des Modells."""
-    angebot = sorted({float(s) for s in vorgaben.get("duration_presets") or []
-                      if isinstance(s, (int, float)) and 0 < s <= 60})
-    if not sekunden or sekunden <= 0:
-        return 0.0
-    if not angebot:
-        return max(1.0, min(float(sekunden), 10.0))
-    return min(angebot, key=lambda s: (abs(s - sekunden), s))
-
-
 class Vorbereitung:
-    """Laedt Modelle im Hintergrund, sobald sie ausgesucht sind -- mit Stand fuer die Seite.
+    """Installiert Modelle im Hintergrund -- mit Stand fuer die Seite.
 
     Eines nach dem anderen (21.1.2). Bis 21.0.2 brach eine zweite Auswahl den Download der ersten
     ab: Wer zwei Modelle haben wollte, musste danebensitzen.
@@ -1247,8 +1279,9 @@ class Vorbereitung:
         ergebnis: dict[str, Any] = {}
         try:
             hinweis = self._studio.vorbereiten(art, modell, fortschritt, stopp.is_set)
-            # Nur geladen, nicht ausgesucht: Dann braucht es niemand im Grafikspeicher.
-            if art in WEGE and (lag_etwas or self._studio.wahl(art) not in ("", modell)):
+            self._studio.nach_dem_installieren(art, modell)
+            # Nicht der Standard: Dann braucht es niemand im Grafikspeicher.
+            if art in WEGE and (lag_etwas or self._studio.wahl(art) != modell):
                 self._studio.entladen(art)
             ergebnis = {"fertig": True, "hinweis": hinweis}
         except Abgebrochen:

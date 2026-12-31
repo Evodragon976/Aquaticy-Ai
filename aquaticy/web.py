@@ -1109,7 +1109,7 @@ def _files_of(entry: Any) -> list[dict[str, Any]]:
 
 
 def _erstellte_bilder(entry: Any) -> list[dict[str, Any]]:
-    """Die Bilder (keine Videos), die Aquaticy zu einer Antwort erstellt hat (21.0.0)."""
+    """Nur die Bilder, die Aquaticy zu einer Antwort erstellt hat, keine Videos (21.0.0)."""
     liste = (getattr(entry, "meta", None) or {}).get("visuals")
     return [v for v in (liste if isinstance(liste, list) else ())
             if isinstance(v, dict) and v.get("kind") == "erstellt" and v.get("media_id")
@@ -1360,7 +1360,8 @@ HELP_MARKDOWN = """### Befehle
 - `/model <name>` — Modell wechseln, z. B. `mistral/mistral-large-latest`
 - `/max <frage>` — im Pro-Modus mit voller Mannschaft recherchieren
 - `/bild <beschreibung>` — ein Bild erstellen, z. B. `/bild ein Leuchtturm im Sturm, quer`
-- `/video <beschreibung>` — ein kurzes Video erstellen, z. B. `/video Wellen am Strand`
+- `/video <beschreibung>` — ein Video erstellen, z. B. `/video ein Hund bellt, 30 Sekunden`
+- `/sprache <text>` — eine Audiodatei erstellen, z. B. `/sprache Guten Morgen zusammen`
 - `/image <pfad>` — Bild ansehen lassen und damit recherchieren (Datei oder Ordner)
 - `/export html|md|csv` — die letzten Recherchen herunterladen
 - `/history` — frühere Recherchen
@@ -1385,7 +1386,8 @@ HELP_MARKDOWN_EN = """### Commands
 - `/model <name>` — switch the model, e.g. `mistral/mistral-large-latest`
 - `/max <question>` — research with the full team in Pro mode
 - `/picture <description>` — create an image, e.g. `/picture a lighthouse in a storm`
-- `/video <description>` — create a short video, e.g. `/video waves on a beach`
+- `/video <description>` — create a video, e.g. `/video a dog barks, 30 seconds`
+- `/speech <text>` — create an audio file, e.g. `/speech Good morning everyone`
 - `/image <path>` — have an image looked at and research with it (file or folder)
 - `/export html|md|csv` — download the latest research
 - `/history` — earlier research
@@ -5464,8 +5466,7 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
         "modelle": {art: [{**m, **unsloth_modelle.angaben(m["id"]), "da": studio.da(m["id"])}
                           for m in studio.modelle(art)] if katalog else []
                     for art in unsloth_studio.WEGE},
-        "wahl": {art: studio.wahl(art) for art in unsloth_studio.WEGE},
-        "geladen": sorted(m for m in studio.katalog_dateien() if studio.da(m)),
+        "wahl": {art: studio.standard(art) for art in unsloth_studio.WEGE},
         "sprache": {
             "modelle": {art: [{
                 "id": k, "name": m.name, "gb": m.gb, "satz": m.satz, "satz_en": m.satz_en,
@@ -5475,6 +5476,8 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
                 "sprecher": studio.sprache.sprecher(k),
             } for k, m in unsloth_modelle.SPRACHE.items() if m.art == art] if katalog else []
                 for art in unsloth_modelle.SPRACH_ARTEN},
+            # Auch, wenn es nicht installiert ist: Wer eines zum Zuhoeren gewaehlt hat, will nicht,
+            # dass still der Browser zuhoert.
             "wahl": {art: studio.sprache.wahl(art) for art in unsloth_modelle.SPRACH_ARTEN}},
         "geprueft": bool(session.settings().legal_guard),
         "laden": laden,
@@ -5486,8 +5489,8 @@ def unsloth_stand(session: Any) -> dict[str, Any]:
 def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
     """POST /api/unsloth: einrichten, abbrechen, entfernen und die Modelle. Raises: RuntimeError.
 
-    21.1.2: "laden" holt ein Modell dazu, ohne es zum Standard zu machen, "loeschen" gibt den Platz
-    wieder frei, "sprecher" waehlt die Stimme eines Sprachmodells.
+    "laden" installiert ein Modell, "loeschen" deinstalliert es, "waehlen" macht ein installiertes
+    zum Standard (21.1.4) und "sprecher" waehlt die Stimme eines Sprachmodells.
     """
     from aquaticy import unsloth_setup, unsloth_studio
     from aquaticy.unsloth_modelle import SPRACH_ARTEN
@@ -5511,28 +5514,27 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
     elif aktion == "entfernen":
         with studio.ruhe():
             unsloth_setup.entfernen(data_dir)
-    elif aktion in ("waehlen", "laden"):
-        sprachlich = art in SPRACH_ARTEN
-        if aktion == "waehlen":
-            (studio.sprache if sprachlich else studio).waehlen(art, modell)
-        else:
-            studio.pruefe(art, modell)
-        if modell and sprachlich:  # Ollama behaelt seinen Platz: Die Modelle sind klein.
+    elif aktion == "waehlen":
+        (studio.sprache if art in SPRACH_ARTEN else studio).waehlen(art, modell)
+    elif aktion == "laden":
+        studio.pruefe(art, modell)
+        if art in SPRACH_ARTEN:  # Ollama behaelt seinen Platz: Die Modelle sind klein.
             studio.vorbereitung.starten(art, modell)
-        elif modell:
+        else:
             from aquaticy.bilder_chat import ollama_frei
 
             settings = get_settings()
             studio.vorbereitung.starten(art, modell, lambda: ollama_frei(settings))
-        elif studio.vorbereitung.zustand().get("art") == art:
-            studio.vorbereitung.abbrechen()
     elif aktion == "loeschen":
         studio.loeschen(art, modell)
-        waehler = studio.sprache if art in SPRACH_ARTEN else studio
-        # 21.1.4: Manche Modelle erstellen Bilder und bearbeiten sie auch.
-        for eine in (art,) if art in SPRACH_ARTEN else unsloth_studio.WEGE:
-            if waehler.wahl(eine) == modell:
-                waehler.waehlen(eine, "")
+        if art in SPRACH_ARTEN:
+            if studio.sprache.wahl(art) == modell:
+                studio.sprache.waehlen(art, "")
+        else:  # Manche Modelle erstellen Bilder und bearbeiten sie auch.
+            for eine in unsloth_studio.WEGE:
+                if studio.wahl(eine) == modell:  # Ein anderes installiertes springt ein.
+                    studio.waehlen(eine, next(
+                        (m for m in studio.installiert(eine) if m != modell), ""))
     elif aktion == "sprecher":
         studio.sprache.sprecher_waehlen(modell, str(daten.get("stimme") or ""))
     else:
@@ -5541,7 +5543,7 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
 
 
 def video_bereich(kopf: str, laenge: int) -> tuple[int, int] | None:
-    """Der gewuenschte Ausschnitt aus ``Range: bytes=a-b`` -- oder None: das ganze Video.
+    """Der gewuenschte Ausschnitt aus ``Range: bytes=a-b`` -- oder None: die ganze Datei.
 
     Raises: ValueError, wenn der Ausschnitt hinter dem Ende liegt (dann gilt 416).
     """
@@ -6034,18 +6036,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self._inhalt(body)
 
-    def _video(self, daten: bytes) -> None:
-        """21.0.0: Ein Video aus dem Chat, auf Wunsch in Stuecken.
+    def _abspielen(self, daten: bytes, typ: str) -> None:
+        """21.0.0: Ein Video oder eine Audiodatei (21.1.4) aus dem Chat, auf Wunsch in Stuecken.
 
         Safari spielt ohne Antwort 206 gar nichts ab, und ueberall sonst liesse sich nicht spulen.
         """
         try:
             bereich = video_bereich(self.headers.get("Range") or "", len(daten))
         except ValueError:
-            self._send(416, b"", "video/mp4")
+            self._send(416, b"", typ)
             return
         self.send_response(200 if bereich is None else 206)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", typ)
         self.send_header("Accept-Ranges", "bytes")
         if bereich is not None:
             self.send_header("Content-Range", f"bytes {bereich[0]}-{bereich[1]}/{len(daten)}")
@@ -6610,15 +6612,15 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(urlsplit(self.path).query)
             media_id = (query.get("id") or [""])[0].strip()
             if media_id:
-                from aquaticy.media import load_snapshot
+                from aquaticy.media import ZUM_ABSPIELEN, load_snapshot
 
                 gespeichert = load_snapshot(SESSION.settings().data_dir, media_id)
                 if gespeichert is None:
                     self._json({"error": "Dieses Bild ist nicht mehr vorhanden."}, 404)
                     return
                 data, mime = gespeichert
-                if mime == "video/mp4":
-                    self._video(data)
+                if mime in ZUM_ABSPIELEN:
+                    self._abspielen(data, mime)
                     return
                 self._send(200, data, mime)
                 return

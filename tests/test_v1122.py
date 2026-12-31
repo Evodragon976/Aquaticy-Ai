@@ -614,7 +614,8 @@ def test_greetings_come_with_and_without_name() -> None:
         assert "Where do we start?" in en and "Where do we start, {name}?" in en
 
 
-def test_about_every_second_greeting_names_the_user() -> None:
+def test_only_about_every_tenth_greeting_names_the_user() -> None:
+    """Bis 21.1.4 war es jede zweite. Das war zu oft (Wunsch des Nutzers)."""
     import subprocess
 
     from aquaticy.starttexte import GREETINGS
@@ -642,9 +643,9 @@ let mit = 0;
 for (let i = 0; i < 4000; i++)
   if (grussZiehen(DE.normal, "Hallo", "Jonas").includes("Jonas")) mit++;
 console.log(JSON.stringify({kaputt, mit,
-  wenig: grussZiehen(DE.normal, "Hallo", "Jonas", 0.1),
-  viel: grussZiehen(DE.normal, "Hallo", "Jonas", 0.9),
-  gast: grussZiehen(DE.normal, "Hallo", "", 0.1),
+  wenig: grussZiehen(DE.normal, "Hallo", "Jonas", 0.05),
+  viel: grussZiehen(DE.normal, "Hallo", "Jonas", 0.15),
+  gast: grussZiehen(DE.normal, "Hallo", "", 0.05),
   ohne: grussSatz("Womit fangen wir an, {name}?", "Hallo", ""),
   dollar: grussSatz("Womit fangen wir an, {name}?", "Hallo", "Jo$&nas$1")}));""",
     ))
@@ -655,7 +656,7 @@ console.log(JSON.stringify({kaputt, mit,
         pytest.skip("node fehlt")
     ergebnis = json.loads(aus.stdout)
     assert ergebnis["kaputt"] == []
-    assert 1600 < ergebnis["mit"] < 2400
+    assert 280 < ergebnis["mit"] < 520, "rund 400 von 4000"
     assert "Jonas" in ergebnis["wenig"] and "Jonas" not in ergebnis["viel"]
     assert "{" not in ergebnis["gast"] and "Jonas" not in ergebnis["gast"]
     assert ergebnis["ohne"] == "Womit fangen wir an?"

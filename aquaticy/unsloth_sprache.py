@@ -48,9 +48,10 @@ WARTE_SEKUNDEN = 60.0
 SPRECH_SEKUNDEN = 180.0
 KENNUNG_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
-NOCH_NICHT = "Diese Stimme ist noch nicht geladen. Wähle sie unter „Sprechen und Zuhören“ aus."
-KEIN_GEHOER = ("Das Modell zum Zuhören ist noch nicht geladen. Wähle es unter „Sprechen und "
-               "Zuhören“ aus.")
+NOCH_NICHT = ("Diese Stimme ist noch nicht installiert. Das geht in den Einstellungen unter "
+              "„Sprechen und Zuhören“.")
+KEIN_GEHOER = ("Das Modell zum Zuhören ist noch nicht installiert. Das geht in den Einstellungen "
+               "unter „Sprechen und Zuhören“.")
 GERADE_BELEGT = ("Gerade entsteht ein Bild oder Video. Danach hat Aquaticy wieder Zeit zum "
                  "Sprechen und Zuhören.")
 
@@ -75,6 +76,11 @@ class Sprache:
         wert = str(setup.json_lesen(self._wahl_datei).get(art) or "")
         return wert if modelle.sprachmodell(wert, art) else ""
 
+    def standard(self, art: str) -> str:
+        """Das ausgesuchte Modell, wenn es installiert ist. Sonst "": Der Browser macht es."""
+        kennung = self.wahl(art)
+        return kennung if kennung and self.da(kennung) else ""
+
     def sprecher(self, kennung: str) -> str:
         """Welche Stimme der Mensch fuer das Modell *kennung* ausgesucht hat."""
         modell = modelle.sprachmodell(kennung, "stimme")
@@ -92,13 +98,15 @@ class Sprache:
             raise StudioFehler("Die Auswahl ließ sich nicht speichern.") from exc
 
     def waehlen(self, art: str, kennung: str) -> None:
-        """Merkt sich das Modell. Leer: aus. Raises: StudioFehler bei einem fremden Modell."""
+        """Macht ein installiertes Modell zum Standard. Leer: der Browser. Raises: StudioFehler."""
         from aquaticy.unsloth_studio import StudioFehler
 
         if art not in SPRACH_ARTEN:
             raise StudioFehler("Das gibt es nicht.")
         if kennung and modelle.sprachmodell(kennung, art) is None:
             raise StudioFehler("Dieses Modell kennt Aquaticy nicht. Wähle ein anderes.")
+        if kennung and not self.da(kennung):
+            raise StudioFehler("Dieses Modell ist noch nicht installiert.")
         self._merken(**{art: kennung})
 
     def sprecher_waehlen(self, kennung: str, stimme: str) -> None:

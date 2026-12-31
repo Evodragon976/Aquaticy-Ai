@@ -1336,7 +1336,7 @@ BLENDER_SCHEMA: dict[str, Any] = {
 
 
 #: Bilder und Videos, siehe bilder_chat.WERKZEUGE.
-MEDIEN_WERKZEUGE = ("create_image", "create_video", "edit_image")
+MEDIEN_WERKZEUGE = ("create_image", "create_video", "edit_image", "create_audio")
 
 WORK_TOOLS: dict[str, str] = {
     "secure_advisories": "suche", "secure_read_advisory": "seite",
@@ -1350,7 +1350,7 @@ WORK_TOOLS: dict[str, str] = {
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
     "vm_write": "datei", "vm_read": "datei", "vm_files": "datei", "vm_show_image": "datei",
     "vm_send_file": "datei", "create_image": "datei", "create_video": "datei",
-    "edit_image": "datei",
+    "edit_image": "datei", "create_audio": "datei",
     "screenshot_page": "seite",
     "desktop_look": "desktop", "desktop_click": "desktop", "desktop_type": "desktop",
     "desktop_key": "desktop", "desktop_open": "desktop", "desktop_scroll": "desktop",
@@ -2060,6 +2060,8 @@ class ToolStats:
     images_created: int = 0
     #: 20.3.0: Dateien dieser Antwort (dateien.ablegen).
     files: list[dict[str, Any]] = field(default_factory=list)
+    #: 21.1.4: Was in den Audiodateien dieser Antwort zu hoeren ist (audio_chat.py).
+    gesprochen: list[str] = field(default_factory=list)
 
     @property
     def tool_calls(self) -> int:
@@ -2093,6 +2095,7 @@ class ToolStats:
         self.products.clear()
         self.visuals.clear()
         self.files.clear()
+        self.gesprochen.clear()
         self.sources.clear()
         self.learning_pages.clear()
         self.research_pages.clear()
@@ -2204,6 +2207,7 @@ class Toolbox:
         # Vision-Modell darauf sieht, und die Kennung des letzten Bildes in diesem Chat.
         self.bildvorlagen: list[tuple[bytes, str]] = []
         self.letztes_bild = ""
+        self.letztes_video: tuple[bool, float] = (False, 0.0)  # mit Musik? wie viele Sekunden?
         self.drive_texte: dict[str, str] = {}
         self.drive_gefragt = False
         self.drive_lesen: Callable[[Any, Any, int], str] | None = None

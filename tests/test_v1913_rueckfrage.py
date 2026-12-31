@@ -343,7 +343,9 @@ def test_a_long_chat_is_summarised_and_goes_on(settings, monkeypatch) -> None:
 
     monkeypatch.setattr("litellm.completion", modell)
     agent = Agent(settings, cache=None)
-    monkeypatch.setattr(agent, "_budget_chars", lambda: 20_000)
+    # 21.1.4: Hier stand fest 20.000. Fuer den Chat blieb davon nur, was die Anweisung uebrig liess
+    # (zuletzt 2.836 Zeichen), und das aenderte sich mit jedem Wort und jedem Datum darin.
+    monkeypatch.setattr(agent, "_budget_chars", lambda: len(agent.messages[0]["content"]) + 2_836)
     _langer_chat(agent)
     juengste = agent.messages[-KOMPAKT_BEHALTEN:]
     ereignisse: list[str] = []
@@ -358,6 +360,43 @@ def test_a_long_chat_is_summarised_and_goes_on(settings, monkeypatch) -> None:
     from aquaticy.agent import own_words
 
     assert own_words(agent.messages[1]["content"]) == "", "keine Worte des Nutzers"
+
+
+def test_the_summary_goes_last_when_space_is_tight(settings, monkeypatch) -> None:
+    """21.1.4: Sie stand vorn und flog deshalb zuerst. Bei kleinen Modellen war so alles
+    Fruehere sofort wieder weg, und uebrig blieb "Verstanden. Ich arbeite mit ...".
+    """
+    from aquaticy.agent import KOMPAKT_ANTWORT, KOMPAKT_PREFIX, Agent, kompakt_nachricht
+
+    agent = Agent(settings, cache=None)
+    system = len(agent.messages[0]["content"])
+    platz = 0
+    monkeypatch.setattr(agent, "_budget_chars", lambda: system + platz)
+
+    def gekuerzt(zeichen: int) -> list[dict[str, Any]]:
+        nonlocal platz
+        platz = zeichen
+        agent.messages[1:] = [
+            {"role": "user", "content": kompakt_nachricht("Reise nach Rom. " * 30)},
+            {"role": "assistant", "content": KOMPAKT_ANTWORT}]
+        _langer_chat(agent, 6)
+        agent.messages.append({"role": "user", "content": "Und welches Hotel?"})
+        agent._trim_history()
+        assert agent._history_chars() <= system + platz
+        assert agent.messages[-1]["content"] == "Und welches Hotel?"
+        return agent.messages[1:]
+
+    ganz = gekuerzt(5_000)
+    assert ganz[0]["content"].count("Reise nach Rom") == 30, "erst schrumpfen die alten Fragen"
+    assert len(ganz) == 2 + 12 + 1
+    knapp = gekuerzt(3_000)
+    assert knapp[0]["content"].startswith(KOMPAKT_PREFIX) and "Rom" in knapp[0]["content"]
+    assert knapp[1]["content"] == KOMPAKT_ANTWORT and len(knapp) < 2 + 12 + 1
+    assert knapp[2]["role"] == "user", "nach der Antwort kommt wieder eine Frage"
+    eng = [str(m["content"]) for m in gekuerzt(1_700)]
+    assert not any(t.startswith(KOMPAKT_PREFIX) for t in eng), \
+        "reicht auch das nicht, geht sie doch: Die laufende Frage ist wichtiger"
+    assert KOMPAKT_ANTWORT not in eng, "und zwar samt der Antwort darauf"
 
 
 def test_a_failed_summary_changes_nothing(settings, monkeypatch) -> None:

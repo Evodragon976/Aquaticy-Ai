@@ -30,6 +30,7 @@ def besitzer(monkeypatch, web_settings):  # noqa: F811
     monkeypatch.setattr(web, "host_feature_owner", lambda _sitzung: True)
     monkeypatch.setattr(web, "get_settings", lambda: web_settings)
     web_settings.data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HF_HOME", str(web_settings.data_dir.parent / "hf"))
     einbauen(web_settings.data_dir)
     studio = us.studio(web_settings.data_dir)
     studio.starten()
@@ -68,18 +69,27 @@ def test_the_state_has_everything_the_page_needs(client, besitzer) -> None:  # n
 
 
 @nur_mit_sh
-def test_choosing_loads_the_model(client, besitzer) -> None:  # noqa: F811
-    status, stand = _json(client("POST", "/api/unsloth", {
-        "action": "waehlen", "art": "bild", "modell": BILD}))
-    assert status == 200 and stand["wahl"]["bild"] == BILD
+def test_installing_and_the_standard(client, besitzer, web_settings) -> None:  # noqa: F811
+    """21.1.4: Zum Standard wird nur, was installiert ist. Das erste wird es von selbst."""
+    waehlen = {"action": "waehlen", "art": "bild", "modell": BILD}
+    status, body = _json(client("POST", "/api/unsloth", waehlen))
+    assert status == 409 and "noch nicht installiert" in body["error"]
+    assert not rufe(web_settings.data_dir, "/images/load"), "waehlen laedt nichts mehr"
+    status, stand = _json(client("POST", "/api/unsloth", {**waehlen, "action": "laden"}))
+    assert status == 200 and stand["wahl"]["bild"] == ""
     ende = time.monotonic() + 15
     while not stand["laden"].get("fertig"):
         assert time.monotonic() < ende
         time.sleep(0.1)
         stand = _json(client("GET", "/api/unsloth"))[1]
-    status, stand = _json(client("POST", "/api/unsloth", {
-        "action": "waehlen", "art": "bild", "modell": ""}))
-    assert status == 200 and stand["wahl"]["bild"] == "" and not stand["laden"]["laeuft"]
+    assert stand["wahl"]["bild"] == BILD and stand["wahl"]["video"] == ""
+    assert [m["id"] for m in stand["modelle"]["bild"] if m["da"]] == [BILD]
+    status, stand = _json(client("POST", "/api/unsloth", {**waehlen, "modell": ""}))
+    assert status == 200 and stand["wahl"]["bild"] == ""
+    assert _json(client("POST", "/api/unsloth", waehlen))[1]["wahl"]["bild"] == BILD
+    status, stand = _json(client("POST", "/api/unsloth", {**waehlen, "action": "loeschen"}))
+    assert status == 200 and stand["wahl"]["bild"] == ""
+    assert not [m for m in stand["modelle"]["bild"] if m["da"]]
 
 
 @nur_mit_sh
@@ -87,6 +97,7 @@ def test_choosing_loads_the_model(client, besitzer) -> None:  # noqa: F811
     {"action": "waehlen", "art": "bild", "modell": "boese/modell"},
     {"action": "waehlen", "art": "bild", "modell": VIDEO},
     {"action": "waehlen", "art": "../x", "modell": BILD}, {"action": "waehlen"},
+    {"action": "laden", "art": "bild", "modell": "boese/modell"}, {"action": "laden"},
     {"action": "rm -rf"}, {}, {"action": ["einrichten"]}])
 def test_nonsense_is_refused(client, besitzer, daten) -> None:  # noqa: F811
     status, body = _json(client("POST", "/api/unsloth", daten))
@@ -98,7 +109,7 @@ def test_nonsense_is_refused(client, besitzer, daten) -> None:  # noqa: F811
 @nur_mit_sh
 def test_cancel_stops_a_download(client, besitzer, web_settings) -> None:  # noqa: F811
     verhalten(web_settings.data_dir, ladezeit=60)
-    client("POST", "/api/unsloth", {"action": "waehlen", "art": "bild", "modell": BILD})
+    client("POST", "/api/unsloth", {"action": "laden", "art": "bild", "modell": BILD})
     status, stand = _json(client("POST", "/api/unsloth", {"action": "abbrechen"}))
     assert status == 200 and stand["laden"] == {"laeuft": False}
 
@@ -278,7 +289,7 @@ def _oeffnen(pg: Any) -> None:
      "Z-Image-Turbo: sucht das Modell", ["Abbrechen"], (False, False)),
     (_stand(laden={"laeuft": False, "art": "bild", "modell": BILD, "fertig": True,
                    "hinweis": "Die Grafikkarte rechnet nicht mit."}),
-     "Z-Image-Turbo ist bereit. Die Grafikkarte rechnet nicht mit.",
+     "Z-Image-Turbo ist installiert. Die Grafikkarte rechnet nicht mit.",
      ["Unsloth entfernen", "Unsloth aktualisieren"], (False, False)),
 ])
 def test_every_state_is_shown(offen, stand, text, knoepfe, gesperrt) -> None:
@@ -287,7 +298,9 @@ def test_every_state_is_shown(offen, stand, text, knoepfe, gesperrt) -> None:
         pg.wait_for_function("() => document.querySelector('#medien-stand').textContent !== ''")
         assert pg.inner_text("#medien-stand") == text
         assert pg.locator("#sec-medien .actions button:visible").all_inner_texts() == knoepfe
-        assert (pg.is_disabled("#medien-bild"), pg.is_disabled("#medien-video")) == gesperrt
+        assert tuple(pg.evaluate("""a => $("#medien-liste").hidden || [
+            ...document.querySelectorAll(`#medien-liste [data-art=${a}]`)].every(k => k.disabled)
+            """, art) for art in ("bild", "video")) == gesperrt
 
 
 def test_others_do_not_see_the_section(offen) -> None:
@@ -297,59 +310,57 @@ def test_others_do_not_see_the_section(offen) -> None:
         assert not pg.is_visible("#sec-medien")
 
 
-def test_choosing_shows_the_download(offen) -> None:
+def test_installing_shows_the_download(offen) -> None:
     laedt = {"laeuft": True, "art": "bild", "modell": BILD, "phase": "laden",
              "geladen": 2_500_000_000, "gesamt": 10_000_000_000}
-    staende = [_stand(wahl={"bild": BILD, "video": ""}, laden=laedt),
-               _stand(wahl={"bild": BILD, "video": ""},
-                      laden={"laeuft": False, "art": "bild", "modell": BILD, "fertig": True})]
+    da = {**MODELLE, "bild": [{**MODELLE["bild"][0], "da": True}, MODELLE["bild"][1]]}
+    staende = [_stand(laden=laedt), _stand(wahl={"bild": BILD, "video": ""}, modelle=da, laden={
+        "laeuft": False, "art": "bild", "modell": BILD, "fertig": True})]
 
     def antwort(anfrage: Any) -> Any:
         if anfrage.method == "POST":
             return staende[0]
-        return staende[1] if gewaehlt() else _stand()
+        return staende[1] if bestellt() else _stand()
 
     with seite(offen, {"/api/unsloth": antwort}) as pg:
-        def gewaehlt() -> bool:
+        def bestellt() -> bool:
             return any(isinstance(i, dict) for i in gesendet(pg, "/api/unsloth"))
 
         _oeffnen(pg)
-        assert pg.locator("#medien-bild option").all_inner_texts() == [
-            "Aus", "Z-Image-Turbo (empfohlen)", "FLUX.1-schnell"]
-        pg.select_option("#medien-bild", BILD)
+        pg.click(f'[data-tun=laden][data-modell="{BILD}"]')
         pg.wait_for_selector("#medien-lauf:not([hidden])")
         assert pg.inner_text("#medien-stand") == "Z-Image-Turbo: lädt 2,5 von 10,0 GB"
         assert pg.evaluate("document.querySelector('#medien-lauf span').style.width") == "25%"
         pg.wait_for_selector("#medien-stand.ok")
-        assert pg.inner_text("#medien-stand") == "Z-Image-Turbo ist bereit."
+        assert pg.inner_text("#medien-stand") == "Z-Image-Turbo ist installiert."
         assert [i for i in gesendet(pg, "/api/unsloth") if i] == [
-            {"action": "waehlen", "art": "bild", "modell": BILD}]
-        assert pg.input_value("#medien-bild") == BILD
+            {"action": "laden", "art": "bild", "modell": BILD}]
+        assert pg.inner_text("#medien-liste .marke") == "Standard"
 
 
-def test_the_keyboard_keeps_its_place(offen) -> None:
-    """Mit den Pfeiltasten waehlt der Browser sofort. Vorher war der Fokus nach dem ersten Schritt
-    weg, und eine spaete Antwort sprang auf die vorige Auswahl zurueck."""
+def test_the_last_click_counts(offen) -> None:
+    """Zwei schnelle Klicks auf "Als Standard": Eine spaete Antwort sprang auf den ersten zurueck,
+    und der Fokus war weg."""
+    da = {"bild": [{**m, "da": True} for m in MODELLE["bild"]]}
+
     def antwort(anfrage: Any) -> Any:
         if anfrage.method != "POST":
-            return _stand()
+            return _stand(modelle=da)
         modell = anfrage.post_data_json["modell"]
         if modell == BILD:  # Die erste Antwort trifft erst nach der zweiten ein.
             pg.wait_for_timeout(400)
-        return _stand(wahl={"bild": modell, "video": ""}, laden={
-            "laeuft": False, "art": "bild", "modell": modell, "fertig": True})
+        return _stand(modelle=da, wahl={"bild": modell, "video": ""})
 
     with seite(offen, {"/api/unsloth": antwort}) as pg:
         _oeffnen(pg)
-        pg.wait_for_function("() => document.activeElement.id === 'medien-bild'")
-        pg.evaluate("""() => { const a = $("#medien-bild");
-            for (const id of [1, 2]) { a.selectedIndex = id; a.dispatchEvent(new Event("change")); }
-        }""")
-        pg.wait_for_function("() => $('#medien-stand').textContent.includes('ist bereit')")
+        pg.wait_for_function("() => document.activeElement.dataset.tun === 'waehlen'")
+        pg.evaluate("""() => { const alle = document.querySelectorAll("[data-tun=waehlen]");
+            alle[0].click(); alle[1].focus(); alle[1].click(); }""")
+        pg.wait_for_selector("#medien-liste .marke")
         pg.wait_for_timeout(600)
-        assert pg.inner_text("#medien-stand") == "FLUX.1-schnell ist bereit."
-        assert pg.input_value("#medien-bild") == "unsloth/FLUX.1-schnell-GGUF"
-        assert pg.evaluate("document.activeElement.id") == "medien-bild"
+        zeile = "li:has(.marke)"
+        assert pg.inner_text(f"#medien-liste {zeile} b") == "FLUX.1-schnell"
+        assert pg.evaluate("document.activeElement.dataset.modell") == "unsloth/FLUX.1-schnell-GGUF"
 
 
 def test_the_focus_stays_in_the_section(offen) -> None:
@@ -363,17 +374,17 @@ def test_the_focus_stays_in_the_section(offen) -> None:
         pg.wait_for_function("() => document.activeElement.id === 'medien-stopp'")
 
 
-def test_an_error_stays_visible_and_the_old_choice_returns(offen) -> None:
+def test_an_error_stays_visible(offen) -> None:
     def antwort(anfrage: Any) -> Any:
         return (409, {"ok": False, "error": "Dieses Modell kennt Unsloth Studio nicht."}) \
             if anfrage.method == "POST" else _stand()
 
     with seite(offen, {"/api/unsloth": antwort}) as pg:
         _oeffnen(pg)
-        pg.select_option("#medien-video", VIDEO)
+        pg.click(f'[data-tun=laden][data-modell="{VIDEO}"]')
         pg.wait_for_selector("#medien-stand.bad")
         assert pg.inner_text("#medien-stand") == "Dieses Modell kennt Unsloth Studio nicht."
-        assert pg.input_value("#medien-video") == ""
+        assert pg.inner_text(f'[data-tun=laden][data-modell="{VIDEO}"]') == "Installieren"
 
 
 def test_the_page_only_asks_while_something_happens(offen) -> None:
@@ -438,7 +449,7 @@ def test_an_opened_chat_shows_image_and_video(offen) -> None:
             f"/api/media?id=1767000000002-{'a' * 16}-ki.mp4"
         assert film.get_attribute("controls") is not None
         assert film.get_attribute("autoplay") is None
-        assert pg.locator(".holen").last.get_attribute("download") == "aquaticy-ki-video.mp4"
+        assert pg.locator(".holen").last.get_attribute("download") == "aquaticy-video.mp4"
 
 
 @pytest.mark.parametrize(("stand", "text"), [
@@ -464,7 +475,8 @@ def test_english_has_every_text(offen, stand, text) -> None:
         pg.wait_for_function("() => document.querySelector('#medien-stand').textContent !== ''")
         assert pg.inner_text("#medien-stand") == text
         alles = pg.inner_text("#sec-medien")
-        assert "Model for images" in alles
+        assert "Aquaticy creates images and videos" in alles
+        assert ("For images" in alles) == stand["einrichtung"]["eingerichtet"]
         for deutsch in ("Modell", "Bilder", "Wähle", "empfohlen", "entfernen", "bereit", "Jetzt",
                         "Aus", "Abbrechen", "ü", "ö", "ä"):
             assert deutsch not in alles, deutsch
@@ -476,10 +488,10 @@ def test_changing_the_language_repaints_the_open_window(offen) -> None:
         pg.wait_for_function("() => $('#medien-stand').textContent.includes('ist bereit')")
         pg.evaluate("setSprache('en')")
         pg.wait_for_function("() => $('#medien-stand').textContent.includes('is ready')")
-        assert "(recommended)" in pg.inner_text("#medien-bild")
+        assert "recommended" in pg.inner_text("#medien-liste")
         pg.evaluate("setSprache('de')")
         pg.wait_for_function("() => $('#medien-stand').textContent.includes('ist bereit')")
-        assert "(empfohlen)" in pg.inner_text("#medien-bild")
+        assert "empfohlen" in pg.inner_text("#medien-liste")
 
 
 @pytest.mark.parametrize("sprache", ["de", "en"])
@@ -542,9 +554,10 @@ def test_the_chat_shows_progress_and_then_the_image(offen, sprache) -> None:
         for teil in erwartet:
             assert any(teil in t for t in texte), teil
         text = pg.inner_text(".result-card.erstellt")
-        for teil in (("KI-erstellt · a red fox", "Herunterladen") if sprache == "de" else
-                     ("AI-generated · a red fox", "Download")):
+        for teil in (("Bild (Z-Image-Turbo)", "a red fox", "Herunterladen") if sprache == "de" else
+                     ("Bild (Z-Image-Turbo)", "a red fox", "Download")):
             assert teil in text
+        assert "KI" not in text and "AI" not in text, "21.1.4: Wer es bestellt hat, weiss es"
         assert "Hier ist dein Bild." in pg.inner_text("#thread")
 
 

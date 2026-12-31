@@ -41,6 +41,7 @@ KATALOG = [
     ("image", "flux.1-kontext", "unsloth/FLUX.1-Kontext-dev-GGUF"),
     ("image", "qwen-image-layered", "unsloth/Qwen-Image-Layered-GGUF"),
     ("video", "ltx-2.5", "unsloth/LTX-2.5-GGUF"), ("video", "wan2.2-ti2v-5b", VIDEO),
+    ("video", "minimax-h3", "unsloth/MiniMax-H3-GGUF"),
 ]
 #: Was ein echtes Linux sagt, dem libgomp fehlt.
 OHNE_GOMP = ("error while loading shared libraries: libgomp.so.1: cannot open shared object file: "
@@ -69,6 +70,22 @@ SPRACHDATEIEN = {
 SPRACH_SKRIPT = "install_audio_cpp_prebuilt.py"
 VORGABEN = {"resolution_presets": [[1280, 704], [704, 1280], [832, 480]],
             "duration_presets": [2.0, 3.0, 5.0], "fps": 24}
+LTX = "unsloth/LTX-2.5-GGUF"
+H3 = "unsloth/MiniMax-H3-GGUF"
+WAN_T2V = "samuelchristlie/Wan2.1-T2V-1.3B-GGUF"
+#: Was Studio zu einem Videomodell sagt, wenn es geladen ist (21.1.4, selbst nachgesehen).
+FILME = {
+    LTX: {"has_audio": True, "supports_first_frame": True, "defaults": {
+        "resolution_presets": [[1280, 704], [704, 1280], [960, 512], [768, 512]],
+        "duration_presets": [1.0, 2.0, 3.0, 5.0], "fps": 24, "max_num_frames": 1024,
+        "custom_size_min_pixels": 1}},
+    H3: {"has_audio": True, "supports_first_frame": True, "defaults": {
+        "resolution_presets": [[1280, 704], [704, 1280]], "duration_presets": [5.0, 10.0, 14.4],
+        "fps": 24, "min_num_frames": 124, "max_num_frames": 345}},
+    WAN_T2V: {"has_audio": False, "supports_first_frame": False, "defaults": {
+        "resolution_presets": [[832, 480], [480, 832]], "fps": 16, "max_num_frames": 1024}},
+}
+SCHNITT = "unsloth_schnitt.py"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -94,6 +111,35 @@ def einbauen(data_dir: Path | str, **verhalten_: Any) -> Path:
     (ordner.parent / "fertig.json").write_text(json.dumps({"version": VERSION, "zeit": 1}))
     verhalten(data_dir, **verhalten_)
     return ordner
+
+
+def mediendatei(kennung: str, fassung: str = "Q4_K_M") -> str:
+    """So heisst die Datei eines Modells fuer Bilder oder Videos im Nachbau."""
+    name = kennung.split("/")[1].removesuffix("-GGUF").removesuffix("-gguf")
+    return f"{name}-{fassung}.gguf"
+
+
+def auf_die_platte(kennung: str, datei: str) -> None:
+    """Legt ein Modell dorthin, wo Hugging Face es ablegt -- wenn der Test einen Ordner hat."""
+    if os.environ.get("HF_HOME"):
+        ziel = (modell_ordner() / f"models--{kennung.replace('/', '--')}" / "snapshots" / "abc123"
+                / datei)
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(b"GGUF")
+
+
+def installieren(data_dir: Path | str, *kennungen: str) -> None:
+    """Als haette Aquaticy diese Modelle fuer Bilder und Videos schon installiert (21.1.4)."""
+    ordner = studio_ordner(data_dir).parent
+    for name, werte in (("dateien.json", {k: mediendatei(k) for k in kennungen}),
+                        ("verborgen.json", {"modelle": sorted(kennungen)})):
+        datei = ordner / name
+        alt = json.loads(datei.read_text()) if datei.exists() else {}
+        if "modelle" in alt:
+            werte["modelle"] = sorted({*alt["modelle"], *kennungen})
+        datei.write_text(json.dumps({**alt, **werte}))
+    for kennung in kennungen:
+        auf_die_platte(kennung, mediendatei(kennung))
 
 
 def sprachprogramm(ziel: Path) -> None:
@@ -136,7 +182,10 @@ def gesprochen(ton: bytes) -> dict[str, str]:
 
 
 def starter() -> str:
-    return f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).resolve()}" "$@"\n'
+    # Das Schnittprogramm laeuft ohne Studios Umgebung. Wo es liegt, sagt dann der eigene Pfad.
+    return ('#!/bin/sh\n: "${UNSLOTH_STUDIO_HOME:=$(dirname "$0")/../..}"\n'
+            "export UNSLOTH_STUDIO_HOME\n"
+            f'exec "{sys.executable}" "{Path(__file__).resolve()}" "$@"\n')
 
 
 def verhalten(data_dir: Path | str, **werte: Any) -> None:
@@ -207,6 +256,7 @@ class Kern:
         self.stimme: dict[str, str] = {}
         self.gehoer = ""
         self.downloads: dict[tuple[str, str], dict[str, Any]] = {}
+        self.gedreht = 0
 
     def will(self, name: str, sonst: Any = None) -> Any:
         try:
@@ -330,9 +380,9 @@ class Weg(BaseHTTPRequestHandler):
         if pfad == "/api/hub/gguf-variants":
             if k.will("ohne_netz"):
                 return self.antwort(500, {"detail": "Failed to list GGUF variants: offline"})
-            name = frage["repo_id"][0].split("/")[1].removesuffix("-GGUF")
+            repo = frage["repo_id"][0]
             return self.antwort(200, {"default_variant": "Q4_K_M", "variants": [
-                {"filename": f"{name}-{q}.gguf", "quant": q, "size_bytes": 4_000_000_000,
+                {"filename": mediendatei(repo, q), "quant": q, "size_bytes": 4_000_000_000,
                  "downloaded": False} for q in ("Q8_0", "Q4_K_M", "Q2_K")]})
         if pfad == "/api/settings/diffusion-accelerator-fallback":
             if k.will("ohne_sperre"):  # eine aeltere Fassung kennt den Weg nicht
@@ -381,7 +431,10 @@ class Weg(BaseHTTPRequestHandler):
                 "device": "cpu" if stand else None,  # auch mit Karte, siehe oben
                 "processor_notice": k.will("karte_steht") if stand else None,
                 "gguf_filename": (stand or {}).get("gguf_filename"),
-                **({"defaults": VORGABEN if stand else None} if art == "video" else {})})
+                **({"defaults": None, "supports_first_frame": False, "has_audio": False,
+                    **(({"defaults": VORGABEN, "supports_first_frame": True}
+                        | FILME.get(stand["model_path"], {})) if stand else {})}
+                   if art == "video" else {})})
         if rest == "unload":
             with k.lock:
                 weg = koerper.get("expected_load_id")
@@ -530,6 +583,7 @@ class Weg(BaseHTTPRequestHandler):
             vorbei = time.monotonic() - auftrag["seit"]
             if vorbei >= dauer:
                 k.geladen[art] = k.laedt.pop(art)
+                auf_die_platte(k.geladen[art]["model_path"], k.geladen[art]["gguf_filename"])
                 return {"phase": "ready"}
         namen = (("bytes_downloaded", "bytes_total") if art == "bild"
                  else ("downloaded_bytes", "expected_bytes"))
@@ -567,6 +621,17 @@ class Weg(BaseHTTPRequestHandler):
         self.antwort(200, {"images": [{"id": kennung, "url": f"/x/{kennung}", "seed": 7,
                                        "width": breite, "height": hoehe}]})
 
+    def filmfehler(self, auftrag: dict[str, Any]) -> str:
+        """``malfehler``: immer. ``fehler_ab: 3``: das dritte Video und alle danach. ``karte: n``:
+        Mehr als n Pixel mal Sekunden passen nicht in den Speicher."""
+        k = self.kern
+        breite, hoehe = (int(n) for n in auftrag["size"].split("x"))
+        if k.will("karte") and breite * hoehe * float(auftrag["seconds"]) > k.will("karte"):
+            return "Out of memory: the video does not fit in VRAM."
+        if k.will("fehler_ab") and auftrag["nr"] >= k.will("fehler_ab"):
+            return "The engine stopped."
+        return str(k.will("malfehler") or "")
+
     def videos(self, pfad: str, koerper: dict[str, Any]) -> None:
         k = self.kern
         teile = pfad.split("/")
@@ -578,7 +643,9 @@ class Weg(BaseHTTPRequestHandler):
             k.videos[kennung] = {"seit": time.monotonic(), "id": kennung, "status": "queued",
                                  "prompt": koerper["prompt"],
                                  "size": koerper.get("size") or "1280x704",
-                                 "seconds": koerper.get("seconds") or "5", "progress": 0}
+                                 "seconds": koerper.get("seconds") or "5", "progress": 0,
+                                 "nr": k.gedreht + 1}
+            k.gedreht += 1
             return self.antwort(200, k.videos[kennung])
         auftrag = k.videos.get(teile[3])
         if auftrag is None:
@@ -593,13 +660,44 @@ class Weg(BaseHTTPRequestHandler):
             return self.antwort(500, {"detail": "busy"})
         dauer = float(k.will("rechenzeit", 0.0))
         vorbei = time.monotonic() - auftrag["seit"]
-        if k.will("malfehler"):
-            auftrag.update(status="failed", error={"message": k.will("malfehler")})
+        fehler = self.filmfehler(auftrag)
+        if fehler:
+            auftrag.update(status="failed", error={"message": fehler})
         elif vorbei >= dauer:
             auftrag.update(status="completed", progress=100)
         else:
             auftrag.update(status="in_progress", progress=int(100 * vorbei / dauer))
         return self.antwort(200, auftrag)
+
+
+def schneiden(kern: Kern) -> int:
+    """Statt ``unsloth_schnitt.py``: Es braucht PyAV, und das gibt es nur im echten Studio.
+
+    Ein "Film" ist hier ein Video, in dessen Beschreibung die der Teile stehen.
+    """
+    ein = sys.stdin.buffer
+    auftrag = json.loads(ein.readline())
+    teile = [ein.read(n) for n in auftrag["teile"]]
+    kern.notieren(methode="SCHNITT", pfad=auftrag["was"], koerper={
+        "weiter": auftrag["weiter"], "teile": [beschreibung(t) for t in teile]
+        if auftrag["was"] != "mp3" else [gesprochen(t) for t in teile]})
+    if auftrag["was"] in (kern.will("schnittfehler") or ()):
+        print("ModuleNotFoundError: No module named 'av'", file=sys.stderr)
+        return 1
+    fertig = {"bild": lambda: png(8, 8, "Ende von: " + beschreibung(teile[0])),
+              "film": lambda: mp4(json.dumps([beschreibung(t) for t in teile])),
+              "mp3": lambda: b"\xff\xfb\x90\x00" + teile[0]}[auftrag["was"]]()
+    sys.stdout.buffer.write(fertig)
+    return 0
+
+
+def beschreibung(video: bytes) -> str:
+    """Was :func:`mp4` in das Video geschrieben hat."""
+    stelle = video.find(b'{"unsloth"')
+    if stelle < 0:
+        return ""
+    wert, _ = json.JSONDecoder().raw_decode(video[stelle:].decode("utf-8", "replace"))
+    return str(wert["unsloth"]["prompt"])
 
 
 def main(argumente: list[str]) -> int:
@@ -619,6 +717,8 @@ def main(argumente: list[str]) -> int:
         sprachprogramm(Path(argumente[argumente.index("--install-dir") + 1]))
         print("audio.cpp: installed")
         return 0
+    if argumente and argumente[0].endswith(SCHNITT):
+        return schneiden(kern)
     kern.notieren(methode="START", pfad=" ".join(argumente), koerper={},
                   umgebung=sorted(os.environ), suchpfad=os.environ.get("LD_LIBRARY_PATH"))
     if argumente[:2] == ["studio", "stop"]:

@@ -248,7 +248,7 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "screenshot_page": "macht einen Screenshot einer Webseite und zeigt ihn im Chat",
     "mail_draft": "legt im Postfach des Nutzers einen Mail-Entwurf an",
     "create_image": "erstellt ein neues Bild aus einer Beschreibung (KI-Bildmodell)",
-    "create_video": "erstellt ein neues kurzes Video aus einer Beschreibung (KI-Videomodell)",
+    "create_video": "erstellt ein neues Video mit Ton aus einer Beschreibung (KI-Videomodell)",
     "edit_image": "verändert ein vorhandenes Bild nach einer Anweisung (KI-Bildmodell). Es kann "
                   "ein Foto von echten Menschen sein",
 

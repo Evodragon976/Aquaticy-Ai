@@ -2523,7 +2523,8 @@ HELP_TEXT = """\
   [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (Pro-Modus)
   [cyan]/export html|md|csv[/cyan]  Recherche dieser Sitzung speichern
   [cyan]/bild <beschreibung>[/cyan] Ein Bild erstellen (mit Unsloth Studio)
-  [cyan]/video <beschreibung>[/cyan]  Ein kurzes Video erstellen
+  [cyan]/video <beschreibung>[/cyan]  Ein Video erstellen, z.B. mit „30 Sekunden“
+  [cyan]/sprache <text>[/cyan]      Eine Audiodatei erstellen
   [cyan]/image <pfad>[/cyan]        Bild beschreiben lassen und danach recherchieren
   [cyan]/history[/cyan]             Frühere Recherchen anzeigen
   [cyan]/notes[/cyan]               Merkzettel anzeigen; Website: delete <Nr>, clear
@@ -2689,7 +2690,7 @@ def _in_exports(name: str, daten: bytes, was: str) -> None:
 
 
 def _erstelltes_ablegen(agent: Any, result: Any) -> None:
-    """21.0.0: Erstellte Bilder und Videos landen im Terminal auch in ``./exports``."""
+    """21.0.0: Bilder, Videos und Audiodateien landen im Terminal auch in ``./exports``."""
     from aquaticy.media import load_snapshot
 
     for bild in getattr(result, "visuals", None) or ():
@@ -2698,10 +2699,9 @@ def _erstelltes_ablegen(agent: Any, result: Any) -> None:
         geladen = load_snapshot(agent.settings.data_dir, str(bild.get("media_id") or ""))
         if geladen is None:
             continue
-        film = geladen[1] == "video/mp4"
+        art = {"video": "Video", "audio": "Audio"}.get(geladen[1].partition("/")[0], "Bild")
         ende = str(bild["media_id"]).rpartition(".")[2]
-        _in_exports(f"aquaticy-ki-{'video' if film else 'bild'}.{ende}", geladen[0],
-                    "Video" if film else "Bild")
+        _in_exports(f"aquaticy-{art.lower()}.{ende}", geladen[0], art)
 
 
 def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
@@ -3016,7 +3016,9 @@ def _describe_image(agent, image: Path) -> str | None:
 
 
 def _als_frage(line: str) -> bool:
-    """Befehle, die der Agent selbst beantwortet: ``/max <frage>``, ``/bild`` und ``/video``."""
+    """Befehle, die der Agent selbst beantwortet: ``/max <frage>``, ``/bild``, ``/video`` und
+    ``/sprache``.
+    """
     from aquaticy.bilder_chat import befehl
 
     return befehl(line) is not None or bool(re.match(r"^/max\s+\S", line, re.IGNORECASE))

@@ -1367,6 +1367,35 @@ def test_tool_calls_and_answers_stay_paired_while_trimming() -> None:
     assert agent.messages[1]["role"] != "tool", "keine verwaiste Tool-Antwort vorn"
 
 
+@pytest.mark.parametrize("zusammen", [False, True])
+def test_many_tools_at_once_leave_no_orphans(zusammen: bool) -> None:
+    """21.1.4: War der Platz knapp und liefen viele Werkzeuge zugleich, fiel ihr Aufruf weg, und
+    einige Ergebnisse blieben ohne ihn stehen. Manche Anbieter lehnen so einen Verlauf ab.
+    """
+    from aquaticy.agent import KOMPAKT_ANTWORT, kompakt_nachricht
+
+    for anzahl in range(1, 13):
+        for fenster in (256, 512, 1024, 2048, 4096):
+            agent = _bare_agent(fenster)
+            if zusammen:
+                agent.messages += [
+                    {"role": "user", "content": kompakt_nachricht("Reise nach Rom. " * 20)},
+                    {"role": "assistant", "content": KOMPAKT_ANTWORT}]
+            for runde in range(3):
+                nummern = [f"c{runde}-{n}" for n in range(anzahl)]
+                agent.messages.append({"role": "user", "content": f"Frage {runde} " + "F" * 400})
+                agent.messages.append({"role": "assistant", "content": "", "tool_calls": [
+                    {"id": n, "type": "function",
+                     "function": {"name": "web_search", "arguments": "{}"}} for n in nummern]})
+                agent.messages += [{"role": "tool", "tool_call_id": n, "name": "web_search",
+                                    "content": "R" * 400} for n in nummern]
+            agent._trim_history()
+            rufe = [c["id"] for m in agent.messages for c in m.get("tool_calls") or []]
+            antworten = [m["tool_call_id"] for m in agent.messages if m["role"] == "tool"]
+            assert rufe == antworten, (anzahl, fenster)
+            assert rufe[-anzahl:] == nummern, "die laufende Runde bleibt"
+
+
 def test_earlier_questions_survive_a_normal_conversation(
     monkeypatch: pytest.MonkeyPatch, settings: Settings, toolbox: Toolbox
 ) -> None:

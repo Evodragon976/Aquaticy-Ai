@@ -149,7 +149,7 @@ def test_the_chosen_speaker_is_remembered(studio) -> None:
 
 @nur_mit_sh
 def test_the_limits(studio, daten) -> None:
-    with pytest.raises(us.StudioFehler, match="noch nicht geladen"):
+    with pytest.raises(us.StudioFehler, match="noch nicht installiert"):
         studio.sprache.sprechen("Hallo")
     _bereit(studio, STIMME)
     for text, satz in (("", "nichts vorzulesen"), ("   \n", "nichts vorzulesen"),
@@ -394,7 +394,7 @@ def test_the_answer_decides_the_language(client, besitzer, web_settings) -> None
     _roh(client, "/api/sprechen?lang=de", json.dumps({"text": "OK.", "probe": englisch}).encode(),
          "application/json")
     assert rufe(web_settings.data_dir, "/audio/run")[-1]["koerper"]["language"] == "en"
-    besitzer.sprache.waehlen("stimme", "pocket-tts-de")
+    _bereit(besitzer, "pocket-tts-de")
     status, body = _json(client("POST", "/api/sprechen", {"text": "It will rain.",
                                                           "probe": englisch}))
     assert status == 409 and body["code"] == "andere_sprache" and body["lang"] == "en"

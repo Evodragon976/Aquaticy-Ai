@@ -115,8 +115,10 @@ CATEGORY_OF = {tool: kat for kat in CATEGORIES for tool in kat.tools}
 
 
 FORBIDDEN = frozenset({
-    "change_setting", "ask_user", "create_image", "edit_image", "blender_run",
-    "remember", "research_subtasks", "code_helpers", "ask_advisor", "inspect_public_visual",
+    "change_setting", "ask_user", "blender_run", "remember",
+    # Bilder, Videos und Audiodateien gibt es nur im eigenen Chat (bilder_chat.vorab).
+    "create_image", "edit_image", "create_video", "create_audio",
+    "research_subtasks", "code_helpers", "ask_advisor", "inspect_public_visual",
     "satellite_image", "webcams_near",
     # 19.0.1: Ohne Mensch davor zeigt ein Coworker keine Screenshots fremder Seiten.
     "screenshot_page",

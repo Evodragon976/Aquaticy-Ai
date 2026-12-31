@@ -16,7 +16,17 @@ from aquaticy.agent import Agent
 from aquaticy.bilder_chat import Wunsch, gesperrt, wunsch
 from aquaticy.cache import Cache
 from tests.test_agent import ScriptedLLM, _message, _tool_call
-from tests.unsloth_nachbau import BILD, VIDEO, einbauen, mp4, png, rufe, verhalten
+from tests.unsloth_nachbau import (
+    ANDERES_BILD,
+    BILD,
+    VIDEO,
+    einbauen,
+    installieren,
+    mp4,
+    png,
+    rufe,
+    verhalten,
+)
 
 # -- Den Wunsch erkennen ----------------------------------------------------------------------
 
@@ -42,7 +52,7 @@ from tests.unsloth_nachbau import BILD, VIDEO, einbauen, mp4, png, rufe, verhalt
     ("Erstelle ein Bild von einem Boot auf einem See", "bild", "Bild von einem Boot auf einem See",
      ""),
     ("Erstelle ein Video von einem Vulkan, 5 Sekunden, hochkant", "video",
-     "Video von einem Vulkan, 5 Sekunden", "hoch"),
+     "Video von einem Vulkan", "hoch"),
     ("Mach ein kurzes Video, in dem Wellen an den Strand rollen", "video",
      "Video in dem Wellen an den Strand rollen", ""),
     ("create an image of a cat on a table", "bild", "image of a cat on a table", ""),
@@ -203,10 +213,13 @@ def bereit(settings, monkeypatch):
     monkeypatch.delenv(unsloth_setup.SCHALTER, raising=False)
     monkeypatch.setattr("aquaticy.local_model.free_memory", lambda base: [])
     monkeypatch.setattr("aquaticy.system.local_judge", lambda settings: "")
+    monkeypatch.setenv("HF_HOME", str(settings.data_dir.parent / "hf"))
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     einbauen(settings.data_dir)
     studio = us.studio(settings.data_dir)
     studio.starten()
+    installieren(settings.data_dir, BILD, ANDERES_BILD, VIDEO,
+                 "unsloth/Qwen-Image-2.1-Turbo-GGUF", "unsloth/Qwen-Image-Edit-2511-GGUF")
     studio.waehlen("bild", BILD)
     studio.waehlen("video", VIDEO)
     yield studio
@@ -230,7 +243,7 @@ def _aufruf(name: str, **angaben: Any) -> Any:
 @nur_mit_sh
 def test_a_language_model_creates_an_image(settings, bereit, monkeypatch) -> None:
     llm = ScriptedLLM(_aufruf("create_image", prompt="a red fox in the snow", format="quer"),
-                      _message(content="Ein Fuchs im Schnee, von einer KI erstellt."))
+                      _message(content="Ein Fuchs im Schnee."))
     monkeypatch.setattr("litellm.completion", llm)
     ereignisse: list = []
     ergebnis = _agent(settings, ereignisse=ereignisse).ask(
@@ -238,7 +251,7 @@ def test_a_language_model_creates_an_image(settings, bereit, monkeypatch) -> Non
     werkzeuge = {t["function"]["name"] for t in llm.calls[0]["tools"]}
     assert {"create_image", "create_video"} <= werkzeuge
     (bild,) = ergebnis.visuals
-    assert bild["kind"] == "erstellt" and bild["title"] == "KI-Bild (Z-Image-Turbo)"
+    assert bild["kind"] == "erstellt" and bild["title"] == "Bild (Z-Image-Turbo)"
     assert bild["caption"] == "a red fox in the snow" and ergebnis.tool_calls == 1
     assert media.load_snapshot(settings.data_dir, bild["media_id"])[1] == "image/png"
     (auftrag,) = [r for r in rufe(settings.data_dir, "/images/generate")
@@ -254,7 +267,7 @@ def test_a_video_reaches_the_chat(settings, bereit, monkeypatch) -> None:
     monkeypatch.setattr("litellm.completion", llm)
     ergebnis = _agent(settings).ask("Erstelle ein Video von Wellen", stream=False)
     (video,) = ergebnis.visuals
-    assert video["mime_type"] == "video/mp4" and video["title"].startswith("KI-Video")
+    assert video["mime_type"] == "video/mp4" and video["title"] == "Video (Wan2.2-TI2V-5B)"
     daten, art = media.load_snapshot(settings.data_dir, video["media_id"])
     assert art == "video/mp4" and _inhalt(daten, b"mdat") == _inhalt(mp4(), b"mdat")
     assert b"waves" not in daten
@@ -265,7 +278,7 @@ def test_a_model_without_tools_gets_it_done_too(settings, bereit, monkeypatch) -
     monkeypatch.setattr(Agent, "_model_can_use_tools", lambda self, model="": False)
     monkeypatch.setattr("litellm.completion", ScriptedLLM())
     ergebnis = _agent(settings).ask("Male mir einen Leuchtturm im Sturm, quer", stream=False)
-    assert ergebnis.answer == "Hier ist dein Bild. Eine KI hat es erstellt (Z-Image-Turbo)."
+    assert ergebnis.answer == "Hier ist dein Bild."
     assert len(ergebnis.visuals) == 1
     (auftrag,) = [r for r in rufe(settings.data_dir, "/images/generate")
                   if r["pfad"].endswith("generate")]
@@ -531,9 +544,8 @@ def test_the_terminal_saves_what_was_created(settings, tmp_path, monkeypatch, ca
     cli._erstelltes_ablegen(SimpleNamespace(settings=settings), ergebnis)
     cli._erstelltes_ablegen(SimpleNamespace(settings=settings), ergebnis)
     assert sorted(p.name for p in Path("exports").iterdir()) == [
-        "aquaticy-ki-bild-2.png", "aquaticy-ki-bild.png", "aquaticy-ki-video-2.mp4",
-        "aquaticy-ki-video.mp4"]
-    assert "Video: exports/aquaticy-ki-video.mp4" in capsys.readouterr().out
+        "aquaticy-bild-2.png", "aquaticy-bild.png", "aquaticy-video-2.mp4", "aquaticy-video.mp4"]
+    assert "Video: exports/aquaticy-video.mp4" in capsys.readouterr().out
 
 
 def _im_terminal(ereignisse: list[dict[str, Any]]) -> list[str]:

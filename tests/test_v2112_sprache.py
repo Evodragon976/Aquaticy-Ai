@@ -173,7 +173,8 @@ def test_the_help_lists_the_same_commands_in_both_languages() -> None:
         return re.findall(r"^- `/([\w<]+)", text, re.MULTILINE)
 
     deutsch, englisch = befehle(web.HELP_MARKDOWN), befehle(web.HELP_MARKDOWN_EN)
-    assert [b if b != "bild" else "picture" for b in deutsch] == englisch and len(deutsch) > 15
+    namen = {"bild": "picture", "sprache": "speech"}
+    assert [namen.get(b, b) for b in deutsch] == englisch and len(deutsch) > 15
 
 
 @pytest.mark.parametrize("status", [404, 405, 429, 500])

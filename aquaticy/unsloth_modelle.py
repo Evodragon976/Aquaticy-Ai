@@ -8,6 +8,7 @@ eine beliebige Adresse.
 * :data:`ZUSATZ` sind Modelle, die Studios Katalog nicht nennt, sein Bildprogramm aber kennt: Es
   nimmt sie an und nennt ihre Groesse. Gerechnet hat sie hier noch keiner.
 * :data:`BEARBEITEN` sind die Modelle von Qwen, die ein vorhandenes Bild veraendern (21.1.4).
+* :data:`FILME` sagt, wie lang die Videomodelle am Stueck drehen (21.1.4).
 * :data:`SPRACHE` sind die Modelle zum Sprechen und Zuhoeren, mit fester Datei. Alle ausser
   Qwen3-ASR 1.7B liefen am echten Studio, auf Deutsch und Englisch. Nicht dabei ist, was dort
   auffiel: Canary uebersetzte deutsche Saetze still ins Englische.
@@ -81,6 +82,24 @@ BEARBEITEN: dict[str, int] = {
     "unsloth/Qwen-Image-2.1-GGUF": 10,
     "unsloth/Qwen-Image-Edit-2511-GGUF": 3,
     "unsloth/Qwen-Image-Edit-2509-GGUF": 3,
+}
+
+
+@dataclass(frozen=True)
+class Film:
+    """Wie ein Videomodell am besten arbeitet (21.1.4), siehe ``unsloth_film.py``."""
+
+    teil: float = 5.0  # so viele Sekunden dreht es am Stueck. Laenger wird es in Teilen.
+    sonst: float = 5.0  # so lang wird es, wenn niemand etwas dazu sagt
+    felder: bool = False  # will Bild, Geraeusche und Musik in drei Feldern (MiniMax)
+
+
+#: LTX und MiniMax-H3 sind fuer laengere Videos gemacht und bringen Ton mit. Wan (ohne Eintrag) ist
+#: stumm und hat mit fuenf Sekunden gelernt; mehr am Stueck wird dort unruhig.
+FILME: dict[str, Film] = {
+    "unsloth/LTX-2.5-GGUF": Film(teil=10, sonst=10),
+    "unsloth/LTX-2.3-GGUF": Film(teil=10, sonst=10),
+    "unsloth/MiniMax-H3-GGUF": Film(teil=10, sonst=10, felder=True),
 }
 
 #: Hier nennt Studio keine Fassung, die als Vorgabe taugt. Dann nimmt Aquaticy diese Datei.
@@ -208,4 +227,5 @@ def angaben(modell: str) -> dict[str, Any]:
     wert = MEDIEN.get(modell)
     if wert is None:
         return {}
-    return {"gb": wert.gb, "von": wert.von, "schnell": wert.schnell, "privat": wert.privat}
+    return {"gb": wert.gb, "von": wert.von, "schnell": wert.schnell, "privat": wert.privat,
+            "ton": modell in FILME}

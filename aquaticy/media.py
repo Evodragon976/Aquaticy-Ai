@@ -14,10 +14,16 @@ MIME_EXTENSIONS = {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
-    # 21.0.0: Videos gibt es nur von Aquaticy selbst (Marke -ki) -- nie hochgeladen.
+    # 21.0.0: Videos gibt es nur von Aquaticy selbst (Marke -ki) -- nie hochgeladen. Ebenso
+    # Audiodateien (21.1.4).
     "video/mp4": ".mp4",
+    "audio/mpeg": ".mp3",
+    "audio/wav": ".wav",
 }
-MEDIA_ID = re.compile(r"^[0-9]{13}-[0-9a-f]{16}(?:(?:-fest|-ki)?\.(?:jpg|png|webp|gif)|-ki\.mp4)$")
+#: Diese Typen spielt die Seite ab. Der Browser holt sie in Abschnitten (``web.video_bereich``).
+ZUM_ABSPIELEN = ("video/mp4", "audio/mpeg", "audio/wav")
+MEDIA_ID = re.compile(r"^[0-9]{13}-[0-9a-f]{16}(?:(?:-fest|-ki)?\.(?:jpg|png|webp|gif)|"
+                      r"-ki\.(?:mp4|mp3|wav))$")
 MAX_SNAPSHOTS = 200
 
 
@@ -117,7 +123,7 @@ def save_snapshot(
 
     mime = str(content_type or "").split(";", 1)[0].lower()
     extension = MIME_EXTENSIONS.get(mime)
-    if not extension or not content or (extension == ".mp4" and not ai):
+    if not extension or not content or (mime in ZUM_ABSPIELEN and not ai):
         raise ValueError("Nicht unterstütztes oder leeres Bild.")
     directory = _directory(data_dir)
     if keep and sum(1 for n in _names(directory) if KEEP_MARK in n) >= MAX_KEPT:
@@ -140,7 +146,8 @@ def save_snapshot(
 
 def save_ai_media(data_dir: Path | str, content: bytes, content_type: str, *,
                   bearbeitet: bool = False) -> tuple[str, str]:
-    """Legt ein Bild oder Video ab, das Aquaticy erstellt hat (21.0.0). Returns: Kennung, Typ.
+    """Legt ein Bild, Video oder Audio ab, das Aquaticy erstellt hat (21.0.0). Returns: Kennung,
+    Typ.
 
     Unsloth Studio steckt die ganze Beschreibung, das Modell und alle Einstellungen in die Datei.
     Wer das Bild weitergibt, soll das nicht mitgeben: Es kommt heraus. Dafuer steht darin, dass
@@ -148,8 +155,11 @@ def save_ai_media(data_dir: Path | str, content: bytes, content_type: str, *,
     (21.1.4): Es war vorher schon ein Bild, vielleicht ein echtes Foto. Auch das steht dann darin.
 
     Raises:
-        ValueError: kein lesbares Bild oder Video. StorageFull: Der Speicher ist voll.
+        ValueError: Die Datei ist nicht lesbar. StorageFull: Der Speicher ist voll.
     """
+    if content_type.startswith("audio/"):
+        sauber = _ton_markieren(content, content_type)
+        return save_snapshot(data_dir, sauber, content_type, ai=True), content_type
     if content_type == "video/mp4":
         sauber = _video_saeubern(content)
         return save_snapshot(data_dir, sauber, content_type, ai=True), content_type
@@ -190,6 +200,34 @@ def _als_ki_markieren(png: bytes, bearbeitet: bool = False) -> bytes:
         stuecke += len(inhalt).to_bytes(4, "big") + art + inhalt
         stuecke += zlib.crc32(art + inhalt).to_bytes(4, "big")
     return png[:33] + stuecke + png[33:]  # gleich nach dem Kopf (Signatur 8 + IHDR 25)
+
+
+def _ton_markieren(daten: bytes, typ: str) -> bytes:
+    """Schreibt "KI-erstellt" in eine Audiodatei (21.1.4). Raises: ValueError: Sie ist keine."""
+    if typ == "audio/wav":
+        if daten[:4] != b"RIFF" or daten[8:12] != b"WAVE":
+            raise ValueError("Das ist keine lesbare Audiodatei.")
+        vermerk = KI_VERMERK.encode()
+        vermerk += bytes(1 + (len(vermerk) + 1) % 2)
+        info = b"INFOICMT" + len(vermerk).to_bytes(4, "little") + vermerk
+        ganz = daten + bytes(len(daten) % 2) + b"LIST" + len(info).to_bytes(4, "little") + info
+        return ganz[:4] + (len(ganz) - 8).to_bytes(4, "little") + ganz[8:]
+    # Der Kodierer schreibt vorn eine eigene Marke (ID3) dazu. An ihre Stelle kommt diese.
+    if daten[:3] == b"ID3" and len(daten) > 10:
+        laenge = 0
+        for byte in daten[6:10]:
+            laenge = laenge << 7 | byte & 0x7F
+        daten = daten[10 + laenge:]
+    if len(daten) < 4 or daten[0] != 0xFF or daten[1] & 0xE0 != 0xE0:
+        raise ValueError("Das ist keine lesbare Audiodatei.")
+    inhalt = b"\x03AI\0" + KI_VERMERK.encode()
+    feld = b"TXXX" + _siebener(len(inhalt)) + bytes(2) + inhalt
+    return b"ID3\x04\0\0" + _siebener(len(feld)) + feld + daten
+
+
+def _siebener(zahl: int) -> bytes:
+    """So schreibt ID3 Laengen: sieben Bit je Byte."""
+    return bytes(zahl >> stelle & 0x7F for stelle in (21, 14, 7, 0))
 
 
 def _kaesten(daten: bytearray, anfang: int, ende: int) -> Iterator[tuple[bytes, int, int, int]]:

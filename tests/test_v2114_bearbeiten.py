@@ -137,8 +137,7 @@ def test_the_attached_image_changes(settings, bereit, worte) -> None:  # noqa: F
     bereit.waehlen("bearbeiten", EDIT)
     agent = _agent(settings, "aquaticy/standard")
     ergebnis = agent.ask(_anhaengen(agent, _foto(), worte=worte), stream=False)
-    assert ergebnis.answer == ("Hier ist dein bearbeitetes Bild. Eine KI hat es verändert "
-                               "(Qwen-Image-Edit-2511).")
+    assert ergebnis.answer == "Hier ist dein geändertes Bild."
     (auftrag,) = _auftraege(settings)
     assert auftrag["prompt"] == "Mach den Himmel rot" and auftrag["workflow"] == "edit"
     assert "reference_images" not in auftrag
@@ -147,7 +146,7 @@ def test_the_attached_image_changes(settings, bereit, worte) -> None:  # noqa: F
     assert auftrag["width"] % 32 == auftrag["height"] % 32 == 0
     assert 1.4 < auftrag["width"] / auftrag["height"] < 1.6, "das Bild behaelt seine Form"
     (bild,) = ergebnis.visuals
-    assert bild["title"] == "Mit KI bearbeitet (Qwen-Image-Edit-2511)"
+    assert bild["title"] == "Bild (Qwen-Image-Edit-2511)"
     daten, _ = media.load_snapshot(settings.data_dir, bild["media_id"])
     assert b"edited with AI" in daten and b"/compositeWithTrainedAlgorithmicMedia<" in daten
 
@@ -200,7 +199,7 @@ def test_a_model_that_cannot_edit_gets_help(settings, bereit, monkeypatch) -> No
         _message(content="Ich kann leider keine Bilder bearbeiten.")))
     agent = _agent(settings)
     ergebnis = agent.ask(_anhaengen(agent, _foto(), worte="Mach den Himmel rot"), stream=False)
-    assert ergebnis.answer.startswith("Hier ist dein bearbeitetes Bild.") and ergebnis.visuals
+    assert ergebnis.answer == "Hier ist dein geändertes Bild." and ergebnis.visuals
 
 
 @nur_mit_sh
@@ -294,11 +293,14 @@ def test_a_deleted_model_is_chosen_nowhere(settings, bereit, monkeypatch) -> Non
     bereit.waehlen("bild", TURBO)
     bereit.waehlen("bearbeiten", TURBO)
     web.unsloth_tun(None, {"action": "loeschen", "art": "bild", "modell": TURBO})
-    assert (bereit.wahl("bild"), bereit.wahl("bearbeiten")) == ("", "") and bereit.wahl("video")
+    assert TURBO not in (bereit.wahl("bild"), bereit.wahl("bearbeiten")) and bereit.wahl("video")
+    # 21.1.4: Ein anderes installiertes springt ein.
+    assert (bereit.wahl("bild"), bereit.wahl("bearbeiten")) == (BILD, EDIT)
 
 
 def test_the_command_edits_an_attached_image(offen) -> None:  # noqa: F811
-    wege = {"/api/unsloth": stand(bearbeiten=EDIT), "/api/models": {"picker": {
+    alle = tuple(unsloth_modelle.BEARBEITEN)
+    wege = {"/api/unsloth": stand(bearbeiten=EDIT, da=(*alle, BILD)), "/api/models": {"picker": {
         "models": [], "heading": "Modell"}}}
     with seite(offen, wege) as pg:
         pg.fill("#input", "")

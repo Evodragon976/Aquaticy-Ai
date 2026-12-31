@@ -118,8 +118,8 @@ def test_choosing_a_voice_leads_to_the_settings(offen: Any) -> None:
         pg.click("#mic")
         pg.click("#mic-wahl")
         pg.wait_for_selector("#modelbox.open")
-        pg.wait_for_function("document.activeElement.id === 'sprache-stimme'")
-        assert vorn(pg, "#sprache-stimme")
+        pg.wait_for_function("document.activeElement.closest('#sprache-liste') !== null")
+        assert vorn(pg, "#sprache-liste .zeile")
 
 
 # -- Diktieren ------------------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def test_the_own_model_never_falls_back_to_the_browser(offen: Any) -> None:
             pg.click("#mic")
             pg.click(f'#mic-menu [data-tun="{tun}"]')
             pg.wait_for_function("$('#toast').classList.contains('on')")
-            assert "noch nicht geladen" in pg.inner_text("#toast")
+            assert "noch nicht installiert" in pg.inner_text("#toast")
             pg.evaluate("$('#toast').classList.remove('on')")
         assert pg.evaluate("ohren") == 0 and pg.locator("#gespraech").is_hidden()
 
@@ -219,7 +219,7 @@ def test_reading_aloud_ends_the_dictation(offen: Any) -> None:
 def test_a_browser_that_cannot_listen(offen: Any) -> None:
     ohne = ("delete window.SpeechRecognition; delete window.webkitSpeechRecognition;")
     for daten, satz in ((FREMD, "Nimm Chrome, Edge oder Safari."),
-                        (stand(), "Lade ein Modell unter „Sprechen und Zuhören“.")):
+                        (stand(), "Installiere ein Modell unter „Sprechen und Zuhören“.")):
         with seite(offen, {"/api/unsloth": daten}, adresse=SICHER, vorher=ohne) as pg:
             pg.click("#mic")
             pg.click('#mic-menu [data-tun="diktat"]')
