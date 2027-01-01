@@ -18,7 +18,7 @@
   --bg:#faf9f5; --surface:#ffffff; --surface-2:#f3f2ec; --sidebar:#f5f4ee;
   --text:#26251f; --text-2:#5f5d54; --text-3:#6e6c62;
   --line:#e6e4da; --line-2:#d9d7cb;
-  --accent:#3d7d55; --accent-soft:#e8f0ea; --accent-text:#2c6641;
+  --accent:#374760; --accent-soft:#e4ebf4; --accent-text:#374760;
   --on-accent:#ffffff; --user-bubble:#f0efe8;
   --warn:#9a6b1f; --err:#a8433a;
   --shadow:0 2px 12px rgba(38,37,31,.07);
@@ -35,8 +35,8 @@
   --bg:#232320; --surface:#2c2c28; --surface-2:#343330; --sidebar:#1e1e1b;
   --text:#f2f1ea; --text-2:#b6b3a8; --text-3:#96938a;
   --line:#3a3934; --line-2:#4a4842;
-  --accent:#7cb894; --accent-soft:#2b3a30; --accent-text:#8fc9a6;
-  --on-accent:#14251b; --user-bubble:#343330;
+  --accent:#a4c6e8; --accent-soft:#374760; --accent-text:#c3dcf4;
+  --on-accent:#14202e; --user-bubble:#343330;
   --warn:#d7ac63; --err:#e0837a;
 
   --shadow:0 0 0 1px rgba(255,255,255,.06),0 2px 14px rgba(0,0,0,.4);
@@ -391,6 +391,9 @@ body:not(.start) .hint{display:none}
   padding:5px 12px;font-weight:600;text-decoration:none;margin-right:8px}
 @media (hover:hover){.result-card .holen:hover{filter:brightness(1.08)}}
 .result-card .holen:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+/* 21.2.0: die Karte von Aquaticy Maps mit dem Weg, darunter der Knopf zur Website. */
+.result-card.maps{grid-column:1/-1;max-width:44rem}
+.result-card.maps iframe{display:block;width:100%;height:min(340px,56vh);border:0;background:var(--surface-2)}
 .result-files{display:grid;gap:8px;margin-top:12px;max-width:34rem}
 .file-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 12px;
   border:1px solid var(--line);border-radius:13px;background:var(--surface);padding:10px 13px}
@@ -1277,7 +1280,7 @@ a.btn{text-decoration:none}
 .addon-row .note{margin:0}
 .addon-login{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line-2)}
 .addon-login .how{font-size:calc(12.5px * var(--fs));color:var(--text-2);line-height:1.5}
-.addon-login input[type=password]{max-width:24rem}
+.addon-login input[type=password],.addon-login input[type=url]{max-width:24rem}
 .addon-login textarea{border:1px solid var(--line-2);border-radius:10px;background:var(--bg);
   padding:8px 10px;font:calc(12.5px * var(--fs)) var(--mono);min-height:5.5em;resize:vertical;margin-top:6px}
 .addon-hint{font-size:calc(12px * var(--fs));color:var(--text-3);margin-top:8px;line-height:1.45}
@@ -1599,8 +1602,9 @@ html.vv,html.vv body{height:var(--app-h)}
 .picker-ctx .ctx-wert{color:var(--text-3);font-variant-numeric:tabular-nums}
 .picker-ctx input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
 .picker-ctx .why{font-size:calc(11.5px * var(--fs));color:var(--text-3);line-height:1.5}
-:root{--go:#2f8f4e;--go-hover:#27794a;--on-go:#fff}
-:root[data-theme="dark"]{--go:#3aa35f;--go-hover:#45b56b}
+/* Das Aquaticy-Blau (21.2.0): Auf dunklem Grund sind Knöpfe tiefblau, Zeichen und Linien hellblau. */
+:root[data-theme="dark"]:not([data-palette]) :is(.send,.gs-kreis,.btn.primary,.result-card .holen,
+  .file-card .tun .holen){--accent:#374760;--on-accent:#d6e8f9}
 
 #chat-details{display:none}
 @media (max-width:599px){
@@ -2311,8 +2315,8 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="designer" id="designer" hidden>
       <p class="lead">Mach dir dein eigenes Design. Jede Änderung siehst du sofort.</p>
       <label class="colorline">
-        <span>Akzent <span class="why">die Teile, die bei Standard grün sind</span></span>
-        <input type="color" id="dz-accent" value="#3d7d55"></label>
+        <span>Akzent <span class="why">die Teile, die bei Standard blau sind</span></span>
+        <input type="color" id="dz-accent" value="#374760"></label>
       <label class="colorline">
         <span>Hintergrund <span class="why">die große Fläche hinter dem Chat</span></span>
         <input type="color" id="dz-bg" value="#ffffff"></label>
@@ -4386,12 +4390,47 @@ function sourceLink(raw, label){
   link.className = "source"; link.textContent = label;
   return link;
 }
+/* 21.2.0: Karte im Chat. Die Adresse kommt vom Server (Add-on „Aquaticy Maps“), nie aus der Antwort.
+   Eingebettet wird nur, was die Sicherheitsregel dieser Seite erlaubt (mapsSeite). */
+const mapsSeite = String(window.__AQUATICY_MAPS__ || "");
+function mapsKarte(visual){
+  const basis = safeHttpUrl(visual.basis).replace(/\/$/, "");
+  if (!/^https:\/\/[^\/]+$/.test(basis)) return null;
+  const felder = text => new URLSearchParams(new URLSearchParams(String(text || "")));
+  const card = document.createElement("article"); card.className = "result-card maps";
+  if (basis === mapsSeite){
+    const ziel = felder(visual.karte);
+    ziel.set("farbe", darkNow() ? "schwarz" : "hell"); ziel.set("sprache", sp("de", "en"));
+    const rahmen = document.createElement("iframe");
+    rahmen.title = sp("Karte: ", "Map: ") + (visual.title || "");
+    rahmen.loading = "lazy"; rahmen.referrerPolicy = "no-referrer"; rahmen.allow = "";
+    rahmen.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
+    rahmen.src = `${basis}/karte#${ziel}`;
+    card.appendChild(rahmen);
+  }
+  const body = document.createElement("div"); body.className = "body";
+  const title = document.createElement("div"); title.className = "title";
+  title.textContent = visual.title || "Aquaticy Maps"; body.appendChild(title);
+  if (visual.caption){
+    const zeile = document.createElement("div"); zeile.className = "meta";
+    zeile.textContent = visual.caption; body.appendChild(zeile);
+  }
+  const auf = sourceLink(`${basis}/#${felder(visual.seite)}`, sp("In Aquaticy Maps öffnen", "Open in Aquaticy Maps"));
+  if (auf){ auf.classList.add("holen"); body.appendChild(auf); }
+  card.appendChild(body);
+  return card;
+}
 function renderResultMedia(bubble, products = [], visuals = []){
   if (!bubble?.parentNode) return;
   bubble.parentNode.querySelector(".result-media")?.remove();
   const grid = document.createElement("div"); grid.className = "result-media";
   const seen = new Set();
   (Array.isArray(visuals) ? visuals : []).slice(0, 6).forEach(visual => {
+    if (visual?.kind === "karte"){
+      const karte = mapsKarte(visual);
+      if (karte) grid.appendChild(karte);
+      return;
+    }
 
 
 
@@ -5644,6 +5683,10 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         if (tat) step(steps, "[Drive]", tat + (ev.detail || ""));
         break;
       }
+      case "maps":  // 21.2.0
+        step(steps, "[Maps]", (ev.action === "weg" ? sp("sucht den Weg ", "looks for the way ")
+          : sp("sieht im Fahrplan nach: ", "checks the timetable: ")) + (ev.detail || ""));
+        break;
       case "bild": {  // 21.0.0: Bild oder Video entsteht gerade
         const film = ev.art === "video";
         const wo = medienPhase(ev);
@@ -6916,9 +6959,9 @@ $("#btn-new-top").addEventListener("click", () => neuerChat());
 
 
 const PALETTES = [
-  { id:"",     name:"Standard", why:"grünes Papier",
-    light:["#faf9f5","#f5f4ee","#3d7d55","#26251f"],
-    dark: ["#232320","#1e1e1b","#7cb894","#f2f1ea"] },
+  { id:"",     name:"Standard", why:"blau und ruhig",
+    light:["#faf9f5","#f5f4ee","#374760","#26251f"],
+    dark: ["#232320","#1e1e1b","#a4c6e8","#f2f1ea"] },
   { id:"mono", name:"Schlicht", why:"schwarz-weiß",
     light:["#ffffff","#ffffff","#000000","#000000"],
     dark: ["#000000","#000000","#ffffff","#ffffff"] },
@@ -7048,7 +7091,7 @@ function paintAppearance(){
   const eigen = karte(CUSTOM, [
     HEX.test(design.bg) ? design.bg : (dark ? "#232320" : "#ffffff"),
     HEX.test(design.sidebar) ? design.sidebar : (dark ? "#1e1e1b" : "#f5f4ee"),
-    HEX.test(design.accent) ? design.accent : "#3d7d55",
+    HEX.test(design.accent) ? design.accent : "#374760",
     HEX.test(design.bg) ? kontrast(design.bg) : (dark ? "#f2f1ea" : "#26251f"),
   ]);
   eigen.addEventListener("click", () => { setPalette("custom"); oeffneDesigner(true); });
@@ -7058,7 +7101,7 @@ function paintAppearance(){
   stagger(box.querySelectorAll(".pal"), 24);
 }
 function fuelleDesigner(){
-  $("#dz-accent").value = HEX.test(design.accent) ? design.accent : "#3d7d55";
+  $("#dz-accent").value = HEX.test(design.accent) ? design.accent : "#374760";
   $("#dz-bg").value = HEX.test(design.bg) ? design.bg : "#ffffff";
   $("#dz-sidebar").value = HEX.test(design.sidebar) ? design.sidebar : "#f5f4ee";
 }
@@ -7143,6 +7186,8 @@ try {
 
 
 const EN = {
+  "Die Datei kam nicht ganz an.": "The file did not arrive completely.",
+  "Die Datei ist zu groß.": "The file is too large.",
 "Wiederholen": "Try again",
 "Vorlesen": "Read aloud",
 "Stopp": "Stop",
@@ -7781,7 +7826,7 @@ const EN = {
 "Wie das System": "Like the system",
 "Mach dir dein eigenes Design. Jede Änderung siehst du sofort.": "Make your own design. You see every change right away.",
 "Akzent": "Accent",
-"die Teile, die bei Standard grün sind": "the parts that are green in Standard",
+"die Teile, die bei Standard blau sind": "the parts that are blue in Standard",
 "Hintergrund": "Background",
 "die große Fläche hinter dem Chat": "the large area behind the chat",
 "der Streifen links mit den Chats": "the strip on the left with the chats",
@@ -8032,7 +8077,7 @@ const EN = {
 "Frag etwas Größeres …": "Ask something bigger …",
 "Was soll ich bauen?": "What should I build?",
 "Schlicht": "Plain",
-"grünes Papier": "green paper",
+"blau und ruhig": "blue and calm",
 "schwarz-weiß": "black and white",
 "Design selber erstellen": "Create your own design",
 "deine Farben": "your colours",
@@ -8620,6 +8665,15 @@ const EN = {
 "Bild ansehen": "Viewing image",
 "Im Chat:": "In the chat:",
 "Feeds speichern": "Save feeds",
+"Karte, Wege und Fahrpläne im Chat: wann ein Zug oder Bus fährt und wie du von A nach B kommst. Mit dem Weg auf der Karte und einem Knopf zu Aquaticy Maps.": "Map, routes and timetables in the chat: when a train or bus leaves and how you get from A to B. With the route on the map and a button to Aquaticy Maps.",
+"Diese Website öffnet der Knopf unter der Karte. Hast du ein eigenes Aquaticy Maps, trag hier seine Adresse ein.": "The button below the map opens this website. If you have your own Aquaticy Maps, enter its address here.",
+"Start, Ziel und Zeit gehen an diese Website. Die Karte lädt dein Browser von dort und von OpenFreeMap. Beide sehen dabei deine IP-Adresse.": "Start, destination and time go to this website. Your browser loads the map from there and from OpenFreeMap. Both see your IP address.",
+"Dein Wohnort": "Your home town",
+"Als Start, wenn du keinen nennst": "As the start if you don't name one",
+"Nie mitschicken": "Never send it",
+"Adresse von Aquaticy Maps": "Address of Aquaticy Maps",
+"Adresse speichern": "Save address",
+"Installiere erst Aquaticy Maps. Trag danach die Adresse ein.": "Install Aquaticy Maps first. Then enter the address.",
 "Wird installiert …": "Installing …",
 "Übernehmen": "Take over",
 "Bildschirm der virtual machine im User mode": "Screen of the virtual machine in user mode",
@@ -9037,6 +9091,11 @@ const EN_MUSTER = [
      + `Add-ons → ${addon} — otherwise the operator's key is used, if there is one.`],
   [/^(.+) läuft auf deinem Rechner\. Kein Schlüssel nötig\.$/, "$1 runs on your computer. No key needed."],
   [/^(.*\S)\s*\(leer lassen = unverändert\)$/, "$1  (leave empty = unchanged)"],
+  // Aquaticy Maps (maps.py)
+  [/^Aquaticy Maps antwortet gerade nicht \((.+)\)\.$/, "Aquaticy Maps doesn't answer right now ($1)."],
+  [/^Unter (.+) läuft kein Aquaticy Maps\.$/, "There is no Aquaticy Maps at $1."],
+  [/^Das ist keine gültige Adresse\. Nutze zum Beispiel (.+)\.$/, "That is not a valid address. Use $1, for example."],
+  [/^(.+) hat keine Adresse\.$/, "$1 has no address."],
   // Add-ons (addons.py)
   [/^(.+) ist nicht installiert\.$/, "$1 is not installed."],
   [/^(.+) braucht keine Anmeldung in der virtual machine\.$/, "$1 needs no sign-in in the virtual machine."],
@@ -11235,6 +11294,20 @@ function addonAnmeldung(a){
         if (token) await addonTun({ action: "token", id: a.id, token }, b);
       }));
     }
+  } else if (a.login_kind === "adresse"){
+    wie.textContent = a.anmelden;
+    const feld = document.createElement("input");
+    feld.type = "url"; feld.value = a.adresse || ""; feld.placeholder = a.vorgabe || "";
+    feld.autocomplete = "off"; feld.spellcheck = false;
+    feld.setAttribute("aria-label", "Adresse von Aquaticy Maps");
+    zeile.appendChild(feld);
+    const sichern = async (b, adresse) => {
+      // Die Karte im Chat darf nur von dieser Adresse kommen. Das gilt erst nach neuem Laden.
+      if (await addonTun({ action: "address", id: a.id, address: adresse }, b)) location.reload();
+    };
+    zeile.appendChild(knopf("Adresse speichern", "primary", b => sichern(b, feld.value.trim())));
+    if (a.adresse !== a.vorgabe)
+      zeile.appendChild(knopf("Zurücksetzen", "", b => sichern(b, "")));
   } else if (a.login_kind === "feeds"){
     wie.textContent = a.anmelden;
     const feld = document.createElement("textarea");

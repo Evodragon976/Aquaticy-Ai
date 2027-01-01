@@ -219,6 +219,16 @@ CATALOG: dict[str, AddOn] = {
             anmelden="Keine Anmeldung nötig.",
             hinweis="Daten von Nager.Date. Nur Jahr und Land gehen raus.",
         ),
+        AddOn(
+            "maps", "Aquaticy Maps", "🗺️", "Dienste",
+            "Karte, Wege und Fahrpläne im Chat: wann ein Zug oder Bus fährt und wie du von A nach "
+            "B kommst. Mit dem Weg auf der Karte und einem Knopf zu Aquaticy Maps.",
+            login="adresse", vorschlag=True,
+            anmelden="Diese Website öffnet der Knopf unter der Karte. Hast du ein eigenes Aquaticy "
+            "Maps, trag hier seine Adresse ein.",
+            hinweis="Start, Ziel und Zeit gehen an diese Website. Die Karte lädt dein Browser von "
+            "dort und von OpenFreeMap. Beide sehen dabei deine IP-Adresse.",
+        ),
 
         AddOn(
             "code-review", "Code-Review", "🔍", "Plugins",
@@ -328,6 +338,10 @@ RIGHTS: dict[str, tuple[Recht, ...]] = {
     ),
     "feiertage": (
         Recht("land", "Länder", (("alle", "Jedes Land"), ("de", "Nur Deutschland")), "alle"),
+    ),
+    "maps": (
+        Recht("ort", "Dein Wohnort", (("ja", "Als Start, wenn du keinen nennst"),
+                                      ("nein", "Nie mitschicken")), "ja"),
     ),
     "code-review": (
         Recht("umfang", "Was gemeldet wird",
@@ -497,6 +511,18 @@ def load_state(settings: Any) -> dict[str, dict[str, Any]]:
     }
 
 
+#: 21.2.0: Diese Add-ons sind ab Werk an, denn sie brauchen weder Anmeldung noch Einrichtung. Wer
+#: sie deinstalliert, bei dem bleibt ein Eintrag stehen: Sonst waeren sie danach wieder da.
+AB_WERK = frozenset({"maps"})
+
+
+def eintrag_von(state: dict[str, dict[str, Any]], addon_id: str) -> dict[str, Any]:
+    """Der Eintrag eines Add-ons in *state* -- ohne Eintrag gilt, was ab Werk gilt."""
+    if addon_id in AB_WERK and "installed" not in (state.get(addon_id) or {}):
+        return {**(state.get(addon_id) or {}), "installed": True, "enabled": True}
+    return state.get(addon_id) or {}
+
+
 def _save_state(settings: Any, state: dict[str, dict[str, Any]]) -> None:
     ziel = _state_path(settings)
     ziel.parent.mkdir(parents=True, exist_ok=True)
@@ -509,7 +535,7 @@ def _save_state(settings: Any, state: dict[str, dict[str, Any]]) -> None:
 def _update(settings: Any, addon_id: str, **felder: Any) -> dict[str, Any]:
     with _lock(settings):
         state = load_state(settings)
-        eintrag = dict(state.get(addon_id) or {})
+        eintrag = dict(eintrag_von(state, addon_id))
         eintrag.update(felder)
         state[addon_id] = eintrag
         _save_state(settings, state)
@@ -552,7 +578,7 @@ def active_ids(settings: Any, pro: bool = True) -> list[str]:
     for addon in CATALOG.values():
         if addon.id in MODEL_ADDONS:
             continue
-        eintrag = state.get(addon.id) or {}
+        eintrag = eintrag_von(state, addon.id)
         if eintrag.get("installed") and eintrag.get("enabled") and usable(addon, settings, pro)[0]:
             aktiv.append(addon.id)
     return aktiv
@@ -651,7 +677,7 @@ def public_view(settings: Any, pro: bool) -> dict[str, Any]:
     state = load_state(settings)
     liste = []
     for addon in CATALOG.values():
-        eintrag = state.get(addon.id) or {}
+        eintrag = dict(eintrag_von(state, addon.id))
         ok, warum = usable(addon, settings, pro)
         roh = eintrag.get("login")
         anmeldung: dict[str, Any] = roh if isinstance(roh, dict) else {}
@@ -684,6 +710,8 @@ def public_view(settings: Any, pro: bool) -> dict[str, Any]:
                 **({"token_set": anmeldung["token_set"]} if "token_set" in anmeldung else {}),
             },
             "feeds": feeds_of(settings) if addon.id == "feeds" else [],
+            **({"adresse": maps_adresse(settings), "vorgabe": maps_vorgabe()}
+               if addon.id == "maps" else {}),
 
             "command": "" if addon.id in MODEL_ADDONS else f"/{addon.id}",
             "inhalt": list(PLUGIN_CONTENT.get(addon.id, ())),
@@ -848,7 +876,7 @@ def _install_job(settings: Any, addon: AddOn, on_done: Any = None) -> None:
 
 def set_enabled(settings: Any, addon_id: str, on: bool, pro: bool) -> dict[str, Any]:
     addon = get(addon_id)
-    eintrag = load_state(settings).get(addon.id) or {}
+    eintrag = eintrag_von(load_state(settings), addon.id)
     if not eintrag.get("installed"):
         raise AddOnError(f"{addon.name} ist nicht installiert.")
     if addon.id in MODEL_ADDONS:
@@ -897,12 +925,14 @@ def uninstall(settings: Any, addon_id: str, pro: bool = True) -> dict[str, Any]:
     if addon.login == "token":
         forget_github_token(settings)
     _drop(settings, addon.id)
+    if addon.id in AB_WERK:
+        _update(settings, addon.id, installed=False, enabled=False)
     return {"removed": addon.id, "volumes": entfernt}
 
 
 def installed(settings: Any, addon_id: str) -> bool:
     """Ist das Add-on fuer dieses Konto installiert (egal, ob an oder aus)?"""
-    return bool((load_state(settings).get(addon_id) or {}).get("installed"))
+    return bool(eintrag_von(load_state(settings), addon_id).get("installed"))
 
 
 def mark_installed(settings: Any, addon_id: str) -> None:
@@ -1131,6 +1161,41 @@ def set_feeds(settings: Any, feeds: Any) -> list[str]:
     _update(settings, "feeds", feeds=sauber,
             login={"state": "angemeldet" if sauber else "", "who": f"{len(sauber)} Feeds",
                    "at": int(time.time())})
+    return sauber
+
+
+def maps_adresse(settings: Any) -> str:
+    from aquaticy import maps
+
+    return maps.adresse(settings)
+
+
+def maps_vorgabe() -> str:
+    from aquaticy.maps import VORGABE
+
+    return VORGABE
+
+
+def set_maps(settings: Any, adresse: Any) -> str:
+    """Hinterlegt die Website fuer Karten -- erst, wenn dort wirklich Aquaticy Maps antwortet.
+
+    Leer heisst: wieder die von Aquaticy.
+    """
+    from aquaticy import maps
+
+    if not installed(settings, "maps"):
+        raise AddOnError("Installiere erst Aquaticy Maps. Trag danach die Adresse ein.")
+    if not str(adresse or "").strip():
+        _update(settings, "maps", adresse="")
+        return maps.VORGABE
+    try:
+        sauber = maps.adresse_sauber(adresse)
+        if sauber != maps.VORGABE:
+            with maps.Maps(sauber) as m:
+                m.pruefen()
+    except maps.MapsFehler as exc:
+        raise AddOnError(str(exc)) from None
+    _update(settings, "maps", adresse="" if sauber == maps.VORGABE else sauber)
     return sauber
 
 
@@ -2151,7 +2216,8 @@ Fragt der Nutzer danach, sag es ihm.
 
 
 def prompt_for(settings: Any, pro: bool = True) -> str:
-    aktiv = active_ids(settings, pro)
+    # Aquaticy Maps hat einen eigenen Absatz (maps_chat.PROMPT).
+    aktiv = [a for a in active_ids(settings, pro) if a != "maps"]
     if not aktiv:
         return ""
     text = PROMPT % {"liste": ", ".join(CATALOG[a].name for a in aktiv)}

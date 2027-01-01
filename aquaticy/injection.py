@@ -428,6 +428,8 @@ SEARCHES: dict[str, tuple[str, ...]] = {
     "local_places": ("what", "where"),
     "wikipedia": ("query",),
     "news_tagesschau": ("query",),
+    "maps_route": ("from", "to"),
+    "maps_departures": ("station", "to"),
 }
 
 

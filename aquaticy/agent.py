@@ -184,6 +184,7 @@ nebeneinander lesen kann. Fehlende Werte als "–", niemals geraten.
 
 WEB_TOOLS = frozenset(
     {"web_search", "fetch_page", "search_news", "local_places", "find_profiles",
+     "maps_route", "maps_departures",
      "inspect_public_visual", "screenshot_page", "satellite_image", "webcams_near"}
 )
 
@@ -1974,6 +1975,13 @@ class Agent:
         return bool(getattr(self.toolbox, "files_allowed", False)) and drive.verbunden(
             self.settings)
 
+    def _maps_an(self) -> bool:
+        """Darf dieses Gespraech Aquaticy Maps fragen (21.2.0)?"""
+        from aquaticy import maps
+
+        return bool(self.online) and not self.secure_pro and clean_mode(
+            self.mode) != "code" and maps.an(self.settings)
+
     def _drive_lesen(self, d: Any, datei: Any, limit: int) -> str:
         from aquaticy import drive_chat
 
@@ -2824,6 +2832,10 @@ class Agent:
             from aquaticy import drive_chat
 
             parts.append(drive_chat.PROMPT)
+        if self._maps_an():
+            from aquaticy import maps_chat
+
+            parts.append(maps_chat.PROMPT)
         return "".join(parts)
 
     def _note_usage(self, messages: list[dict[str, Any]], answer: Any,
@@ -3956,9 +3968,8 @@ class Agent:
             self._emit("note", text=f"{alle} {'liegt' if ein else 'liegen'} unter der Antwort."
                        + dazu, text_en=f"{alle} {'is' if ein else 'are'} below the answer." + dazu)
 
-    def _standard_answer(self, question: str) -> str:
-        """Die Antwort von Aquaticy Standard -- mit dem, was das Gedaechtnis weiss."""
-
+    def _wohnort(self) -> str:
+        """Der Ort des Nutzers: aus dem Gedaechtnis, sonst der eingestellte. Oder leer."""
         wohnort = str(getattr(self.settings, "location", "") or "")
         if self._memory_allowed():
             with contextlib.suppress(Exception):
@@ -3969,6 +3980,12 @@ class Agent:
                         treffer = re.match(r"^Wohnt in (.+?)\.?$", str(eintrag.text or ""))
                         if treffer:
                             wohnort = treffer[1]
+        return wohnort
+
+    def _standard_answer(self, question: str) -> str:
+        """Die Antwort von Aquaticy Standard -- mit dem, was das Gedaechtnis weiss."""
+
+        wohnort = self._wohnort()
         gemerkt = list(getattr(self, "_gemerkt", []) or [])
         from aquaticy import max_antwort
         from aquaticy.config import MAX_MODEL_ID
@@ -4992,6 +5009,11 @@ class Agent:
             # 21.1.2: Ein Bild ist bestellt. "Ein Briefkasten voller E-Mails" ist dann keine Frage
             # an das eigene Postfach, und Agenten im Netz braucht es dafuer auch nicht.
             self._eigene = ()
+        from aquaticy import maps_chat
+
+        unterwegs = maps_chat.schritt(self, question, stream)
+        if unterwegs is not None:  # 21.2.0: "Wann fährt am Berlin Hbf ein Zug nach Hamburg?"
+            return cast(AgentResult, unterwegs)
         standard = smalltalk_fuer(self, question)
         if not standard and not self._plugin_turn:
             standard = self._memory_answer(question)
@@ -6004,8 +6026,9 @@ class Agent:
                 or getattr(self, "_github_review_target", None)):
             return ""
         stats = self.toolbox.stats
-        if stats.fetched or stats.sources:
-            return ""
+        if stats.fetched or stats.sources or any(
+                v.get("kind") == "karte" for v in stats.visuals):
+            return ""  # 21.2.0: Die Zeiten von Aquaticy Maps sind die gesuchte Angabe.
 
         if stats.questions or "?" in str(answer or "")[-400:]:
             return ""

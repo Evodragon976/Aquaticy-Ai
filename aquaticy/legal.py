@@ -90,6 +90,14 @@ LAN-Suche, Lager und die virtual machine laufen nur, wenn der Betreiber oder Nut
 Installierte Add-ons ohne Anmeldung (Wetter, Tagesschau, Wikipedia, Währungsrechner, Feiertage)
 schicken nur das Nötige an den jeweiligen Dienst: den Ort, den Suchbegriff, die Währung oder
 Land und Jahr.
+Das Add-on Aquaticy Maps ist von Anfang an eingeschaltet. Fragst du nach einem Zug, einem Bus oder
+einem Weg, gehen Start, Ziel, Zeit und Verkehrsmittel an die Website, die im Add-on steht
+(aquaticy-maps.vercel.app oder deine eigene). Nennst du bei Aquaticy Standard oder Max keinen
+Start, nutzt das Add-on deinen gespeicherten Wohnort. Das kannst du dort abschalten. Die Karte im
+Chat lädt dein Browser von dieser Website und von OpenFreeMap; beide sehen dabei deine IP-Adresse.
+Aquaticy Maps speichert deine Anfragen nicht. Es fragt dafür öffentliche Dienste: Photon, Valhalla,
+OSRM, Transitous, Deutsche Bahn, Autobahn GmbH und Overpass. Sie sehen nur die Orte, nicht dich.
+Im Add-on-Fenster schaltest du Aquaticy Maps aus.
 Das Modell Aquaticy Standard (ohne Sprachmodell) fragt feste öffentliche Dienste:
 Open-Meteo (Ort für Wetter, Uhrzeit und Entfernungen), Frankfurter (Währungen), Tagesschau und
 Wikipedia (Suchbegriff). Wie Max kann er außerdem im Netz suchen (siehe unten).
@@ -320,14 +328,14 @@ content="width=device-width,initial-scale=1"><title>{title} · Aquaticy</title>
 <style>
 :root{{color-scheme:light dark;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}}
 body{{max-width:760px;margin:0 auto;padding:28px 20px 60px;background:#faf9f5;color:#26251f}}
-a{{color:#2c6641}}a:focus-visible{{outline:3px solid #3d7d55;outline-offset:3px}}
+a{{color:#374760}}a:focus-visible{{outline:3px solid #6d8fbf;outline-offset:3px}}
 nav{{display:flex;gap:8px 18px;flex-wrap:wrap;border-bottom:1px solid #d9d7cb;padding-bottom:18px}}
 main{{padding-top:18px}}h1{{font-size:2rem;line-height:1.2}}h2{{margin-top:2rem;font-size:1.25rem}}
 .lead{{font-size:1.08rem}}dt{{font-weight:700}}dd{{margin:0 0 .6rem}}
 table{{border-collapse:collapse;width:100%}}
 th,td{{border:1px solid #b8b5aa;padding:9px;text-align:left;vertical-align:top}}
 code{{overflow-wrap:anywhere}}
-@media(prefers-color-scheme:dark){{body{{background:#232320;color:#f2f1ea}}a{{color:#9fd0b1}}
+@media(prefers-color-scheme:dark){{body{{background:#232320;color:#f2f1ea}}a{{color:#a4c6e8}}
 nav{{border-color:#5b5952}}th,td{{border-color:#77746b}}}}
 </style></head><body>
 <nav aria-label="Rechtliches"><a href="/">Zurück zu Aquaticy</a><a href="/privacy">Datenschutz</a>

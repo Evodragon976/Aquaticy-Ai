@@ -484,12 +484,12 @@ TOKEN_COOKIE = "aquaticy_token"
 DENIED_PAGE = """<!doctype html><html lang="de"><meta charset="utf-8">
 <title>Aquaticy AI</title>
 <link rel="icon" type="image/png" href="/favicon-32.png">
-<body style="background:#0d0f0e;color:#e8ece9;font:15px/1.6 system-ui;
+<body style="background:#0e171e;color:#e6eff9;font:15px/1.6 system-ui;
              display:grid;place-items:center;height:100vh;margin:0">
 <div style="text-align:center;max-width:34em;padding:20px">
-<h1 style="color:#31c46b;font-size:20px">Aquaticy AI</h1>
+<h1 style="color:#a4c6e8;font-size:20px">Aquaticy AI</h1>
 <p>Diese Oberfläche ist mit einem Zugangswort geschützt.</p>
-<p style="color:#8b9590;font-size:13px">Nimm die vollständige Adresse, die beim
+<p style="color:#a3b4c9;font-size:13px">Nimm die vollständige Adresse, die beim
 Start im Terminal steht &mdash; die mit <code>?token=</code> am Ende.</p>
 </div></body></html>"""
 
@@ -581,9 +581,9 @@ def error_page(status: int, nachladen: int = 0, englisch: bool = False) -> bytes
 <title>{'Error' if englisch else 'Fehler'} – Aquaticy AI</title>
 <link rel="icon" type="image/png" href="/favicon-32.png">
 <style>
-:root{{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa;--line:#e3e1d8}}
+:root{{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#374760;--card:#fffefa;--line:#e3e1d8}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#191a17;--fg:#f2f1ea;--muted:#b6b3a8;
-  --accent:#5fcf8f;--card:#22231f;--line:#34352f}}}}
+  --accent:#a4c6e8;--card:#22231f;--line:#34352f}}}}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);
   color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px;
   box-sizing:border-box}}
@@ -1547,10 +1547,8 @@ class ChatSession:
                 entries = entries[:-1]
             return selected, {"turns": [
                 {**_frage_von(e), "answer": e.answer, "files": _files_of(e),
-                 "products": e.meta.get("products", []), "visuals": [
-                     {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
-                     if isinstance(v, dict) and v.get("captured_at") else v
-                     for v in e.meta.get("visuals", []) or []]}
+                 "products": e.meta.get("products", []),
+                 "visuals": fuer_seite(e.meta.get("visuals"))}
                 for e in entries
             ]}
 
@@ -1661,11 +1659,7 @@ class ChatSession:
                     "answer": entry.answer,
                     "files": _files_of(entry),
                     "products": entry.meta.get("products", []),
-                    "visuals": [
-                        {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
-                        if isinstance(v, dict) and v.get("captured_at") else v
-                        for v in entry.meta.get("visuals", []) or []
-                    ],
+                    "visuals": fuer_seite(entry.meta.get("visuals")),
                 }
                 for entry in entries
             ],
@@ -4419,7 +4413,7 @@ def _native_bridge_status(bruecke: dict[str, Any], native: dict[str, Any]) -> No
 
 ADDON_ACTIONS = frozenset({
     "install", "uninstall", "enable", "disable", "token", "login", "login_done", "logout",
-    "feeds", "rights", "bridge",
+    "feeds", "rights", "bridge", "address",
 })
 
 
@@ -4536,6 +4530,12 @@ def addon_action(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
         elif action == "rights":
             neu = addons.set_rights(settings, addon.id, payload.get("rechte"))
             hinweis = "Gespeichert: " + addons.rights_text(addon.id, neu) + "."
+        elif action == "address":
+            if addon.login != "adresse":
+                raise addons.AddOnError(f"{addon.name} hat keine Adresse.")
+            addons.set_maps(settings, payload.get("address"))
+            session.reload()
+            hinweis = "Gespeichert."
         elif action == "bridge":
             hinweis = _bridge_action(session, settings, addon.id, payload.get("bruecke"))
         else:
@@ -5376,11 +5376,41 @@ def with_state(html: str, *, nonce: str = "") -> str:
 
         f"window.__AQUATICY_INTERNAL__ = {json.dumps(INTERNAL)};"
 
+        f"window.__AQUATICY_MAPS__ = {json.dumps(maps_fuer_seite())};"
+
         f"window.__AQUATICY_TEXTS__ = {texte};"
     )
     marke = f' nonce="{nonce}"' if nonce else ""
     html = html.replace("<script>", f"<script{marke}>{boot}</script>\n<script{marke}>", 1)
     return html
+
+
+def fuer_seite(visuals: Any) -> list[Any]:
+    """Bilder und Karten einer Antwort, wie die Oberflaeche sie braucht.
+
+    Eine Karte merkt sich nur Start und Ziel. Zu welcher Website ihr Knopf fuehrt, sagt erst hier
+    das Add-on: Wer die Adresse aendert, dessen alte Karten gehen mit (21.2.0).
+    """
+    fertig: list[Any] = []
+    basis = None
+    for v in visuals or []:
+        if isinstance(v, dict) and v.get("kind") == "karte":
+            basis = maps_fuer_seite() if basis is None else basis
+            v = {**v, "basis": basis}
+        elif isinstance(v, dict) and v.get("captured_at"):
+            v = {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
+        fertig.append(v)
+    return fertig
+
+
+def maps_fuer_seite() -> str:
+    """Die Maps-Website dieses Kontos -- leer, wenn das Add-on aus ist (21.2.0)."""
+    from aquaticy import maps
+
+    with contextlib.suppress(Exception):
+        settings = SESSION.settings()
+        return maps.adresse(settings) if maps.an(settings) else ""
+    return ""
 
 
 def installed_version() -> str:
@@ -5615,6 +5645,8 @@ class Handler(BaseHTTPRequestHandler):
         """
         nonce = getattr(self, "_csp_nonce", "")
         skripte = f"'self' 'nonce-{nonce}'" if nonce else "'none'"
+        # 21.2.0: Eingebettet wird nur die Karte von der hinterlegten Maps-Website.
+        karten = str(getattr(self, "_csp_karten", "") or "'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -5628,8 +5660,8 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             f"default-src 'self'; script-src {skripte}; script-src-attr 'none'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
-            "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; "
-            "base-uri 'none'; form-action 'self'",
+            f"connect-src 'self'; object-src 'none'; frame-src {karten}; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         )
         super().end_headers()
 
@@ -7473,7 +7505,7 @@ class Handler(BaseHTTPRequestHandler):
                 message = message.replace(deutsch, englisch)
         feld = (f'<textarea readonly rows="4" style="width:100%;font:13px monospace">'
                 f"{escape(kopieren)}</textarea>" if kopieren else "")
-        colour = "#2f6f4e" if ok else "#a4342b"
+        colour = "#374760" if ok else "#a4342b"
         title = (("Done" if ok else "That didn't work") if en else
                  ("Geschafft" if ok else "Das hat nicht geklappt"))
         zurueck = ("You can close this window and go back to Aquaticy AI." if en else
@@ -7853,6 +7885,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         """
         _warm_up_once()
         self._csp_nonce = secrets.token_urlsafe(18)
+        self._csp_karten = maps_fuer_seite()
         body = with_state(ui_template(), nonce=self._csp_nonce).encode("utf-8")
 
         gepackt = accepts_gzip(self.headers.get("Accept-Encoding") or "")
@@ -8162,11 +8195,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if kind == "done":
                 seen_done.set()
 
-                payload = {**payload, "visuals": [
-                    {**v, "captured_text": webview.iso_moment_text(v.get("captured_at"))}
-                    if isinstance(v, dict) and v.get("captured_at") else v
-                    for v in payload.get("visuals") or []
-                ]} if payload.get("visuals") else payload
+                payload = {**payload, "visuals": fuer_seite(
+                    payload.get("visuals"))} if payload.get("visuals") else payload
             lauf.add({"type": kind, **payload})
 
         def run() -> None:

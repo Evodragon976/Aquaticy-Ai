@@ -452,7 +452,7 @@ def strip_trigger(text: str, group: bool) -> str | None:
 
 PUBLIC_TOOLS = frozenset({
     "web_search", "fetch_page", "search_news", "local_places", "wikipedia", "weather",
-    "currency", "holidays", "news_tagesschau",
+    "currency", "holidays", "news_tagesschau", "maps_route", "maps_departures",
 })
 
 #: Mit Web, aber nur fuer den Besitzer und freigegebene Nummern: Die eingetragenen Feeds zeigen,

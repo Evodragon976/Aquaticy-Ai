@@ -2704,6 +2704,16 @@ def _erstelltes_ablegen(agent: Any, result: Any) -> None:
         _in_exports(f"aquaticy-{art.lower()}.{ende}", geladen[0], art)
 
 
+def _karten_zeigen(agent: Any, result: Any) -> None:
+    """21.2.0: Das Terminal zeigt keine Karte, aber den Link dazu."""
+    from aquaticy import maps_chat
+
+    for v in getattr(result, "visuals", None) or ():
+        if v.get("kind") == "karte":
+            console.print(f"In Aquaticy Maps öffnen: {maps_chat.ziel(agent.settings, v)}",
+                          markup=False, highlight=False, soft_wrap=True, style="blue")
+
+
 def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
               **optionen: object) -> object:
     """Eine Frage durchlaufen lassen und die Ausgabe erzeugen."""
@@ -2732,6 +2742,7 @@ def _run_turn(agent, renderer, question: str, stream: bool, show_images: bool,
                       getattr(getattr(agent, "settings", None), "data_dir", None))
     _dateien_ablegen(agent, result)
     _erstelltes_ablegen(agent, result)
+    _karten_zeigen(agent, result)
     console.print()
     return result
 

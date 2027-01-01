@@ -167,7 +167,7 @@ def test_a_slash_command_can_be_stopped_too() -> None:
 # -- Download-Knopf bei Bildern ---------------------------------------------------------------
 
 
-def test_the_image_download_button_is_aquaticy_green() -> None:
+def test_the_image_download_button_has_the_aquaticy_colour() -> None:
     """Der Link hatte keine eigene Farbe (Browser-Blau) und war auf dunklem Grund kaum zu sehen."""
     assert 'holen.className = "source holen"' in SEITE
     regel = re.search(r"\.result-card \.holen\{([^}]*)\}", SEITE)

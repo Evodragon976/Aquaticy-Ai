@@ -1346,7 +1346,7 @@ WORK_TOOLS: dict[str, str] = {
     "fetch_page": "seite", "inspect_public_visual": "seite", "read_feeds": "seite",
     "satellite_image": "seite", "webcams_near": "seite",
     "news_tagesschau": "suche", "wikipedia": "suche", "currency": "suche",
-    "holidays": "suche",
+    "holidays": "suche", "maps_route": "suche", "maps_departures": "suche",
     "vm_run": "werkstatt", "blender_run": "werkstatt", "lan_ssh": "werkstatt",
     "vm_write": "datei", "vm_read": "datei", "vm_files": "datei", "vm_show_image": "datei",
     "vm_send_file": "datei", "create_image": "datei", "create_video": "datei",
@@ -1363,7 +1363,7 @@ UNTRUSTED_SOURCES = frozenset({
     "screenshot_page", "satellite_image", "webcams_near",
     "local_places", "github", "github_write", "weather", "read_feeds", "mail_search",
     "mail_read",
-    "news_tagesschau", "wikipedia", "currency", "holidays",
+    "news_tagesschau", "wikipedia", "currency", "holidays", "maps_route", "maps_departures",
     "calendar_events", "desktop_look", "desktop_windows", "research_subtasks", "code_helpers",
     "ask_advisor",
 
@@ -1866,6 +1866,7 @@ ADDON_TOOLS: dict[str, str] = {
     "github": "github", "github_write": "github", "weather": "wetter", "read_feeds": "feeds",
     "news_tagesschau": "nachrichten", "wikipedia": "wikipedia",
     "currency": "waehrung", "holidays": "feiertage",
+    "maps_route": "maps", "maps_departures": "maps",
 }
 
 
@@ -1889,6 +1890,10 @@ def addon_schemas_for(settings: Any, pro: bool = True) -> list[dict[str, Any]]:
                              ("waehrung", CURRENCY_SCHEMA), ("feiertage", HOLIDAYS_SCHEMA)):
         if addon_id in aktiv:
             schemas.append(schema)
+    if "maps" in aktiv:
+        from aquaticy.maps_chat import SCHEMAS as MAPS_SCHEMAS
+
+        schemas.extend(MAPS_SCHEMAS)
     return schemas
 
 
@@ -3459,6 +3464,10 @@ class Toolbox:
             )}
         self.stats.addon_calls += 1
         rechte = addons.rights_of(self.settings, erforderlich)
+        if erforderlich == "maps":
+            from aquaticy import maps_chat
+
+            return maps_chat.werkzeug(self, name, arguments)
         if name == "github":
             before = addons.load_state(self.settings).get("github")
             result = addons.github_call(

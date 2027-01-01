@@ -1477,8 +1477,8 @@ def test_the_ui_looks_like_the_new_design() -> None:
     assert "prefers-color-scheme" in html
 
 
-def test_the_default_palette_is_green_not_orange() -> None:
-    """Der Akzent traegt die Oberflaeche -- im Standardschema ist er gruen.
+def test_the_default_palette_is_the_aquaticy_blue() -> None:
+    """Der Akzent traegt die Oberflaeche -- im Standardschema ist er blau (21.2.0, Nutzerwunsch).
 
     Nur das Standardschema: die uebrigen Schemata sind ausdruecklich in
     fremden Farben und werden erst auf Wunsch eingeschaltet.
@@ -1495,7 +1495,7 @@ def test_the_default_palette_is_green_not_orange() -> None:
     assert len(accents) == 2, "hell und dunkel brauchen je einen Standardakzent"
     for colour in accents:
         red, green, blue = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
-        assert green > red and green > blue, f"{colour} ist nicht gruen"
+        assert blue > green > red, f"{colour} ist nicht blau"
 
 
 def test_every_palette_sets_the_same_variables() -> None:
@@ -3691,7 +3691,7 @@ def test_agent_slider_is_in_the_model_picker_not_the_settings() -> None:
     assert 'type="range" id="agents"' in picker
     assert 'max="12"' in picker and 'mode === "pro" ? 50 : 12' in html
     assert 'name="AQUATICY_MAX_SUBAGENTS"' not in settings
-    assert 'message: text, attachments, mode, structured, recheck, effort, sandbox, agents' in html
+    assert 'message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, agents' in html
 
 
 def test_an_absurdly_long_value_is_refused(client) -> None:

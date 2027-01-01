@@ -420,7 +420,7 @@ body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-se
        line-height: 1.6; background: #fbfbfa; color: #1c1c1a; }
 @media (prefers-color-scheme: dark) { body { background: #17171a; color: #e9e9e6; }
   .card, .turn { background: #202024; border-color: #33333a; }
-  th { background: #26262b; } a { color: #7fb0ff; } }
+  th { background: #26262b; } a, .price { color: #a4c6e8; } }
 h1 { font-size: 1.6rem; margin-bottom: .2rem; }
 h2 { font-size: 1.25rem; margin-top: 2.5rem; }
 .meta { color: #77776f; font-size: .85rem; }
@@ -434,7 +434,7 @@ h2 { font-size: 1.25rem; margin-top: 2.5rem; }
 .card img { width: 100%; height: 11rem; object-fit: contain; background: #f4f4f0;
             border-radius: .5rem; }
 .card h3 { font-size: 1rem; margin: .75rem 0 .25rem; }
-.price { font-weight: 700; color: #1a7f4b; }
+.price { font-weight: 700; color: #374760; }
 table { border-collapse: collapse; width: 100%; margin: .75rem 0; font-size: .9rem;
         display: block; overflow-x: auto; }
 th, td { border: 1px solid #e6e6e0; padding: .4rem .6rem; text-align: left;

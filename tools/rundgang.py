@@ -1796,7 +1796,7 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
         log.pruefe(pg.get_attribute("html", "data-palette") == "custom", "das eigene Design gilt")
         akzent = pg.eval_on_selector(
             "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
-        log.pruefe(akzent == "#1e5bd6", f"der Akzent ist blau statt grün ({akzent})")
+        log.pruefe(akzent == "#1e5bd6", f"der Akzent ist das Blau aus dem eigenen Design ({akzent})")
         leiste = pg.eval_on_selector("aside", "e => [getComputedStyle(e).backgroundColor,"
                                                " getComputedStyle(e).color]")
         log.pruefe(leiste[0] == "rgb(43, 43, 43)", f"die Seitenleiste ist dunkelgrau {leiste}")
@@ -1822,7 +1822,7 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
         log.pruefe(pg.get_attribute("html", "data-palette") is None, "Standard kommt zurück")
         akzent = pg.eval_on_selector(
             "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
-        log.pruefe(akzent in ("#3d7d55", "#7cb894"), f"und mit ihm das Grün ({akzent})")
+        log.pruefe(akzent in ("#374760", "#a4c6e8"), f"und mit ihm das Blau ({akzent})")
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(400)
         log.pruefe(not pg.is_visible("#themebox.open"), "Escape schließt")

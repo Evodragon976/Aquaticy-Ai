@@ -443,9 +443,9 @@ def instructions_page() -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zertifikat – Aquaticy</title>
 <style>
-:root{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa;--auf:#fff}
+:root{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#374760;--card:#fffefa;--auf:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#191a17;--fg:#f2f1ea;--muted:#b6b3a8;
-  --accent:#5fcf8f;--card:#22231f;--auf:#10231a}}
+  --accent:#a4c6e8;--card:#22231f;--auf:#14202e}}
 body{margin:0;background:var(--bg);color:var(--fg);padding:16px;
   font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:40rem;margin:0 auto;background:var(--card);border-radius:16px;padding:24px}

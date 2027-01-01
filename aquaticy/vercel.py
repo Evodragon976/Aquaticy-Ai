@@ -25,9 +25,9 @@ PAGE = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aquaticy AI</title>
 <style>
-:root{{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#2f7a53;--card:#fffefa;--code:#efeee8}}
+:root{{--bg:#f6f5f0;--fg:#26251f;--muted:#5f5d54;--accent:#374760;--card:#fffefa;--code:#efeee8}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#191a17;--fg:#f2f1ea;--muted:#b6b3a8;
-  --accent:#5fcf8f;--card:#22231f;--code:#2c2d28}}}}
+  --accent:#a4c6e8;--card:#22231f;--code:#2c2d28}}}}
 body{{margin:0;background:var(--bg);color:var(--fg);padding:16px;
   font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}}
 main{{max-width:42rem;margin:24px auto;background:var(--card);border-radius:18px;padding:28px}}
