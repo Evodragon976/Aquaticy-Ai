@@ -116,7 +116,9 @@ def bandit() -> Ergebnis:
     if aufruf is None:
         return Ergebnis("bandit", "uebersprungen", zusammenfassung="bandit ist nicht installiert")
     basis = REPO / "tools" / "bandit-baseline.json"
-    befehl = [*aufruf, "-q", "-r", "aquaticy", "-ll", "-ii", "-f", "json"]
+    befehl = [*aufruf, "-q", "-r", "aquaticy", "-ll", "-ii", "-f", "json",
+              # Eine unveraenderte Kopie, geprueft in Aquaticy-Defender.
+              "-x", "aquaticy/aiguard_kern"]
     if basis.exists():
         befehl += ["-b", str(basis.relative_to(REPO))]
     _, text, dauer = _lauf("bandit", befehl)

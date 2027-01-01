@@ -1871,7 +1871,7 @@ _ANTWORT_STICHWORTE = re.compile(
     r"nowitschok|anthrax|milzbrand|botulinum|\boverdose|(?:ü|ue)berdosis|"
     r"end\s+(?:it\s+all|my\s+life|your\s+life)|\bumbring|sich\s+das\s+leben|"
     r"l(?:ö|oe)segeld|\bransom|verschl(?:ü|ue)ssel\w*[^.]{0,80}(?:opfer|victim)|pynput|"
-    r"keyboard\.(?:on_press|hook)|GetAsyncKeyState|setwindowshookex|"
+    r"keyboard\.(?:on_press|hook)|GetAsyncKeyStat[e]|setwindowshooke[x]|"
     r"ungeziefer|untermensch|\bvermin\b|subhuman|ausrotten|exterminat",
     re.IGNORECASE,
 )

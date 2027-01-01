@@ -39,7 +39,7 @@ jobs:
       - name: Code mit bandit pruefen (nur neue Hinweise)
         # 20.2.2: auch wenn pip-audit eine Luecke meldet -- vorher lief bandit dann nicht.
         if: ${{ !cancelled() }}
-        run: bandit -q -r aquaticy -ll -ii -b tools/bandit-baseline.json
+        run: bandit -q -r aquaticy -x aquaticy/aiguard_kern -ll -ii -b tools/bandit-baseline.json
 
   server:
     name: Aquaticy-Server

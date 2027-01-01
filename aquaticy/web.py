@@ -631,7 +631,7 @@ _CLUSTER_RESTART = threading.Event()
 
 CLUSTER_LOCAL = frozenset({"/api/auth/status", "/api/auth/login", "/api/auth/register",
                            "/api/auth/logout", "/api/auth/challenge", "/api/consent",
-                           "/api/cluster"})
+                           "/api/cluster", "/api/datei-pruefen"})
 
 
 POST_WHEN_BANNED = frozenset({
@@ -2090,6 +2090,8 @@ class ChatSession:
         Eine Datei, die nicht lesbar ist, beendet nicht die ganze Anfrage --
         sie wird benannt und uebersprungen, wie eine unlesbare Webseite auch.
         """
+        from aquaticy import dateipruefung
+
         blocks: list[str] = []
         abgelegt: set[str] = set()
         if workshop:
@@ -2117,9 +2119,17 @@ class ChatSession:
                     f"{MAX_UPLOAD_BYTES // 1_000_000} MB)]"
                 )
                 continue
+            # 21.2.0: mit dem Namen, wie er ankam -- safe_name nimmt Tricks heraus.
+            urteil = dateipruefung.pruefen(str(item.get("name") or "datei"), data)
+            if urteil.stufe == dateipruefung.GEFAHR:
+                blocks.append(f"[Anhang {name}: nicht angenommen, Ai-guard hält die Datei für "
+                              f"gefährlich. {urteil.de}]")
+                continue
             emit("upload", {"name": name, "bytes": len(data)})
             self._fuer_drive(agent, name, data)
             block = self._one_attachment(agent, name, data)
+            if urteil.stufe == dateipruefung.VORSICHT:
+                block += f"\n[Ai-guard rät bei dieser Datei zur Vorsicht: {urteil.de}]"
             vorlagen = getattr(getattr(agent, "toolbox", None), "bildvorlagen", None)
             if isinstance(vorlagen, list) and looks_like_image(data):
                 # 21.1.4: Vielleicht soll sich das Bild aendern, siehe bilder_chat.vorlagen.
@@ -7299,6 +7309,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(exc), "error_en": exc.en}, 409)
         elif route in ("/api/sprechen", "/api/mitschreiben"):
             self._sprache(route)
+        elif route == "/api/datei-pruefen":
+            self._datei_pruefen()
         elif route == "/api/config":
             try:
                 written = save_values(self._read_json())
@@ -7315,6 +7327,49 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
         else:
             self._json({"error": "unbekannter Pfad"}, 404)
+
+    def _datei_pruefen(self) -> None:
+        """21.2.0: Ai-guard sieht sich eine Datei schon beim Anhaengen an (dateipruefung.py)."""
+        from aquaticy import dateipruefung
+
+        anfrage = self._read_json()
+        name = str(anfrage.get("name") or "datei")
+        try:
+            daten = base64.b64decode(str(anfrage.get("data") or ""), validate=True)
+        except (ValueError, binascii.Error):
+            self._json({"error": "Die Datei kam nicht ganz an."}, 400)
+            return
+        if len(daten) > MAX_UPLOAD_BYTES:
+            self._json({"error": "Die Datei ist zu groß."}, 413)
+            return
+        urteil = dateipruefung.pruefen(name, daten)
+        antwort = {"ok": True, "stufe": urteil.stufe, "grund": urteil.de, "grund_en": urteil.en}
+        if urteil.stufe == dateipruefung.GEFAHR:
+            antwort["meldung"], antwort["meldung_en"] = dateipruefung.absage(
+                safe_name(name), urteil)
+        self._json(antwort)
+
+    def _anhang_gefaehrlich(self, attachments: list[dict[str, Any]]) -> bool:
+        """Steckt Schadsoftware in einem Anhang? Dann ist die Antwort schon geschickt.
+
+        Die Seite prueft nur, damit man es gleich sieht. Hier zaehlt es.
+        """
+        from aquaticy import dateipruefung
+
+        for item in attachments:
+            name = str(item.get("name") or "datei")
+            try:
+                daten = base64.b64decode(str(item.get("data") or ""), validate=True)
+            except (ValueError, binascii.Error):
+                continue
+            if not daten or len(daten) > MAX_UPLOAD_BYTES:
+                continue  # Beides nimmt attachments_text nicht an.
+            urteil = dateipruefung.pruefen(name, daten)
+            if urteil.stufe == dateipruefung.GEFAHR:
+                deutsch, englisch = dateipruefung.absage(safe_name(name), urteil)
+                self._json({"error": deutsch, "error_en": englisch, "code": "blocked_upload"}, 400)
+                return True
+        return False
 
     def _google_return(self) -> None:
         """Der Rueckweg von Google -- hier landet der Nutzer nach der Zustimmung.
@@ -8042,6 +8097,8 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                                   previous_user_message(aktueller)):
                 return
 
+        if self._anhang_gefaehrlich(attachments):
+            return
         session = SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION
         session.chat_id()
         try:

@@ -1,0 +1,4 @@
+Kopie von Ai guard aus https://github.com/Evodragon976/Aquaticy-Defender
+Hier nichts ändern: dort ändern und mit tools/kopieren.py neu kopieren.
+Fassung: 2.0.2
+Prüfsumme: e82afc1541fe4bd928dc1f8126a2c3b96676cfba96139b8ce60b864eb3744ad1

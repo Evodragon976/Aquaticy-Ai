@@ -38,7 +38,7 @@ Test mit Meldung.
 |---|---|---|
 | `ruff` | Stil, Importe, typische Fehler | `ruff check aquaticy tests tools` |
 | `mypy` | Typen im ganzen Paket | `mypy --python-executable "$(which python)"` |
-| `bandit` | Sicherheitsscan, nur neue Hinweise zählen | `bandit -q -r aquaticy -ll -ii -b tools/bandit-baseline.json` |
+| `bandit` | Sicherheitsscan, nur neue Hinweise zählen | `bandit -q -r aquaticy -x aquaticy/aiguard_kern -ll -ii -b tools/bandit-baseline.json` |
 | `ui-js` | JavaScript der Oberfläche | siehe `tools/pruefung.py` |
 | `pytest` | alle Tests, auch der Rundgang im Browser | `python -m pytest -q` |
 
@@ -132,6 +132,10 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
   - `budget.py` begrenzt jedes Konto auf 400 MB. Im Terminal ist der ganze Datenordner das Profil:
     Lädt Aquaticy ein Programm dorthin, kommt der Ordner in `budget.NICHT_GEZAEHLT`. Dateien der
     Installation schreibt `privacy.write_private(..., zaehlt=False)` (21.0.1: „StorageFull“).
+  - Schnelle Dateiprüfung (seit 21.2.0): `dateipruefung.py` prüft jeden Anhang mit Ai-guard, beim
+    Anhängen (`/api/datei-pruefen`) und noch einmal beim Absenden. Nur das zweite zählt. Sie braucht
+    nie Netz und startet nie etwas. `aiguard_kern/` ist eine Kopie aus Aquaticy-Defender: **hier nie
+    ändern**, sondern dort, und mit `tools/kopieren.py` neu herholen (Prüfsumme im Test).
   - Angehängte Dateien: `dokumente.py` liest Word, Excel, E-Mails und Co., `anhang.py` trennt sie
     von den eigenen Worten. **Der Inhalt einer Datei geht bei Standard und Max nie ins Netz**:
     `max_antwort` sucht nur mit dem, was `anhang.trennen` als eigene Worte liefert.

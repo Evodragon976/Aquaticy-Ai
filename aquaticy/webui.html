@@ -545,6 +545,8 @@ body.start footer{position:static;background:none;padding:0 24px 4px}
   border:1px solid var(--line);border-radius:10px;padding:6px 11px}
 .file .kind{color:var(--accent-text);font-weight:600}
 .file .sz{color:var(--text-3)}
+.file .wache{color:var(--text-3)}
+.file .wache.warn{color:var(--warn);font-weight:600}
 .file .x{cursor:pointer;color:var(--text-3);border:0;background:none;font-size:calc(14px * var(--fs));padding:0}
 @media (hover:hover){.file .x:hover{color:var(--err)}}
 .attached{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
@@ -4800,7 +4802,14 @@ function drawFiles(){
     const el = document.createElement("div");
     el.className = "file";
     el.innerHTML = `<span class="kind"></span><span class="nm"></span>
-      <span class="sz"></span><button class="x" title="Entfernen">✕</button>`;
+      <span class="sz"></span><span class="wache"></span>
+      <button class="x" title="Entfernen">✕</button>`;
+    const wache = el.querySelector(".wache");
+    wache.hidden = !file.wache;
+    wache.classList.toggle("warn", file.wache === "vorsicht");
+    wache.textContent = { laeuft: "wird geprüft …", sauber: "geprüft", vorsicht: "Vorsicht",
+                          offen: "nicht ganz geprüft" }[file.wache] || "";
+    if (file.grund) wache.title = enOderDe(file.grund);
     el.querySelector(".kind").textContent = kindOf(file.name);
     el.querySelector(".nm").textContent = file.name;
     el.querySelector(".sz").textContent = prettySize(file.size);
@@ -4837,11 +4846,37 @@ async function addFiles(list){
       continue;
     }
     try {
-      pending.push({ name: file.name, size: file.size, data: await readFile(file) });
+      const neu = { name: file.name, size: file.size, data: await readFile(file) };
+      pending.push(neu);
+      wachen(neu);
     } catch { hinweis(`${file.name} konnte nicht gelesen werden.`); }
   }
   drawFiles();
   input.focus();
+}
+
+// 21.2.0: Ai-guard sieht sich die Datei gleich an. Große prüft der Server erst beim Absenden,
+// sonst gingen sie zweimal durch die Leitung. Dort wird immer geprüft.
+const WACHE_BIS = 10 * 1024 * 1024;
+async function wachen(datei){
+  if (datei.size > WACHE_BIS) return;
+  datei.wache = "laeuft";
+  let u = null;
+  try {
+    const res = await api("/api/datei-pruefen", {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ name: datei.name, data: datei.data }) });
+    if (res.ok) u = await res.json();
+  } catch {}
+  datei.wache = u?.stufe || "";
+  datei.grund = u?.grund || "";
+  if (u?.grund_en) sp(u.grund, u.grund_en);
+  if (u?.stufe === "gefahr"){
+    const stelle = pending.indexOf(datei);
+    if (stelle >= 0) pending.splice(stelle, 1);
+    hinweis(sp(u.meldung, u.meldung_en), "Gefährliche Datei");
+  }
+  drawFiles();
 }
 
 $("#clip").addEventListener("click", () => picker.click());
@@ -5118,6 +5153,7 @@ async function ask(text, anhang = null, mehr = {}){
   setBusy(true);
   if (gespraech) gsDenkt(text);
   if (ausFeld){ pending = []; drawFiles(); }
+  const dateien = attachments.map(({ name, size, data }) => ({ name, size, data }));
   const alt = mehr.redo === "letzte" ? letzteNachricht() : null;
   if (!alt){ addUser(text, attachments); if (ausFeld) feldLeeren(); }
   noteChat(text.trim() || "Angehängte Datei");
@@ -5132,7 +5168,7 @@ async function ask(text, anhang = null, mehr = {}){
     return api("/api/chat", {
       method: "POST", headers: {"Content-Type":"application/json"},
       body: JSON.stringify({
-        message: text, attachments, mode, structured, recheck, effort, sandbox, agents, fast,
+        message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, agents, fast,
         visual_sources: mode === "code" ? false : visualSources,
         ...(film ? { media_model: medienModell(film) } : {}),
         ...(mehr.redo ? { redo: mehr.redo } : {}),
@@ -5218,7 +5254,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
     if (view !== chatView){ await res.body?.cancel(); return; }
     if (!res.ok){
       let message = FEHLER_ALLGEMEIN, daten = null;
-      try { daten = await res.json(); message = nutzerFehler(daten.error); } catch {}
+      try { daten = await res.json(); message = nutzerFehler(daten.error_en
+        ? sp(daten.error, daten.error_en) : daten.error); } catch {}
       if (daten && daten.code === "quota"){
 
 
@@ -7430,6 +7467,11 @@ const EN = {
 "Aquaticy läuft in einem Container. Die Route kann zum Container-Netz gehören.": "Aquaticy runs in a container. The route may belong to the container network.",
 "Die Prüfung läuft.": "The check is running.",
 "Die erste Prüfung steht noch aus.": "The first check is pending.",
+"wird geprüft …": "checking …",
+"geprüft": "checked",
+"Vorsicht": "Caution",
+"nicht ganz geprüft": "not fully checked",
+"Gefährliche Datei": "Dangerous file",
 "Noch keine abgeschlossene Prüfung.": "No completed check yet.",
 "Router antwortet. Secure Pro wurde gestartet.": "Router responded. Secure Pro has started.",
 "Die Prüfung ist fehlgeschlagen. Es liegt kein sauberes Ergebnis vor.": "The check failed. There is no clean result.",
