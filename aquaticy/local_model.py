@@ -23,7 +23,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -458,6 +458,33 @@ def _use_for(base_url: str) -> _OllamaUse:
         return _USES[name]
 
 
+def in_use(base_url: str = DEFAULT_OLLAMA_URL) -> bool:
+    """Rechnet gerade jemand an diesem Endpunkt? Dann laesst :func:`free_memory` alles liegen."""
+    use = _use_for(base_url)
+    with use.lock:
+        return use.active > 0
+
+
+def wait_unloaded(names: list[str], base_url: str = DEFAULT_OLLAMA_URL,
+                  seconds: float = 10.0) -> bool:
+    """Wartet, bis *names* wirklich aus dem Speicher sind (21.2.4).
+
+    Ollama antwortet auf das Entladen sofort und raeumt erst danach auf. Wer gleich ein anderes
+    Modell laedt, findet die Karte noch voll.
+    """
+    ende = time.monotonic() + seconds
+    while set(names) & set(loaded_models(base_url)):
+        if time.monotonic() > ende:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+#: Laeuft vor jedem Aufruf an Ollama (21.2.4). Hier gibt Unsloth Studio den Grafikspeicher zurueck,
+#: wenn Ollama dafuer weichen musste (``unsloth_studio._alle_zurueck``).
+BEFORE_USE: list[Callable[[], None]] = []
+
+
 @contextmanager
 def model_use(model: str, base_url: str = "") -> Iterator[None]:
     """Schuetzt Ollama vor einer Bereinigung waehrend anderer Modellaufrufe.
@@ -468,6 +495,9 @@ def model_use(model: str, base_url: str = "") -> Iterator[None]:
     if not model.startswith(("ollama/", "ollama_chat/")):
         yield
         return
+    for vorher in tuple(BEFORE_USE):
+        with suppress(Exception):
+            vorher()
     use = _use_for(base_url or os.environ.get("OLLAMA_API_BASE") or DEFAULT_OLLAMA_URL)
     with use.lock:
         use.active += 1

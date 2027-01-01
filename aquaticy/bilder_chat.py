@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -752,14 +753,36 @@ def zum_pruefen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any
 # Das Werkzeug
 # ---------------------------------------------------------------------------------------------
 
-def ollama_frei(settings: Any) -> bool:
-    """Nimmt Ollamas Modelle aus dem Grafikspeicher. ``True``: Es lag eines darin."""
-    from aquaticy.local_model import free_memory
+#: So lange wartet ein Bild, Video oder Satz darauf, dass Ollama mit einer Antwort fertig ist.
+WARTE_AUF_OLLAMA = 20.0
+
+
+def ollama_frei(settings: Any, warten: float = WARTE_AUF_OLLAMA) -> bool:
+    """Nimmt Ollamas Modelle aus dem Grafikspeicher. ``True``: Es lag eines darin.
+
+    Kommt erst zurueck, wenn der Speicher wirklich frei ist. Rechnet Ollama noch, wartet es bis zu
+    *warten* Sekunden (21.2.4): Sonst blieb das Modell liegen, und das naechste passte nicht mehr.
+    """
+    from aquaticy.local_model import free_memory, in_use, wait_unloaded
     from aquaticy.system import ollama_base
 
     with contextlib.suppress(Exception):
-        return bool(free_memory(ollama_base(settings)))
+        adresse, ende = ollama_base(settings), time.monotonic() + warten
+        while in_use(adresse) and time.monotonic() < ende:
+            time.sleep(0.25)
+        if weg := free_memory(adresse):
+            wait_unloaded(weg, adresse)
+            return True
     return False
+
+
+def studio_mit_platz(settings: Any) -> Any:
+    """Das Studio dieser Installation. Wird es eng, darf es Ollamas Modell wegraeumen."""
+    from aquaticy import unsloth_studio
+
+    studio = unsloth_studio.studio(settings.data_dir)
+    studio.platz = lambda: ollama_frei(settings)
+    return studio
 
 
 def _text(arguments: dict[str, Any], feld: str = "prompt") -> str:
@@ -828,7 +851,7 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                    ] if art == "bearbeiten" else []
     except (StorageFull, ValueError) as exc:
         return _gescheitert(box, art, exc)
-    studio = us.studio(box.settings.data_dir)
+    studio = studio_mit_platz(box.settings)
     modell = _aus_dem_chat(box, art) or studio.wahl(art)
     box._emit("bild", art=art, phase="start", modell=us.anzeigename(modell), detail=text[:160])
     ollama = ollama_frei(box.settings)
@@ -847,6 +870,7 @@ def erstellen(box: Any, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     finally:
         if ollama:
             studio.entladen(art)  # Das Sprachmodell braucht den Grafikspeicher gleich wieder.
+        studio.zurueckgeben()
     try:
         kennung, mime = save_ai_media(box.settings.data_dir, werk.daten, werk.mime,
                                       **({"bearbeitet": True} if quellen else {}))

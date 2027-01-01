@@ -45,10 +45,12 @@ from aquaticy import VERSION_LABEL, unsloth_modelle
 from aquaticy import unsloth_setup as setup
 from aquaticy.unsloth_modelle import SPRACH_ARTEN
 from aquaticy.unsloth_sprache import Sprache
-from aquaticy.unsloth_texte import Meldung
+from aquaticy.unsloth_texte import SPEICHER, Meldung
 
 #: So lange darf Studio ohne Arbeit laufen.
 LEERLAUF_SEKUNDEN = 10 * 60
+#: So lange ist Ruhe, bevor die Stimme Ollama weicht. Beim Vorlesen folgt Satz auf Satz.
+RUHE_SEKUNDEN = 3.0
 #: Der erste Start laedt viele Pakete -- auf langsamen Platten dauert das.
 START_SEKUNDEN = 240.0
 #: Ein Modell laden: der groesste Teil ist der einmalige Download.
@@ -77,6 +79,7 @@ DATEI_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ /-]{0,199}\.gguf$", re.IGNORECA
 
 #: "bild", "video" und "bearbeiten" bei Aquaticy -- und wie Studio sie nennt.
 WEGE = {"bild": "images", "video": "video", "bearbeiten": "images"}
+_JE_WEG = ("bild", "video")  # jeder Weg einmal
 KATALOG_ART = {"image": "bild", "video": "video"}
 #: Modelle, die ein vorhandenes Bild veraendern. Aus einer Beschreibung machen sie nichts. Welche
 #: davon Aquaticy zum Bearbeiten anbietet, steht in ``unsloth_modelle.BEARBEITEN``.
@@ -182,13 +185,17 @@ def _grund(antwort: Any) -> str:
         wert = antwort.json()
     except ValueError:
         wert = {}
+    return _grund_aus(wert) or f"Fehler {antwort.status_code}"
+
+
+def _grund_aus(wert: Any) -> str:
     detail: Any = wert.get("detail") if isinstance(wert, dict) else ""
     if not detail and isinstance(wert, dict):
         fehler = wert.get("error")
         detail = fehler.get("message") if isinstance(fehler, dict) else fehler
     if isinstance(detail, dict):
         detail = detail.get("message") or detail.get("error") or ""
-    return meldung(detail) or f"Fehler {antwort.status_code}"
+    return meldung(detail)
 
 
 def meldung(text: Any) -> str:
@@ -218,6 +225,11 @@ class Studio:
         self._client: Any = None
         self._uhr: threading.Timer | None = None
         self._geprueft: set[tuple[str, str]] = set()
+        #: Nimmt Ollamas Modell aus dem Grafikspeicher und sagt, ob eines dort lag. Das setzt, wer
+        #: die Einstellungen kennt (``bilder_chat.studio_mit_platz``).
+        self.platz: Callable[[], bool] | None = None
+        #: Ollama musste weichen: Vor seiner naechsten Antwort gibt Studio den Speicher zurueck.
+        self.eng = False
         #: Diese Bibliothek fehlt Linux, und auch llama.cpp hat keine Kopie.
         self._fehlt = ""
         self.vorbereitung = Vorbereitung(self)
@@ -512,6 +524,7 @@ class Studio:
         self._client = self._prozess = None
         self._geprueft.clear()
         self.sprache.im_speicher = ""
+        self.eng = False
         if client is not None:
             with contextlib.suppress(Exception):
                 client.close()
@@ -601,6 +614,11 @@ class Studio:
             wert = None
         if not isinstance(wert, dict):
             raise StudioFehler("Unsloth Studio hat unerwartet geantwortet.")
+        # Dauert es laenger als 15 Sekunden, schickt Studio schon einmal "200". Geht es danach
+        # schief, steht das nur im Inhalt (21.2.4).
+        spaeter = wert.get("_deferred_error")
+        if isinstance(spaeter, dict):
+            raise StudioFehler(f"Unsloth Studio meldet: {_grund_aus(spaeter)}")
         return wert
 
     def _nachfragen(self, pfad: str, **angaben: Any) -> dict[str, Any]:
@@ -704,6 +722,59 @@ class Studio:
 
     def laden(self, art: str, modell: str, fortschritt: Fortschritt = _still,
               abbruch: Abbruch = _nie) -> dict[str, Any]:
+        """Wie :meth:`_laden`. Reicht der Speicher nicht, macht Aquaticy Platz und versucht es
+        noch einmal (21.2.4). Nur mit ``_arbeit``."""
+        try:
+            return self._laden(art, modell, fortschritt, abbruch)
+        except Abgebrochen:
+            raise
+        except StudioFehler as exc:
+            if not SPEICHER.search(str(exc)) or abbruch() or not self.platz_machen():
+                raise
+        return self._laden(art, modell, fortschritt, abbruch)
+
+    def platz_machen(self, auch_stimme: bool = True) -> bool:
+        """Raeumt den Grafikspeicher. Returns: ob dort etwas lag. Nur mit ``_arbeit``.
+
+        Wer gerade spricht, haelt das Schloss der Stimme und laesst sie aus (*auch_stimme*).
+        """
+        etwas = False
+        if self.laeuft():
+            for art in _JE_WEG:
+                with contextlib.suppress(StudioFehler):
+                    if self._geladen(art).get("loaded"):
+                        self.entladen(art)
+                        etwas = True
+            if auch_stimme:
+                etwas = self.sprache.entladen() or etwas
+        if self.platz is not None and self.platz():
+            from aquaticy.local_model import BEFORE_USE
+
+            self.eng = etwas = True
+            if _alle_zurueck not in BEFORE_USE:
+                BEFORE_USE.append(_alle_zurueck)
+        return etwas
+
+    def zurueckgeben(self, ruhe: float = 0.0) -> None:
+        """Gibt den Speicher her, wenn Ollama dafuer weichen musste. Wartet auf niemanden.
+
+        *ruhe*: So viele Sekunden muss der letzte Satz her sein. Beim Vorlesen folgt sonst gleich
+        der naechste, und die Stimme muesste jedes Mal neu in den Speicher.
+        """
+        if not self.eng or not self._arbeit.acquire(blocking=False):
+            return
+        try:
+            if self.sprache.beschaeftigt() or self.sprache.still_seit() < ruhe:
+                return
+            self.eng = False
+            for art in _JE_WEG:
+                self.entladen(art)
+            self.sprache.entladen()
+        finally:
+            self._arbeit.release()
+
+    def _laden(self, art: str, modell: str, fortschritt: Fortschritt,
+               abbruch: Abbruch) -> dict[str, Any]:
         """Sorgt dafuer, dass *modell* bereit ist. Beim ersten Mal laedt Studio es aus dem Netz.
 
         *fortschritt* bekommt ``{"phase", "geladen", "gesamt"}``. Returns: Studios Stand.
@@ -1283,6 +1354,7 @@ class Vorbereitung:
             # Nicht der Standard: Dann braucht es niemand im Grafikspeicher.
             if art in WEGE and (lag_etwas or self._studio.wahl(art) != modell):
                 self._studio.entladen(art)
+            self._studio.zurueckgeben()
             ergebnis = {"fertig": True, "hinweis": hinweis}
         except Abgebrochen:
             pass
@@ -1341,6 +1413,14 @@ def studio(data_dir: Path | str) -> Studio:
         if schluessel not in _studios:
             _studios[schluessel] = Studio(data_dir)
         return _studios[schluessel]
+
+
+def _alle_zurueck() -> None:
+    """Vor jeder Antwort von Ollama (``local_model.BEFORE_USE``)."""
+    with _studios_lock:
+        enge = [s for s in _studios.values() if s.eng]
+    for eines in enge:
+        eines.zurueckgeben(RUHE_SEKUNDEN)
 
 
 def stoppe_alle() -> None:

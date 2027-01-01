@@ -115,6 +115,10 @@ EN: dict[str, str] = {
     "Das Modell lässt sich gerade nicht laden. Prüfe die Internetverbindung.":
         "The model can't be downloaded right now. Check the internet connection.",
     "Der Speicher reicht für dieses Modell nicht.": "There is not enough memory for this model.",
+    "Der Grafikspeicher reicht für diese Stimme nicht. Wähle eine kleinere Stimme oder schließe "
+    "andere Programme.":
+        "There is not enough graphics memory for this voice. Choose a smaller voice or close "
+        "other programs.",
     "Das Bildprogramm von Unsloth Studio startet nicht. Dein Linux ist dafür zu alt. Es braucht "
     "etwa Ubuntu 22.04, Debian 12 oder neuer.":
         "Unsloth Studio's image program does not start. Your Linux is too old for it. It needs "
@@ -229,6 +233,8 @@ MUSTER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(de), en) for
      r"Your storage is full (\1 MB). Delete old chats, notes or uploaded files in the settings "
      r"under Storage."),
 ))
+#: Daran erkennt man in Studios Meldung, dass der Speicher nicht reicht.
+SPEICHER = re.compile(r"\bmemory\b|\bvram\b|does not fit|ran out of|speicher", re.IGNORECASE)
 #: "Das Modell ließ sich nicht laden. Unsloth Studio meldet: <Studios eigene Worte, englisch>"
 _MELDET = re.compile(r"^(.*?)\s*Unsloth Studio meldet: (.*)$", re.DOTALL)
 #: Ein langes Video, das mittendrin endete (21.1.4). Danach steht der Grund.

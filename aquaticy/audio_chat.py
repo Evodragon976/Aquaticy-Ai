@@ -363,7 +363,13 @@ def sprechen(settings: Any, box: Any, text: str, wer: str,
 
     Raises: Meldung (mit einem Satz, warum es nicht ging), auch bei "Abbrechen".
     """
-    from aquaticy import unsloth_modelle, unsloth_schnitt, unsloth_setup, unsloth_studio
+    from aquaticy import (
+        bilder_chat,
+        unsloth_modelle,
+        unsloth_schnitt,
+        unsloth_setup,
+        unsloth_studio,
+    )
     from aquaticy.weltsprachen import sprache_von
 
     klar = sprechtext(text)
@@ -376,15 +382,18 @@ def sprechen(settings: Any, box: Any, text: str, wer: str,
     kennung = stimme(settings, box, lang)
     if not kennung:
         raise Meldung(KEINE_SPRICHT)
-    studio = unsloth_studio.studio(settings.data_dir)
+    studio = bilder_chat.studio_mit_platz(settings)
     sprecher = _sprecher(kennung, wer, studio.sprache.sprecher(kennung))
     teile = stuecke(klar)
     toene = []
-    for nr, (stueck, _) in enumerate(teile):
-        fortschritt({"phase": "sprechen", "geladen": nr, "gesamt": len(teile)})
-        toene.append(studio.sprache.sprechen(stueck, lang, kennung, sprecher))
-        if abbruch():
-            raise unsloth_studio.Abgebrochen("Abgebrochen.")
+    try:
+        for nr, (stueck, _) in enumerate(teile):
+            fortschritt({"phase": "sprechen", "geladen": nr, "gesamt": len(teile)})
+            toene.append(studio.sprache.sprechen(stueck, lang, kennung, sprecher))
+            if abbruch():
+                raise unsloth_studio.Abgebrochen("Abgebrochen.")
+    finally:  # Musste das Sprachmodell weichen, bekommt es seinen Platz gleich wieder.
+        studio.zurueckgeben()
     try:
         wav = verbinden(toene, [pause for _, pause in teile])
     except ValueError as exc:

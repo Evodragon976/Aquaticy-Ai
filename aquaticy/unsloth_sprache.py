@@ -25,12 +25,15 @@ import time
 import wave
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from aquaticy import unsloth_modelle as modelle
 from aquaticy import unsloth_setup as setup
 from aquaticy.aussprache import sprechbar
 from aquaticy.unsloth_modelle import SPRACH_ARTEN, SPRACH_REPO, SPRACHE, Sprachmodell
+from aquaticy.unsloth_texte import SPEICHER
+
+T = TypeVar("T")
 
 if TYPE_CHECKING:
     from aquaticy.unsloth_studio import Studio
@@ -46,12 +49,16 @@ STILLE = 250
 #: So lange wartet ein Satz auf den davor.
 WARTE_SEKUNDEN = 60.0
 SPRECH_SEKUNDEN = 180.0
+#: So lange wartet der letzte Versuch, wenn der Speicher noch nicht frei ist.
+NACHLAUF = 2.0
 KENNUNG_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 NOCH_NICHT = ("Diese Stimme ist noch nicht installiert. Das geht in den Einstellungen unter "
               "„Sprechen und Zuhören“.")
 KEIN_GEHOER = ("Das Modell zum Zuhören ist noch nicht installiert. Das geht in den Einstellungen "
                "unter „Sprechen und Zuhören“.")
+ZU_ENG = ("Der Grafikspeicher reicht für diese Stimme nicht. Wähle eine kleinere Stimme oder "
+          "schließe andere Programme.")
 GERADE_BELEGT = ("Gerade entsteht ein Bild oder Video. Danach hat Aquaticy wieder Zeit zum "
                  "Sprechen und Zuhören.")
 
@@ -64,6 +71,7 @@ class Sprache:
         self._lock = threading.Lock()
         #: Die Stimme, die gerade im Speicher ist. Leer nach jedem Start von Studio.
         self.im_speicher = ""
+        self._zuletzt = 0.0
 
     # -- Auswahl -------------------------------------------------------------------------------
 
@@ -153,7 +161,7 @@ class Sprache:
                 self._herunterladen(modell, fortschritt, abbruch)
             fortschritt({"phase": "vorbereiten", "geladen": 0, "gesamt": 0})
             with self._reihe():
-                self._in_den_speicher(modell)
+                self._mit_platz(lambda: self._in_den_speicher(modell), arbeit=True)
 
     def _programm(self, abbruch: Callable[[], bool]) -> None:
         """Bis 21.0.2 richtete Aquaticy Studio ohne das Sprachprogramm ein."""
@@ -224,16 +232,29 @@ class Sprache:
                 "model_path": modell.studio_id, "gguf_variant": modell.variante})
         self.im_speicher = modell.studio_id
 
-    def entladen(self) -> None:
-        """Nimmt die Stimme aus dem Grafikspeicher, bevor ein Bild oder Video ihn braucht."""
+    def entladen(self) -> bool:
+        """Nimmt die Stimme aus dem Grafikspeicher, bevor ein Bild oder Video ihn braucht.
+
+        Was dort liegt, sagt Studio selbst (21.2.4): Dauerte das Laden zu lange, wusste Aquaticy
+        nichts davon, und die Stimme blieb liegen. Returns: ob etwas dort lag.
+        """
         from aquaticy.unsloth_studio import StudioFehler
 
-        if not self.im_speicher:
-            return
+        if not self._studio.laeuft():
+            return False
         with contextlib.suppress(StudioFehler), self._reihe():  # erst den Satz zu Ende
-            self._studio._ruf("POST", "/api/inference/unload",
-                              json={"model_path": self.im_speicher}, timeout=60)
+            stand = self._studio._json_ruf("GET", "/api/inference/status", timeout=30)
+            aktiv = str(stand.get("active_model") or "") or self.im_speicher
+            if aktiv:
+                self._studio._json_ruf("POST", "/api/inference/unload",
+                                       json={"model_path": aktiv}, timeout=60)
             self.im_speicher = ""
+            return bool(aktiv)
+        return False
+
+    def still_seit(self) -> float:
+        """Sekunden seit dem letzten Satz."""
+        return time.monotonic() - self._zuletzt
 
     def vergessen(self, modell: Sprachmodell) -> None:
         """Vor dem Loeschen: raus aus dem Speicher. Nur in :meth:`_reihe`."""
@@ -263,8 +284,42 @@ class Sprache:
         try:
             yield
         finally:
+            self._zuletzt = time.monotonic()
             self._lock.release()
             self._studio._uhr_stellen()
+
+    def _mit_platz(self, tun: Callable[[], T], arbeit: bool = False) -> T:
+        """Macht *tun*. Reicht der Grafikspeicher nicht, raeumt Aquaticy auf und versucht es noch
+        einmal (21.2.4). Vorher lag dort oft noch das Modell aus dem Chat.
+
+        Nur in :meth:`_reihe`. *arbeit*: Der Aufrufer hat ``_arbeit`` schon.
+        """
+        from aquaticy.unsloth_studio import Beschaeftigt, StudioFehler
+
+        studio = self._studio
+        for versuch in range(3):
+            try:
+                return tun()
+            except Beschaeftigt:
+                raise
+            except StudioFehler as exc:
+                if not SPEICHER.search(str(exc)):
+                    raise
+                grund = exc
+            if versuch == 0:
+                # Entsteht gerade ein Bild oder Video, bleibt alles, wo es ist.
+                if not arbeit and not studio._arbeit.acquire(blocking=False):
+                    raise Beschaeftigt(GERADE_BELEGT) from grund
+                try:
+                    if not studio.platz_machen(auch_stimme=False):
+                        break
+                finally:
+                    if not arbeit:
+                        studio._arbeit.release()
+            elif versuch == 1:
+                time.sleep(NACHLAUF)  # Der Treiber gibt den Speicher manchmal etwas spaeter frei.
+        genau = str(grund).partition("Unsloth Studio meldet: ")[2]
+        raise StudioFehler(ZU_ENG + (f" Unsloth Studio meldet: {genau}" if genau else ""))
 
     def _bereit(self, art: str, kennung: str) -> Sprachmodell:
         """Das Modell ist im Speicher -- oder es gibt einen klaren Grund, warum nicht."""
@@ -307,7 +362,7 @@ class Sprache:
             fertig[art] = False
             if self.wahl(art) and self.da(self.wahl(art)):
                 with contextlib.suppress(StudioFehler), self._reihe():
-                    self._bereit(art, "")
+                    self._mit_platz(lambda art=art: self._bereit(art, ""))  # type: ignore[misc]
                     fertig[art] = True
         return fertig
 
@@ -327,17 +382,20 @@ class Sprache:
         if len(sauber) > MAX_TEXT:
             raise StudioFehler(f"Der Text ist zu lang. Höchstens {MAX_TEXT} Zeichen gehen auf "
                                "einmal.")
-        with self._reihe():
+
+        def satz() -> dict[str, Any]:
             dran = self._bereit("stimme", modell)
             kennung = modell or self.wahl("stimme")
             kann = _sprache(dran, sprache)
-            wert = self._studio._json_ruf(
+            return self._studio._json_ruf(
                 "POST", "/api/inference/audio/run", timeout=SPRECH_SEKUNDEN, json={
                     "workflow": "speak", "text": sprechbar(sauber, kann), "part": True,
                     "language": kann,
                     "options": {"voice": dran.stimme(stimme or self.sprecher(kennung))},
                     "cancel_id": "aquaticy-" + secrets.token_hex(12)})
-            return self._abholen(wert)
+
+        with self._reihe():
+            return self._abholen(self._mit_platz(satz))
 
     def _abholen(self, wert: dict[str, Any]) -> bytes:
         """Holt den Ton und loescht ihn samt Text in Studio."""

@@ -3,6 +3,18 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.2.4:** Sprechen klappt jetzt auch, wenn das Modell aus dem Chat die Grafikkarte füllt.
+
+- **Platz zum Sprechen:** Beim Probehören, Vorlesen, im Gespräch und bei `/sprache` lag oft noch das
+  Sprachmodell (zum Beispiel Qwen) im Grafikspeicher. Die Stimme passte nicht mehr hinein, und
+  Aquaticy meldete zu wenig Speicher. Jetzt macht es Platz und versucht es noch einmal. Passt beides
+  hinein, bleibt alles, wo es ist.
+- **Platz für Bilder und Videos:** Eine Stimme konnte im Grafikspeicher liegen bleiben, und das
+  Video-Modell passte nicht mehr. Aquaticy fragt jetzt nach, was dort liegt, und räumt es weg. Es
+  wartet auch, bis das Sprachmodell wirklich draußen ist.
+- **Danach zurück:** Braucht der Chat sein Modell wieder, gibt die Stimme den Speicher her.
+- **Klare Meldung:** Reicht die Karte auch allein nicht für eine Stimme, sagt Aquaticy, was hilft.
+
 **Neu in 21.2.0:** Aquaticy kennt Züge, Busse und Wege und zeigt sie auf einer Karte im Chat. Jeder
 Anhang wird geprüft, und alle Aquaticy-Apps haben dasselbe Blau.
 

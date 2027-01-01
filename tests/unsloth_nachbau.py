@@ -239,6 +239,11 @@ def mp4(text: str = "") -> bytes:
 # Das Programm
 # ---------------------------------------------------------------------------------------------
 
+STIMME_PASST_NICHT = {"code": "out_of_memory", "message": (
+    "The voice model ran out of memory. Free GPU memory, choose a smaller variant, or set the "
+    "audio device to CPU.")}
+
+
 class Kern:
     """Der Zustand des Nachbaus."""
 
@@ -257,6 +262,16 @@ class Kern:
         self.gehoer = ""
         self.downloads: dict[tuple[str, str], dict[str, Any]] = {}
         self.gedreht = 0
+
+    def karte_voll(self, wofuer: str) -> bool:
+        """``voll``: Solange es diese Datei gibt, liegt Ollamas Modell auf der Karte (21.2.4).
+
+        ``eng_fuer``: dafuer reicht der Platz dann nicht. ``stimme_stoert``: Solange die Stimme im
+        Speicher liegt, passt kein Bild und kein Video hinein.
+        """
+        voll = bool(self.will("voll")) and Path(self.will("voll")).exists()
+        return (voll and wofuer in self.will("eng_fuer", ["stimme", "bild", "video"])) or (
+            bool(self.will("stimme_stoert")) and wofuer in ("bild", "video") and bool(self.stimme))
 
     def will(self, name: str, sonst: Any = None) -> Any:
         try:
@@ -522,6 +537,11 @@ class Weg(BaseHTTPRequestHandler):
             if not sprachdatei(ordner, koerper["gguf_variant"]).exists():
                 return self.antwort(404, {"detail": "Model not found."})
             time.sleep(float(k.will("stimme_ladezeit", 0.0)))
+            if k.karte_voll("stimme"):
+                # Bei einem langen Laden hat Studio schon "200" geschickt (21.2.4).
+                return self.antwort(*((200, {"_deferred_error": {
+                    "status_code": 507, "detail": STIMME_PASST_NICHT}}) if k.will("spaet")
+                    else (507, {"detail": STIMME_PASST_NICHT})))
             k.stimme = dict(koerper)
             return self.antwort(200, {"is_audio": True, "audio_type": "audiocpp_tts"})
         if weg == "unload":
@@ -544,6 +564,8 @@ class Weg(BaseHTTPRequestHandler):
         if weg == "audio/run":
             if not k.stimme:
                 return self.antwort(400, {"detail": "No model loaded."})
+            if k.karte_voll("sprechen"):
+                return self.antwort(507, {"detail": STIMME_PASST_NICHT})
             if k.will("sprechfehler"):
                 return self.antwort(500, {"detail": k.will("sprechfehler")})
             time.sleep(float(k.will("sprechzeit", 0.0)))
@@ -581,6 +603,9 @@ class Weg(BaseHTTPRequestHandler):
                 k.laedt.pop(art)
                 return {"phase": "error", "error": k.will("ladefehler")}
             vorbei = time.monotonic() - auftrag["seit"]
+            if vorbei >= dauer and k.karte_voll(art):
+                k.laedt.pop(art)
+                return {"phase": "error", "error": "CUDA out of memory: failed to allocate."}
             if vorbei >= dauer:
                 k.geladen[art] = k.laedt.pop(art)
                 auf_die_platte(k.geladen[art]["model_path"], k.geladen[art]["gguf_filename"])

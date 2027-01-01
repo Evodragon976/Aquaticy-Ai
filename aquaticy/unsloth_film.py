@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from aquaticy import unsloth_modelle, unsloth_schnitt
 from aquaticy import unsloth_setup as setup
 from aquaticy.unsloth_modelle import Film
+from aquaticy.unsloth_texte import SPEICHER
 
 if TYPE_CHECKING:
     from aquaticy.unsloth_studio import Studio, Werk
@@ -219,8 +220,6 @@ def film_text(bild: str, film: Film, hat_ton: bool, geraeusche: str = "", musik:
 # Drehen
 # ---------------------------------------------------------------------------------------------
 
-#: Daran erkennt man in Studios Meldung, dass der Speicher nicht reicht.
-SPEICHER = re.compile(r"\bmemory\b|\bvram\b|does not fit|ran out of|speicher", re.IGNORECASE)
 MASSE = re.compile(r"(\d{2,5})x(\d{2,5})")
 Masse = tuple[int, int]
 

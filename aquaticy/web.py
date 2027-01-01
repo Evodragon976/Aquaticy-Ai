@@ -5558,12 +5558,13 @@ def unsloth_tun(session: Any, daten: dict[str, Any]) -> dict[str, Any]:
         (studio.sprache if art in SPRACH_ARTEN else studio).waehlen(art, modell)
     elif aktion == "laden":
         studio.pruefe(art, modell)
-        if art in SPRACH_ARTEN:  # Ollama behaelt seinen Platz: Die Modelle sind klein.
+        from aquaticy.bilder_chat import ollama_frei, studio_mit_platz
+
+        settings = get_settings()
+        studio_mit_platz(settings)
+        if art in SPRACH_ARTEN:  # Klein: Ollama weicht nur, wenn es eng wird.
             studio.vorbereitung.starten(art, modell)
         else:
-            from aquaticy.bilder_chat import ollama_frei
-
-            settings = get_settings()
             studio.vorbereitung.starten(art, modell, lambda: ollama_frei(settings))
     elif aktion == "loeschen":
         studio.loeschen(art, modell)
@@ -6120,6 +6121,7 @@ class Handler(BaseHTTPRequestHandler):
         gerade nicht, sagt ``code``, woran es liegt: Dann nimmt die Seite die Stimme des Browsers.
         """
         from aquaticy import unsloth_studio
+        from aquaticy.bilder_chat import studio_mit_platz
         from aquaticy.unsloth_sprache import MAX_AUFNAHME
         from aquaticy.unsloth_texte import Meldung
         from aquaticy.weltsprachen import sprache_von
@@ -6130,7 +6132,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # Die Aufnahme liest niemand mehr.
             self._json({"ok": False, "error": str(nein), "error_en": nein.en}, 403)
             return
-        sprache = unsloth_studio.studio(get_settings().data_dir).sprache
+        sprache = studio_mit_platz(get_settings()).sprache
         frage = parse_qs(urlsplit(self.path).query)
         lang = "en" if (frage.get("lang") or [""])[0] == "en" else "de"
         try:

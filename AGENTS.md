@@ -131,6 +131,10 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     der Browser spricht nur mit Stimmen auf dem Gerät (`localService`). Im Gespräch gibt es ein Ja nur
     per Klick, nie per Stimme: Was das Mikrofon hört, kann auch jemand anderes sagen.
     `/sprache` und `create_audio` (seit 21.1.4, `audio_chat.py`) sprechen einen Text als MP3 in den Chat.
+    Grafikspeicher (seit 21.2.4): Eine Stimme lädt erst normal. Reicht der Platz nicht, räumt
+    `Studio.platz_machen` Ollama und Studios Bildmodelle weg, dann ein neuer Versuch. `Studio.eng`
+    merkt sich das, und vor Ollamas nächster Antwort geht die Stimme (`local_model.BEFORE_USE`).
+    Das Studio deshalb immer über `bilder_chat.studio_mit_platz` holen, wenn danach geladen wird.
     `aussprache.py` schreibt Zahlen, Einheiten und Abkürzungen vorher aus (21.1.3). Klingt etwas
     falsch: erst eine Zeile in `tests/test_v2113_aussprache.py`, dann am echten Studio nachhören.
   - „Wiederholen“ (seit 21.1.2, `ChatSession._alte_runde`, `_runde_ersetzen`): Die alte Antwort geht erst,
