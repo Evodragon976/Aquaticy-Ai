@@ -670,6 +670,15 @@ def test_a_plugin_that_is_off_is_not_a_command(b: Befehle) -> None:
     assert "aus" in antwort and "Add-ons" in antwort and not FakeAgent.gebaut
 
 
+def test_a_plugin_without_text_explains_itself_or_uses_its_default(tmp_path: Path) -> None:
+    b = Befehle(tmp_path, github="lesen")
+    b.aktiv("github", "security-review")
+    assert "/security-review" in b.frage("/security-review", vertraut=True)
+    assert not FakeAgent.gebaut
+    b.frage("/github", vertraut=True)
+    assert "zuletzt aktualisierten Repos" in FakeAgent.gebaut[0].fragen[0]
+
+
 @pytest.mark.parametrize("befehl", ["/wetter Bremen", "/nachrichten", "/maps", "/bild ein Fuchs",
                                     "/sprache Hallo"])
 def test_a_removed_command_says_how_it_works_now(b: Befehle, befehl: str) -> None:

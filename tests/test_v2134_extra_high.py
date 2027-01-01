@@ -15,6 +15,7 @@ from aquaticy import smalltalk, starttexte, web
 from aquaticy.agent import Agent
 from aquaticy.cache import Cache
 from aquaticy.uistate import AGENT_COUNTS, UIState, clean, defaults, wirksam
+from tests.test_agent import _planner_llm, toolbox  # noqa: F401
 from tests.test_end_to_end import _req, server  # noqa: F401
 from tests.test_v9530 import _chat_raw, _konto
 from tests.test_web import agent, client, session, web_settings  # noqa: F401
@@ -161,6 +162,49 @@ def test_who_gets_the_full_team(settings, modus, tiefe, pro) -> None:
             assert einer.fast_on is False
     finally:
         einer.close()
+
+
+def test_secure_pro_never_gets_the_full_team(settings) -> None:
+    """Die gespeicherte Denktiefe gilt weiter, aber nicht das grosse Aufgebot."""
+    einer = Agent(settings, cache=None)
+    try:
+        einer.secure_pro, einer.mode, einer.effort = True, "normal", "xhigh"
+        assert einer.pro_mode is False and einer._starkes_modell is False
+        assert einer.agent_limit <= 12 and einer.checkers_on is False
+    finally:
+        einer.close()
+
+
+@pytest.mark.parametrize("modus", ["normal", "code"])
+def test_a_real_turn_without_podman_or_docker(settings, toolbox, monkeypatch,  # noqa: F811
+                                              modus) -> None:
+    """Extra High verlangt die virtual machine auch von Leuten, die sie nie eingeschaltet haben.
+
+    Kann sie hier nicht starten, antwortet Aquaticy trotzdem -- mit Agenten, nur ohne sie.
+    """
+    settings.subagents_auto = True
+    llm = _planner_llm(monkeypatch, ["Teil A", "Teil B"], *["Endantwort"] * 6)
+    monkeypatch.setattr(Agent, "_vm_can_start", lambda self: False)
+    grenzen: list[int] = []
+
+    def laufen(self: Agent, tasks: list[Any]) -> list[dict[str, str]]:
+        grenzen.append(self.agent_limit)
+        return [{"task": getattr(t, "text", t), "summary": "ok"} for t in tasks]
+
+    monkeypatch.setattr(Agent, "_run_subagents", laufen)
+    einer = Agent(settings, cache=None, toolbox=toolbox)
+    einer._agent_limit_override = 50
+    fehler: list[Any] = []
+    einer.on_event = lambda name, daten: name == "error" and fehler.append(daten)
+    try:
+        ergebnis = einer.ask("Zusammengesetzte Frage", stream=False, mode=modus, effort="xhigh",
+                             structured=True, recheck=True, online=True, sandbox=True)
+    finally:
+        einer.close()
+    assert ergebnis.answer == "Endantwort" and not ergebnis.error and not fehler
+    assert einer.pro_mode and grenzen and min(grenzen) > 12
+    werkzeuge = {w["function"]["name"] for c in llm.calls for w in c.get("tools") or []}
+    assert werkzeuge and not {n for n in werkzeuge if n.startswith(("vm_", "desktop_"))}
 
 
 # -- Begruessung und Vorschlaege ---------------------------------------------------------------
