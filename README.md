@@ -1,4 +1,4 @@
-# Aquaticy AI 21.1.4 Stable
+# Aquaticy AI 21.2.0
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -64,6 +64,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Nachrichten:** „Was gibt's Neues?“ bringt die aktuellen Meldungen selbst, mit Quelle und
   Uhrzeit.
 - **Karte:** findet kleine Läden, Werkstätten und Praxen über OpenStreetMap, auch ohne Website.
+- **Züge, Busse und Wege** (seit 21.2.0): „Wann fährt am Berlin Hbf ein Zug nach Hamburg?“ zeigt
+  Zeiten, Gleis und die Karte im Chat. Siehe [Aquaticy Maps](#aquaticy-maps).
 - **Strukturieren:** zerlegt große Fragen und schickt für jeden Teil einen Helfer los. Im
   Pro-Modus bis zu 50 gleichzeitig.
 - **Gegenprüfen:** sucht Ergebnisse auf anderen Seiten nach.
@@ -85,7 +87,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - Terminal, Browser und Handy, jeweils passend aufgebaut.
 - **Eigene Website:** mit deiner Domain über Cloudflare, mit Zertifikat. Am Router musst du
   nichts freigeben.
-- **Design:** Hell, Dunkel oder wie das System. Standard (grün), Schlicht oder eigene Farben.
+- **Design:** Hell, Dunkel oder wie das System. Standard (blau), Schlicht oder eigene Farben.
   Auto-Scroll beim Schreiben an oder aus.
 - **Sprechen und Zuhören:** 🎤 startet ein Gespräch oder schreibt nur deine Frage auf. Unter jeder
   Antwort: kopieren, wiederholen, vorlesen. Siehe [Die Weboberfläche](#die-weboberfläche).
@@ -143,7 +145,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.1.4 Stable
+aquaticy --version            # 21.2.0
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -277,11 +279,8 @@ Schlüssel und kein Ollama. Es antwortet aus festen Regeln und aus freien, öffe
 - **Zeit:** Uhrzeit (auch in anderen Städten), Datum, Feiertage, Muttertag, Advent,
   Zeitumstellung, Mondphase, Countdowns.
 - **Wissen:** Wechselkurse, kurze Antworten aus Wikipedia.
-- **Nachrichten (seit 20.2.0):** Standard holt die Meldungen von 21 festen Quellen (tagesschau,
-  ZDFheute, Bundesregierung, Deutschlandfunk, WDR, FAZ, ZEIT, SPIEGEL, BBC und mehr), ordnet
-  sie nach Wichtigkeit und schreibt einen Überblick mit Quellen, auch zu einem Thema
-  („Nachrichten zur Ukraine“). „Fasse https://… zusammen“ mit dem Link einer Meldung fasst den
-  Artikel zusammen. Die Sätze stammen aus dem Text, nichts wird erfunden.
+- **Nachrichten:** ein Überblick aus 21 festen Quellen (tagesschau, ZDFheute, FAZ, BBC und mehr),
+  auch zu einem Thema. Die Sätze stammen aus den Meldungen, nichts wird erfunden.
 - **Kleinigkeiten:** Würfel, Münze, Witze, Rätsel, sichere Passwörter.
 
 Was es nicht kann, sagt es ehrlich. Für freie Antworten wählst du ein anderes Modell. In Pro und
@@ -295,9 +294,7 @@ und kann mehr:
 - **Webseite lesen:** „Fasse https://… zusammen“ klappt mit jeder öffentlichen https-Seite.
 - **Recherchieren:** „Recherchiere Solarstrom“ sucht, liest bis zu drei Seiten und zeigt die
   wichtigsten Sätze mit Quellen.
-- **Vorlagen:** „Schreib eine Bewerbung als Pfleger“, Kündigung, Beschwerde, Einladung und mehr,
-  mit Platzhaltern in [Klammern].
-- **Vergleichen:** „Vergleiche Python und Rust“ (Wikipedia).
+- **Vorlagen** wie „Schreib eine Bewerbung als Pfleger“ und **Vergleiche** („Python und Rust“).
 - Alles andere beantwortet Standard.
 
 Max wählt Sätze aus und füllt Vorlagen. Es schreibt nicht frei, übersetzt nicht und
@@ -356,12 +353,9 @@ Rechner zu groß, verteilt es ein [Server-Verbund](#serverlast-aufteilen) auf me
 
 ### Vercel
 
-Auf Vercel läuft nur eine schlichte Startseite mit Anleitung (`aquaticy/vercel.py`, eingetragen
-in `pyproject.toml` unter `[tool.vercel]`). Aquaticy selbst braucht einen Rechner, der
-dauerhaft läuft: für deine Daten, die Coworker, Secure Pro, WhatsApp und Signal und die
-virtual machine. Vercel startet Funktionen dagegen nur kurz und ohne bleibende Daten. Für den
-Zugriff von unterwegs nimmst du Tailscale oder die eigene Domain (siehe
-[Eigene Website mit Domain](#eigene-website-mit-domain)).
+Auf Vercel läuft nur eine schlichte Startseite mit Anleitung (`aquaticy/vercel.py`). Aquaticy
+selbst braucht einen Rechner, der dauerhaft läuft. Von unterwegs nimmst du Tailscale oder die
+[eigene Domain](#eigene-website-mit-domain).
 
 ### Seiten mit echtem Browser laden
 
@@ -558,6 +552,21 @@ Karte zum Herunterladen und Ansehen.
 - **Schrift:** PDFs können Lateinisch, Griechisch und Kyrillisch. Für andere Schriften nimm Word.
   Die Lizenzen stehen in [`LIZENZEN.txt`](aquaticy/schriften/LIZENZEN.txt).
 
+- **Schnelle Prüfung** (seit 21.2.0): Ai-guard prüft jeden Anhang auf deinem Rechner. Schadsoftware
+  nimmt er nicht an. Eine volle Prüfung ist das nicht, die macht Aquaticy Drive.
+
+### Aquaticy Maps
+
+[Aquaticy Maps](https://aquaticy-maps.vercel.app) ist eine Karte mit Navigation, Bahn und Bus, ohne
+Anmeldung. Im Chat nutzt sie jedes Modell:
+
+- **Fragen:** „Wann kommt der nächste Bus am Alexanderplatz?“, „Wie lange brauche ich von Berlin nach
+  München zu Fuß?“, „Route von Köln nach Bonn“. Findet Maps nichts, sucht Aquaticy im Internet.
+- **Karte im Chat:** mit dem Weg, darunter der Knopf „In Aquaticy Maps öffnen“.
+- **Eigene Website:** Unter **Add-ons → Aquaticy Maps** trägst du die Adresse ein oder schaltest es ab.
+- **Grenzen:** Echte Zeiten gibt es für die Bahn in Deutschland, für anderes nur, wo ein Betreiber sie
+  veröffentlicht. Den Stau kennt die Karte nicht.
+
 ### Aquaticy Drive
 
 [Aquaticy Drive](https://github.com/Evodragon976/aquaticy-drive) ist dein eigener Speicher für
@@ -751,15 +760,15 @@ nimmt die Lösung an oder schickt sie zurück, bis zu drei Runden.
 | 📚 Wikipedia | Begriffe nachschlagen, mit Link (Deutsch/Englisch) | keine |
 | 💱 Währungsrechner | Tageskurse der EZB für gut 30 Währungen | keine |
 | 📅 Feiertage | gesetzliche Feiertage weltweit, auch je Bundesland | keine |
+| 🗺️ Aquaticy Maps | Züge, Busse und Wege mit Karte im Chat. Von Anfang an eingeschaltet | keine |
 | 💬 WhatsApp Web | Chats lesen, Antworten vorbereiten. Senden nur nach deinem Ja. Dazu die [Messenger-Brücke](#mit-aquaticy-per-whatsapp-oder-signal-schreiben) | QR-Code |
 | 🔵 Signal | wie WhatsApp, mit Signal Desktop | QR-Code |
 | 🧊 Blender | 3D-Modelle bauen und rendern in der virtual machine | keine |
 | 🔍 Code-Review | prüft Code auf typische Fehler, gerade bei KI-Code | keine |
 | 🛡️ Security-Review | sucht Sicherheitslücken nach OWASP und zeigt die Lösung | keine |
 
-WhatsApp, Signal und Blender laufen in der virtual machine und brauchen den User mode
-(Ultra). Die Tagesschau ist nur für den privaten Gebrauch. Aquaticy hält die erlaubten 60
-Abrufe pro Stunde ein.
+WhatsApp, Signal und Blender laufen in der virtual machine und brauchen den User mode (Ultra).
+Die Tagesschau ist nur für den privaten Gebrauch, mit höchstens 60 Abrufen pro Stunde.
 
 ### Mit Aquaticy per WhatsApp oder Signal schreiben
 
@@ -804,9 +813,7 @@ Normal sind höchstens vier Rechercheagenten aktiv, ohne Strukturieren und Gegen
 `/pro` aktiviert Pro mit Mannschaft, Strukturieren und Gegenprüfen. `/normal` oder `/pro aus`
 schaltet zurück. Website-Einstellungen ändern sich dadurch nicht. Modellwechsel und Pro
 sind dem Besitzer und freigegebenen Nummern vorbehalten. `/help` kennzeichnet diese Befehle
-mit „mobile“. `/export` gibt den Verlauf dieses Messenger-Chats als Text aus. Lange Verläufe haben Seiten
-(`/export seite 2`).
-Datei- und Desktop-Befehle behalten ihre Grenzen und verweisen bei Bedarf auf die App.
+mit „mobile“. `/export` gibt den Verlauf als Text aus, lange Verläufe mit `/export seite 2`.
 
 **Wer darf schreiben?**
 
@@ -833,8 +840,7 @@ außerhalb der Auswahl läuft nie. Die Brücke geht nie weiter, als die App es e
   recherchiert, steht im Chat „schreibt …“. Das gilt nur für Nachrichten, auf die Aquaticy auch
   antwortet. Wer abgelehnt wird, merkt nichts davon.
 - **Meldungen deiner Coworker (direkt gekoppelt):** Was ein Coworker meldet oder fragt, kommt
-  auch in deinen eigenen Chat „Nachricht an dich selbst“: `[Aquaticy] Coworker Ava`, darunter
-  die Nachricht. Bei Coworkern mit Zeitplan (etwa alle 2 Stunden) ist das jede Antwort. Auch
+  auch in deinen eigenen Chat „Nachricht an dich selbst“. Mit Zeitplan ist das jede Antwort. Auch
   eine wartende Freigabe wird gemeldet; freigeben kannst du nur in der App. Das gilt, solange
   die Brücke an ist. Höchstens 30 Meldungen je Stunde. Ist die Verbindung kurz weg, wartet die
   Meldung bis zu eine Stunde. Zahlungsdaten sendet Aquaticy nie. Bedenke: Was der Coworker
@@ -1182,8 +1188,7 @@ Chats werden nie geteilt.
 
 - Andere Konten sehen einen Auszug erst, wenn **zwei Konten** ihn unabhängig gefunden haben.
 - Alles ist verschlüsselt. Auszüge bleiben höchstens 30 Tage.
-- Dazu ein persönlicher **Recherchecache**: kurze Stichpunkte mit Quelle, nur für dich,
-  höchstens 48 Stunden.
+- Dazu ein persönlicher **Recherchecache**: kurze Stichpunkte mit Quelle, höchstens 48 Stunden.
 - Widerruf und Löschen entfernen deine Beiträge und deinen Cache.
 
 ---
@@ -1208,8 +1213,7 @@ arbeiten zusammen.
   zieht es um, sobald dort nichts mehr läuft. Alle anderen Konten verteilt der Master nach
   Last im Verhältnis zur Stärke. Ein Modell-Server zählt dafür höchstens halb so stark wie
   der beste reine Website-Server.
-- **Auslastung je Server:** Unter *Einstellungen → Auslastung* steht jeder Server mit
-  Prozessor, Arbeitsspeicher, Grafikkarte, Rolle und Zahl der Konten (nur Ultra).
+- **Auslastung je Server:** unter *Einstellungen → Auslastung* (nur Ultra).
 - **Master** ist der Server, der eingeladen hat. Fällt ein Server aus, übernimmt der Master
   dessen Konten per Knopf.
 
@@ -1325,15 +1329,11 @@ Hinweisen:
 Dazu kommt ein Grundwert von 6. Unter 34 geht es weiter zum Passwort. Von 34 bis 66 kommt
 „Bestätige kurz, dass du ein Mensch bist“, ein Regler, den man ganz nach rechts schiebt. Ab 67
 wird abgewiesen, ohne Passwortprüfung, und die Adresse eines Skripts ist 15 Minuten gesperrt.
-Beispiele: App, keine Fehlversuche, bekanntes Gerät = 6; App, 6 Fehlversuche, neues Gerät = 50;
-Skript, 40 Fehlversuche, neues Gerät = 99. Ein Browser, dessen Fingerabdruck passt, kommt
-höchstens auf 59 und wird nie abgewiesen.
+Ein Browser, dessen Fingerabdruck passt, kommt höchstens auf 59 und wird nie abgewiesen.
 
-Den echten TLS-Fingerabdruck (JA3/JA4) sieht Aquaticy nicht: Hinter dem Cloudflare-Tunnel endet
-die Verschlüsselung bei Cloudflare, im Heimnetz gibt es keine. Als Fingerabdruck zählen deshalb
-User-Agent, `Accept-Language`, die Fetch-Metadaten des Browsers (`Sec-Fetch-Site`),
-`navigator.webdriver` und eine kleine Rechenaufgabe (SHA-256), die die Seite beim Besuch im
-Hintergrund löst. Alles liegt nur im Arbeitsspeicher, siehe `aquaticy/botguard.py`.
+Als Fingerabdruck zählen User-Agent, `Accept-Language`, `Sec-Fetch-Site`, `navigator.webdriver` und
+eine kleine Rechenaufgabe (SHA-256). Den TLS-Fingerabdruck (JA3/JA4) sieht Aquaticy nicht. Alles
+liegt nur im Arbeitsspeicher, siehe `aquaticy/botguard.py`.
 
 **Rechts-Leitplanken.** Aquaticy prüft jede Frage gegen Grundgesetz und BGB – auch
 Personensuchen, Kamerabilder und Mail-Entwürfe. Die Regeln stehen unter *Dev settings →

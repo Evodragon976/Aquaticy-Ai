@@ -45,7 +45,8 @@ def test_the_four_new_services_are_in_the_catalogue() -> None:
 
 def test_services_install_instantly_and_expose_their_tools(tmp_path: Path) -> None:
     konto = Settings(data_dir=tmp_path, env_path=tmp_path / ".env")
-    assert tools.addon_schemas_for(konto) == []
+    ab_werk = {s["function"]["name"] for s in tools.addon_schemas_for(konto)}
+    assert ab_werk == {"maps_departures", "maps_route"}  # Aquaticy Maps (21.2.0)
     for neu in ("nachrichten", "wikipedia", "waehrung", "feiertage"):
         eintrag = addons.install(konto, neu, pro=False)
         assert eintrag["installed"] and eintrag["status"] == "bereit"

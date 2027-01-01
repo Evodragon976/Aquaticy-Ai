@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode
 
@@ -73,6 +73,10 @@ def _wort(wert: Any, laenge: int = 90) -> str:
     """Ein Name von aussen: eine Zeile, ohne Zeichen, die im Chat etwas bedeuten."""
     text = "".join(z if z.isprintable() else " " for z in str(wert or ""))
     return " ".join(re.sub(r"[\[\]<>*_`|\\#]", " ", text).split())[:laenge]
+
+
+def _namen(wert: Any) -> str:
+    return ", ".join(_wort(x, 40) for x in wert[:3]) if isinstance(wert, list) else _wort(wert)
 
 
 def _wann(wert: Any) -> datetime | None:
@@ -188,7 +192,7 @@ def _tafel(box: Any, m: maps.Maps, w: Wunsch) -> dict[str, Any]:
     erster = next((z for z in zuege if not z["faellt_aus"]), zuege[0])
     link = _karte(
         box, f"{name} → {w.nach}" if w.nach else name,
-        " · ".join(x for x in (erster["zug"], erster["ab"]) if x),
+        " · ".join(x for x in (erster["zug"], _echt(erster) if erster["ab"] else "") if x),
         _hash(von=ort, nach=w.nach, art="bahn", zeit=w.zeit) if w.nach else _hash(ort=ort),
         _hash(abfahrten=ort, nach=w.nach))
     ergebnis = {"was": "ankuenfte" if w.ankunft else "abfahrten", "bahnhof": name, "nach": w.nach,
@@ -220,12 +224,13 @@ def _weg(box: Any, m: maps.Maps, w: Wunsch, englisch: bool) -> dict[str, Any]:
     d = m.weg(w.von, w.nach, w.wie)
     orte, wege = liste(d, "orte"), liste(d, "wege")
     von, nach = _wort(orte[0].get("name")) or w.von, _wort(orte[-1].get("name")) or w.nach
-    sauber = [{"dauer": dauer(_zahl(g.get("dauer")), englisch), "sekunden": _zahl(g.get("dauer")),
-               "km": strecke(_zahl(g.get("meter")), englisch), "ueber": _wort(g.get("ueber"))}
-              for g in wege[:3]]
+    sauber: list[dict[str, Any]] = [
+        {"dauer": dauer(_zahl(g.get("dauer")), englisch),
+         "km": strecke(_zahl(g.get("meter")), englisch), "ueber": _namen(g.get("ueber"))}
+        for g in wege[:3]]
     felder = _hash(von=_punkt(orte[0], w.von), nach=_punkt(orte[-1], w.nach), art=w.wie)
     link = _karte(box, f"{von} → {nach}", " · ".join(
-        (ARTEN[w.wie][englisch], sauber[0]["dauer"], sauber[0]["km"])), felder, felder)
+        (ARTEN[w.wie][englisch], str(sauber[0]["dauer"]), str(sauber[0]["km"]))), felder, felder)
     return {"was": "weg", "von": von, "nach": nach, "art": w.wie, "wege": sauber,
             "hinweise": [_wort(h, 300) for h in (d.get("hinweise") or [])[:4]],
             "sperrungen": [" – ".join(x for x in (_wort(s.get("titel"), 120),
@@ -237,6 +242,15 @@ def _weg(box: Any, m: maps.Maps, w: Wunsch, englisch: bool) -> dict[str, Any]:
 
 ARTEN = {"auto": ("Mit dem Auto", "By car"), "rad": ("Mit dem Rad", "By bike"),
          "fuss": ("Zu Fuß", "On foot"), "bahn": ("Mit Bahn und Bus", "By train and bus")}
+
+
+def _lang(kurz: str) -> str:
+    """ "2 Std. 13 Min." im Satz: "2 Stunden 13 Minuten"."""
+    for wort, eins, viele in (("Std.", "Stunde", "Stunden"), ("Min.", "Minute", "Minuten"),
+                              ("hr", "hour", "hours"), ("min", "minute", "minutes")):
+        kurz = re.sub(rf"\b1 {re.escape(wort)}(?= |$)", f"1 {eins}", kurz)
+        kurz = re.sub(rf"(\d) {re.escape(wort)}(?= |$)", rf"\1 {viele}", kurz)
+    return kurz
 
 
 def dauer(sekunden: int, englisch: bool = False) -> str:
@@ -324,6 +338,14 @@ def _lage(z: dict[str, Any], englisch: bool) -> str:
     return f"+{spaet} min" if spaet > 0 else "on time" if englisch else "pünktlich"
 
 
+def _echt(z: dict[str, Any]) -> str:
+    """Wann er wirklich faehrt: geplante Zeit und Verspaetung."""
+    if not z["ab"] or (z.get("verspaetung") or 0) <= 0:
+        return str(z["ab"])
+    return (datetime.strptime(z["ab"], "%H:%M") + timedelta(minutes=z["verspaetung"])
+            ).strftime("%H:%M")
+
+
 def _gleis(z: dict[str, Any], englisch: bool) -> str:
     return f"{'platform' if englisch else 'Gleis'} {z['gleis']}" if z.get("gleis") else ""
 
@@ -344,10 +366,13 @@ def _tafel_text(e: dict[str, Any], heute: datetime, en: bool) -> list[str]:
     an = e["was"] == "ankuenfte"
     wer = _FAHRZEUG.get(z["art"], ("Der nächste Zug", "The next train"))[en]
     lage, gleis, tag = _lage(z, en), _gleis(z, en), _tag(z["tag"], heute, en)
+    uhr = _echt(z)
+    if uhr != z["ab"]:
+        lage = f"{'planned' if en else 'geplant'} {z['ab']}, {lage}"
     if en:
         erst = (f"{wer} {'arrives at' if an else 'from'} **{e['bahnhof']}**"
                 + (f" to **{e['nach']}**" if e["nach"] else "")
-                + ("" if an else " leaves") + f" {tag}at **{z['ab']}**: **{z['zug']}**"
+                + ("" if an else " leaves") + f" {tag}at **{uhr}**: **{z['zug']}**"
                 + (f", {gleis}" if gleis else "")
                 + (f", {'from' if an else 'towards'} {z['ziel']}" if z["ziel"] else "")
                 + (f". It gets to {z['halt'] or e['nach']} at {z['an']}" if z["an"] else "")
@@ -355,7 +380,7 @@ def _tafel_text(e: dict[str, Any], heute: datetime, en: bool) -> list[str]:
     else:
         erst = (f"{wer} {'kommt in' if an else 'von'} **{e['bahnhof']}**"
                 + (f" nach **{e['nach']}**" if e["nach"] else "")
-                + ("" if an else " fährt") + f" {tag}um **{z['ab']} Uhr**"
+                + ("" if an else " fährt") + f" {tag}um **{uhr} Uhr**"
                 + (" an" if an else "") + f": **{z['zug']}**" + (f", {gleis}" if gleis else "")
                 + (f", {'aus' if an else 'Richtung'} {z['ziel']}" if z["ziel"] else "")
                 + (f". Ankunft in {z['halt'] or e['nach']} um {z['an']} Uhr" if z["an"] else "")
@@ -388,7 +413,7 @@ def _stand(e: dict[str, Any], heute: datetime, en: bool) -> str:
 def _bahn_text(e: dict[str, Any], heute: datetime, en: bool) -> list[str]:
     reisen = e["reisen"]
     r = next((r for r in reisen if not r["faellt_aus"] and not r["anschluss_weg"]), reisen[0])
-    tag, lang = _tag(r["tag"], heute, en), dauer(r["dauer_minuten"] * 60, en)
+    tag, lang = _tag(r["tag"], heute, en), _lang(dauer(r["dauer_minuten"] * 60, en))
     um = r["umstiege"]
     if en:
         wechsel = "without changing" if not um else f"with {um} change{'s' if um > 1 else ''}"
@@ -425,9 +450,10 @@ _MIT = {"auto": ("mit dem Auto", "by car"), "rad": ("mit dem Rad", "by bike"),
 def _weg_text(e: dict[str, Any], heute: datetime, en: bool) -> list[str]:
     g, mit = e["wege"][0], _MIT[e["art"]][en]
     ueber = (f", {'via' if en else 'über'} {g['ueber']}") if g["ueber"] else ""
-    erst = (f"From **{e['von']}** to **{e['nach']}** it takes about **{g['dauer']}** {mit}. "
+    erst = (f"From **{e['von']}** to **{e['nach']}** it takes about **{_lang(g['dauer'])}** {mit}. "
             f"That's {g['km']}{ueber}." if en else
-            f"Von **{e['von']}** nach **{e['nach']}** brauchst du {mit} etwa **{g['dauer']}**. "
+            f"Von **{e['von']}** nach **{e['nach']}** brauchst du {mit} etwa "
+            f"**{_lang(g['dauer'])}**. "
             f"Das sind {g['km']}{ueber}.")
     andere = "; ".join(f"{a['dauer']}, {a['km']}" + (
         f" ({'via' if en else 'über'} {a['ueber']})" if a["ueber"] else "") for a in e["wege"][1:])
@@ -461,14 +487,14 @@ def schritt(agent: Any, question: str, stream: bool) -> Any:
     from aquaticy.drive_chat import _englisch
 
     box = agent.toolbox
-    if (agent._plugin_turn or agent.secure_pro or not agent.online or agent._drive_block
+    if (getattr(agent, "_plugin_turn", None) or agent._drive_block
             or agent._datei_wunsch is not None or agent._bild_wunsch is not None
-            or agent.mode == "code" or trennen(question)[1]):
+            or trennen(question)[1]):
         return None
     worte = str(getattr(agent, "_memory_words", "") or "")
     jetzt = zeit.jetzt()
     w = fragen.erkennen(worte, jetzt)
-    if w is None or not maps.an(agent.settings):
+    if w is None or not agent._maps_an():
         return None
     englisch = _englisch(agent, worte)
     if not w.von:

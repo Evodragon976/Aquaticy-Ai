@@ -56,7 +56,8 @@ def test_the_catalogue_has_what_was_asked_for_plus_suggestions() -> None:
     assert len(vorschlaege) >= 2
     for addon in addons.CATALOG.values():
 
-        assert addon.login in {"token", "qr", "keine", "feeds", "apikey"}, addon.id
+        assert addon.login in {
+            "token", "qr", "keine", "feeds", "apikey", "adresse"}, addon.id
         assert addon.summary and addon.anmelden, addon.id
         if addon.programm == "webapp":
             assert addon.adresse.startswith("https://")
@@ -493,6 +494,9 @@ def test_tools_exist_only_for_switched_on_addons(konto: Settings) -> None:
     def namen() -> list[str]:
         return [s["function"]["name"] for s in addon_schemas_for(konto)]
 
+    # Seit 21.2.0 ist Aquaticy Maps ab Werk an. Ausgeschaltet gibt es auch davon kein Werkzeug.
+    assert namen() == ["maps_departures", "maps_route"]
+    addons.set_enabled(konto, "maps", False, pro=False)
     assert namen() == []
     addons.install(konto, "github", pro=False)
     assert namen() == [], "ohne Anmeldung kein GitHub-Werkzeug"
@@ -618,8 +622,10 @@ def test_normal_accounts_can_use_the_addons_without_workshop(
     antwort, status = web.addon_action({"action": "install", "id": "whatsapp"})
     assert status == 400 and "Ultra" in antwort["error"]
     antwort, status = web.addon_action({"action": "disable", "id": "wetter"})
-    assert status == 200 and antwort["active"] == []
+    assert status == 200 and antwort["active"] == ["maps"]  # ab Werk an (21.2.0)
     antwort, status = web.addon_action({"action": "uninstall", "id": "wetter"})
+    assert status == 200 and [a["id"] for a in antwort["addons"] if a["installed"]] == ["maps"]
+    antwort, status = web.addon_action({"action": "uninstall", "id": "maps"})
     assert status == 200 and not any(a["installed"] for a in antwort["addons"])
 
 

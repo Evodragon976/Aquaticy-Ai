@@ -3691,7 +3691,8 @@ def test_agent_slider_is_in_the_model_picker_not_the_settings() -> None:
     assert 'type="range" id="agents"' in picker
     assert 'max="12"' in picker and 'mode === "pro" ? 50 : 12' in html
     assert 'name="AQUATICY_MAX_SUBAGENTS"' not in settings
-    assert 'message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, agents' in html
+    assert ('message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, '
+            'agents') in html
 
 
 def test_an_absurdly_long_value_is_refused(client) -> None:

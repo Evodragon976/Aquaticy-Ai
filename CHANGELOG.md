@@ -3,6 +3,26 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.2.0:** Aquaticy kennt Züge, Busse und Wege und zeigt sie auf einer Karte im Chat. Jeder
+Anhang wird geprüft, und alle Aquaticy-Apps haben dasselbe Blau.
+
+- **Züge und Busse:** „Wann fährt am Berlin Hbf ein Zug nach Hamburg?“ beantwortet Aquaticy mit
+  Uhrzeit, Gleis, Verspätung und Ausfällen. Das geht mit jedem Modell, auch mit Standard und Max. Die
+  Zeiten kommen von [Aquaticy Maps](https://aquaticy-maps.vercel.app), ohne Anmeldung und Schlüssel.
+- **Wege:** „Wie lange brauche ich von Berlin nach München zu Fuß?“ nennt Dauer, Entfernung und
+  Baustellen. Das geht zu Fuß, mit dem Rad, mit dem Auto und mit Bahn und Bus.
+- **Karte im Chat:** Der Weg steht als blauer Strich auf der Karte. Der Knopf „In Aquaticy Maps
+  öffnen“ führt zur ganzen Karte mit Navigation. Im Terminal und im Messenger kommt dafür ein Link.
+- **Add-on „Aquaticy Maps“:** Es ist von Anfang an eingeschaltet. Dort trägst du eine eigene Website
+  ein oder schaltest es ab. Findet Maps nichts, sucht Aquaticy wie sonst im Internet.
+- **Was dabei hinausgeht:** Start, Ziel, Zeit und Verkehrsmittel gehen an diese Website. Nennst du bei
+  Standard oder Max keinen Start, nehmen sie deinen Wohnort. Das kannst du im Add-on abschalten.
+- **Schnelle Dateiprüfung:** Ai-guard prüft jeden Anhang auf Schadsoftware, gleich beim Anhängen und
+  noch einmal beim Absenden. Das läuft auf deinem Rechner, und er startet die Datei nie. Was er klar
+  erkennt, nimmt Aquaticy nicht an. Für eine volle Prüfung gibt es den Virenscanner in Aquaticy Drive.
+- **Neue Farbe:** Knöpfe, Links und Zeichen sind jetzt überall in demselben ruhigen Blau. „Schlicht“
+  und deine eigenen Farben bleiben, wie sie sind.
+
 **Neu in 21.1.4 Stable:** Videos werden so lang und klingen so, wie du es willst. Aquaticy erstellt
 auch Audiodateien, und Modelle installierst du in den Einstellungen.
 

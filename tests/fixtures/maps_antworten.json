@@ -1,0 +1,606 @@
+{
+ "status": [
+  200,
+  {
+   "dienst": "aquaticy-maps",
+   "version": "1.0.1"
+  }
+ ],
+ "fuss": [
+  200,
+  {
+   "orte": [
+    {
+     "name": "Berlin",
+     "lat": 52.517,
+     "lon": 13.3889,
+     "art": "stadt",
+     "zusatz": "Deutschland",
+     "osm": "R62422"
+    },
+    {
+     "name": "München",
+     "lat": 48.1371,
+     "lon": 11.5754,
+     "art": "stadt",
+     "zusatz": "Berlin, Deutschland",
+     "osm": "R62428"
+    }
+   ],
+   "art": "fuss",
+   "wege": [
+    {
+     "dauer": 490066,
+     "meter": 604447,
+     "ueber": [
+      "Feldweg",
+      "Hauptstraße"
+     ],
+     "linie": "",
+     "schritte": [],
+     "sperrungen": []
+    }
+   ],
+   "hinweise": [
+    "Das ist die reine Zeit unterwegs, ohne Pausen und Schlaf. Mit 8 Stunden am Tag sind das etwa 17 Tage."
+   ],
+   "quellen": [
+    "© OpenStreetMap",
+    "OSRM (FOSSGIS)"
+   ]
+  }
+ ],
+ "auto": [
+  200,
+  {
+   "orte": [
+    {
+     "name": "Brandenburger Tor",
+     "lat": 52.51628,
+     "lon": 13.37771,
+     "art": "attraction",
+     "zusatz": "Berlin, Deutschland",
+     "osm": "W518071791"
+    },
+    {
+     "name": "Alexanderplatz",
+     "lat": 52.52198,
+     "lon": 13.41332,
+     "art": "stadt",
+     "zusatz": "Berlin, Deutschland",
+     "osm": "W4401700"
+    }
+   ],
+   "art": "auto",
+   "wege": [
+    {
+     "dauer": 120,
+     "meter": 2990,
+     "ueber": [
+      "A 9",
+      "Ringstraße"
+     ],
+     "linie": "",
+     "schritte": [],
+     "sperrungen": [
+      {
+       "art": "baustelle",
+       "gesperrt": false,
+       "lat": 52.519,
+       "lon": 13.395,
+       "titel": "Baustelle am Weg: Spreeufer",
+       "richtung": "",
+       "text": "",
+       "quelle": "OpenStreetMap"
+      }
+     ]
+    },
+    {
+     "dauer": 120,
+     "meter": 2990,
+     "ueber": [
+      "A 9",
+      "Ringstraße"
+     ],
+     "linie": "",
+     "schritte": [],
+     "sperrungen": []
+    }
+   ],
+   "hinweise": [
+    "Die Zeit gilt ohne Stau. Live-Verkehr kennt Aquaticy Maps nicht."
+   ],
+   "quellen": [
+    "© OpenStreetMap",
+    "Valhalla (FOSSGIS)",
+    "Autobahn GmbH"
+   ]
+  }
+ ],
+ "bahn": [
+  200,
+  {
+   "orte": [
+    {
+     "name": "Brandenburger Tor",
+     "lat": 52.51628,
+     "lon": 13.37771,
+     "art": "attraction",
+     "zusatz": "Berlin, Deutschland",
+     "osm": "W518071791"
+    },
+    {
+     "name": "Hamburg",
+     "lat": 53.5503,
+     "lon": 10.0007,
+     "art": "stadt",
+     "zusatz": "Berlin, Deutschland",
+     "osm": "R62782"
+    }
+   ],
+   "reisen": [
+    {
+     "umstiege": 0,
+     "teile": [
+      {
+       "art": "fuss",
+       "von": {
+        "name": "Brandenburger Tor",
+        "lat": 52.51628,
+        "lon": 13.37771,
+        "zeit": "2027-01-01T08:20+01:00",
+        "plan": "2027-01-01T08:20+01:00",
+        "gleis": ""
+       },
+       "nach": {
+        "name": "S+U Berlin Hauptbahnhof",
+        "lat": 52.52559,
+        "lon": 13.36955,
+        "zeit": "2027-01-01T08:30+01:00",
+        "plan": "2027-01-01T08:30+01:00",
+        "gleis": "6"
+       },
+       "dauer": 600,
+       "linie": "",
+       "meter": 700
+      },
+      {
+       "art": "fern",
+       "von": {
+        "name": "S+U Berlin Hauptbahnhof",
+        "lat": 52.52559,
+        "lon": 13.36955,
+        "zeit": "2027-01-01T08:37+01:00",
+        "plan": "2027-01-01T08:37+01:00",
+        "gleis": "6",
+        "verspaetung": null,
+        "gleis_neu": false
+       },
+       "nach": {
+        "name": "Hamburg Hauptbahnhof",
+        "lat": 53.55274,
+        "lon": 10.00691,
+        "zeit": "2027-01-01T10:32+01:00",
+        "plan": "2027-01-01T10:25+01:00",
+        "gleis": "7",
+        "verspaetung": 7,
+        "gleis_neu": true
+       },
+       "dauer": 6480,
+       "linie": "",
+       "zug": "ICE 1704",
+       "richtung": "Hamburg-Altona",
+       "betreiber": "DB Fernverkehr AG",
+       "halte": [
+        "Berlin-Spandau"
+       ],
+       "faellt_aus": false,
+       "echtzeit": true,
+       "quelle": "Deutsche Bahn"
+      },
+      {
+       "art": "fuss",
+       "von": {
+        "name": "Hamburg Hauptbahnhof",
+        "lat": 53.55274,
+        "lon": 10.00691,
+        "zeit": "2027-01-01T10:25+01:00",
+        "plan": "2027-01-01T10:25+01:00",
+        "gleis": ""
+       },
+       "nach": {
+        "name": "Hamburg",
+        "lat": 53.5503,
+        "lon": 10.0007,
+        "zeit": "2027-01-01T10:33+01:00",
+        "plan": "2027-01-01T10:33+01:00",
+        "gleis": ""
+       },
+       "dauer": 480,
+       "linie": "",
+       "meter": 500
+      }
+     ],
+     "ab": "2027-01-01T08:20+01:00",
+     "an": "2027-01-01T10:33+01:00",
+     "dauer": 7980,
+     "faellt_aus": false,
+     "anschluss_weg": false
+    }
+   ],
+   "quellen": [
+    "Transitous",
+    "© OpenStreetMap",
+    "Deutsche Bahn"
+   ]
+  }
+ ],
+ "hamburg": [
+  200,
+  {
+   "bahnhof": {
+    "name": "Berlin Hbf",
+    "lat": 52.52559,
+    "lon": 13.36955,
+    "art": "bahnhof",
+    "zusatz": "Bahnhof"
+   },
+   "ab": "2027-01-01T08:10+01:00",
+   "zuege": [
+    {
+     "zug": "ICE 800",
+     "nummer": "800",
+     "art": "fern",
+     "plan": "2027-01-01T07:37+01:00",
+     "zeit": "2027-01-01T08:17+01:00",
+     "verspaetung": 40,
+     "gleis": "7",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true,
+     "halt": "Hamburg Hbf",
+     "haelt_nicht": false
+    },
+    {
+     "zug": "ICE 1704",
+     "nummer": "1704",
+     "art": "fern",
+     "plan": "2027-01-01T08:37+01:00",
+     "zeit": "2027-01-01T08:37+01:00",
+     "verspaetung": null,
+     "gleis": "6",
+     "gleis_neu": false,
+     "ziel": "Hamburg-Altona",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf",
+      "Hamburg Dammtor",
+      "Hamburg-Altona"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true,
+     "halt": "Hamburg Hbf",
+     "haelt_nicht": false,
+     "ankunft": {
+      "plan": "2027-01-01T10:25+01:00",
+      "zeit": "2027-01-01T10:32+01:00",
+      "verspaetung": 7,
+      "gleis": "7"
+     }
+    },
+    {
+     "zug": "EC 174",
+     "nummer": "174",
+     "art": "fern",
+     "plan": "2027-01-01T09:16+01:00",
+     "zeit": "2027-01-01T09:16+01:00",
+     "verspaetung": null,
+     "gleis": "8",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": true,
+     "echtzeit": true,
+     "halt": "Hamburg Hbf",
+     "haelt_nicht": false
+    },
+    {
+     "zug": "ICE 606",
+     "nummer": "606",
+     "art": "fern",
+     "plan": "2027-01-01T09:38+01:00",
+     "zeit": "2027-01-01T09:38+01:00",
+     "verspaetung": 0,
+     "gleis": "1",
+     "gleis_neu": true,
+     "ziel": "Hamburg-Altona",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg-Altona"
+     ],
+     "entfaellt": [
+      "Hamburg Hbf"
+     ],
+     "faellt_aus": false,
+     "echtzeit": true,
+     "halt": "Hamburg-Altona",
+     "haelt_nicht": false
+    },
+    {
+     "zug": "ICE 2900",
+     "nummer": "2900",
+     "art": "fern",
+     "plan": "2027-01-01T10:02+01:00",
+     "zeit": "2027-01-01T10:07+01:00",
+     "verspaetung": 5,
+     "gleis": "7",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true,
+     "halt": "Hamburg Hbf",
+     "haelt_nicht": false
+    }
+   ],
+   "quelle": "Deutsche Bahn",
+   "echtzeit": true
+  }
+ ],
+ "alle": [
+  200,
+  {
+   "bahnhof": {
+    "name": "Berlin Hbf",
+    "lat": 52.52559,
+    "lon": 13.36955,
+    "art": "bahnhof",
+    "zusatz": "Bahnhof"
+   },
+   "ab": "2027-01-01T08:10+01:00",
+   "zuege": [
+    {
+     "zug": "ICE 800",
+     "nummer": "800",
+     "art": "fern",
+     "plan": "2027-01-01T07:37+01:00",
+     "zeit": "2027-01-01T08:17+01:00",
+     "verspaetung": 40,
+     "gleis": "7",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "S 5",
+     "nummer": "5012",
+     "art": "sbahn",
+     "plan": "2027-01-01T08:22+01:00",
+     "zeit": "2027-01-01T08:22+01:00",
+     "verspaetung": null,
+     "gleis": "15",
+     "gleis_neu": false,
+     "ziel": "Strausberg Nord",
+     "halte": [
+      "Berlin Friedrichstraße",
+      "Berlin Alexanderplatz",
+      "Strausberg Nord"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "ICE 505",
+     "nummer": "505",
+     "art": "fern",
+     "plan": "2027-01-01T08:29+01:00",
+     "zeit": "2027-01-01T08:29+01:00",
+     "verspaetung": null,
+     "gleis": "3",
+     "gleis_neu": false,
+     "ziel": "München Hbf",
+     "halte": [
+      "Berlin Südkreuz",
+      "Leipzig Hbf",
+      "München Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "ICE 1704",
+     "nummer": "1704",
+     "art": "fern",
+     "plan": "2027-01-01T08:37+01:00",
+     "zeit": "2027-01-01T08:37+01:00",
+     "verspaetung": null,
+     "gleis": "6",
+     "gleis_neu": false,
+     "ziel": "Hamburg-Altona",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf",
+      "Hamburg Dammtor",
+      "Hamburg-Altona"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "RE 3",
+     "nummer": "3348",
+     "art": "regional",
+     "plan": "2027-01-01T08:45+01:00",
+     "zeit": "2027-01-01T08:45+01:00",
+     "verspaetung": null,
+     "gleis": "5",
+     "gleis_neu": false,
+     "ziel": "Eberswalde Hbf",
+     "halte": [
+      "Berlin Gesundbrunnen",
+      "Bernau(b Berlin)",
+      "Eberswalde Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "EC 174",
+     "nummer": "174",
+     "art": "fern",
+     "plan": "2027-01-01T09:16+01:00",
+     "zeit": "2027-01-01T09:16+01:00",
+     "verspaetung": null,
+     "gleis": "8",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": true,
+     "echtzeit": true
+    },
+    {
+     "zug": "ICE 606",
+     "nummer": "606",
+     "art": "fern",
+     "plan": "2027-01-01T09:38+01:00",
+     "zeit": "2027-01-01T09:38+01:00",
+     "verspaetung": 0,
+     "gleis": "1",
+     "gleis_neu": true,
+     "ziel": "Hamburg-Altona",
+     "halte": [
+      "Berlin-Spandau",
+      "Hamburg-Altona"
+     ],
+     "entfaellt": [
+      "Hamburg Hbf"
+     ],
+     "faellt_aus": false,
+     "echtzeit": true
+    },
+    {
+     "zug": "ICE 2900",
+     "nummer": "2900",
+     "art": "fern",
+     "plan": "2027-01-01T10:02+01:00",
+     "zeit": "2027-01-01T10:07+01:00",
+     "verspaetung": 5,
+     "gleis": "7",
+     "gleis_neu": false,
+     "ziel": "Hamburg Hbf",
+     "halte": [
+      "Hamburg Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true
+    }
+   ],
+   "quelle": "Deutsche Bahn",
+   "echtzeit": true
+  }
+ ],
+ "bus": [
+  404,
+  {
+   "fehler": "Ich finde keine Haltestelle „Alexanderplatz“."
+  }
+ ],
+ "umsteigen": [
+  200,
+  {
+   "bahnhof": {
+    "name": "Berlin Hbf",
+    "lat": 52.52559,
+    "lon": 13.36955,
+    "art": "bahnhof",
+    "zusatz": "Bahnhof"
+   },
+   "ab": "2027-01-01T08:10+01:00",
+   "zuege": [
+    {
+     "zug": "ICE 505",
+     "nummer": "505",
+     "art": "fern",
+     "plan": "2027-01-01T08:29+01:00",
+     "zeit": "2027-01-01T08:29+01:00",
+     "verspaetung": null,
+     "gleis": "3",
+     "gleis_neu": false,
+     "ziel": "München Hbf",
+     "halte": [
+      "Berlin Südkreuz",
+      "Leipzig Hbf",
+      "München Hbf"
+     ],
+     "entfaellt": [],
+     "faellt_aus": false,
+     "echtzeit": true,
+     "halt": "München Hbf",
+     "haelt_nicht": false
+    }
+   ],
+   "quelle": "Deutsche Bahn",
+   "echtzeit": true
+  }
+ ],
+ "unbekannt": [
+  200,
+  {
+   "bahnhof": {
+    "name": "Xyzhausen",
+    "lat": 52.5255,
+    "lon": 13.3695,
+    "art": "haltestelle"
+   },
+   "ab": "2027-01-01T08:10+01:00",
+   "zuege": [
+    {
+     "zug": "M41",
+     "art": "bus",
+     "plan": "2027-01-01T08:20+01:00",
+     "zeit": "2027-01-01T08:25+01:00",
+     "verspaetung": 5,
+     "gleis": "",
+     "gleis_neu": false,
+     "halte": [],
+     "echtzeit": true,
+     "haltestelle": "Testplatz",
+     "ziel": "Rathaus",
+     "faellt_aus": false,
+     "betreiber": "BVG"
+    }
+   ],
+   "quelle": "Transitous",
+   "echtzeit": true
+  }
+ ]
+}

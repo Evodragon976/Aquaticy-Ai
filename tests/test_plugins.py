@@ -124,7 +124,7 @@ def test_a_tool_plugin_names_its_tool(konto) -> None:
 def test_the_command_list_for_the_chat(konto) -> None:
     _an(konto, "code-review", "nachrichten")
     liste = {eintrag["name"]: eintrag for eintrag in plugins.commands(konto, True)}
-    assert set(liste) == {"code-review", "nachrichten"}
+    assert set(liste) == {"code-review", "nachrichten", "maps"}  # Maps ab Werk (21.2.0)
     assert liste["code-review"]["needs_text"] and not liste["nachrichten"]["needs_text"]
     assert "tagesschau" in liste["nachrichten"]["aliases"]
 
@@ -185,6 +185,8 @@ def test_a_plugin_without_text_and_without_file_is_explained(sitzung, konto) -> 
 
 
 def test_help_lists_the_plugins(sitzung, konto) -> None:
+    assert "`/maps` — Aquaticy Maps" in sitzung.command("/help")["text"]  # ab Werk an (21.2.0)
+    addons.set_enabled(konto, "maps", False, pro=False)
     assert "Noch keins eingeschaltet" in sitzung.command("/help")["text"]
     _an(konto, "security-review")
     assert "`/security-review` — Security-Review" in sitzung.command("/help")["text"]

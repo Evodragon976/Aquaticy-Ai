@@ -84,6 +84,13 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     `schriften/` (für PDFs, mit Lizenzen). Alles ohne fremde Pakete. Der Server gibt sie nur als
     Anhang aus (`web._anhang`), nie zum Anzeigen. `Toolbox.files_allowed` ist nur im Browser und
     im Terminal an.
+  - Aquaticy Maps (seit 21.2.0, nur Aquaticy): `maps.py` (Verbindung, nur https über netguard, nie eine
+    Umleitung), `maps_fragen.py` (versteht „Wann fährt …“, „Wie lange brauche ich …“; im Zweifel None,
+    dann sucht Aquaticy wie sonst), `maps_chat.py` (Ablauf vor jedem Modell, Werkzeuge, Antworttexte).
+    Neue Fragen zuerst als Zeile in `tests/fixtures/maps_fragen.txt`. Die Karte (`kind: "karte"`) merkt
+    sich nur Start und Ziel. Ihre Adresse setzt allein `web.fuer_seite` aus dem Add-on, und nur die darf
+    die Seite einbetten (`frame-src`). Das Add-on ist ab Werk an (`addons.AB_WERK`): den Eintrag deshalb
+    immer über `addons.eintrag_von` lesen. `tests/maps_nachbau.py` antwortet mit echten Aufnahmen.
   - Aquaticy Drive (seit 20.4.0, News 1.6.0): `drive.py` (Schlüssel, Verbindung; nur die Adresse im
     Schlüssel, nie eine Umleitung), `drive_fragen.py` (versteht „aus meinem Drive“, findet Dateien),
     `drive_chat.py` (Ablauf ohne Modell und Werkzeuge für Sprachmodelle). In Aquaticy mit Ultra auch

@@ -135,6 +135,8 @@ def test_tools_are_offered_to_the_llm(
         "lan_scan",
         "lan_check",
         "research_subtasks",
+        "maps_departures",  # 21.2.0: Aquaticy Maps ist ab Werk an
+        "maps_route",
         "change_setting",
     ]
 
@@ -207,6 +209,8 @@ def test_subagents_can_be_switched_off(
         "local_places",
         "find_profiles",
         "calculate",
+        "maps_departures",
+        "maps_route",
         "change_setting",
     ]
 

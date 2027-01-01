@@ -1796,7 +1796,7 @@ def rundgang(pg: Any, log: Protokoll, agent: FakeAgent, bilder: Path | None,
         log.pruefe(pg.get_attribute("html", "data-palette") == "custom", "das eigene Design gilt")
         akzent = pg.eval_on_selector(
             "html", "e => getComputedStyle(e).getPropertyValue('--accent').trim()")
-        log.pruefe(akzent == "#1e5bd6", f"der Akzent ist das Blau aus dem eigenen Design ({akzent})")
+        log.pruefe(akzent == "#1e5bd6", f"der Akzent ist das Blau des eigenen Designs ({akzent})")
         leiste = pg.eval_on_selector("aside", "e => [getComputedStyle(e).backgroundColor,"
                                                " getComputedStyle(e).color]")
         log.pruefe(leiste[0] == "rgb(43, 43, 43)", f"die Seitenleiste ist dunkelgrau {leiste}")

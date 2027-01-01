@@ -61,12 +61,15 @@ _OEPNV = (r"(?:mit\s+(?:de[mnr]|einem|einer)\s+|per\s+|by\s+|on\s+the\s+|mit\s+)
 #: Davon handelt die Frage dann nicht -- oder Maps kann es nicht (Preise, Fluege, Sendungen).
 _ANDERES = _re(
     r"\b(?:paket\w*|brief\w*|post|sendung\w*|lieferung\w*|versand|(?:ü|ue)berweis\w*|umzug|"
-    r"fl(?:u|ü)g(?!h(?:a|ä)fen)\w*|flieg\w*|fliegt|flights?|fly\w*|raketen?|schiff\w*|kreuzfahrt\w*|segel\w*|"
+    r"fl(?:u|ü)g(?!h(?:a|ä)fen)\w*|flieg\w*|fliegt|flights?|fly\w*|raketen?|schiff\w*|"
+    r"kreuzfahrt\w*|segel\w*|"
     r"kost(?:et|en)|preis\w*|ticket\w*|fahrkarten?|sparpreis\w*|buch(?:e|en|ung)|cost|price|fare|"
     r"mond|mars|erde|venus|jupiter|saturn|sonne|weltall|universum|moon|sun|earth|galaxi\w*|"
-    r"wurden?|waren?|gegr(?:ü|ue)ndet\w*|er(?:ö|oe)ffnet\w*|abgeschafft|entst(?:and|ehen)\w*|founded|"
+    r"wurden?|waren?|gegr(?:ü|ue)ndet\w*|er(?:ö|oe)ffnet\w*|abgeschafft|entst(?:and|ehen)\w*|"
+    r"founded|"
     r"invented|streik\w*|entschädigung\w*|früher|damals|jahrhundert|napoleon|römer\w*|"
-    r"kalender\w*|termine?|bundesliga|spielt|film\w*|song\w*|gedicht\w*|geschichte|erfunden|gebaut|e-?mail\w*|"
+    r"kalender\w*|termine?|bundesliga|spielt|film\w*|song\w*|gedicht\w*|geschichte|erfunden|"
+    r"gebaut|e-?mail\w*|"
     r"programm\w*|code|excel|datei\w*|deutsch|englisch|lichtjahre?)\b")
 
 # -- Zeit -----------------------------------------------------------------------------------------
@@ -165,7 +168,8 @@ def _am_teil(stunde: int | None, minute: int, teil: str) -> tuple[int, int]:
 
 _ARTIKEL = r"(?:(?:de[rmn]|die|das|the|einem|einer)\s+)?"
 _ENDE = _re(
-    r"(?:[\s,]+(?:brauche?n?|braucht|dauert|dauern|f(?:ä|ae)hr(?:t|e|st)|fahren|fahre?|lauf(?:en|e)|"
+    r"(?:[\s,]+(?:brauche?n?|braucht|dauert|dauern|f(?:ä|ae)hr(?:t|e|st)|fahren|fahre?|lauf(?:en|"
+    r"e)|"
     r"l(?:ä|ae)uft|geh(?:en|t|e)|komm(?:en|t|e)|ab|an|los|hin|ich|man|wir|du|bitte|denn|eigentlich|"
     r"genau|ungef(?:ä|ae)hr|etwa|am\s+schnellsten|am\s+besten|am\s+einfachsten|weg|unterwegs|"
     r"ankommen|sein|da|es|so|mal|please|take|get|going|arriv(?:e|es|ing)|leav(?:e|es)|depart\w*|"
@@ -174,11 +178,13 @@ _ENDE = _re(
     r"mit\s+karte|in\s+aquaticy\s+maps))+$")
 _ANFANG = _re(r"^(?:(?:de[rmn]|die|das|the|meine[rmn]?|hause)\s+)")
 _HIER = _re(r"^(?:hier(?:\s+aus)?|mir(?:\s+(?:aus|zu\s*hause))?|zu\s*hause|daheim|here|home|"
-            r"my\s+place|meine[rmn]?\s+(?:standort|adresse|wohnung|haus)|my\s+location|da|dort|there|uns)$")
+            r"my\s+place|meine[rmn]?\s+(?:standort|adresse|wohnung|haus)|my\s+location|da|dort|"
+            r"there|uns)$")
 _KEIN_ORT = _re(
     r"\b(?:ich|du|wir|ihr|mich|dich|wann|wie|was|warum|welche[rsnm]?|wenn|weil|dass|damit|aber|"
     r"oder|nicht|kein\w*|und|i|you|we|when|how|what|why|which|if|because|but|and|or|not|is|"
-    r"ist|sind|hat|haben|war|zwischen|between|wird|werden|does|do|will|dauert|brauche)\b|[?!:;<>{}\[\]|\n]")
+    r"ist|sind|hat|haben|war|zwischen|between|wird|werden|does|do|will|dauert|brauche)\b|"
+    r"[?!:;<>{}\[\]|\n]")
 
 
 #: "Frankfurt (Oder)": der Fluss, nicht das Wort.
@@ -225,8 +231,10 @@ _HOEFLICH = _re(
     r"^(?:(?:hallo|hi|hey|moin|guten\s+(?:tag|morgen|abend)|ok(?:ay)?|hello|aquaticy|bitte|please)"
     r"[\s,!.]+)+")
 _BITTE = _re(
-    r"^(?:(?:kannst|könntest|koenntest|can|could)\s+(?:du|you)\s+(?:mir\s+|me\s+)?(?:bitte\s+|mal\s+|"
-    r"please\s+)*(?:sagen,?\s+|tell\s+me\s+)?|(?:ich\s+(?:will|möchte|muss|wüsste\s+gern)|i\s+(?:want|need|would\s+like)\s+to"
+    r"^(?:(?:kannst|könntest|koenntest|can|could)\s+(?:du|you)\s+(?:mir\s+|me\s+)?(?:bitte\s+|"
+    r"mal\s+|"
+    r"please\s+)*(?:sagen,?\s+|tell\s+me\s+)?|(?:ich\s+(?:will|möchte|muss|wüsste\s+gern)|"
+    r"i\s+(?:want|need|would\s+like)\s+to"
     r"(?:\s+know)?|i'd\s+like\s+to(?:\s+know)?)\s+(?:wissen,?\s+)?|(?:wei(?:ß|ss)t\s+du|sag\s+mir|"
     r"sagst\s+du\s+mir|do\s+you\s+know|tell\s+me),?\s+)")
 _SCHLUSS = _re(r"[\s,.!]*(?:danke(?:\s*schön)?|bitte|please|thanks|thank\s+you)?[\s?.!]*$")
@@ -236,7 +244,8 @@ _TAFEL = _re(
     rf"(?:um\s+wie\s?viel\s+uhr|wann|when|what\s+time)\b.*?\b(?:{_ALLE})\b|"
     rf"(?:wann|when)\s+(?:fährt|fahren|kommt|geht|does|do)\b.*\b(?:ab|los|leave)\b|"
     rf"(?:gibt\s+es|fährt|fahren|geht|kommt|is\s+there|are\s+there)\b.*?\b(?:{_ALLE})\b|"
-    rf"(?:zeig(?:e|st)?\s+(?:mir\s+)?|show\s+(?:me\s+)?|such(?:e|st)?\s+(?:mir\s+)?|finde?\s+(?:mir\s+)?|"
+    rf"(?:zeig(?:e|st)?\s+(?:mir\s+)?|show\s+(?:me\s+)?|such(?:e|st)?\s+(?:mir\s+)?|"
+    rf"finde?\s+(?:mir\s+)?|"
     rf"welche[rn]?\s+|which\s+|what\s+|was\s+ist\s+|what's\s+|what\s+is\s+)?"
     rf"(?:die\s+|der\s+|den\s+|das\s+|eine?n?\s+|the\s+|a\s+|alle\s+|all\s+)?"
     rf"(?:n(?:ä|ae)chste[rnsm]?\s+|next\s+|direkte?\s+)*"
@@ -245,23 +254,29 @@ _TAFEL = _re(
     rf")")
 _WEG = _re(
     r"^(?:"
-    r"wie\s+(?:lange?|viele?\s+(?:zeit|stunden|minuten|tage))\s+(?:muss|müssen|brauch(?:e|en|t|st)?|fahr(?:e|en|t|st)?|f(?:ä|ae)hr(?:t|st)|lauf(?:e|en|t|st)?|"
-    r"l(?:ä|ae)uf(?:t|st)|geh(?:e|en|t|st)?|radel\w*|komm\w*|bin|ist|sind|w(?:ä|ae)re|ben(?:ö|oe)tig\w*)\b"
+    r"wie\s+(?:lange?|viele?\s+(?:zeit|stunden|minuten|tage))\s+(?:muss|müssen|brauch(?:e|en|t|"
+    r"st)?|fahr(?:e|en|t|st)?|f(?:ä|ae)hr(?:t|st)|lauf(?:e|en|t|st)?|"
+    r"l(?:ä|ae)uf(?:t|st)|geh(?:e|en|t|st)?|radel\w*|komm\w*|bin|ist|sind|w(?:ä|ae)re|ben(?:ö|"
+    r"oe)tig\w*)\b"
     r".*?\b(?:ich|man|wir|du|es|einer|jemand)\b|"
     r"wie\s+lange?\s+(?:dauert|dauern|geht)\s+(?:es|das|(?:(?:die|der|eine?)\s+)?"
     r"(?:auto|bahn|zug|bus|rad|fahrrad)?-?(?:fahrt|weg|strecke|reise|wanderung|fu(?:ß|ss)weg|tour|"
     r"fu(?:ß|ss)marsch))\b|"
     r"wie\s+lange?\s+(?=zu\s*fu|von\b|mit\b)|"
-    r"wie\s+(?:komm(?:e|en|t|st)?|fahr(?:e|en|t)?|f(?:ä|ae)hrt|lauf(?:e|en)?|geh(?:e|en|t)?|gelange)\s+"
+    r"wie\s+(?:komm(?:e|en|t|st)?|fahr(?:e|en|t)?|f(?:ä|ae)hrt|lauf(?:e|en)?|geh(?:e|en|t)?|"
+    r"gelange)\s+"
     r"(?:ich|man|wir|du)\b|"
-    r"(?:zeig(?:e|st)?|show|such(?:e|st)?|finde?|plane?|berechne|navigiere?|bring|gib|give|f(?:ü|ue)hre?)"
+    r"(?:zeig(?:e|st)?|show|such(?:e|st)?|finde?|plane?|berechne|navigiere?|bring|gib|give|f(?:ü|"
+    r"ue)hre?)"
     r"\b.*?\b(?:weg|route|strecke|wegbeschreibung|directions|way)\b|"
     r"(?:navigiere?|navigate|bring|f(?:ü|ue)hre?)\s+(?:mich|me)\b|"
     r"(?:(?:was|welche[rs]?)\s+(?:ist\s+)?|what(?:'s|\s+is)\s+)?"
     r"(?:der\s+|den\s+|die\s+|the\s+|schnellste[rn]?\s+|k(?:ü|ue)rzeste[rn]?\s+|fastest\s+|"
-    r"shortest\s+)*(?:weg|route|strecke|navigation|wegbeschreibung|fu(?:ß|ss)weg|directions|radroute)\b|"
+    r"shortest\s+)*(?:weg|route|strecke|navigation|wegbeschreibung|fu(?:ß|ss)weg|directions|"
+    r"radroute)\b|"
     r"how\s+long\s+(?:does\s+it\s+take|is\s+the\s+(?:drive|walk|ride|trip|way)|"
-    r"(?:do|will|would)\s+(?:i|it|we))\b|how\s+(?:do|can|would)\s+(?:i|we|you)\s+(?:get|go|drive|walk|cycle)\b)")
+    r"(?:do|will|would)\s+(?:i|it|we))\b|how\s+(?:do|can|would)\s+(?:i|we|you)\s+(?:get|go|drive|"
+    r"walk|cycle)\b)")
 _WEIT = _re(r"^(?:wie\s+(?:weit|viele\s+(?:km|kilometer))|how\s+(?:far|"
             r"many\s+(?:km|kilometers|miles)))\b")
 _ABLAUF = _re(r"\b(?:ank(?:u|ü)nfte?|ankunftszeiten|arrivals?|"
@@ -275,7 +290,8 @@ _BIS = _re(r"^bis\b|^und$|^an\b|^in\b")
 _LENKT = _re(r"^(?:navig|bring|zeig|show|such|find|plan|berechn|f(?:ü|ue)hr|gib|give)|"
              r"\b(?:weg|route|strecke|navigation|directions)\b")
 _STELLE = _re(r"\d|platz|stra(?:ß|ss)e|str\.|bahnhof|hbf|flughafen|hafen|rathaus|krankenhaus|"
-              r"klinik|schloss|dom\b|kirche|museum|stadion|arena|zoo|park|markt|tor\b|br(?:ü|ue)cke|turm|"
+              r"klinik|schloss|dom\b|kirche|museum|stadion|arena|zoo|park|markt|tor\b|br(?:ü|"
+              r"ue)cke|turm|"
               r"see\b|strand|allee|ring\b|weg\b|center|zentrum|haltestelle|schule|messe|"
               r"theater|station")
 _NIRGENDS = _re(r"^(?:oben|unten|links|rechts|vorne?|hinten|dr(?:ü|ue)ben|hause|innen|au(?:ß|ss)en|"
@@ -287,7 +303,8 @@ _ZWEI = _re(rf"^(?:[^\W\d_][\w-]*\s+)?(?:(?:{_ALLE}|strecke|route|weg)(?:verbind
 #: "Bad Homburg" und "New York" sind je ein Ort.
 _VORN = _re(r"^(?:bad|neu|alt|sankt|st\.?|new|los|san|santa|den|la|le|gro(?:ß|ss)|klein|ober|unter|"
             r"der|die|das|des|the|"
-            r"frankfurt|halle|freiburg|limburg|rothenburg|im|in|am|an|zu[mr]?|nach|von|f(?:ü|ue)r|mit)$")
+            r"frankfurt|halle|freiburg|limburg|rothenburg|im|in|am|an|zu[mr]?|nach|von|f(?:ü|ue)r|"
+            r"mit)$")
 
 
 def _arten(text: str) -> tuple[str, ...]:
@@ -369,7 +386,8 @@ def _tafel(text: str, wunsch: Wunsch) -> Wunsch | None:
     kommt_an = bool(_ABLAUF.search(text))
     # "am Berlin Hbf ein Zug nach Hamburg": Vor dem Zug steht der Bahnhof, dahinter das Ziel.
     mitte = re.search(rf"\b(?:am|an|in|im|ab|von|vom|at|from)\s+(?P<ort>.+?)\s+"
-                      rf"(?:(?:de[rn]|die|das|eine?n?|the|a|an)\s+)?(?:(?:n(?:ä|ae)chste[rn]?|next)\s+)*"
+                      rf"(?:(?:de[rn]|die|das|eine?n?|the|a|an)\s+)?(?:(?:n(?:ä|ae)chste[rn]?|"
+                      rf"next)\s+)*"
                       rf"(?:{_ALLE})\b(?P<rest>.*)$", text, _FLAGS)
     if mitte:
         ort, ziel = _ort(mitte["ort"]), _NUR_NACH.search(mitte["rest"])

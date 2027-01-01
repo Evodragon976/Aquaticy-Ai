@@ -382,7 +382,7 @@ def rights_of(settings: Any, addon_id: str) -> dict[str, str]:
 def set_rights(settings: Any, addon_id: str, werte: Any) -> dict[str, str]:
     """Setzt Rechte. Nur bekannte Schluessel, nur erlaubte Werte -- sonst nichts."""
     addon = get(addon_id)
-    if not (load_state(settings).get(addon.id) or {}).get("installed"):
+    if not installed(settings, addon.id):
         raise AddOnError(f"{addon.name} ist nicht installiert.")
     if not isinstance(werte, dict) or not werte:
         raise AddOnError("Gib die Rechte als {Name: Wert} an.")
