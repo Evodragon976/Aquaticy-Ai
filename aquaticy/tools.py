@@ -2204,8 +2204,10 @@ class Toolbox:
         # 20.4.0, Aquaticy Drive (drive_chat.py): Bytes der Dateien an dieser Nachricht, gelesene
         # Texte, ob schon nach dem Speichern gefragt wurde. Die beiden Aufrufe setzt der Agent.
         self.angehaengt: dict[str, bytes] = {}
-        # 21.1.2, Bilder und Videos (bilder_chat.py): das zu "/bild" im Chat ausgesuchte Modell und
-        # ob in dieser Runde schon eines der Werkzeuge lief.
+        # 21.1.2, Bilder und Videos (bilder_chat.py): was links gewaehlt ist ("bild", "video" oder
+        # "audio", 21.3.4), das dafuer im Chat ausgesuchte Modell und ob in dieser Runde schon eines
+        # der Werkzeuge lief.
+        self.medien_art = ""
         self.medien_modell = ""
         self.medien_gefragt = False
         # 21.1.4, Bilder bearbeiten: die Bilder an dieser Nachricht, je mit dem, was ein

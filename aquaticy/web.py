@@ -1096,8 +1096,13 @@ def _chat_privat(entries: list[Any]) -> set[str]:
 
 def _frage_von(entry: Any) -> dict[str, Any]:
     """Die eigenen Worte einer gespeicherten Frage und die Namen der Dateien daran (21.1.2)."""
+    from aquaticy.bilder_chat import alte_art
+
     worte, dateien = zeigen(entry.question)
-    return {"question": worte, **({"attached": dateien} if dateien else {})}
+    # 21.3.4: "Wiederholen" braucht, ob links "Bilder" oder "Audio" gewaehlt war.
+    art = str((getattr(entry, "meta", None) or {}).get("medien") or "") or alte_art(worte)
+    return {"question": worte, **({"attached": dateien} if dateien else {}),
+            **({"medien": art} if art else {})}
 
 
 def _files_of(entry: Any) -> list[dict[str, Any]]:
@@ -1358,10 +1363,7 @@ HELP_MARKDOWN = """### Befehle
 
 - `/location <ort>` — Ortsfilter für diese Sitzung (leer = aufheben)
 - `/model <name>` — Modell wechseln, z. B. `mistral/mistral-large-latest`
-- `/max <frage>` — im Pro-Modus mit voller Mannschaft recherchieren
-- `/bild <beschreibung>` — ein Bild erstellen, z. B. `/bild ein Leuchtturm im Sturm, quer`
-- `/video <beschreibung>` — ein Video erstellen, z. B. `/video ein Hund bellt, 30 Sekunden`
-- `/sprache <text>` — eine Audiodatei erstellen, z. B. `/sprache Guten Morgen zusammen`
+- `/max <frage>` — mit voller Mannschaft recherchieren (mit der Denktiefe „Extra High“)
 - `/image <pfad>` — Bild ansehen lassen und damit recherchieren (Datei oder Ordner)
 - `/export html|md|csv` — die letzten Recherchen herunterladen
 - `/history` — frühere Recherchen
@@ -1376,7 +1378,9 @@ HELP_MARKDOWN = """### Befehle
 - `/quit`, `/exit`, `/q` — im Browser das Fenster schließen
 - `/help` — diese Übersicht
 - `/<plugin>` — ein eingeschaltetes Plugin gezielt nutzen, z. B. `/code-review`,
-  `/security-review`, `/github` oder `/wetter` (Add-ons → einschalten)
+  `/security-review` oder `/github` (Add-ons → einschalten)
+
+Bilder, Videos und Audiodateien: Klick links auf **Bilder** oder **Audio**.
 
 Dauerhaft ändern lassen sich Modell, Suche und Ort oben unter **Einstellungen**."""
 
@@ -1384,10 +1388,7 @@ HELP_MARKDOWN_EN = """### Commands
 
 - `/location <place>` — place filter for this session (empty = off)
 - `/model <name>` — switch the model, e.g. `mistral/mistral-large-latest`
-- `/max <question>` — research with the full team in Pro mode
-- `/picture <description>` — create an image, e.g. `/picture a lighthouse in a storm`
-- `/video <description>` — create a video, e.g. `/video a dog barks, 30 seconds`
-- `/speech <text>` — create an audio file, e.g. `/speech Good morning everyone`
+- `/max <question>` — research with the full team (with the thinking depth “Extra High”)
 - `/image <path>` — have an image looked at and research with it (file or folder)
 - `/export html|md|csv` — download the latest research
 - `/history` — earlier research
@@ -1402,7 +1403,9 @@ HELP_MARKDOWN_EN = """### Commands
 - `/quit`, `/exit`, `/q` — in the browser, just close the window
 - `/help` — this overview
 - `/<plugin>` — use an enabled plugin directly, e.g. `/code-review`,
-  `/security-review`, `/github` or `/wetter` (Add-ons → turn on)
+  `/security-review` or `/github` (Add-ons → turn on)
+
+Images, videos and audio files: click **Images** or **Audio** on the left.
 
 You change the model, search and place permanently at the top under **Settings**."""
 
@@ -1577,7 +1580,7 @@ class ChatSession:
 
     @property
     def pro(self) -> bool:
-        """Erhöhte Stufe -- Pro ODER Ultra (Nutzungsanzeige, Add-ons, Pro-Modus)."""
+        """Erhöhte Stufe -- Pro ODER Ultra (Nutzungsanzeige, Add-ons)."""
         return self.plan in ("pro", "ultra")
 
     @property
@@ -1771,12 +1774,14 @@ class ChatSession:
         visual_sources: bool | None = None,
         fast: bool = False,
         medien_modell: str = "",
+        medien_art: str = "",
         nochmal: str = "",
         gesprochen: bool = False,
     ) -> Any:
         """Fuehrt eine Anfrage aus und meldet jeden Zwischenschritt an *emit*.
 
-        *medien_modell* (21.1.2): zu "/bild" und "/video" im Chat ausgesucht, siehe bilder_chat.py.
+        *medien_art* (21.3.4): "bild", "video" oder "audio" -- links "Bilder" oder "Audio" gewaehlt.
+        *medien_modell* (21.1.2): das Modell, das dafuer im Chat ausgesucht ist (bilder_chat.py).
         *nochmal* (21.1.2): "letzte" ersetzt die letzte Antwort, "alt" stellt eine fruehere Frage
         noch einmal. Beides fragt vor jeder Aktion nach: Sonst ginge dieselbe Mail zweimal raus.
         *gesprochen* (21.1.2): Der Nutzer fuehrt ein Gespraech, die Antwort wird vorgelesen. Auch
@@ -1850,6 +1855,7 @@ class ChatSession:
                     agent.toolbox.angehaengt = {}
                     agent.toolbox.bildvorlagen = []
                     agent.toolbox.medien_modell = medien_modell
+                    agent.toolbox.medien_art = medien_art
                     agent.gesprochen = gesprochen
                     agent.set_ask_handler(self._ask_browser)
                     agent._agent_limit_override = agents
@@ -1948,7 +1954,7 @@ class ChatSession:
                     agent.toolbox.on_settings_changed = None
                     agent.toolbox.angehaengt = {}
                     agent.toolbox.bildvorlagen = []
-                    agent.toolbox.medien_modell = ""
+                    agent.toolbox.medien_modell = agent.toolbox.medien_art = ""
                     agent.gesprochen = False
                     if self._reload_after:
                         self._reload_after = False
@@ -2294,25 +2300,22 @@ class ChatSession:
             if plugin is not None:
                 return {"text": plugin_mod.usage(plugin.addon, en)}
 
-            from aquaticy.bilder_chat import BEFEHLE, HINTER_DEM_BEFEHL
-
-            if command in BEFEHLE:  # Mit Beschreibung laeuft das im Chat, siehe bilder_chat.py
-                return {"text": HINTER_DEM_BEFEHL[BEFEHLE[command]][en]}
+            frueher = plugin_mod.weggefallen(command, en)  # /bild, /wetter ... (bis 21.2.4)
+            if frueher:
+                return {"text": frueher}
 
             if command == "max":
                 return {
                     "text": (
-                        "**/max** uses the full team in **Pro mode**: all agents, the two "
-                        "strong ones as well and – if *Double-check* is on – the four "
-                        "checkers.\n\n"
+                        "**/max** uses the full team with the thinking depth **Extra High**: all "
+                        "agents, the two strong ones and the four checkers.\n\n"
                         "Write your question after it:\n\n"
                         "`/max Which bike shops in Bremen repair cargo bikes?`\n\n"
                         "Without the command, the master decides how many agents the question "
                         "needs."
                     ) if en else (
-                        "**/max** stellt im **Pro-Modus** die volle Mannschaft auf: "
-                        "alle Agenten, die beiden starken dazu und – wenn "
-                        "*Gegenprüfen* an ist – die vier Prüfer.\n\n"
+                        "**/max** stellt mit der Denktiefe **Extra High** die volle Mannschaft auf"
+                        ": alle Agenten, die beiden starken dazu und die vier Prüfer.\n\n"
                         "Schreib die Frage dahinter:\n\n"
                         "`/max Welche Fahrradläden in Bremen reparieren Lastenräder?`\n\n"
                         "Ohne den Befehl entscheidet der Master selbst, wie viele "
@@ -2417,9 +2420,7 @@ class ChatSession:
                     "example, Code-Review and Security-Review." if en else
                     "\n\n### Plugins\nNoch keins eingeschaltet — unter **Add-ons** gibt "
                     "es zum Beispiel Code-Review und Security-Review.")
-        zeilen = "\n".join(f"- `/{e['name']}` — " + (
-            plugin_mod.NAMES_EN.get(plugin_mod.resolve_name(e["name"]), e["label"]) if en
-            else e["label"]) for e in liste)
+        zeilen = "\n".join(f"- `/{e['name']}` — {e['label']}" for e in liste)
         return f"\n\n### {'Your plugins' if en else 'Deine Plugins'}\n{zeilen}"
 
     def _notes(self, argument: str) -> str:
@@ -5331,7 +5332,7 @@ def with_state(html: str, *, nonce: str = "") -> str:
       er selbst gespeichert haette, muesste man ihm glauben -- und das ist
       genau das, was hier nicht mehr passieren soll.
     """
-    from aquaticy.uistate import defaults
+    from aquaticy.uistate import defaults, wirksam
 
     if AUTH is not None and getattr(SESSION.current(), "account", None) is None:
         stand = defaults()
@@ -5360,9 +5361,9 @@ def with_state(html: str, *, nonce: str = "") -> str:
     koerper = ["start"]
     if stand.get("mode") == "code":
         koerper.append("code-mode")
-    if stand.get("mode") == "pro":
-        koerper.append("pro-mode")
-    if stand.get("denken"):
+    if stand.get("effort") == "xhigh":
+        koerper.append("extra-high")
+    if wirksam(stand).get("denken"):
         koerper.append("denken")
     html = html.replace('<body class="start">', f'<body class="{" ".join(koerper)}">', 1)
 
@@ -6772,7 +6773,7 @@ class Handler(BaseHTTPRequestHandler):
 
             frage = parse_qs(urlsplit(self.path).query)
             suche = (frage.get("q") or [""])[0].strip()
-            # Seit 13.0.0 Luna: Code-Chats und Chats (Normal, Pro) stehen in eigenen Listen.
+            # Seit 13.0.0 Luna: Code-Chats und normale Chats stehen in eigenen Listen.
             art = (frage.get("kind") or [""])[0].strip().lower()
             art = art if art in CHAT_KINDS else ""
             chats = (cache.search_chats(suche, limit=40, kind=art or None) if suche
@@ -8052,6 +8053,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             return
 
         from aquaticy.uistate import clean as clean_state
+        from aquaticy.uistate import wirksam
 
         gewuenscht = str(clean_state(wunsch, base=ui_state().read())["mode"])
         konflikt = chat_kind_conflict(
@@ -8063,6 +8065,11 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             wunsch.pop("online", None)
             wunsch.pop("visual_sources", None)
         stand = ui_state().write(wunsch) if wunsch else ui_state().read()
+        selbst_gewaehlt = bool(stand["sandbox"])
+        if not secure:
+            # 21.3.4: "Extra High" schaltet alles an. Gespeichert bleiben die eigenen Schalter.
+            stand = wirksam(stand, bilder=stand["effort"] != "xhigh" or bool(
+                selected_vision_model(SESSION.settings())))
         mode = str(stand["mode"])
         effort = str(stand["effort"])
         structured = bool(stand["structured"])
@@ -8076,12 +8083,15 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
         if medien_modell and not host_feature_owner(
                 SESSION.current() if isinstance(SESSION, SessionProxy) else SESSION):
             medien_modell = ""
+        # 21.3.4: links "Bilder" oder "Audio" gewaehlt -- die Nachricht beschreibt das Werk.
+        medien_art = str(payload.get("media") or "")
+        medien_art = medien_art if medien_art in ("bild", "video", "audio") and not secure else ""
         # 21.1.2: "Wiederholen" unter einer Antwort und das Gespraech mit dem Mikrofon.
         nochmal = str(payload.get("redo") or "")
         nochmal = nochmal if nochmal in ("letzte", "alt") else ""
         gesprochen = payload.get("spoken") is True and not secure
-        agents = max(1, min(50 if mode == "pro" else 12, agents))
-        # 18.0.0: Fast-Modus -- nur in Normal und Code, nie in Secure Pro. Weniger Agenten,
+        agents = max(1, min(50 if effort == "xhigh" else 12, agents))
+        # 18.0.0: Fast-Modus -- nie in Secure Pro und nie mit "Extra High". Weniger Agenten,
         # kurzes Nachdenken, keine zweite Runde. Strukturieren bleibt (sonst gar keine
         # Agenten), die gemerkten Schalter bleiben, wie sie sind.
         from aquaticy.agent import FAST_AGENTS, FAST_MODES
@@ -8100,7 +8110,10 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
             if (konto_vorab is not None and not getattr(konto_vorab, "ultra", False)):
                 from aquaticy.aiguard import security_topic
 
-                if security_topic(message):
+                if not selbst_gewaehlt:
+                    # Nur "Extra High" wollte die virtual machine. Dann geht es eben ohne sie.
+                    sandbox = not security_topic(message)
+                elif security_topic(message):
                     mode, sandbox, online, vm_switch = "normal", False, True, True
                     with contextlib.suppress(Exception):
                         ui_state().write({"mode": "normal", "sandbox": False})
@@ -8235,6 +8248,7 @@ p{{margin:0 0 8px;color:#57534a}}</style></head><body><main>
                     agents=agents,
                     **({"fast": True} if fast else {}),
                     **({"medien_modell": medien_modell} if medien_modell else {}),
+                    **({"medien_art": medien_art} if medien_art else {}),
                     **({"nochmal": nochmal} if nochmal else {}),
                     **({"gesprochen": True} if gesprochen else {}),
                     visual_sources=visual_sources,
@@ -9107,8 +9121,7 @@ CHAT_NOT_CODE = "Das ist ein Chat für Normal und Pro. Für Code startest du ein
 def chat_kind_conflict(session: Any, mode: str) -> str:
     """Passt der Modus zum offenen Chat? Returns: "" -- oder warum nicht (13.0.0 Luna).
 
-    Ein Chat bleibt, was er ist: Code-Chats und Chats (Normal, Pro) mischen sich nicht.
-    Zwischen Normal und Pro darf man im selben Chat wechseln.
+    Ein Chat bleibt, was er ist: Code-Chats und normale Chats mischen sich nicht.
     """
     try:
         settings = session.settings()

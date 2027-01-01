@@ -299,9 +299,9 @@ body.hat-neues #btn-side::after{content:"";position:absolute;top:5px;right:5px;
 .linkish{background:none;border:0;padding:0;color:var(--accent-text);cursor:pointer;
   text-decoration:underline;font-size:calc(12px * var(--fs))}
 .backdrop{position:fixed;inset:0;z-index:25}
-/* 21.1.2: /bild und /video. Dann geht es in der Auswahl nur um die Modelle dafür. */
+/* Links ist „Bilder“ oder „Audio“ gewählt: Dann geht es in der Auswahl nur um die Modelle dafür. */
 .picker.medien :is(.picker-agent,.picker-ctx,.picker-actions,.picker-foot.eigene),
-.picker:not(.medien) .picker-foot.befehl{display:none}
+.picker:not(.medien) .picker-foot.nur-medien{display:none}
 main{flex:1;overflow-y:auto;scroll-behavior:smooth;min-height:0}
 
 
@@ -684,19 +684,35 @@ body.start .slash-liste{max-height:min(320px,36vh)}
 @media (prefers-reduced-motion:reduce){.mic.hoert::before{animation:none;opacity:0}}
 
 
-.modes{display:flex;gap:2px;background:var(--surface);border:1px solid var(--line);
-  border-radius:999px;padding:2px;margin:2px 12px 10px;width:calc(100% - 24px)}
-.mode{flex:1 1 0;background:transparent;border:0;border-radius:999px;padding:5px 8px;
-  cursor:pointer;font-size:calc(13px * var(--fs));color:var(--text-3);line-height:1.5}
-@media (hover:hover){.mode:hover{color:var(--text)}}
-.mode.on{background:var(--bg);color:var(--accent-text);font-weight:600;
-  box-shadow:0 1px 2px rgba(0,0,0,.06)}
+/* 21.3.4: statt Normal/Pro/Code eine Liste. Nichts gewählt heißt: normaler Chat. */
+.punkte{flex:0 0 auto;display:flex;flex-direction:column;gap:2px;margin:0 8px 12px;padding:2px 0 12px;
+  border-bottom:1px solid var(--line)}
+.punkt{display:flex;align-items:center;gap:16px;width:100%;background:transparent;border:0;
+  border-radius:11px;padding:10px 12px;cursor:pointer;text-align:left;color:var(--text);
+  font-size:calc(15px * var(--fs));line-height:1.3}
+.punkt svg{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.5;
+  stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover){.punkt:hover{background:var(--surface)}}
+.punkt.on{background:var(--accent-soft);color:var(--accent-text);font-weight:600}
 
 body:not(.code-mode) .only-code{display:none}
 body.code-mode .only-normal{display:none}
-body.pro-mode .only-standard{display:none}
-body:not(.pro-mode) .only-pro{display:none}
-.pro-hinweis{color:var(--text-2);font-weight:500;margin-top:2px}
+body.extra-high .only-standard{display:none}
+body:not(.extra-high) .only-extra{display:none}
+body:not(.medien-art) .only-medien,body.medien-art .nicht-medien{display:none}
+.extra-hinweis{color:var(--text-2);font-weight:500;margin-top:2px}
+.extra-an{padding:11px 16px;border-top:1px solid var(--line);color:var(--text-2);
+  font-size:calc(12.5px * var(--fs));line-height:1.5}
+/* Bild oder Video, und der Weg zurück zum normalen Chat */
+.medien-wahl{display:flex;justify-content:center;align-items:center;gap:6px;margin:14px auto 0;
+  max-width:46rem;flex-wrap:wrap}
+body:not(.start) .medien-wahl{margin:8px auto 0}
+.medien-wahl button{background:transparent;border:1px solid var(--line-2);border-radius:999px;
+  padding:5px 13px;cursor:pointer;color:var(--text-2);font-size:calc(12.5px * var(--fs))}
+.medien-wahl button[hidden]{display:none}
+@media (hover:hover){.medien-wahl button:hover{border-color:var(--accent);color:var(--text)}}
+.medien-wahl button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);
+  color:var(--accent-text);font-weight:600}
 .picker-effort{padding:11px 16px;border-top:1px solid var(--line)}
 .eff-head{font-size:calc(13px * var(--fs))}
 .eff-head .why{display:block;color:var(--text-3);font-size:calc(11.5px * var(--fs));line-height:1.5;
@@ -1475,6 +1491,7 @@ button{touch-action:manipulation}
   .topbar .iconbtn{min-width:44px;min-height:44px;display:inline-flex;align-items:center;
     justify-content:center;font-size:calc(19px * var(--fs));border-radius:12px}
   .side-btn{padding:12px 10px}
+  .punkt{padding:12px;font-size:calc(16px * var(--fs))}
   .recent,.recents .item,#recents>*{min-height:40px}
 }
 
@@ -1709,14 +1726,16 @@ html.vv,html.vv body{height:var(--app-h)}
     </span>
   </div>
 
-  <div class="modes" id="modes" role="group" aria-label="Arbeitsweise">
-    <button class="mode on" data-mode="normal"
-      title="Einfach fragen. Gesucht wird, wenn es nötig ist">Normal</button>
-    <button class="mode" data-mode="pro"
-      title="Für große Fragen: das beste Modell und bis zu 50 Helfer">Pro</button>
-    <button class="mode" data-mode="code"
-      title="Zum Programmieren: Aquaticy schreibt Code statt langer Texte">Code</button>
-  </div>
+  <nav class="punkte" id="punkte" aria-label="Was willst du machen?">
+    <button type="button" class="punkt" id="punkt-code" aria-pressed="false"
+      title="Zum Programmieren. Noch ein Klick, und du bist wieder im normalen Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.3 5.5l-2.6 13"/></svg><span>Code</span></button>
+    <button type="button" class="punkt" id="punkt-bilder" aria-pressed="false"
+      title="Bilder und Videos erstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2.1-.9 2.1-1.8 0-1.3-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.9-1.7h2.3c2 0 3.4-1.4 3.4-3.4 0-4-3.8-7.3-8.5-7.3z"/><path d="M7.8 12h.01M9.6 8.2h.01M13.8 7.4h.01M17 9.9h.01" stroke-width="2.2"/></svg><span>Bilder</span></button>
+    <button type="button" class="punkt" id="punkt-audio" aria-pressed="false"
+      title="Aus Text eine Audiodatei machen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5v3M8 7.5v9M12 4.5v15M16 7.5v9M20 10.5v3"/></svg><span>Audio</span></button>
+    <button type="button" class="punkt" id="btn-coworker"
+      title="Coworker: arbeiten die ganze Zeit für dich"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.3" r="3.3"/><path d="M3 19.5c.3-3.4 2.7-5.4 6-5.4s5.7 2 6 5.4M15.6 5.3a3.3 3.3 0 0 1 0 6M17.3 14.5c2.1.6 3.4 2.4 3.7 5"/></svg><span>Coworker</span><span class="side-badge" id="coworker-badge" hidden></span></button>
+  </nav>
   <button class="newchat" id="btn-new"><span class="plus">+</span> <span
     id="btn-new-label">Neuer Chat</span></button>
   <div class="side-title" id="side-title">Letzte Chats</div>
@@ -1729,7 +1748,6 @@ html.vv,html.vv body{height:var(--app-h)}
   </div>
   <div class="recents" id="recents"></div>
   <div class="side-foot">
-    <button class="side-btn" id="btn-coworker" title="Coworker: arbeiten die ganze Zeit für dich">Coworker<span class="side-badge" id="coworker-badge" hidden></span></button>
     <button class="side-btn" id="btn-settings">Einstellungen</button>
     <button class="side-btn" id="btn-theme">◐ Design</button>
     <nav class="legal-links" aria-label="Rechtliches">
@@ -1790,7 +1808,7 @@ html.vv,html.vv body{height:var(--app-h)}
     </div>
     <div class="picker-foot eigene">Eigene Modelle und Anbieter richtest du hier ein:
       <button class="linkish" id="picker-settings">Modelle und Verbindungen</button>.</div>
-    <div class="picker-foot befehl">Deine Wahl gilt nur für diesen Befehl. Weitere Modelle und den
+    <div class="picker-foot nur-medien">Deine Wahl gilt nur hier im Chat. Weitere Modelle und den
       Standard findest du in den
       <button class="linkish" id="picker-medien">Einstellungen</button>.</div>
   </div>
@@ -1802,11 +1820,13 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="picker-effort">
       <div class="eff-head"><b>Denktiefe</b>
         <span class="why">Wie gründlich Aquaticy nachdenkt. Low ist schnell. High braucht länger und
-          hilft bei schweren Fragen.</span></div>
+          hilft bei schweren Fragen. Extra High schaltet alle Funktionen an, nimmt das beste Modell und
+          so viele Agenten wie möglich. Das dauert am längsten.</span></div>
       <div class="efforts" id="efforts" role="group" aria-label="Denktiefe">
         <button type="button" class="eff" data-effort="low">Low</button>
         <button type="button" class="eff" data-effort="medium">Medium</button>
         <button type="button" class="eff" data-effort="high">High</button>
+        <button type="button" class="eff" data-effort="xhigh">Extra High</button>
       </div>
     </div>
     <div class="agent-range">
@@ -1814,13 +1834,16 @@ html.vv,html.vv body{height:var(--app-h)}
       <input type="range" id="agents" min="1" max="12" value="12"
              aria-label="Anzahl der Agenten">
       <span class="why" id="agents-help">So viele Helfer suchen gleichzeitig, wenn „Strukturieren“
-        an ist. Normal: 1 bis 12.</span>
+        an ist. Wähle 1 bis 12.</span>
     </div>
   </div>
   <div class="minwin" id="win-weitere" role="dialog" aria-modal="true"
        aria-label="Weitere Einstellungen" hidden>
     <div class="minwin-head"><b>Weitere Einstellungen</b>
       <button type="button" class="minwin-x" data-minwin-close aria-label="Schließen">✕</button></div>
+    <div class="extra-an only-extra" role="note">„Extra High“ ist an. Darum sind hier alle Funktionen an.
+      Nur das Internet für die virtual machine schaltest du selbst ein. Willst du alles selbst wählen,
+      stell unter „Aufwand“ eine andere Denktiefe ein.</div>
     <label class="picker-think only-code" for="werkstatt">
       <input type="checkbox" role="switch" class="schalter" id="werkstatt">
       <span><b>Code echt ausprobieren</b>
@@ -1868,9 +1891,8 @@ html.vv,html.vv body{height:var(--app-h)}
       <span><b>Gegenprüfen</b>
         <span class="why only-standard">Prüft die Antwort danach auf anderen Seiten. So fallen
           Zahlen auf, die nur eine Seite nennt. Dauert etwa doppelt so lang.</span>
-        <span class="why only-pro"><b>Vier Prüfer</b> prüfen jedes Ergebnis auf anderen Seiten,
-          während die anderen Helfer noch suchen. Das kostet kaum Zeit. Aus: Aquaticy entscheidet
-          selbst, ob es etwas nachprüft.</span></span>
+        <span class="why only-extra"><b>Vier Prüfer</b> prüfen jedes Ergebnis auf anderen Seiten,
+          während die anderen Helfer noch suchen. Das kostet kaum Zeit.</span></span>
     </label>
   </div>
 
@@ -1879,7 +1901,8 @@ html.vv,html.vv body{height:var(--app-h)}
     <div class="hello" id="hello">
       <img class="star" src="/logo.png" width="44" height="44" alt="">
       <h1 id="greeting">Guten Tag</h1>
-      <p>Ich suche im Web, lese die Seiten und sage dir zu allem die Quelle.</p>
+      <p class="nicht-medien">Ich suche im Web, lese die Seiten und sage dir zu allem die Quelle.</p>
+      <p class="only-medien" id="hello-medien"></p>
     </div>
     <div class="security-banner" id="security-banner" role="alert" hidden>
       <span id="security-text"></span>
@@ -1926,7 +1949,7 @@ html.vv,html.vv body{height:var(--app-h)}
           <span id="model-name">Modell</span><span class="kind" id="model-art" hidden></span>
           <span class="caret">▴</span>
         </button>
-        <button class="blitz only-standard" id="btn-fast" type="button" aria-pressed="false"
+        <button class="blitz only-standard nicht-medien" id="btn-fast" type="button" aria-pressed="false"
                 title="Fast-Modus: weniger Agenten, schnellere Antwort"
                 aria-label="Fast-Modus"><svg viewBox="0 0 24 24" width="15" height="15"
           aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"
@@ -1972,6 +1995,11 @@ html.vv,html.vv body{height:var(--app-h)}
         <button class="send" id="send" title="Senden (Enter)" aria-label="Nachricht senden">↑</button>
       </div>
     </div>
+    <div class="medien-wahl only-medien" id="medien-wahl" role="group" aria-label="Was soll entstehen?">
+      <button type="button" data-medien="bild" aria-pressed="false">Bild</button>
+      <button type="button" data-medien="video" aria-pressed="false">Video</button>
+      <button type="button" data-medien="">Zurück zum normalen Chat</button>
+    </div>
     <div class="chips only-normal" id="chips">
       <button type="button" class="chip">Gute Cafés mit WLAN in meiner Stadt</button>
       <button type="button" class="chip">Welche Geräte hängen in meinem Netz?</button>
@@ -1985,7 +2013,7 @@ html.vv,html.vv body{height:var(--app-h)}
     </div>
     <div class="hint tasten-hinweis">Enter senden · Shift+Enter Zeilenumbruch · /help zeigt die Befehle</div>
 
-    <div class="hint pro-hinweis only-pro" role="note">Pro sucht gründlicher und braucht länger.</div>
+    <div class="hint extra-hinweis only-extra nicht-medien" role="note">Extra High sucht gründlicher und braucht länger.</div>
     <div class="intern-hinweis" id="intern-hinweis" role="note" hidden>Testversion. Nicht für jeden
       Tag gedacht. Hier kann noch etwas nicht gehen.</div>
     <div class="hint ki-hinweis">Die Texte hier schreibt eine KI. Sie können Fehler haben. Prüf
@@ -3181,7 +3209,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.2.4";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.3.4";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3216,7 +3244,8 @@ let sandbox = false;
 let visualSources = false;
 let currentUsername = "";
 let agents = 12;
-const agentsByMode = {normal: 12, code: 12, pro: 44};
+const agentsByMode = {normal: 12, code: 12};
+const AGENTEN_MAX = 50;
 
 let denken = false;
 
@@ -3262,7 +3291,43 @@ function merkeZustand(teil){
 
 
 
-const MODI = ["normal", "pro", "code"];
+const MODI = ["normal", "code"];
+// 21.3.4: Die Denktiefe „Extra High“ ist der frühere Pro-Modus. Sie gilt in Normal und Code und
+// schaltet alle Funktionen an. Gemerkt bleiben die eigenen Schalter: Danach gelten sie wieder.
+const extraHigh = () => effort === "xhigh" && !secureChat;
+// Welche Grüße, Vorschläge und Modelle passen: In Normal mit „Extra High“ die für große Fragen.
+const ansicht = () => mode === "code" ? "code" : medienWahl || (extraHigh() ? "pro" : "normal");
+// Links ist „Bilder“ („bild“ oder „video“) oder „Audio“ gewählt. Dann beschreibt jede Nachricht,
+// was entstehen soll. "" heißt: normaler Chat.
+let medienWahl = "";
+const MEDIEN_TEXT = {
+  bild: ["Beschreib dein Bild …", "Beschreib, was zu sehen sein soll. Ich erstelle das Bild."],
+  video: ["Beschreib dein Video …",
+          "Beschreib, was zu sehen und zu hören sein soll. Ich erstelle das Video."],
+  audio: ["Was soll ich sprechen?", "Schreib einen Text. Ich mache daraus eine Audiodatei."],
+};
+function medienSetzen(art){
+  medienWahl = MEDIEN_TEXT[art] && mode !== "code" ? art : "";
+  document.body.classList.toggle("medien-art", !!medienWahl);
+  $("#hello-medien").textContent = medienWahl ? MEDIEN_TEXT[medienWahl][1] : "";
+  document.querySelectorAll("#medien-wahl button").forEach(knopf => {
+    const art = knopf.dataset.medien;
+    knopf.hidden = !!art && medienWahl === "audio";
+    if (art) knopf.setAttribute("aria-pressed", art === medienWahl ? "true" : "false");
+  });
+  punkteZeigen();
+  platzhalterSetzen();
+  if (medienWahl) medienHolen();
+  modellKnopf();
+}
+function punkteZeigen(){
+  for (const [id, an] of [["#punkt-code", mode === "code"],
+      ["#punkt-bilder", medienWahl === "bild" || medienWahl === "video"],
+      ["#punkt-audio", medienWahl === "audio"]]){
+    $(id).classList.toggle("on", an);
+    $(id).setAttribute("aria-pressed", an ? "true" : "false");
+  }
+}
 
 
 const chatArt = (m = mode) => m === "code" ? "code" : "chat";
@@ -3280,64 +3345,73 @@ const PLATZHALTER = {
   normal: "Frag etwas …",
   pro: "Frag etwas Größeres …",
   code: "Was soll ich bauen?",
+  bild: MEDIEN_TEXT.bild[0], video: MEDIEN_TEXT.video[0], audio: MEDIEN_TEXT.audio[0],
 };
 // Was im leeren Eingabefeld steht, immer auf Deutsch: Ins Englische bringt es sprachWache, auch
-// beim Umstellen der Sprache. Den Nachtrag (/btw) nennt es nur in Code und Pro (21.1.2).
+// beim Umstellen der Sprache. Den Nachtrag (/btw) nennt es nur in Code und
+// mit „Extra High“ (21.1.2).
 function platzhalterSetzen(){
   $("#input").placeholder = hoeren ? (hoeren.schreibt ? "Ich schreibe mit …" : "Ich höre zu …")
-    : !busy ? PLATZHALTER[mode] || PLATZHALTER.normal
-    : mode === "normal" ? "Aquaticy antwortet gerade …" : "Mit /btw schickst du einen Nachtrag …";
+    : !busy ? PLATZHALTER[ansicht()] || PLATZHALTER.normal
+    : mode === "normal" && !extraHigh() ? "Aquaticy antwortet gerade …" : "Mit /btw schickst du einen Nachtrag …";
 }
 
 function setMode(wanted, { merken = true } = {}){
   agentsByMode[mode] = agents;
   mode = MODI.includes(wanted) ? wanted : "normal";
   agents = agentsByMode[mode];
-  document.querySelectorAll("#modes .mode").forEach(button => {
-    button.classList.toggle("on", button.dataset.mode === mode);
-    button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
-  });
   document.body.classList.toggle("code-mode", mode === "code");
-  document.body.classList.toggle("pro-mode", mode === "pro");
   zeigeChatArt();
+  if (medienWahl && mode === "code") medienSetzen("");  // Im Code-Modus gibt es das nicht.
+  punkteZeigen();
   platzhalterSetzen();
   if (merken) merkeZustand({ mode });
   setAgents(agents, { merken });
   zeigeVmKnopf();
   refreshHeader();
-
-
-
-
-
-  if (merken && mode === "pro" && !structured) setStructured(true);
 }
 
 function setAgents(wanted, { merken = true } = {}){
-  const maximum = mode === "pro" ? 50 : 12;
   const parsed = Number.parseInt(wanted, 10);
-  agents = Math.max(1, Math.min(maximum, Number.isFinite(parsed) ? parsed : 12));
+  agents = Math.max(1, Math.min(12, Number.isFinite(parsed) ? parsed : 12));
   agentsByMode[mode] = agents;
-  const slider = $("#agents");
-  slider.max = String(maximum);
-  slider.value = String(agents);
-  $("#agents-value").textContent = String(agents);
-  $("#agents-help").textContent = mode === "pro"
-    ? "Wie viele Helfer gleichzeitig suchen, wenn „Strukturieren“ an ist. Pro: 1 bis 50."
-    : "So viele Helfer suchen gleichzeitig, wenn „Strukturieren“ an ist. Normal: 1 bis 12.";
+  agentenZeigen();
   if (merken) merkeZustand({ agents });
 }
+function agentenZeigen(){
+  const extra = extraHigh(), slider = $("#agents");
+  slider.max = String(extra ? AGENTEN_MAX : 12);
+  slider.value = String(extra ? AGENTEN_MAX : agents);
+  slider.disabled = extra;
+  $("#agents-value").textContent = slider.value;
+  $("#agents-help").textContent = extra
+    ? "„Extra High“ nimmt immer so viele Agenten wie möglich."
+    : "So viele Helfer suchen gleichzeitig, wenn „Strukturieren“ an ist. Wähle 1 bis 12.";
+}
+// „Extra High“ schaltet alles an: Dann stehen die Schalter auf „an“ und lassen sich nicht ändern.
+function schalterZeigen(){
+  const extra = extraHigh();
+  for (const [id, an] of [["#structure", structured], ["#recheck", recheck], ["#online", online],
+      ["#denken", denken], ["#werkstatt", sandbox], ["#visual-sources", visualSources]]){
+    $(id).checked = extra || an;
+    $(id).disabled = extra || (id === "#visual-sources" && !online);
+  }
+  document.body.classList.toggle("extra-high", extra);
+  document.body.classList.toggle("denken", extra || denken);
+  agentenZeigen();
+}
+const sandboxAn = () => mode === "code" && (sandbox || extraHigh());
 
 function setRecheck(on, { merken = true } = {}){
   recheck = !!on;
-  $("#recheck").checked = recheck;
+  schalterZeigen();
   if (merken) merkeZustand({ recheck });
   refreshHeader();
 }
 
 function setSandbox(on, { merken = true } = {}){
   sandbox = !!on;
-  $("#werkstatt").checked = sandbox;
+  schalterZeigen();
   if (merken) merkeZustand({ sandbox });
   zeigeVmKnopf();
   refreshHeader();
@@ -3347,7 +3421,7 @@ function setSandbox(on, { merken = true } = {}){
 
 function zeigeVmKnopf(){
   const knopf = $("#btn-vmfiles");
-  if (knopf) knopf.hidden = !(mode === "code" && sandbox);
+  if (knopf) knopf.hidden = !sandboxAn();
   zeigeVmNetz();
 }
 
@@ -3357,7 +3431,7 @@ let vmStand = null;
 async function zeigeVmNetz(){
   const zeile = $("#werkstatt-netz-zeile"), status = $("#werkstatt-status");
   if (!zeile || !status) return;
-  const sichtbar = mode === "code" && sandbox;
+  const sichtbar = sandboxAn();
   zeile.hidden = !sichtbar;
   if (!sichtbar){ status.hidden = true; return; }
   try { vmStand = await holeDaten("/api/vm"); }
@@ -3412,8 +3486,7 @@ $("#werkstatt-netz").addEventListener("click", async (e) => {
 
 function setOnline(on, { merken = true } = {}){
   online = !!on;
-  $("#online").checked = online;
-  $("#visual-sources").disabled = !online;
+  schalterZeigen();
   if (!online) setVisualSources(false, { merken });
   if (merken) merkeZustand({ online });
   refreshHeader();
@@ -3421,7 +3494,7 @@ function setOnline(on, { merken = true } = {}){
 
 function setVisualSources(on, { merken = true } = {}){
   visualSources = !!on && online;
-  $("#visual-sources").checked = visualSources;
+  schalterZeigen();
   if (merken) merkeZustand({ visual_sources: visualSources });
   refreshHeader();
 }
@@ -3430,46 +3503,66 @@ function setVisualSources(on, { merken = true } = {}){
 
 function setDenken(on, { merken = true } = {}){
   denken = !!on;
-  $("#denken").checked = denken;
-  document.body.classList.toggle("denken", denken);
+  schalterZeigen();
   if (merken) merkeZustand({ denken });
 }
 
 function setStructured(on, { merken = true } = {}){
   structured = !!on;
-  $("#structure").checked = structured;
+  schalterZeigen();
   if (merken) merkeZustand({ structured });
   refreshHeader();
 }
 
-const EFFORTS = ["low", "medium", "high"];
+const EFFORTS = ["low", "medium", "high", "xhigh"];
 function setEffort(wanted, { merken = true } = {}){
+  const vorher = extraHigh();
   effort = EFFORTS.includes(wanted) ? wanted : "medium";
   document.querySelectorAll("#efforts .eff").forEach(button => {
     button.classList.toggle("on", button.dataset.effort === effort);
     button.setAttribute("aria-pressed", button.dataset.effort === effort ? "true" : "false");
   });
   if (merken) merkeZustand({ effort });
+  schalterZeigen();
+  platzhalterSetzen();
+  if (vorher !== extraHigh()) zeigeVmKnopf();
+  if (vorher !== extraHigh() && merken && document.body.classList.contains("start")) greet();
   refreshHeader();
 }
 
-document.querySelectorAll("#modes .mode").forEach(button =>
-  button.addEventListener("click", () => {
-
-
-
-
-
-    const artVorher = chatArt();
-    setMode(button.dataset.mode);
+// „Code“ ist an oder aus. Code-Chats stehen in einer eigenen Liste, also beginnt ein neuer Chat.
+async function modusWechseln(wanted, art = ""){
+  const artVorher = chatArt();
+  setMode(wanted);
+  medienSetzen(art);
+  greet();
+  if (chatArt() === artVorher) return;
+  if (thread.children.length || currentChat) await neuerChat({ leiste: false, art });
+  else loadRecents();
+}
+$("#punkt-code").addEventListener("click", () => {
+  modusWechseln(mode === "code" ? "normal" : "code");
+  if (narrow()) document.body.classList.add("collapsed");
+});
+// „Bilder“ und „Audio“ öffnen die Startseite mit passenden Vorschlägen. Ein zweiter Klick geht
+// zurück zum normalen Chat. Läuft schon ein Gespräch, beginnt dafür ein neuer Chat.
+async function medienOeffnen(art){
+  if (narrow()) document.body.classList.add("collapsed");
+  const schonDa = art === "audio" ? medienWahl === "audio" : ["bild", "video"].includes(medienWahl);
+  if (schonDa){ medienSetzen(""); greet(); return; }
+  if (mode === "code") return modusWechseln("normal", art);
+  if (!document.body.classList.contains("start")) return neuerChat({ leiste: false, art });
+  medienSetzen(art);
+  greet();
+  input.focus();
+}
+$("#punkt-bilder").addEventListener("click", () => medienOeffnen("bild"));
+$("#punkt-audio").addEventListener("click", () => medienOeffnen("audio"));
+document.querySelectorAll("#medien-wahl button").forEach(knopf =>
+  knopf.addEventListener("click", () => {
+    medienSetzen(knopf.dataset.medien);
     greet();
-    if (chatArt() !== artVorher){
-      if (thread.children.length || currentChat) neuerChat({ leiste: false });
-      else loadRecents();
-    }
-
-
-    if (narrow()) document.body.classList.add("collapsed");
+    input.focus();
   }));
 document.querySelectorAll("#efforts .eff").forEach(button =>
   button.addEventListener("click", () => setEffort(button.dataset.effort)));
@@ -4243,7 +4336,8 @@ function wiederholen(bubble, frage){
   if (busy){ toast("Warte, bis Aquaticy fertig ist."); return; }
   vorlesenStopp();
   const letzte = bubble.closest(".msg") === letzteNachricht();
-  ask(String(frage || "").trim() || NUR_DATEI, [], { redo: letzte ? "letzte" : "alt" });
+  ask(String(frage || "").trim() || NUR_DATEI, [], {
+    redo: letzte ? "letzte" : "alt", art: bubble.closest(".msg")?.dataset.medien });
 }
 // Der Server sagt am Anfang, ob er die alte Antwort ersetzt ({ersetzt}), und am Ende, ob es
 // geklappt hat ({ersetzt, fertig}). So stimmt es auch nach einem Neuladen mittendrin.
@@ -4857,7 +4951,7 @@ function drawFiles(){
     });
     filesBox.appendChild(el);
   });
-  if (input.value.trimStart().startsWith("/")) markiereBefehl();  // „/bild“ bearbeitet dann das Bild
+  if (medienWahl) modellKnopf();  // Mit einem Bild daran geht es ums Bearbeiten.
 }
 
 function readFile(file){
@@ -5168,8 +5262,11 @@ async function ask(text, anhang = null, mehr = {}){
 
   const befehl = BEFEHL_RE.exec(eingabe);
   const plugin = !secureChat && befehl ? pluginNamen.get(befehl[2].toLowerCase()) : null;
-  const film = !secureChat && befehl
-    && medienZiel(MEDIEN_BEFEHLE[befehl[2].toLowerCase()], attachments) || "";
+  // Links ist „Bilder“ oder „Audio“ gewählt. „Wiederholen“ und „Erneut versuchen“ bringen die Art
+  // selbst mit. Was gesprochen wird, bleibt ein Gespräch.
+  const art = secureChat || gespraech ? "" : mehr.art || (ausFeld ? medienArt(text) && medienWahl : "");
+  const film = medienZiel(art, attachments);
+  if (mehr.art) text = text.replace(ALTER_BEFEHL, "");
   if (film){
     await medienHolen();
     if (busy) return;
@@ -5197,6 +5294,7 @@ async function ask(text, anhang = null, mehr = {}){
   if (!alt){ addUser(text, attachments); if (ausFeld) feldLeeren(); }
   noteChat(text.trim() || "Angehängte Datei");
   const { steps, bubble } = addBot();
+  if (art) bubble.closest(".msg").dataset.medien = art;
   if (alt){
     Object.assign(bubble.closest(".msg"), { _alt: alt, _frage: text });
     alt.classList.add("wird-ersetzt");
@@ -5209,7 +5307,7 @@ async function ask(text, anhang = null, mehr = {}){
       body: JSON.stringify({
         message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, agents, fast,
         visual_sources: mode === "code" ? false : visualSources,
-        ...(film ? { media_model: medienModell(film) } : {}),
+        ...(art ? { media: art, media_model: medienModell(film) } : {}),
         ...(mehr.redo ? { redo: mehr.redo } : {}),
         ...(gespraech ? { spoken: true } : {}),
 
@@ -5233,7 +5331,7 @@ function wiederholenKnopf(bubble, text, anhang){
   knopf.textContent = "↻ Erneut versuchen";
   knopf.addEventListener("click", () => {
     if (busy) return;
-    knopf.remove(); ask(String(text), anhang);
+    knopf.remove(); ask(String(text), anhang, { art: bubble.closest(".msg")?.dataset.medien });
   });
   bubble.appendChild(knopf);
 }
@@ -5661,7 +5759,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
 
 
 
-        step(steps, mode === "pro" ? "[Pro]" : "[Code]",
+        step(steps, mode === "code" ? "[Code]" : "[Extra High]",
              sp("stärkstes Modell: ", "strongest model: ") + ev.model); break;
       case "subagents_empty":
 
@@ -6045,8 +6143,7 @@ async function wiederAufnehmen(){
 
 
 const slashBefehle = new Set(["btw","compact","location","model","max","image","export",
-  "history","notes","clear","memory","uploads","forget","help","quit","exit","q",
-  "bild","picture","video","sprache","speech"]);
+  "history","notes","clear","memory","uploads","forget","help","quit","exit","q"]);
 
 
 let pluginBefehle = [];
@@ -6084,20 +6181,17 @@ function markiereBefehl(){
     inputMirror.scrollTop = input.scrollTop;
     inputMirror.scrollLeft = input.scrollLeft;
   }
-  if (input.value.trimStart().startsWith("/")) medienHolen();
   modellKnopf();
 }
 
-// 21.1.2: „/bild ein Fuchs“ und „/video Wellen“. Solange so ein Befehl dasteht, zeigen der
-// Modellknopf und die Auswahl die Modelle dafür. /image sieht sich ein vorhandenes Bild an,
-// deshalb heißt der Befehl auf Englisch /picture.
-const MEDIEN_BEFEHLE = { bild: "bild", picture: "bild", video: "video", sprache: "audio",
-                         speech: "audio" };  // 21.1.4: /sprache macht aus Text eine Audiodatei
-// Was hier ausgesucht wird, gilt nur für die Befehle. Sonst gilt das Modell aus den Einstellungen.
-const medienBefehlsModell = { bild: "", video: "", bearbeiten: "", audio: "" };
-// 21.1.4: Hängt ein Bild an der Nachricht, bearbeitet „/bild“ es.
-const medienZiel = (befehl, dateien) => befehl === "bild" && dateien.length
-  && dateien.every(d => /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(d.name)) ? "bearbeiten" : befehl;
+// Ist links „Bilder“ oder „Audio“ gewählt, zeigen der Modellknopf und die Auswahl die Modelle dafür.
+// Bis 21.2.4 gab es dafür /bild, /video und /sprache. In alten Chats stehen sie noch.
+const ALTER_BEFEHL = /^\s*\/(?:bild|picture|video|sprache|speech)(?=\s|$)\s*/i;
+// Was hier ausgesucht wird, gilt nur dort. Sonst gilt das Modell aus den Einstellungen.
+const medienChatModell = { bild: "", video: "", bearbeiten: "", audio: "" };
+// 21.1.4: Hängt ein Bild an der Nachricht, bearbeitet „Bilder“ es.
+const medienZiel = (art, dateien) => art === "bild" && dateien.length
+  && dateien.every(d => /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(d.name)) ? "bearbeiten" : art;
 let medien = null, medienGeholt = 0, medienAnfrage = null, modellName = "Modell wählen";
 // Zur Wahl stehen nur installierte Modelle (21.1.4). Bei Audiodateien sind es die Stimmen.
 const medienDa = (art, d = medien) => (art === "audio" ? d?.sprache?.modelle?.stimme || []
@@ -6108,12 +6202,12 @@ const keineVideos = d => d.gpu
   : "Videos brauchen eine Grafikkarte von NVIDIA, AMD oder Intel oder einen Mac mit Apple-Chip.";
 function medienModell(art){
   const da = medienDa(art).map(m => m.id);
-  return [medienBefehlsModell[art], art === "audio" ? medien?.sprache?.wahl?.stimme
+  return [medienChatModell[art], art === "audio" ? medien?.sprache?.wahl?.stimme
     : medien?.wahl?.[art], art === "audio" ? da[0] : ""].find(id => da.includes(id)) || "";
 }
 function medienArt(text = input.value){
-  const m = medien?.erlaubt && !secureChat ? BEFEHL_RE.exec(text) : null;
-  return (m && medienZiel(MEDIEN_BEFEHLE[m[2].toLowerCase()], pending)) || "";
+  if (!medienWahl || secureChat || medien?.erlaubt === false) return "";
+  return BEFEHL_RE.test(text) ? "" : medienZiel(medienWahl, pending);  // „/help“ bleibt ein Befehl.
 }
 const medienBereit = () => !!medien?.einrichtung?.eingerichtet && medien.einrichtung.an
   && !medien.einrichtung.laeuft;
@@ -6123,8 +6217,10 @@ function medienHolen(){
   // Still: Ein Fehlerfenster laege sonst ueber dem Mikrofon oder dem angefangenen Text.
   medienAnfrage = holeDaten("/api/unsloth", { quietErrors: true }).then(d => {
     medien = d;
+    // Bilder, Videos und Audio macht nur der Rechner des Besitzers.
+    $("#punkt-bilder").hidden = $("#punkt-audio").hidden = d.erlaubt === false;
+    if (d.erlaubt === false && medienWahl){ medienSetzen(""); greet(); }
     modellKnopf();
-    if (!slashListe.hidden || slashOffen()) slashZeigen();  // Jetzt stehen auch /bild und /video da.
   }).catch(() => {}).finally(() => { medienAnfrage = null; });
   return medienAnfrage;
 }
@@ -6147,12 +6243,9 @@ function modellKnopf(){
 
 const EINGEBAUT = [
   ["help", "Alle Befehle"], ["btw", "Nachtrag, während Aquaticy arbeitet"],
-  ["bild", "Ein Bild erstellen", "de"], ["picture", "Ein Bild erstellen", "en"],
-  ["video", "Ein Video erstellen"],
-  ["sprache", "Eine Audiodatei erstellen", "de"], ["speech", "Eine Audiodatei erstellen", "en"],
   ["compact", "Chat zusammenfassen und weiterschreiben"],
   ["model", "Modell wechseln"],
-  ["max", "Pro-Modus mit voller Mannschaft"], ["image", "Ein Bild ansehen lassen"],
+  ["max", "Mit voller Mannschaft recherchieren"], ["image", "Ein Bild ansehen lassen"],
   ["export", "Recherchen herunterladen"], ["history", "Frühere Recherchen"],
   ["notes", "Merkzettel"], ["memory", "Was im Speicher liegt"],
   ["uploads", "Hochgeladene Dateien"], ["clear", "Verlauf verwerfen"],
@@ -6174,8 +6267,7 @@ function slashZeigen(){
   const plugins = pluginBefehle
     .filter(p => p.name.startsWith(anfang) || (p.aliases || []).some(a => a.startsWith(anfang)))
     .map(p => ({ name: p.name, was: p.label, icon: p.icon, gruppe: "Plugins" }));
-  const eigene = EINGEBAUT.filter(([name, , nur]) => name.startsWith(anfang)
-      && (!nur || nur === sprache) && (!(name in MEDIEN_BEFEHLE) || medien?.erlaubt))
+  const eigene = EINGEBAUT.filter(([name]) => name.startsWith(anfang))
     .map(([name, was]) => ({ name, was, icon: "", gruppe: "Befehle" }));
   slashTreffer = [...plugins, ...eigene];
   if (!slashTreffer.length){ slashSchliessen(); return; }
@@ -6804,6 +6896,7 @@ async function gespraechStarten(){
   if (!stimmeLokal() && !await browserStimme(sprache)){ hinweis(keineStimme(), "Dafür fehlt eine Stimme"); return; }
   if (busy || hoeren || gespraech) return;
   vorlesenStopp();
+  medienSetzen("");  // Im Gespräch antwortet das Sprachmodell.
   const g = gespraech = { stand: "", leer: 0 };
   $("#gespraech").hidden = false;
   gsStand("laden");
@@ -6911,7 +7004,7 @@ $(".pane").addEventListener("click", (e) => {
 // 16.3.0: Solange der neue Chat angelegt wird, wartet "Senden" darauf. Was in der
 // Zwischenzeit getippt wurde, bleibt stehen und geht in den neuen Chat.
 let neuerChatOffen = null;
-async function neuerChat({ leiste = true } = {}){
+async function neuerChat({ leiste = true, art = "" } = {}){
   const opening = ++chatOpening;
   const bisher = currentChat, entwurf = {text: input.value, files: pending};
   let fertig = () => {}, getippt = null;
@@ -6935,6 +7028,8 @@ async function neuerChat({ leiste = true } = {}){
   thread.innerHTML = "";
   document.body.classList.remove("chat-compact", "chat-details-open");
   document.body.classList.add("start");
+  schalterZeigen();  // Aus einem Secure-Pro-Chat: „Extra High“ gilt wieder.
+  medienSetzen(art);
   greet();
   loadRecents();
   if (leiste && narrow()) document.body.classList.add("collapsed");
@@ -7715,8 +7810,6 @@ const EN = {
 "Letzte Chats": "Recent chats",
 "Code-Chats": "Code chats",
 "Neuer Code-Chat": "New code chat",
-"Chat im Pro-Modus": "Chat in Pro mode",
-"Chat im Normal-Modus": "Chat in Normal mode",
 "Das ist ein Code-Chat. Für Normal oder Pro startest du einen neuen Chat.": "This is a code chat. Start a new chat for Normal or Pro.",
 "Das ist ein Chat für Normal und Pro. Für Code startest du einen neuen Code-Chat.": "This is a chat for Normal and Pro. Start a new code chat for code.",
 "Chats durchsuchen": "Search chats",
@@ -7732,10 +7825,10 @@ const EN = {
 "Dateien in der virtual machine": "Files in the virtual machine",
 "Modell wählen": "Choose model",
 "Denktiefe": "Thinking depth",
-"Wie gründlich Aquaticy nachdenkt. Low ist schnell. High braucht länger und hilft bei schweren Fragen.": "How carefully Aquaticy thinks. Low is fast. High takes longer and helps with hard questions.",
+"Wie gründlich Aquaticy nachdenkt. Low ist schnell. High braucht länger und hilft bei schweren Fragen. Extra High schaltet alle Funktionen an, nimmt das beste Modell und so viele Agenten wie möglich. Das dauert am längsten.": "How carefully Aquaticy thinks. Low is fast. High takes longer and helps with hard questions. Extra High turns on all features and uses the best model and as many agents as possible. That takes the longest.",
 "Agenten": "Agents",
 "Anzahl der Agenten": "Number of agents",
-"So viele Helfer suchen gleichzeitig, wenn „Strukturieren“ an ist. Normal: 1 bis 12.": "This many helpers search at the same time when “Structure” is on. Normal: 1 to 12.",
+"So viele Helfer suchen gleichzeitig, wenn „Strukturieren“ an ist. Wähle 1 bis 12.": "This many helpers search at the same time when “Structure” is on. Choose 1 to 12.",
 "Code echt ausprobieren": "Really try the code",
 "Aquaticy bekommt einen eigenen, abgetrennten Rechner. Dort probiert es den Code aus, statt zu raten. Dein Heimnetz sieht dieser Rechner nicht. 20 Minuten nach deiner letzten Nachricht wird er gelöscht.": "Aquaticy gets its own separate computer. It tries the code there instead of guessing. This computer can't see your home network. It is deleted 20 minutes after your last message.",
 "Internet für die virtual machine": "Internet for the virtual machine",
@@ -7754,7 +7847,7 @@ const EN = {
 "Gegenprüfen": "Double-check",
 "Prüft die Antwort danach auf anderen Seiten. So fallen Zahlen auf, die nur eine Seite nennt. Dauert etwa doppelt so lang.": "Checks the answer on other pages afterwards. That way numbers stand out that only one page gives. Takes about twice as long.",
 "Vier Prüfer": "Four checkers",
-"prüfen jedes Ergebnis auf anderen Seiten, während die anderen Helfer noch suchen. Das kostet kaum Zeit. Aus: Aquaticy entscheidet selbst, ob es etwas nachprüft.": "check every result on other pages while the other helpers are still searching. That costs hardly any time. Off: Aquaticy decides itself whether to check something.",
+"prüfen jedes Ergebnis auf anderen Seiten, während die anderen Helfer noch suchen. Das kostet kaum Zeit.": "check every result on other pages while the other helpers are still searching. That costs hardly any time.",
 
 "Einstellungen": "Settings",
 "Guten Tag": "Hello",
@@ -7770,10 +7863,20 @@ const EN = {
 "Anhängen": "Attach",
 "Anfrage abbrechen": "Cancel request",
 "Abbrechen": "Cancel",
-"Arbeitsweise": "Mode",
-"Einfach fragen. Gesucht wird, wenn es nötig ist": "Just ask. It searches when needed",
-"Für große Fragen: das beste Modell und bis zu 50 Helfer": "For big questions: the best model and up to 50 helpers",
-"Zum Programmieren: Aquaticy schreibt Code statt langer Texte": "For programming: Aquaticy writes code instead of long texts",
+"Was willst du machen?": "What do you want to do?",
+"Bilder": "Images",
+"Zum Programmieren. Noch ein Klick, und du bist wieder im normalen Chat": "For programming. Click again to go back to the normal chat",
+"Bilder und Videos erstellen": "Create images and videos",
+"Aus Text eine Audiodatei machen": "Turn text into an audio file",
+"Was soll entstehen?": "What should I create?",
+"Zurück zum normalen Chat": "Back to the normal chat",
+"Beschreib dein Bild …": "Describe your image …",
+"Beschreib dein Video …": "Describe your video …",
+"Was soll ich sprechen?": "What should I say?",
+"Beschreib, was zu sehen sein soll. Ich erstelle das Bild.": "Describe what it should show. I create the image.",
+"Beschreib, was zu sehen und zu hören sein soll. Ich erstelle das Video.": "Describe what it should show and sound like. I create the video.",
+"Schreib einen Text. Ich mache daraus eine Audiodatei.": "Write a text. I turn it into an audio file.",
+"„Extra High“ ist an. Darum sind hier alle Funktionen an. Nur das Internet für die virtual machine schaltest du selbst ein. Willst du alles selbst wählen, stell unter „Aufwand“ eine andere Denktiefe ein.": "“Extra High” is on. That is why all features are on here. Only the internet for the virtual machine is up to you. To choose everything yourself, pick another thinking depth under “Effort”.",
 "Senden (Enter)": "Send (Enter)",
 "Nachricht senden": "Send message",
 "Gute Cafés mit WLAN in meiner Stadt": "Good cafés with Wi-Fi in my town",
@@ -7834,7 +7937,7 @@ const EN = {
 "Stell Aquaticy ein, wie du willst. Alles gilt sofort und wird gespeichert.": "Set up Aquaticy how you like. Everything applies right away and is saved.",
 "‹ Zurück": "‹ Back",
 "Testversion. Nicht für jeden Tag gedacht. Hier kann noch etwas nicht gehen.": "Test version. Not meant for every day. Some things may not work yet.",
-"Pro sucht gründlicher und braucht länger.": "Pro searches more carefully and takes longer.",
+"Extra High sucht gründlicher und braucht länger.": "Extra High searches more carefully and takes longer.",
 "KI-Konten": "AI accounts",
 "Mit Google": "With Google",
 "Mit Apple": "With Apple",
@@ -7850,7 +7953,7 @@ const EN = {
 "Sucht die neueste Version von llama.cpp …": "Looking for the newest llama.cpp …",
 "Neu verteilen": "Redistribute",
 "Alle Befehle": "All commands",
-"Pro-Modus mit voller Mannschaft": "Pro mode with the full team",
+"Mit voller Mannschaft recherchieren": "Research with the full team",
 "Ein Bild ansehen lassen": "Have an image looked at",
 "Recherchen herunterladen": "Download research",
 "Frühere Recherchen": "Earlier research",
@@ -8234,12 +8337,12 @@ const EN = {
 "Aquaticy liest dir Antworten vor, hört dir zu und erstellt Audiodateien. Mit diesen Modellen geht das ganz auf deinem Rechner. Vorlesen und Zuhören kann auch dein Browser.": "Aquaticy reads answers to you, listens to you and creates audio files. With these models it happens entirely on your computer. Your browser can also read aloud and listen.",
 "Modelle installieren und den Standard wählen": "Install models and pick the default",
 "Stimmen installieren und wählen": "Install and pick voices",
-"Deine Wahl gilt nur für diesen Befehl. Weitere Modelle und den Standard findest du in den": "Your choice only counts for this command. You find more models and the default in the",
+"Deine Wahl gilt nur hier im Chat. Weitere Modelle und den Standard findest du in den": "Your choice only counts here in the chat. You find more models and the default in the",
 "Als Standard": "Set as default",
 "Aquaticy löscht das Modell von deinem Rechner. Teile, die ein anderes Modell noch braucht, bleiben. Du kannst es später wieder installieren.": "Aquaticy deletes the model from your computer. Parts another model still needs stay. You can install it again later.",
 "Schreib dann im Chat: „Erstelle ein Video von …, 30 Sekunden“": "Then write in the chat: “Create a video of …, 30 seconds”",
 "Zum Vorlesen und für Audiodateien": "For reading aloud and for audio files",
-"Schreib dann im Chat: „/sprache Guten Morgen“": "Then write in the chat: “/speech Good morning”",
+"Klick dann links auf „Audio“": "Then click “Audio” on the left",
 "Damit versteht Aquaticy, was du sagst.": "With it, Aquaticy understands what you say.",
 "Stimme deines Browsers": "Your browser’s voice",
 "Spracheingabe deines Browsers": "Your browser’s voice input",
@@ -8251,8 +8354,6 @@ const EN = {
 "Modell installieren": "Install a model",
 "Zu den Einstellungen": "To the settings",
 "Installiere zuerst ein Modell. Dein Text bleibt stehen.": "Install a model first. Your text stays there.",
-"Ein Video erstellen": "Create a video",
-"Eine Audiodatei erstellen": "Create an audio file",
 "Bilder und Videos": "Images and videos",
 "Häng ein Bild an und schreib: „Mach den Himmel rot“": "Attach an image and write: “Make the sky red”",
 "Zum Bearbeiten von Bildern": "For editing images",
@@ -8267,7 +8368,6 @@ const EN = {
 "Jetzt einrichten": "Set up now",
 "Noch einmal versuchen": "Try again",
 "Da war nichts zu exportieren.": "There was nothing to export.",
-"Ein Bild erstellen": "Create an image",
 "Modell für Bilder oder Videos": "Model for images or videos",
 "Modell für Bilder wechseln": "Change the model for images",
 "Modell zum Bearbeiten wechseln": "Change the model for editing",
@@ -8305,7 +8405,7 @@ const EN = {
 "gegenprüfen": "double-check",
 "Zuhause verbunden": "home connected",
 "Speicher an": "memory on",
-"Wie viele Helfer gleichzeitig suchen, wenn „Strukturieren“ an ist. Pro: 1 bis 50.": "How many helpers search at the same time when “Structure” is on. Pro: 1 to 50.",
+"„Extra High“ nimmt immer so viele Agenten wie möglich.": "“Extra High” always uses as many agents as possible.",
 "Das gibt es nur mit einem Ultra-Konto.": "That's only available with an Ultra account.",
 "Bei Normal- und Pro-Konten hat die virtual machine kein Netz: weder Internet noch dein Heimnetz. Rechnen, Code ausführen und Dateien bearbeiten geht trotzdem.": "With Normal and Pro accounts the virtual machine has no network: neither the internet nor your home network. Calculating, running code and editing files still work.",
 "Das ließ sich nicht speichern.": "That couldn't be saved.",
@@ -9032,7 +9132,7 @@ const EN_MUSTER = [
   [/^1 Notiz$/, "1 note"], [/^(\d+) Notizen$/, "$1 notes"],
   [/^(.+) von (.+) (GB|MB) belegt$/, (m, a, b, g) => `${enZahl(a)} of ${enZahl(b)} ${g} used`],
   [/^noch (\d+) Min\.$/, "$1 min left"],
-  [/^Denktiefe (\w+)$/, "thinking depth $1"],
+  [/^Denktiefe ([\w ]+)$/, "thinking depth $1"],
   [/^Sitzung (\d+) % · Woche (\d+) %$/, "Session $1 % · Week $2 %"], [/^Stand: (\d\d:\d\d)$/, "As of $1"],
   [/^Sitzung (.+)$/, "Session $1"], [/^Woche (.+)$/, "Week $1"],
   [/^(\S+) fehlt \(für Modell (.+)\)$/, "$1 missing (for model $2)"],
@@ -9372,14 +9472,6 @@ function drawRecents(){
       const art = document.createElement("span");
       art.className = "art pro"; art.textContent = "Secure Pro";
       row.insertBefore(art, row.querySelector(".more"));
-    } else if ((chat.kind || "chat") === "chat" && (chat.mode === "normal" || chat.mode === "pro")){
-      const pro = chat.mode === "pro";
-      const art = document.createElement("span");
-      art.className = "art" + (pro ? " pro" : "");
-      art.textContent = pro ? "Pro" : "Normal";
-      art.title = pro ? sp("Chat im Pro-Modus", "Chat in Pro mode")
-        : sp("Chat im Normal-Modus", "Chat in Normal mode");
-      row.insertBefore(art, row.querySelector(".more"));
     }
     name.addEventListener("click", () => openChat(chat.session_id));
     row.querySelector(".more").addEventListener("click", (e) => {
@@ -9612,6 +9704,7 @@ async function deleteChat(chat){
     thread.innerHTML = "";
     document.body.classList.remove("chat-compact", "chat-details-open");
   document.body.classList.add("start");
+    schalterZeigen();
     await loadRecents();
     return;
   }
@@ -9645,9 +9738,9 @@ async function openChat(sessionId, {force = false} = {}){
   $("#secure-panel").hidden = !secureChat;
   if (secureChat) loadSecureChat();
   const artVorher = chatArt();
-  if (data.kind === "code" && mode !== "code") setMode("code");
-  else if (data.kind !== "code" && (mode === "code" || mode !== data.mode))
-    setMode(data.mode === "pro" ? "pro" : "normal");
+  medienSetzen("");
+  if ((data.kind === "code") !== (mode === "code")) setMode(data.kind === "code" ? "code" : "normal");
+  schalterZeigen();  // Im Secure-Pro-Chat gilt „Extra High“ nicht.
   thread.innerHTML = "";
   leaveStart();
 
@@ -9659,6 +9752,7 @@ async function openChat(sessionId, {force = false} = {}){
             (turn.attached || []).map(name => ({ name: String(name) })), turn.question);
     const { steps, bubble } = addBot();
     steps.remove();
+    if (turn.medien) bubble.closest(".msg").dataset.medien = turn.medien;
     bubble.innerHTML = md(turn.answer || "");
     renderResultMedia(bubble, turn.products, turn.visuals);
     renderFiles(bubble, turn.files);
@@ -9743,8 +9837,8 @@ function pickZeile(name, schild, hinweis, aktiv){
   return item;
 }
 
-// Die installierten Modelle für Bilder und Videos, die zum Befehl passenden zuerst. Daneben steht,
-// wofür. Bei „/sprache“ sind es die Stimmen.
+// Die installierten Modelle für Bilder und Videos, die passenden zuerst. Daneben steht, wofür. Bei
+// „Audio“ sind es die Stimmen.
 async function medienAuswahl(art){
   const list = $("#model-list"), laut = art === "audio";
   $("#picker-head").textContent = laut ? "Stimme für Audiodateien" : "Modell für Bilder oder Videos";
@@ -9794,12 +9888,9 @@ async function medienAuswahl(art){
 }
 function medienNehmen(m){
   closePicker();
-  medienBefehlsModell[m.art] = m.id;
-  // Ein Modell für Videos unter „/bild“: Dann soll es ein Video werden.
-  const b = BEFEHL_RE.exec(input.value);
-  if (b && medienZiel(MEDIEN_BEFEHLE[b[2].toLowerCase()], pending) !== m.art)
-    input.value = b[1] + "/" + (m.art === "video" ? "video" : sprache === "en" ? "picture" : "bild")
-      + (input.value.slice(b[0].length) || " ");
+  medienChatModell[m.art] = m.id;
+  // Ein Modell für Videos, aber „Bild“ ist gewählt: Dann soll es ein Video werden.
+  if (["bild", "video"].includes(m.art) && m.art !== medienWahl){ medienSetzen(m.art); greet(); }
   input.focus();
   markiereBefehl();
 }
@@ -9829,7 +9920,8 @@ async function openPicker(){
 
   let auswahl = null;
   try {
-    const daten = await holeDaten("/api/models?mode=" + encodeURIComponent(mode));
+    const daten = await holeDaten("/api/models?mode="
+      + (mode === "code" ? "code" : extraHigh() ? "pro" : "normal"));
     auswahl = daten.picker || null;
   } catch {   }
   const models = auswahl?.models || [];
@@ -10236,7 +10328,7 @@ const MODELL_GRUPPEN = {
   bild: ["Für Bilder", "Schreib dann im Chat: „Erstelle ein Bild von …“"],
   bearbeiten: ["Zum Bearbeiten von Bildern", "Häng ein Bild an und schreib: „Mach den Himmel rot“"],
   video: ["Für Videos", "Schreib dann im Chat: „Erstelle ein Video von …, 30 Sekunden“"],
-  stimme: ["Zum Vorlesen und für Audiodateien", "Schreib dann im Chat: „/sprache Guten Morgen“"],
+  stimme: ["Zum Vorlesen und für Audiodateien", "Klick dann links auf „Audio“"],
   gehoer: ["Zum Zuhören", "Damit versteht Aquaticy, was du sagst."],
 };
 const BROWSER_MACHT_ES = { stimme: "Stimme deines Browsers",
@@ -14658,8 +14750,25 @@ const GRUSS_EN = {
          "Give me the error, I'll find the cause.",
          "What should go into the virtual machine?",
          "Ready for a few lines of code, {name}?"],
+  bild: ["What should the image show?", "Which image do you have in mind, {name}?",
+         "Describe your image."],
+  video: ["What should happen in the video?", "Which scene do you have in mind, {name}?",
+          "Describe your video."],
+  audio: ["What should I say?", "Which text should I read aloud, {name}?", "Give me your text."],
 };
 const VORSCHLAEGE_EN = {
+  pro: ["Compare the best electric cars for families", "How do I insulate an old house properly?",
+        "Which heat pump suits a house from 1970?", "Plan a two-week trip through Japan",
+        "Is a solar system worth it for me?", "Explain the pros and cons of nuclear power"],
+  bild: ["A lighthouse in a storm, landscape format", "A fox in the snow, like a real photo",
+         "A cosy café in the rain, watercolour", "A floating island with a waterfall",
+         "A robot watering flowers, comic style", "Mountains at sunrise, portrait format"],
+  video: ["Waves roll onto a beach at sunset", "A dog runs through autumn leaves and barks",
+          "Rain runs down a window, quiet thunder", "Flight over a foggy forest, 10 seconds",
+          "A campfire crackles under the stars", "A train drives through snowy mountains"],
+  audio: ["Good morning! The coffee is ready.", "Hi, this is my voicemail. Please leave a message.",
+          "Tell a short bedtime story about a brave hedgehog", "Dinner is ready! Everyone to the table.",
+          "Welcome to our little tour of the town.", "Time for a break. Stand up and stretch."],
   normal: ["Good cafés with Wi-Fi in my town", "Laptop up to €1200 for photo editing",
            "Which devices are on my network?", "What's the weather like this weekend?",
            "Cheap flights to Lisbon in May", "Explain how a heat pump works"],
@@ -14679,7 +14788,7 @@ function greet(){
 
 
 
-  const modus = MODI.includes(mode) ? mode : "normal";
+  const modus = ansicht();
   const saetze = englisch ? (GRUSS_EN[modus] || GRUSS_EN.normal)
     : (TEXTE.greetings[modus] || TEXTE.greetings.normal
        || ["{gruss}, {name}. Wobei kann ich dir helfen?"]);
@@ -14705,8 +14814,8 @@ function grussSatz(satz, gruss, name){
 }
 
 function rotateSuggestions(){
-  const modus = MODI.includes(mode) ? mode : "normal";
-  const list = sprache === "en" ? VORSCHLAEGE_EN[modus === "code" ? "code" : "normal"]
+  const modus = ansicht();
+  const list = sprache === "en" ? VORSCHLAEGE_EN[modus] || VORSCHLAEGE_EN.normal
     : (TEXTE.suggestions[modus] || TEXTE.suggestions.normal || []);
   if (!list.length) return;
   const target = modus === "code" ? $("#chips-code") : $("#chips");
@@ -14757,6 +14866,7 @@ async function starteOberflaeche(){
   pruefeLimits();
   pluginsLaden();
   coworkerAbzeichenLaden();
+  medienHolen();  // Gehen hier Bilder und Audio? Sonst verschwinden die Punkte links.
   pruefeSperre();
   await wiederAufnehmen();
   await gespeicherteAntwort();

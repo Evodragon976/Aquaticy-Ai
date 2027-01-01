@@ -261,8 +261,8 @@ ARTEN: tuple[Art, ...] = (
             "schreiben. Mit „Strukturieren“ recherchiere ich besonders gründlich.",
             "Ich kann recherchieren, zusammenfassen, übersetzen, Texte entwerfen, programmieren "
             "und Bilder beschreiben. Was darf es sein?",
-            "Im Normal-Modus beantworte ich Fragen und suche im Web, im Pro-Modus recherchiere ich "
-            "mit vielen Helfern, im Code-Modus programmiere ich. Wähle unten aus!",
+            "Ich beantworte Fragen und suche im Web. Mit „Extra High“ unter Aufwand recherchiere "
+            "ich mit vielen Helfern, und mit „Code“ programmiere ich. Womit fangen wir an?",
             "Ich finde Informationen, prüfe sie gegen mehrere Quellen und fasse sie verständlich "
             "zusammen. Code und Texte gehören auch dazu.",
             "Sag mir, was du wissen willst — ich suche, lese und antworte mit Quellen. Oder lass "

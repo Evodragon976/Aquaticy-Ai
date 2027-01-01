@@ -2520,11 +2520,8 @@ HELP_TEXT = """\
 [bold]Slash-Befehle (Terminal und Website)[/bold]
   [cyan]/location <ort>[/cyan]      Ortsfilter setzen (leer = aufheben)
   [cyan]/model <name>[/cyan]        Modell wechseln, z.B. mistral/mistral-large-latest
-  [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (Pro-Modus)
+  [cyan]/max <frage>[/cyan]         mit voller Mannschaft recherchieren (im Browser)
   [cyan]/export html|md|csv[/cyan]  Recherche dieser Sitzung speichern
-  [cyan]/bild <beschreibung>[/cyan] Ein Bild erstellen (mit Unsloth Studio)
-  [cyan]/video <beschreibung>[/cyan]  Ein Video erstellen, z.B. mit „30 Sekunden“
-  [cyan]/sprache <text>[/cyan]      Eine Audiodatei erstellen
   [cyan]/image <pfad>[/cyan]        Bild beschreiben lassen und danach recherchieren
   [cyan]/history[/cyan]             Frühere Recherchen anzeigen
   [cyan]/notes[/cyan]               Merkzettel anzeigen; Website: delete <Nr>, clear
@@ -2535,7 +2532,7 @@ HELP_TEXT = """\
   [cyan]/help[/cyan]                Diese Übersicht
   [cyan]/quit, /exit, /q[/cyan]     Terminal beenden; im Browser Fenster schließen
   [cyan]/<plugin> <text>[/cyan]     Ein eingeschaltetes Plugin nutzen, z.B. /code-review,
-                         /security-review, /github, /wetter (Add-ons)
+                         /security-review, /github (Add-ons)
 
 [bold]Terminal-Befehle[/bold]
   aquaticy chat                 Interaktiver Chat
@@ -3027,12 +3024,8 @@ def _describe_image(agent, image: Path) -> str | None:
 
 
 def _als_frage(line: str) -> bool:
-    """Befehle, die der Agent selbst beantwortet: ``/max <frage>``, ``/bild``, ``/video`` und
-    ``/sprache``.
-    """
-    from aquaticy.bilder_chat import befehl
-
-    return befehl(line) is not None or bool(re.match(r"^/max\s+\S", line, re.IGNORECASE))
+    """Der Befehl, den der Agent selbst beantwortet: ``/max <frage>``."""
+    return bool(re.match(r"^/max\s+\S", line, re.IGNORECASE))
 
 
 def _handle_slash(
@@ -3057,10 +3050,10 @@ def _handle_slash(
         console.print(HELP_TEXT)
     elif command == "max":
         console.print(
-            "[bold]/max[/bold] stellt im Pro-Modus die volle Mannschaft auf. "
+            "[bold]/max[/bold] stellt mit der Denktiefe „Extra High“ die volle Mannschaft auf. "
             "Schreib die Frage dahinter:\n"
             "  [cyan]/max Welche Fahrradläden in Bremen reparieren Lastenräder?[/cyan]\n"
-            "[dim]Den Pro-Modus gibt es in der Weboberfläche; im Terminal "
+            "[dim]„Extra High“ gibt es in der Weboberfläche; im Terminal "
             "recherchiert Aquaticy ohnehin mit allen eingestellten Agenten.[/dim]"
         )
     elif command == "location":
@@ -3113,6 +3106,12 @@ def _handle_slash(
         turns.clear()
         console.print("[green]Verlauf verworfen.[/green]")
     else:
+        from aquaticy.plugins import weggefallen
+
+        frueher = weggefallen(command)
+        if frueher:
+            console.print(_roh(frueher.replace("`", "")))
+            return False
         console.print(f"[yellow]Unbekannter Befehl '/{_roh(command)}'.[/yellow] "
                       "/help zeigt alle.")
     return False

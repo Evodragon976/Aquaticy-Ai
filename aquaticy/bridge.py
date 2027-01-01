@@ -575,12 +575,9 @@ def trust_note(decision: Decision, config: dict[str, Any]) -> str:
 COMMAND_RE = re.compile(r"^/([a-zäöü][a-zäöü0-9-]*)(?=\s|$)\s*(.*)$", re.I | re.S)
 
 #: Plugins, die im Messenger gehen: reine Textarbeit mit den Werkzeugen, die der Chat bekommt.
-MESSENGER_PLUGINS = ("code-review", "security-review", "github", "wetter", "feeds",
-                     "nachrichten", "wikipedia", "waehrung", "feiertage")
+MESSENGER_PLUGINS = ("code-review", "security-review", "github")
 #: Welches Werkzeug ein Plugin braucht -- fehlt es dem Chat, sagt die Bruecke das, statt zu raten.
-PLUGIN_TOOL = {"github": "github", "wetter": "weather", "feeds": "read_feeds",
-               "nachrichten": "news_tagesschau", "wikipedia": "wikipedia",
-               "waehrung": "currency", "feiertage": "holidays"}
+PLUGIN_TOOL = {"github": "github"}
 #: Nur im eigenen Chat: Sie zeigen oder loeschen Daten des Besitzers.
 OWN_CHAT_COMMANDS = ("memory", "notes", "history", "uploads", "forget")
 APP_ONLY_COMMANDS = ("image",)
@@ -1159,7 +1156,8 @@ class AgentAnswerer:
             return self._plugin(addon, name, argument, decision, config, base, messenger)
         if addon:
             return _app_only()  # ein Add-on ohne Messenger-Befehl (etwa Blender, WhatsApp)
-        return f"Unbekannter Befehl /{name[:30]}. /help zeigt alle."
+        return plugins.weggefallen(name).replace("`", "") or (
+            f"Unbekannter Befehl /{name[:30]}. /help zeigt alle.")
 
     def _location(self, key: str, argument: str) -> str:
         """Der Ortsfilter gilt nur fuer diesen Chat -- nie fuer die App oder andere Chats."""

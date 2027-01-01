@@ -3,7 +3,7 @@
 Seit 9.5.14 zeichnet der Browser nur noch. Bis dahin stand in webui.html eine
 ganze Reihe von Entscheidungen und Rechnungen, die dort nicht hingehoeren:
 
-* welches Modell gerade *wirklich* antwortet (Code- und Pro-Modus nehmen das
+* welches Modell gerade *wirklich* antwortet (Code und "Extra High" nehmen das
   staerkste) und was in der Statuszeile steht,
 * die Liste der Anbieter mit Schluesselnamen und Beispielmodell -- eine
   zweite Kopie dessen, was der Server ohnehin weiss,
@@ -222,19 +222,23 @@ def header_view(
 ) -> dict[str, Any]:
     """Was oben steht: das Modell, das wirklich antwortet, und die Statuszeile.
 
-    Im Code- und im Pro-Modus antwortet das staerkste erreichbare Modell, sonst
+    Im Code-Modus und mit "Extra High" antwortet das staerkste erreichbare Modell, sonst
     das eingestellte. *stand* ist der Zustand der Oberflaeche, wie ihn der
     Server fuehrt (aquaticy/uistate.py).
     """
+    from aquaticy.uistate import wirksam
+
     modus = str(stand.get("mode") or "normal")
+    extra = stand.get("effort") == "xhigh"
+    stand = wirksam(stand, bilder=False)  # Die Webcams nennt die Zeile nur, wer sie selbst anhat.
     eingestellt = str(getattr(settings, "model", "") or "")
     if modus == "code":
         modell = strong_code_model or strong_model or eingestellt
-    elif modus == "pro":
+    elif extra:
         modell = strong_model or eingestellt
     else:
         modell = eingestellt
-    auto = bool(getattr(settings, "auto_model", False)) and modus == "normal"
+    auto = bool(getattr(settings, "auto_model", False)) and modus == "normal" and not extra
     name = modell.split("/")[-1] if modell else ""
     teile = [str(getattr(settings, "location", "") or "") or "kein Ortsfilter"]
     if modus == "code" and stand.get("sandbox"):
@@ -243,14 +247,12 @@ def header_view(
         teile.append("ohne Web")
     if modus != "code" and stand.get("visual_sources"):
         teile.append("Webcams & Satelliten")
-    if modus == "pro":
-        teile.append("Pro")
     if stand.get("structured"):
         teile.append("strukturiert")
     if stand.get("recheck"):
-        teile.append("4 Prüfer" if modus == "pro" else "gegenprüfen")
+        teile.append("4 Prüfer" if extra else "gegenprüfen")
     if str(stand.get("effort") or "medium") != "medium":
-        teile.append(f"Denktiefe {stand.get('effort')}")
+        teile.append(f"Denktiefe {'Extra High' if extra else stand.get('effort')}")
     if ha_connected:
         teile.append("Zuhause verbunden")
     if getattr(settings, "memory_enabled", False):
@@ -277,7 +279,7 @@ def picker_view(mode: str, models: list[dict[str, Any]],
                 strong: list[dict[str, Any]], limited: bool = True) -> dict[str, Any]:
     """Die Modellauswahl je Modus: Ueberschrift, Liste und welches Feld sie setzt.
 
-    Im Code- und im Pro-Modus antwortet das staerkste erreichbare Modell --
+    Im Code-Modus und mit "Extra High" (*mode* "pro") antwortet das staerkste erreichbare Modell --
     dort stehen Empfehlungen und alle verfuegbaren lokalen Modelle zur Wahl.
     Die Wahl setzt das starke Modell (AQUATICY_CODE_MODEL), nicht das allgemeine. Sonst haette
     sie beim naechsten Wechsel in den Standardmodus alles umgestellt.

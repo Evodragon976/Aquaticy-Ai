@@ -555,15 +555,16 @@ def test_help_depends_on_who_asks(b: Befehle) -> None:
 
 def test_help_lists_only_plugins_that_are_on_and_allowed(tmp_path: Path) -> None:
     b = Befehle(tmp_path, github="lesen")
-    b.aktiv("wetter", "github", "code-review")
+    b.aktiv("wetter", "github", "code-review", "feeds")
 
     def namen(**wer: Any) -> set[str]:
         return {z.split(":")[0].removesuffix(" (mobile)")
                 for z in b.frage("/help", **wer).splitlines()}
 
-    assert {"/wetter", "/code-review"} <= namen() and "/github" not in namen()
+    assert {"/code-review"} <= namen() and not {"/github", "/wetter"} & namen()
     assert "/github" in namen(vertraut=True), "GitHub braucht einen vertrauten Chat"
-    assert "/feeds" not in namen(vertraut=True), "ausgeschaltete Plugins stehen nicht da"
+    assert not {"/feeds", "/security-review"} & namen(vertraut=True), \
+        "ohne Befehl (21.3.4) oder ausgeschaltet: Das steht nicht da"
 
 
 def test_clear_forgets_this_chat_only(b: Befehle) -> None:
@@ -648,32 +649,35 @@ def test_a_path_is_not_a_command(b: Befehle) -> None:
     assert b.frage("/usr/bin/python starten?").startswith("Antwort auf: /usr/bin/python")
 
 
-def test_a_plugin_command_reaches_the_model_with_its_hint(b: Befehle) -> None:
-    b.aktiv("wetter")
-    antwort = b.frage("/wetter Bremen morgen")
-    assert antwort.startswith("Antwort auf: [Plugin Wetter")
+def test_a_plugin_command_reaches_the_model_with_its_hint(tmp_path: Path) -> None:
+    b = Befehle(tmp_path, github="lesen")
+    b.aktiv("github")
+    antwort = b.frage("/github offene Issues", vertraut=True)
+    assert antwort.startswith("Antwort auf: [Plugin GitHub")
     frage = FakeAgent.gebaut[0].fragen[0]
-    assert "Bremen morgen" in frage and "weather" in frage
+    assert "offene Issues" in frage and "Werkzeug github" in frage
 
 
 def test_a_plugin_needs_its_tool_in_this_chat(tmp_path: Path) -> None:
-    b = Befehle(tmp_path)
-    b.config = bridge.normalize_config({"an": True, "dienste": {"web": "aus"}})
-    b.aktiv("wetter")
-    antwort = b.frage("/wetter Bremen")
+    b = Befehle(tmp_path)  # GitHub ist fuer Messenger aus
+    b.aktiv("github")
+    antwort = b.frage("/github offene Issues", vertraut=True)
     assert "darf ich" in antwort and "nicht" in antwort and not FakeAgent.gebaut
 
 
 def test_a_plugin_that_is_off_is_not_a_command(b: Befehle) -> None:
-    antwort = b.frage("/wetter Bremen")
+    antwort = b.frage("/code-review x = 1")
     assert "aus" in antwort and "Add-ons" in antwort and not FakeAgent.gebaut
 
 
-def test_a_plugin_without_text_explains_itself_or_uses_its_default(b: Befehle) -> None:
+@pytest.mark.parametrize("befehl", ["/wetter Bremen", "/nachrichten", "/maps", "/bild ein Fuchs",
+                                    "/sprache Hallo"])
+def test_a_removed_command_says_how_it_works_now(b: Befehle, befehl: str) -> None:
+    """21.3.4: Wetter, Nachrichten und Co. fragt man einfach so. Es kostet kein Modell."""
     b.aktiv("wetter", "nachrichten")
-    assert "Wetter" in b.frage("/wetter") and not FakeAgent.gebaut
-    b.frage("/nachrichten")
-    assert "wichtigsten Meldungen" in FakeAgent.gebaut[0].fragen[0]
+    antwort = b.frage(befehl)
+    assert antwort.startswith(f"Den Befehl {befehl.split()[0]} gibt es nicht mehr.")
+    assert "`" not in antwort and not FakeAgent.gebaut
 
 
 def test_github_is_for_trusted_chats_with_the_service_on(tmp_path: Path) -> None:
@@ -687,10 +691,6 @@ def test_feeds_show_what_the_owner_reads_so_strangers_do_not_get_them(tmp_path: 
     config = bridge.normalize_config({"an": True, "dienste": {"web": "an"}})
     assert "read_feeds" not in bridge.allowed_tools(config, False)
     assert "read_feeds" in bridge.allowed_tools(config, True)
-    b = Befehle(tmp_path)
-    b.aktiv("feeds")
-    assert "nicht" in b.frage("/feeds Was gibt es Neues?")
-    assert b.frage("/feeds Was gibt es Neues?", vertraut=True).startswith("Antwort auf")
 
 
 def test_reviews_are_text_work_with_more_room(b: Befehle) -> None:
@@ -704,7 +704,7 @@ def test_reviews_are_text_work_with_more_room(b: Befehle) -> None:
     assert "Dateien lese ich hier nicht" in b.frage("/code-review")
     assert reply_limit("/code-review x") == bridge.REVIEW_REPLY_CHARS
     assert reply_limit("/Security-Review x") == bridge.REVIEW_REPLY_CHARS
-    assert reply_limit("/wetter Bremen") == bridge.MAX_REPLY_CHARS
+    assert reply_limit("/help") == bridge.MAX_REPLY_CHARS
     assert reply_limit("Hallo") == bridge.MAX_REPLY_CHARS
 
 

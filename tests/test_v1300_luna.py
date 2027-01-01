@@ -109,8 +109,8 @@ def test_the_page_keeps_code_chats_apart() -> None:
     html = (ROOT / "aquaticy" / "webui.html").read_text(encoding="utf-8")
     for teil in ("const chatArt = (m = mode) =>", "/api/chats?kind=${art}",
                  'id="side-title"', 'id="btn-new-label"', "function zeigeChatArt()",
-                 'if (data.kind === "code" && mode !== "code") setMode("code");',
-                 "if (chatArt() !== artVorher){"):
+                 'if ((data.kind === "code") !== (mode === "code")) setMode(',
+                 "if (chatArt() === artVorher) return;"):
         assert teil in html, teil
     assert "if (anders && thread.children.length) neuerChat" not in html
 
@@ -340,10 +340,10 @@ def test_code_chats_and_chats_live_in_their_own_lists(server: int) -> None:
     assert status == 409 and json.loads(daten)["code"] == "chat_kind"
     assert "Code-Chat" in json.loads(daten)["error"]
     assert _req(server, "POST", "/api/clear", {}, cookie)[0] == 200
-    status, _ = _chat(server, cookie, "Was ist eine Primzahl?", mode="pro")
+    status, _ = _chat(server, cookie, "Was ist eine Primzahl?", mode="pro")  # ein alter Tab
     assert status == 200
     normal = json.loads(_req(server, "GET", "/api/chats?kind=chat", cookie=cookie)[2])["chats"]
-    assert [(c["kind"], c["mode"]) for c in normal] == [("chat", "pro")]
+    assert [(c["kind"], c["mode"]) for c in normal] == [("chat", "normal")]
     status, _, daten = _req(server, "POST", "/api/open", {"session_id": code_chat}, cookie)
     geoeffnet = json.loads(daten)
     assert status == 200 and geoeffnet["kind"] == "code" and geoeffnet["mode"] == "code"
@@ -518,15 +518,15 @@ def test_the_single_account_and_the_chat_lists_in_a_real_browser(server: int) ->
         page.keyboard.press("Enter")
         page.wait_for_selector(".recent", timeout=60000)
         time.sleep(1.5)
-        page.wait_for_selector(".recent .art", timeout=20000)
-        assert page.inner_text(".recent .art") == "Normal"
+        assert page.locator(".recent .art").count() == 0, "das Schild braucht es nicht (21.3.4)"
         nachrichten = page.locator(".msg").count()
 
-        page.click('#modes .mode[data-mode="pro"]')
+        page.evaluate("setEffort('xhigh')")
         time.sleep(0.5)
-        assert page.locator(".msg").count() == nachrichten, "Normal zu Pro bleibt im Chat"
+        assert page.locator(".msg").count() == nachrichten, "Extra High bleibt im Chat"
+        page.evaluate("setEffort('medium')")
 
-        page.click('#modes .mode[data-mode="code"]')
+        page.click("#punkt-code")
         _warte(lambda: page.inner_text("#side-title").strip().lower() == "code-chats")
         time.sleep(1)
         assert page.locator(".msg").count() == 0, "Code beginnt einen neuen Chat"
@@ -538,7 +538,7 @@ def test_the_single_account_and_the_chat_lists_in_a_real_browser(server: int) ->
         time.sleep(3)
         assert page.locator(".recent .art").count() == 0, "Code-Chats ohne Schild"
 
-        page.click('#modes .mode[data-mode="normal"]')
+        page.click("#punkt-code")
         _warte(lambda: page.inner_text("#side-title").strip().lower() == "letzte chats")
         time.sleep(1.5)
         titel = page.locator(".recent .name").all_inner_texts()

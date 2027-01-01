@@ -49,12 +49,13 @@ def test_the_addon_window_shows_the_command_and_what_is_checked(konto) -> None:
 
 def test_only_switched_on_plugins_are_commands(konto) -> None:
     assert plugins.match("/code-review x = 1", konto, True) is None, "nicht installiert"
-    _an(konto, "code-review", "nachrichten")
+    _an(konto, "code-review", "nachrichten", "github")
     turn = plugins.match("/code-review x = 1", konto, True)
     assert turn is not None and turn.addon == "code-review" and turn.argument == "x = 1"
     assert turn.mode == "code" and turn.review
 
-    assert plugins.match("/tagesschau Sport", konto, True).addon == "nachrichten"
+    assert plugins.match("/GitHub offene Issues", konto, True).addon == "github"
+    assert plugins.match("/tagesschau Sport", konto, True) is None, "ohne Befehl (21.3.4)"
     addons.set_enabled(konto, "code-review", False, True)
     assert plugins.match("/code-review x = 1", konto, True) is None, "ausgeschaltet"
     for kein in ("/help", "/image bild.png", "/unbekannt x", "code-review x", "/"):
@@ -66,14 +67,17 @@ def test_desktop_plugins_need_ultra_and_run_in_the_vm(konto) -> None:
     addons._update(konto, "whatsapp", installed=True, enabled=True, status="bereit")
     turn = plugins.match("/whatsapp Was ist neu?", konto, True)
     assert turn is not None and turn.sandbox is True and turn.mode == "code"
+    assert plugins.match("/whatsapp-web Was ist neu?", konto, True).addon == "whatsapp"
+    liste = {e["name"]: e for e in plugins.commands(konto, True)}
+    assert "whatsapp-web" in liste["whatsapp"]["aliases"]
     assert plugins.match("/whatsapp Was ist neu?", konto, False) is None, "ohne Ultra"
 
 
 def test_a_command_without_text_explains_itself(konto) -> None:
-    assert plugins.needs_text("code-review") and not plugins.needs_text("nachrichten")
+    assert plugins.needs_text("code-review") and not plugins.needs_text("github")
     text = plugins.usage("code-review")
     assert "/code-review" in text and "Datei" in text and "GitHub" in text
-    assert "`/wetter Bremen`" in plugins.usage("wetter")
+    assert "`/github " in plugins.usage("github")
 
 
 
@@ -114,19 +118,39 @@ def test_the_rights_shape_the_review(konto) -> None:
 
 
 def test_a_tool_plugin_names_its_tool(konto) -> None:
-    _an(konto, "wetter")
-    turn = plugins.match("/wetter Bremen", konto, True)
+    _an(konto, "github")
+    turn = plugins.match("/github offene Issues", konto, True)
     text = plugins.prompt(turn, turn.argument, konto, True)
-    assert "Werkzeug weather" in text and text.endswith("Bremen")
-    assert turn.mode == "" and turn.online is True
+    assert "Werkzeug github" in text and text.endswith("offene Issues")
+    assert turn.mode == ""
+
+
+@pytest.mark.parametrize(("wort", "frage"), [
+    ("wetter", "Wetter in Bremen"), ("waehrung", "100 USD in EUR"), ("nachrichten", "Meldungen"),
+    ("tagesschau", "Meldungen"), ("feeds", "Feeds"), ("wikipedia", "Photosynthese"),
+    ("feiertage", "Feiertage"), ("maps", "Berlin Hbf"), ("bild", "links auf „Bilder“"),
+    ("video", "links auf „Bilder“"), ("sprache", "links auf „Audio“")])
+def test_removed_commands_say_how_it_works_now(konto, wort, frage) -> None:
+    """21.3.4: Nachschlagen geht ohne Befehl. Das Add-on selbst bleibt und arbeitet weiter."""
+    if wort in addons.CATALOG:
+        _an(konto, wort)
+    assert plugins.match(f"/{wort} x", konto, True) is None
+    assert plugins.resolve_name(wort) == ""
+    assert wort not in {e["name"] for e in plugins.commands(konto, True)}
+    assert f"`/{wort}`" in plugins.weggefallen(wort) and frage in plugins.weggefallen(wort)
+    assert "any more" in plugins.weggefallen(wort.upper(), True)
+
+
+@pytest.mark.parametrize("wort", ["", "help", "github", "gibtsnicht", "code-review", "max"])
+def test_other_words_were_never_removed(wort) -> None:
+    assert plugins.weggefallen(wort) == ""
 
 
 def test_the_command_list_for_the_chat(konto) -> None:
-    _an(konto, "code-review", "nachrichten")
+    _an(konto, "code-review", "nachrichten", "github")
     liste = {eintrag["name"]: eintrag for eintrag in plugins.commands(konto, True)}
-    assert set(liste) == {"code-review", "nachrichten", "maps"}  # Maps ab Werk (21.2.0)
-    assert liste["code-review"]["needs_text"] and not liste["nachrichten"]["needs_text"]
-    assert "tagesschau" in liste["nachrichten"]["aliases"]
+    assert set(liste) == {"code-review", "github"}, "Nachrichten und Maps fragt man einfach so"
+    assert liste["code-review"]["needs_text"] and not liste["github"]["needs_text"]
 
 
 
@@ -185,8 +209,8 @@ def test_a_plugin_without_text_and_without_file_is_explained(sitzung, konto) -> 
 
 
 def test_help_lists_the_plugins(sitzung, konto) -> None:
-    assert "`/maps` — Aquaticy Maps" in sitzung.command("/help")["text"]  # ab Werk an (21.2.0)
-    addons.set_enabled(konto, "maps", False, pro=False)
+    # Maps ist ab Werk an, hat aber keinen Befehl mehr (21.3.4).
+    assert "`/maps`" not in sitzung.command("/help")["text"]
     assert "Noch keins eingeschaltet" in sitzung.command("/help")["text"]
     _an(konto, "security-review")
     assert "`/security-review` — Security-Review" in sitzung.command("/help")["text"]

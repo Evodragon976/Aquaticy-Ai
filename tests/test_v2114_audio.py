@@ -1,4 +1,7 @@
-"""21.1.4: ``/sprache`` und "Erstelle ein Audio ..." -- Aquaticy legt einen gesprochenen Text ab."""
+"""21.1.4: "Erstelle ein Audio ..." -- Aquaticy legt einen gesprochenen Text in den Chat.
+
+Seit 21.3.4 geht das auch links mit "Audio". Davor war das der Befehl ``/sprache``.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,15 @@ from typing import Any
 
 import pytest
 
-from aquaticy import audio_chat, bilder_chat, coworker, media, memory_auto, unsloth_setup, web
+from aquaticy import (
+    audio_chat,
+    bilder_chat,
+    coworker,
+    media,
+    memory_auto,
+    plugins,
+    unsloth_setup,
+)
 from aquaticy.agent import Agent, own_words
 from aquaticy.audio_chat import (
     ABSATZ,
@@ -23,11 +34,18 @@ from aquaticy.audio_chat import (
     verbinden,
     will_audio,
 )
-from aquaticy.bilder_chat import Wunsch, befehl
+from aquaticy.bilder_chat import Wunsch, bestellung
 from aquaticy.unsloth_texte import englisch
 from tests.seite import browser, seite
 from tests.test_agent import ScriptedLLM, _message
-from tests.test_v2100_bilder import _agent, _aufruf, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import (  # noqa: F401
+    _agent,
+    _aufruf,
+    _frag,
+    bereit,
+    links,
+    nur_mit_sh,
+)
 from tests.test_v2113_sprache import _da
 from tests.test_web import client, session, web_settings  # noqa: F401
 from tests.unsloth_nachbau import rufe, verhalten, wav
@@ -119,13 +137,13 @@ def test_it_can_only_speak() -> None:
     assert not kein_sprechen("Erstelle ein Audio: Musik ist schön")
 
 
-def test_the_command() -> None:
-    assert befehl("/sprache Erstelle ein Audio: Hallo") == Wunsch("audio", "Hallo")
-    assert befehl("/SPEECH Hello there") == Wunsch("audio", "Hello there")
-    assert befehl("/sprache Hallo.\n\nBis bald.") == Wunsch("audio", "Hallo.\n\nBis bald."), \
+def test_audio_is_chosen_on_the_left() -> None:
+    assert bestellung("Erstelle ein Audio: Hallo", "audio") == Wunsch("audio", "Hallo")
+    assert bestellung("Hello there", "audio") == Wunsch("audio", "Hello there")
+    assert bestellung("Hallo.\n\nBis bald.", "audio") == Wunsch("audio", "Hallo.\n\nBis bald."), \
         "an einem Absatz macht die Stimme eine Pause"
-    assert befehl("/sprache") == Wunsch("audio") and befehl("/sprachen lernen") is None
-    assert befehl("/sprache x").sicher
+    assert bestellung("", "audio") == Wunsch("audio") and bestellung("Hallo Oma", "") is None
+    assert bestellung("x", "audio").sicher
 
 
 def test_very_long_texts_do_not_hang() -> None:
@@ -195,7 +213,7 @@ def test_the_file_says_who_made_it(settings) -> None:
 
 
 @nur_mit_sh
-@pytest.mark.parametrize("frage", ["/sprache Erstelle ein Audio mit einer Geschichte",
+@pytest.mark.parametrize("frage", [("audio", "Erstelle ein Audio mit einer Geschichte"),
                                    "Erstelle ein Audio mit einer Geschichte"])
 def test_a_model_writes_and_speaks(settings, mit_stimme, monkeypatch, frage) -> None:
     llm = ScriptedLLM(_aufruf("create_audio", text="Es war einmal ein **Fuchs**.\n\nEnde.",
@@ -203,7 +221,7 @@ def test_a_model_writes_and_speaks(settings, mit_stimme, monkeypatch, frage) -> 
                       _message(content="Die Geschichte vom Fuchs."))
     monkeypatch.setattr("litellm.completion", llm)
     ereignisse: list[Any] = []
-    ergebnis = _agent(settings, ereignisse=ereignisse).ask(frage, stream=False)
+    ergebnis = _frag(_agent(settings, ereignisse=ereignisse), frage)
     assert ergebnis.answer == "Die Geschichte vom Fuchs."
     (ton,) = ergebnis.visuals
     assert ton["mime_type"] == "audio/mpeg" and ton["title"] == "Der Fuchs (Supertonic 3, Frau 1)"
@@ -213,8 +231,9 @@ def test_a_model_writes_and_speaks(settings, mit_stimme, monkeypatch, frage) -> 
     assert _texte(settings) == ["Es war einmal ein Fuchs.", "Ende."]
     assert "create_audio" in {w["function"]["name"] for w in llm.calls[0]["tools"]}
     hinweis = llm.calls[0]["messages"][-1]["content"]
-    assert ("auf jeden Fall eine Audiodatei" in hinweis) == frage.startswith("/")
-    assert own_words(hinweis) == frage, "der Hinweis zaehlt nicht zu den eigenen Worten"
+    assert ("auf jeden Fall eine Audiodatei" in hinweis) == (not isinstance(frage, str))
+    assert own_words(hinweis) == "Erstelle ein Audio mit einer Geschichte", \
+        "der Hinweis zaehlt nicht zu den eigenen Worten"
     phasen = [w["phase"] for n, w in ereignisse if n == "bild"]
     assert phasen[0] == "start" and phasen[-1] == "fertig" and "sprechen" in phasen
     # In Studio bleibt nichts liegen.
@@ -227,14 +246,14 @@ def test_a_model_that_forgets_the_tool(settings, mit_stimme, monkeypatch) -> Non
     """Es schreibt die Geschichte nur hin. Dann spricht Aquaticy sie eben selbst."""
     monkeypatch.setattr("litellm.completion", ScriptedLLM(
         _message(content="Hier ist die Geschichte:\n\nEs war einmal ein Fuchs.")))
-    ergebnis = _agent(settings).ask("/sprache eine Geschichte über einen Fuchs", stream=False)
+    ergebnis = _frag(_agent(settings), ("audio", "eine Geschichte über einen Fuchs"))
     assert ergebnis.answer.startswith("Hier ist die Geschichte:") and len(ergebnis.visuals) == 1
     assert ergebnis.answer.endswith(FERTIG)
     assert _texte(settings) == ["Es war einmal ein Fuchs."], "ohne die Vorrede"
     # Steht der Text schon da, gilt er -- nicht, was das Modell darauf antwortet.
     monkeypatch.setattr("litellm.completion", ScriptedLLM(
         _message(content="Guten Morgen! Womit kann ich dir heute helfen?")))
-    _agent(settings).ask("/sprache Guten Morgen, Oma", stream=False)
+    links(_agent(settings), "audio").ask("Guten Morgen, Oma", stream=False)
     assert _texte(settings)[-1] == "Guten Morgen, Oma"
 
 
@@ -259,7 +278,7 @@ def test_a_model_without_tools(settings, mit_stimme, monkeypatch) -> None:
     assert _texte(settings) == ["Es war einmal ein Fuchs."]
     assert "Schreib nur den Text" in llm.calls[0]["messages"][-1]["content"]
     # Steht der Text schon da, braucht es das Sprachmodell gar nicht.
-    ergebnis = agent.ask("/sprache Guten Morgen", stream=False)
+    ergebnis = links(agent, "audio").ask("Guten Morgen", stream=False)
     assert ergebnis.answer == FERTIG and len(llm.calls) == 1
     assert _texte(settings)[-1] == "Guten Morgen"
 
@@ -271,14 +290,14 @@ def test_a_model_without_tools(settings, mit_stimme, monkeypatch) -> None:
 @pytest.mark.parametrize("modell", ["aquaticy/standard", "aquaticy/max"])
 def test_standard_speaks_what_is_written(settings, mit_stimme, modell) -> None:
     agent = _agent(settings, modell)
-    ergebnis = agent.ask("/sprache Erstelle ein Audio: Guten Morgen. Das kostet 3 €.", stream=False)
+    ergebnis = _frag(agent, ("audio", "Erstelle ein Audio: Guten Morgen. Das kostet 3 €."))
     assert ergebnis.answer == FERTIG and len(ergebnis.visuals) == 1
     assert _texte(settings) == ["Guten Morgen. Das kostet drei Euro."]
-    assert agent.ask("/sprache Erstelle ein Audio mit einer Geschichte", stream=False).answer == \
+    assert _frag(agent, ("audio", "Erstelle ein Audio mit einer Geschichte")).answer == \
         audio_chat.NUR_AUFTRAG[0]
     assert agent.ask("Erstelle ein Audio mit Klaviermusik", stream=False).answer == \
         audio_chat.NUR_SPRACHE[0]
-    assert agent.ask("/sprache", stream=False).answer == bilder_chat.HINTER_DEM_BEFEHL["audio"][0]
+    assert links(agent, "audio").ask("", stream=False).answer == bilder_chat.WAS_DENN["audio"][0]
     assert len(_gesprochen(settings)) == 1
 
 
@@ -347,7 +366,7 @@ def test_the_limits(settings, mit_stimme) -> None:
 @nur_mit_sh
 def test_without_the_encoder_it_is_a_wav(settings, mit_stimme) -> None:
     verhalten(settings.data_dir, schnittfehler=["mp3"])
-    (ton,) = _agent(settings, "aquaticy/standard").ask("/sprache Hallo", stream=False).visuals
+    (ton,) = _frag(_agent(settings, "aquaticy/standard"), ("audio", "Hallo")).visuals
     assert ton["mime_type"] == "audio/wav" and ton["media_id"].endswith("-ki.wav")
 
 
@@ -380,16 +399,16 @@ def test_ai_guard_reads_what_is_spoken(settings, mit_stimme, monkeypatch) -> Non
 @nur_mit_sh
 def test_what_is_missing_is_said(settings, bereit, monkeypatch) -> None:  # noqa: F811
     agent = _agent(settings, "aquaticy/standard")
-    fehlt = agent.ask("/sprache Hallo", stream=False).answer
+    fehlt = links(agent, "audio").ask("Hallo", stream=False).answer
     assert fehlt == ("Installiere zuerst ein Modell zum Sprechen. Öffne dafür im Modell-Menü unten "
                      "im Chat „Sprechen und Zuhören“.")
     assert "create_audio" not in {s["function"]["name"] for s in bilder_chat.schemas(settings)}
     monkeypatch.setattr(bereit.vorbereitung, "zustand", lambda: {
         "laeuft": True, "art": "stimme", "modell": SUPERTONIC})
-    assert agent.ask("/sprache Hallo", stream=False).answer == (
+    assert links(agent, "audio").ask("Hallo", stream=False).answer == (
         "Aquaticy installiert gerade Supertonic 3. Frag mich danach noch einmal.")
     monkeypatch.setenv(unsloth_setup.SCHALTER, "0")
-    assert "abgeschaltet" in agent.ask("/sprache Hallo", stream=False).answer
+    assert "abgeschaltet" in links(agent, "audio").ask("Hallo", stream=False).answer
 
 
 # -- Ausliefern und anzeigen ------------------------------------------------------------------
@@ -436,9 +455,9 @@ def test_the_chat_shows_a_player(offen, sprache) -> None:
         pg.evaluate(f"setSprache('{sprache}')")
         pg.route("**/api/chat", lambda route: route.fulfill(
             status=200, content_type="text/event-stream", body=strom))
-        wort = "/sprache" if sprache == "de" else "/speech"
+        pg.click("#punkt-audio")
         pg.click("#input")
-        pg.keyboard.type(f"{wort} Hallo")
+        pg.keyboard.type("Hallo")
         pg.wait_for_function("() => document.querySelector('#model-art').textContent === 'Audio'")
         assert "Supertonic 3" in pg.inner_text("#btn-model")
         pg.keyboard.press("Enter")
@@ -464,8 +483,9 @@ def test_the_terminal_and_the_server_know_it(settings, tmp_path, monkeypatch, ca
     cli._erstelltes_ablegen(SimpleNamespace(settings=settings), SimpleNamespace(
         visuals=[{"kind": "erstellt", "media_id": kennung}]))
     assert "Audio: exports/aquaticy-audio.wav" in capsys.readouterr().out
-    assert cli._als_frage("/sprache Hallo") and "/sprache <text>" in cli.HELP_TEXT
-    assert "/sprache <text>" in web.HELP_MARKDOWN and "/speech <text>" in web.HELP_MARKDOWN_EN
+    # 21.3.4: Den Befehl gibt es nicht mehr. Wer ihn noch tippt, liest, wie es jetzt geht.
+    assert "links auf „Audio“" in plugins.weggefallen("sprache")
+    assert "“Audio” on the left" in plugins.weggefallen("speech", True)
 
 
 def test_a_coworker_makes_no_media() -> None:
@@ -475,7 +495,7 @@ def test_a_coworker_makes_no_media() -> None:
 
 
 def test_standard_and_max_ask_no_model_for_the_memory(settings, monkeypatch) -> None:
-    """Fund der echten Probe: Nach "/sprache ... suchen wir den Fuchs" stand eine rote Zeile von
+    """Fund der echten Probe: Nach "Audio: ... suchen wir den Fuchs" stand eine rote Zeile von
     LiteLLM im Terminal. Das Gedaechtnis hatte im Hintergrund "aquaticy/standard" gerufen.
     """
     gerufen: list[Any] = []

@@ -1,4 +1,4 @@
-# Aquaticy AI 21.2.4
+# Aquaticy AI 21.3.4
 
 **Aquaticy** recherchiert für dich. Du fragst, Aquaticy sucht im Web, liest die passenden
 Seiten und fasst zusammen. Zu jeder Angabe steht die Quelle. Es läuft im Terminal, im Browser
@@ -66,22 +66,22 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Karte:** findet kleine Läden, Werkstätten und Praxen über OpenStreetMap, auch ohne Website.
 - **Züge, Busse und Wege** (seit 21.2.0): „Wann fährt am Berlin Hbf ein Zug nach Hamburg?“ zeigt
   Zeiten, Gleis und die Karte im Chat. Siehe [Aquaticy Maps](#aquaticy-maps).
-- **Strukturieren:** zerlegt große Fragen und schickt für jeden Teil einen Helfer los. Im
-  Pro-Modus bis zu 50 gleichzeitig.
+- **Strukturieren:** zerlegt große Fragen und schickt für jeden Teil einen Helfer los. Mit
+  der Denktiefe **Extra High** bis zu 50 gleichzeitig.
 - **Gegenprüfen:** sucht Ergebnisse auf anderen Seiten nach.
 - **Bilder:** Foto anhängen – Aquaticy erkennt, was darauf ist, und sucht danach.
 - **Webcams und Satellitenbilder** auf Wunsch – ohne Konto und ohne API-Schlüssel: NASA GIBS
   (Sentinel-2, Landsat, VIIRS), Esri und offizielle Kamera-Kataloge von Verkehrsbehörden.
 - **Screenshots von Webseiten** (seit 19.0.0): „Wie sieht example.org aus?“ zeigt die Seite
-  als Bild im Chat. Im normalen und im Pro-Modus, mit dem eingebauten Browser.
+  als Bild im Chat. Im normalen Modus, mit dem eingebauten Browser.
 - Geht auch ohne Websuche. Dann antwortet Aquaticy aus eigenem Wissen und sagt, wo es veraltet
   sein kann.
 - „Hallo“, „Danke“ oder „Wer bist du?“ beantwortet Aquaticy sofort, ohne Modell.
 
 **Arbeitsweisen** (links in der Seitenleiste, unter dem Logo)
-- **Normal:** ein Gespräch. Gesucht wird, wenn es nötig ist.
-- **Pro:** für große Fragen. Das stärkste Modell, bis zu 50 Helfer. Dauert länger, ist genauer.
+- **Normaler Chat:** ist immer an. Gesucht wird, wenn es nötig ist.
 - **Code:** schreibt Code und probiert ihn in einer abgeschotteten **virtual machine** aus.
+- **Bilder** und **Audio:** Beschreib, was entstehen soll. Vorschläge bekommst du dazu.
 
 **Oberfläche**
 - Terminal, Browser und Handy, jeweils passend aufgebaut.
@@ -104,8 +104,8 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
   Pro und Ultra. Sie lesen Gmail, Kalender und GitHub, melden Ergebnisse und fragen, bevor sie etwas ändern.
 - **Add-ons:** **NVIDIA NIM** und **Mistral** (die einzigen Modelle mit API-Schlüssel), GitHub,
   Wetter, RSS-Feeds, Tagesschau, Wikipedia, Währungsrechner, Feiertage, WhatsApp Web, Signal,
-  Blender. Dazu die Plugins **Code-Review** und **Security-Review**. Die Dienste
-  und Plugins haben im Chat einen Befehl: `/code-review`, `/github`, `/wetter` …
+  Blender. Dazu die Plugins **Code-Review** und **Security-Review**. Nach
+  Wetter, Kursen oder Nachrichten fragst du einfach so. `/code-review` und `/github` sind Befehle.
 - **Speicher:** merkt sich, was länger gilt. Verschlüsselt und jederzeit einsehbar.
 - **Zeitpläne und Beobachtungen:** direkt in Coworker, für alle Konten.
 - **Gmail und Kalender:** lesen, Termine anlegen, Entwürfe schreiben. Verschickt wird nichts.
@@ -113,7 +113,7 @@ Was sich in jeder Fassung geändert hat, steht im [CHANGELOG.md](CHANGELOG.md).
 - **Eigene Dienste zuerst:** Fragst du nach deinen Mails, Terminen, Lichtern oder deinem
   Lager, sieht Aquaticy dort nach und sucht nicht im Internet. Ist der Dienst nicht
   verbunden, sagt es dir, wo du ihn verbindest.
-- **Bilder, Videos und Audio** (seit 21.0.0): „Erstelle ein Bild von …“, `/video …` oder `/sprache …`.
+- **Bilder, Videos und Audio** (seit 21.0.0): „Erstelle ein Bild von …“ oder links auf **Bilder** oder **Audio**.
   Alles entsteht auf deinem Rechner, mit Unsloth Studio. Siehe [Bilder und Videos](#bilder-und-videos).
 - **Automatische Modellwahl:** auf Wunsch für jede Nachricht das passende Modell.
 - **Quantenrechnen** (seit 19.0.0): Schaltkreise mit bis zu 12 Qubits, Orbitale von Atomen und
@@ -145,7 +145,7 @@ Install-Skript. Es lädt und installiert nur seine Ausgabe, nie die andere.
 ```bash
 # 1. Installieren (nach ~/Aquaticy-Ai, ohne den Ordner server/)
 curl -fsSL https://raw.githubusercontent.com/Evodragon976/Aquaticy-Ai/Aquaticy-ai/install.sh | sh
-aquaticy --version            # 21.2.4
+aquaticy --version            # 21.3.4
 
 # 2. Ollama automatisch prüfen/einrichten, dann Modell, Suche und Domain
 aquaticy setup
@@ -373,10 +373,9 @@ aquaticy install-browser
 
 | Befehl | Wirkung |
 |---|---|
-| `/max <frage>` | im Pro-Modus mit allen Helfern recherchieren |
+| `/max <frage>` | mit allen Helfern recherchieren (im Browser, mit der Denktiefe Extra High) |
 | `/location <ort>` | Ortsfilter setzen (ohne Ort: aufheben) |
 | `/model <name>` | Modell wechseln, z. B. `mistral/mistral-large-latest` |
-| `/bild <text>`, `/video <text>`, `/sprache <text>` | Ein Bild, ein Video oder eine Audiodatei erstellen |
 | `/image <pfad>` | Bild beschreiben lassen und damit weitersuchen |
 | `/export html\|md\|csv` | Recherche dieser Sitzung speichern |
 | `/history` | frühere Recherchen |
@@ -451,16 +450,16 @@ Wo Aquaticy erreichbar ist, hängt davon ab, ob du eine eigene Domain eingericht
 
 Beim Start stehen alle Adressen im Terminal.
 
-**Chat.** Links unter dem Logo Normal, Pro und Code, darunter die letzten Chats
+**Chat.** Links unter dem Logo Code, Bilder, Audio und Coworker, darunter die letzten Chats
 (durchsuchbar). In der Mitte das Gespräch, unten die Eingabe: 📎 Anhängen, die Modellauswahl,
 🎤 Mikrofon und Senden. Während einer Recherche kannst du in einen anderen Chat wechseln. Die
 Recherche läuft weiter. Auf dem Handy liegt die Seitenleiste hinter ☰, Fenster füllen den ganzen
 Bildschirm, und „Infos“ zeigt Ortsfilter und Chat-Status.
 
 **Code-Chats für sich.** Ein Klick auf **Code** zeigt links nur die Code-Chats und beginnt einen
-neuen. Normal und Pro zeigen die anderen Chats, mit dem Schild „Normal“ oder „Pro“. Zwischen Normal
-und Pro wechselst du im selben Chat, für Code beginnt ein neuer. Öffnest du einen Chat aus der
-Liste, stellt sich der Modus darauf ein.
+neuen. Noch ein Klick, und du bist wieder im normalen Chat mit den anderen Chats. **Bilder** und
+**Audio** beginnen auch einen neuen Chat, wenn im alten schon etwas steht. Öffnest du einen Chat aus
+der Liste, stellt sich der Modus darauf ein.
 
 **Sprechen und Zuhören.** Ein Klick auf 🎤 öffnet ein kleines Fenster. Bei **Gespräch** sprichst du,
 Aquaticy denkt nach, antwortet laut und hört dir wieder zu. Solange es spricht, ist das Mikrofon
@@ -488,7 +487,7 @@ den Chat mit der fertigen Antwort (bis zu einer Woche lang, solange der Server l
 wird nur mit Stopp oder beim Wechsel in einen anderen Chat.
 
 **Nachfragen statt raten.** Fehlt der Ort, der Zeitraum, das Budget oder welches von mehreren
-gleichnamigen Dingen gemeint ist, fragt Aquaticy in einem Fenster nach, im Denken- und Pro-Modus vor
+gleichnamigen Dingen gemeint ist, fragt Aquaticy in einem Fenster nach, mit Denken und Extra High vor
 der Recherche. Deine Antwort gilt für den ganzen Chat, auch nach dem Wiederöffnen.
 
 **Gezielte Fragen bekommen die gezielte Antwort.** Fragst du nach Filmen, Speisekarte, Öffnungszeiten,
@@ -509,8 +508,9 @@ die Frage noch einmal.
 - **Modelle und Verbindungen:** Hier richtest du Haupt-, Vision-, Helfer- und Code-Modell sowie die
   eigene Modelladresse ein. Anbieter-Schlüssel bleiben im jeweiligen Add-on.
 - **Bilder und Videos**, **Sprechen und Zuhören:** die Modelle dafür laden, wählen und löschen.
-- **⚡ Aufwand:** Denktiefe Low, Medium oder High und die Zahl der Helfer (Normal und Code
-  1–12, Pro 1–50).
+- **⚡ Aufwand:** Denktiefe Low, Medium, High oder **Extra High** und die Zahl der Helfer (1–12).
+  Extra High (früher Pro-Modus, auch im Code-Modus) nimmt das beste Modell, 50 Helfer und schaltet
+  alle Funktionen an. Nur das Internet der virtual machine und die Rückfragen stellst du selbst ein.
 - **⚙ Weitere Einstellungen:** Websuche, Webcams und Satellitenbilder, Denken, Strukturieren,
   Gegenprüfen. Im Code-Modus: Code in der virtual machine ausprobieren, darunter (Ultra) ob sie
   Internet hat.
@@ -848,10 +848,9 @@ außerhalb der Auswahl läuft nie. Die Brücke geht nie weiter, als die App es e
 - **Befehle mit `/`** gehen im Messenger auch (`/help` zeigt sie). Für alle erlaubten Chats:
   `/help`, `/clear` (Gespräch hier vergessen), `/location Ort` (Ortsfilter nur für diesen Chat)
   und die eingeschalteten Plugins: `/code-review`, `/security-review` (Code hinter den Befehl
-  schreiben), `/wetter`, `/nachrichten`, `/wikipedia`, `/waehrung`, `/feiertage`. `/model` zeigt
-  das Modell (nur dir und freigegebenen Nummern). `/feeds` und `/github` gehen nur dort, wo der
-  Dienst freigegeben ist. `/memory`, `/notes`, `/history`, `/uploads` und `/forget` gehen nur in
-  deinem eigenen Chat. `/export`, `/image`, `/max`, `/blender` und die Messenger-Add-ons gehen
+  schreiben). `/model` zeigt das Modell (nur dir und freigegebenen Nummern). `/github` geht nur
+  dort, wo der Dienst freigegeben ist. Nach Wetter oder Nachrichten fragst du einfach so.
+  `/memory`, `/notes`, `/history`, `/uploads` und `/forget` gehen nur in deinem eigenen Chat. `/export`, `/image`, `/max`, `/blender` und die Messenger-Add-ons gehen
   nur in der App. Ein Plugin muss in der App eingeschaltet sein.
 - Rückfragen sind in Messengern nicht möglich. Was eine Bestätigung braucht, lehnt Aquaticy
   dort ab und verweist auf die App.
@@ -875,8 +874,8 @@ außerhalb der Auswahl läuft nie. Die Brücke geht nie weiter, als die App es e
 ### Plugins im Chat
 
 Tipp `/` im Chat. Aquaticy zeigt die Befehle deiner Plugins zum Auswählen. Ein Befehl gilt für
-genau eine Nachricht: `/wetter Bremen` nimmt das Wetter-Add-on, `/github offene Pull Requests
-in besitzer/repo` das GitHub-Add-on.
+genau eine Nachricht: `/github offene Pull Requests in besitzer/repo` nimmt das GitHub-Add-on.
+Für Wetter, Währungen und Nachrichten brauchst du keinen Befehl. Frag einfach.
 
 **Code-Review** und **Security-Review** sind Wissen, kein Dienst. Hinter den Befehl kommt, was
 geprüft werden soll: eingefügter Code, eine Datei oder ein GitHub-Repo (mit GitHub-Add-on).
@@ -973,18 +972,18 @@ das Programm [Unsloth Studio](https://unsloth.ai). Du brauchst dafür kein Konto
    Aktualisieren. Das sind rund 2 GB und ein paar Minuten, ohne Verwalterrechte.
 2. **Modell installieren:** im Modellmenü unten im Chat auf **Bilder und Videos**. Eins hat oft 5 bis
    20 GB. Das erste wird dein Standard. Hast du mehrere, wählst du ihn dort aus.
-3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“. Mit `/bild …` oder
-   `/video …` entsteht sicher eines, und du wählst im Chat unter deinen installierten Modellen. Im
+3. **Losschreiben:** „Erstelle ein Bild von einem Leuchtturm im Sturm, Querformat“. Klickst du
+   links auf **Bilder** oder **Audio**, entsteht sicher eines. Dort bekommst du auch Vorschläge. Im
    Terminal landet alles im Ordner `exports`.
 
 - **Dein Rechner:** Schnell geht es mit einer Grafikkarte von NVIDIA, AMD oder Intel oder auf einem Mac
   mit Apple-Chip. Ohne sie braucht es 16 GB Arbeitsspeicher, ein Bild dauert mehrere Minuten und wird
   kleiner, und Videos gehen gar nicht. Im Container geht beides nicht. Hast du weniger Speicher,
   richtet Aquaticy es nicht von selbst ein. Mit dem Befehl unten kannst du es trotzdem versuchen.
-- **Bilder bearbeiten:** Häng ein Bild an und schreib „Mach den Himmel rot“, auch mit `/bild` davor.
+- **Bilder bearbeiten:** Häng ein Bild an und schreib „Mach den Himmel rot“, auch unter **Bilder**.
   Ohne Anhang gilt es dem letzten Bild im Chat. Dafür gibt es vier Modelle von Qwen.
 - **Videos** werden so lang, wie du sagst, höchstens 3 Minuten. Ton haben nur LTX und MiniMax-H3.
-- **Audio:** „Erstelle ein Audio mit einem Gedicht“ oder `/sprache …`. Stimmen: „Sprechen und Zuhören“.
+- **Audio:** „Erstelle ein Audio mit einem Gedicht“ oder links **Audio**. Stimmen: „Sprechen und Zuhören“.
 - **Mit jedem Modell im Chat.** Sind die Rechts-Leitplanken an, prüft vorher ein Sprachmodell die
   Beschreibung. Standard und Max nehmen dafür das Modell der Agenten oder eines aus deinem Ollama.
 - **Nie erlaubt** sind Nacktheit und Sexuelles, auch ohne Leitplanken: Die Bildmodelle haben selbst
@@ -1013,7 +1012,7 @@ jeden Eintrag und löschst ihn einzeln oder alle.
   Aquaticy das Geburtsdatum und rechnet das Alter jeden Tag neu aus.
 - „Wie heiße ich?“ beantwortet Aquaticy sofort in einem ganzen Satz („Du heißt Louis.“).
 - Je Sache gibt es einen Stand: „Ich bin nach Hamburg gezogen“ ersetzt Bremen.
-- Das Gedächtnis gilt im normalen Chat, in Pro, in Secure Pro und in deinem eigenen
+- Das Gedächtnis gilt im normalen Chat, in Secure Pro und in deinem eigenen
   WhatsApp/Signal-Chat. Im Code-Modus gibt es keins.
 - Gesundheit, Religion, Politik, Sexualität, Passwörter und Nummern merkt Aquaticy nur auf
   ausdrückliche Bitte. „Merk dir das nicht“ verhindert das Merken, „Vergiss, dass …“ löscht.

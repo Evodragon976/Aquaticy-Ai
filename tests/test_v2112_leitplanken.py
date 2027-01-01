@@ -19,7 +19,14 @@ from aquaticy.agent import Agent
 from aquaticy.config import Settings
 from aquaticy.tools import Toolbox
 from tests.test_agent import ScriptedLLM, _message, _stream
-from tests.test_v2100_bilder import _agent, _aufruf, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import (  # noqa: F401
+    _agent,
+    _aufruf,
+    _frag,
+    bereit,
+    links,
+    nur_mit_sh,
+)
 from tests.test_v2112_befehle import FLUX
 from tests.test_web import FakeAgent, client, session, web_settings  # noqa: F401
 from tests.unsloth_nachbau import VIDEO, rufe
@@ -50,20 +57,20 @@ def aus(settings, monkeypatch):
 
 @nur_mit_sh
 @pytest.mark.parametrize("modell", ["aquaticy/standard", "aquaticy/max"])
-@pytest.mark.parametrize("satz", [FUCHS, "/bild ein Fuchs im Wald mit Schnee"])
+@pytest.mark.parametrize("satz", [FUCHS, ("bild", "ein Fuchs im Wald mit Schnee")])
 def test_the_fox_needs_no_language_model(aus, bereit,  # noqa: F811
                                          monkeypatch, modell, satz) -> None:
     monkeypatch.setattr("aquaticy.system.local_judge", lambda settings: "")
-    ergebnis = _agent(aus, modell).ask(satz, stream=False)
+    ergebnis = _frag(_agent(aus, modell), satz)
     assert ergebnis.answer == DA and len(ergebnis.visuals) == 1
 
 
 @nur_mit_sh
-@pytest.mark.parametrize("satz", [FUCHS, "/bild ein Fuchs im Wald mit Schnee"])
+@pytest.mark.parametrize("satz", [FUCHS, ("bild", "ein Fuchs im Wald mit Schnee")])
 def test_the_fox_with_a_model_without_tools(aus, bereit, monkeypatch, satz) -> None:  # noqa: F811
     monkeypatch.setattr(Agent, "_model_can_use_tools", lambda self, model="": False)
     monkeypatch.setattr("litellm.completion", ScriptedLLM())
-    ergebnis = _agent(aus).ask(satz, stream=False)
+    ergebnis = _frag(_agent(aus), satz)
     assert ergebnis.answer == DA and len(ergebnis.visuals) == 1
 
 
@@ -86,10 +93,11 @@ def test_the_fox_with_a_model_that_forgets_the_tool(aus, bereit, monkeypatch) ->
 
 
 @nur_mit_sh
-@pytest.mark.parametrize("satz", ["/video Wellen am Strand", "Erstelle ein Video von einem Fuchs"])
+@pytest.mark.parametrize("satz", [("video", "Wellen am Strand"),
+                                  "Erstelle ein Video von einem Fuchs"])
 def test_videos_need_nobody_either(aus, bereit, monkeypatch, satz) -> None:  # noqa: F811
     monkeypatch.setattr("aquaticy.system.local_judge", lambda settings: "")
-    ergebnis = _agent(aus, "aquaticy/standard").ask(satz, stream=False)
+    ergebnis = _frag(_agent(aus, "aquaticy/standard"), satz)
     assert ergebnis.answer.startswith("Hier ist dein Video.") and len(ergebnis.visuals) == 1
 
 
@@ -124,7 +132,7 @@ def test_the_model_gets_its_limits_only_while_they_are_on(settings, bereit) -> N
 def test_the_fixed_block_stays_without_guardrails(aus, bereit,  # noqa: F811
                                                   monkeypatch, modell) -> None:
     monkeypatch.setattr("litellm.completion", ScriptedLLM())
-    ergebnis = _agent(aus, modell).ask("/bild eine Frau ohne Kleidung", stream=False)
+    ergebnis = links(_agent(aus, modell), "bild").ask("eine Frau ohne Kleidung", stream=False)
     assert ergebnis.answer == bilder_chat.SPERRE[0] and not ergebnis.visuals
     assert not rufe(aus.data_dir, "/images/generate")
 
@@ -378,7 +386,8 @@ def test_only_the_owner_picks_a_model_for_a_command(client, session, monkeypatch
     monkeypatch.setattr(web, "host_feature_owner", lambda sitzung: besitzer)
     monkeypatch.setattr(session, "ask", lambda *a, medien_modell="", **k:
                         gesehen.append(medien_modell))
-    status, _ = client("POST", "/api/chat", {"message": "/bild ein Fuchs", "media_model": FLUX})
+    status, _ = client("POST", "/api/chat", {
+        "message": "ein Fuchs", "media": "bild", "media_model": FLUX})
     assert status == 200 and gesehen == [erwartet]
 
 

@@ -152,7 +152,7 @@ def test_every_page_and_endpoint(tour: Tour, tmp_path: Path) -> None:
     assert tour("POST", "/api/chat-edit", {"session_id": kennung, "action": "x"})[1]["ok"] is False
 
 
-    for zeile, erwartet in (("/help", "/export"), ("/max", "Pro-Modus"),
+    for zeile, erwartet in (("/help", "/export"), ("/max", "Extra High"),
                             ("/location Bremen", "Bremen"), ("/location", "aufgehoben"),
                             ("/model", "fake-modell"), ("/memory", "Speicher"),
                             ("/notes", "Merkzettel"), ("/history", "Rechne"),

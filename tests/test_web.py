@@ -998,10 +998,10 @@ def test_selected_agent_count_is_limited_to_one_turn(
 
 
 def test_chat_route_caps_agent_slider_by_mode(client, agent: FakeAgent) -> None:
-    assert client("POST", "/api/chat", {"message": "pro", "mode": "pro", "agents": 50})[0] == 200
-    assert agent.seen_agent_limit == 50
+    assert client("POST", "/api/chat", {"message": "pro", "effort": "xhigh", "agents": 3})[0] == 200
+    assert agent.seen_agent_limit == 50, "Extra High nimmt immer alle (21.3.4)"
     assert client(
-        "POST", "/api/chat", {"message": "normal", "mode": "normal", "agents": 50}
+        "POST", "/api/chat", {"message": "normal", "effort": "high", "agents": 50}
     )[0] == 200
     assert agent.seen_agent_limit == 12
 
@@ -2899,19 +2899,21 @@ def test_without_a_choice_the_stored_state_applies(
     assert agent.effort == "medium"
 
 
-def test_the_composer_offers_all_three_modes() -> None:
+def test_the_sidebar_offers_code_images_audio_and_coworkers() -> None:
+    """21.3.4: statt der Modi. Normal ist immer an, Pro heisst jetzt "Extra High"."""
     html = web.UI_FILE.read_text(encoding="utf-8")
-    for modus in ("normal", "pro", "code"):
-        assert f'data-mode="{modus}"' in html
-
+    assert "data-mode=" not in html
+    stellen = [html.index(f'id="{teil}"') for teil in
+               ("punkt-code", "punkt-bilder", "punkt-audio", "btn-coworker")]
+    assert stellen == sorted(stellen)
 
     leiste = html[html.index("<aside>") : html.index("</aside>")]
-    assert leiste.index('class="brand"') < leiste.index('id="modes"') \
+    assert leiste.index('class="brand"') < leiste.index('id="punkte"') \
         < leiste.index("Letzte Chats")
     row = html[html.index('<div class="crow">') :]
     # 19.1.3: Das Schild-Menue hat eigene <div> -- die Reihe endet am Senden-Knopf.
     row = row[: row.index("</button>", row.index('id="send"'))]
-    assert 'id="modes"' not in row
+    assert 'id="punkte"' not in row
     reihe = [row.index(f'id="{teil}"') for teil in ("clip", "btn-model", "mic", "send")]
     assert reihe == sorted(reihe)
 
@@ -2926,7 +2928,7 @@ def test_the_picker_offers_the_structure_switch_and_the_effort() -> None:
     assert 'id="structure"' in picker
     assert "Strukturieren" in picker
     assert "teilt die Frage auf" in picker
-    for stufe in ("low", "medium", "high"):
+    for stufe in ("low", "medium", "high", "xhigh"):
         assert f'data-effort="{stufe}"' in picker, stufe
     assert "Denktiefe" in picker
 
@@ -3383,7 +3385,7 @@ def test_every_answer_can_be_copied_and_saved() -> None:
 def test_the_workshop_button_only_shows_in_code_mode() -> None:
     html = web.UI_FILE.read_text(encoding="utf-8")
     assert 'id="btn-vmfiles"' in html
-    assert 'mode === "code" && sandbox' in html
+    assert 'mode === "code" && (sandbox || extraHigh())' in html
 
 
 def test_the_settings_offer_scheduled_jobs() -> None:
@@ -3472,7 +3474,7 @@ def test_the_thinking_switch_only_changes_what_is_shown() -> None:
     koerper = koerper[: koerper.index("})")]
     assert "denken" not in koerper
 
-    assert 'document.body.classList.toggle("denken", denken)' in html
+    assert 'document.body.classList.toggle("denken", extra || denken)' in html
     assert "body.denken .trace.think{display:flex}" in html
 
 
@@ -3598,11 +3600,11 @@ def test_reading_along_does_not_show_the_thoughts() -> None:
 
 
 def test_switching_the_mode_opens_a_new_chat() -> None:
-    """Seit 13.0.0 Luna: Zwischen Code und Normal/Pro beginnt ein neuer Chat."""
+    """Seit 13.0.0 Luna: Zwischen Code und Normal beginnt ein neuer Chat."""
     html = web.UI_FILE.read_text(encoding="utf-8")
     assert "async function neuerChat(" in html
-    assert ("if (chatArt() !== artVorher){\n"
-            "      if (thread.children.length || currentChat) neuerChat({ leiste: false });"
+    assert ("  if (chatArt() === artVorher) return;\n"
+            "  if (thread.children.length || currentChat) await neuerChat({ leiste: false, art });"
             ) in html
 
 
@@ -3689,7 +3691,8 @@ def test_agent_slider_is_in_the_model_picker_not_the_settings() -> None:
     settings_start = html.index('<form id="settings"')
     settings = html[settings_start : html.index('</form>', settings_start)]
     assert 'type="range" id="agents"' in picker
-    assert 'max="12"' in picker and 'mode === "pro" ? 50 : 12' in html
+    assert 'max="12"' in picker and "AGENTEN_MAX = 50" in html
+    assert 'slider.max = String(extra ? AGENTEN_MAX : 12);' in html
     assert 'name="AQUATICY_MAX_SUBAGENTS"' not in settings
     assert ('message: text, attachments: dateien, mode, structured, recheck, effort, sandbox, '
             'agents') in html
@@ -3799,18 +3802,18 @@ def test_more_attachments_than_allowed_are_cut(client, agent: FakeAgent) -> None
 
 
 def test_the_pro_button_looks_like_the_others() -> None:
-    """Optisch derselbe Knopf -- kein Abzeichen, keine eigene Farbe.
+    """Optisch derselbe Knopf -- kein Abzeichen, keine eigene Farbe (seit 21.3.4 "Extra High").
 
     Der Unterschied ist die Leistung, nicht das Aussehen. Ein Knopf, der
     anders aussieht, verspricht etwas anderes.
     """
     html = web.UI_FILE.read_text(encoding="utf-8")
-    modes = html[html.index('<div class="modes"') :]
-    modes = modes[: modes.index("</div>")]
-    knoepfe = re.findall(r'<button class="([^"]*)"\s+data-mode="([^"]+)"', modes)
-    assert [mode for _, mode in knoepfe] == ["normal", "pro", "code"]
+    stufen = html[html.index('id="efforts"') :]
+    stufen = stufen[: stufen.index("</div>")]
+    knoepfe = re.findall(r'<button type="button" class="([^"]*)"\s+data-effort="([^"]+)"', stufen)
+    assert [stufe for _, stufe in knoepfe] == ["low", "medium", "high", "xhigh"]
 
-    assert {klassen.replace(" on", "") for klassen, _ in knoepfe} == {"mode"}
+    assert {klassen.replace(" on", "") for klassen, _ in knoepfe} == {"eff"}
 
     assert '[data-mode="pro"]' not in html
 
@@ -3818,24 +3821,25 @@ def test_the_pro_button_looks_like_the_others() -> None:
 def test_the_pro_mode_reaches_the_agent(
     client, session: web.ChatSession, agent: FakeAgent
 ) -> None:
+    """Ein Tab von vor dem Update schickt noch "pro": Das ist jetzt Normal mit "Extra High"."""
     client("POST", "/api/chat", {"message": "Was taugt der Markt?", "mode": "pro"})
-    assert agent.mode == "pro"
+    assert (agent.mode, agent.effort) == ("normal", "xhigh")
 
 
 def test_the_recheck_reaches_the_agent_in_every_mode(
     client, session: web.ChatSession, agent: FakeAgent
 ) -> None:
-    """Der Schalter geht unveraendert durch -- was er bedeutet, entscheidet
-    der Agent am Modus: im Pro-Modus die vier Pruefer, sonst die zweite
-    Runde. Der Server biegt daran nichts mehr zurecht."""
+    """Der Schalter geht durch -- was er bedeutet, entscheidet der Agent: mit
+    "Extra High" die vier Pruefer, sonst die zweite Runde. "Extra High"
+    schaltet ihn selbst an (21.3.4)."""
     client("POST", "/api/chat", {"message": "Frage", "recheck": True})
     assert agent.recheck is True
 
-    client("POST", "/api/chat", {"message": "Frage", "mode": "pro"})
-    assert agent.recheck is True, "im Pro-Modus schaltet er die Pruefer"
+    client("POST", "/api/chat", {"message": "Frage", "effort": "xhigh", "recheck": False})
+    assert agent.recheck is True, "mit Extra High ist alles an"
 
-    client("POST", "/api/chat", {"message": "Frage", "mode": "normal", "recheck": False})
-    assert agent.recheck is False
+    client("POST", "/api/chat", {"message": "Frage", "effort": "medium"})
+    assert agent.recheck is False, "danach gilt wieder der eigene Schalter"
 
 
 def test_the_code_mode_does_not_switch_the_web_back_on(
@@ -3864,20 +3868,20 @@ def test_the_recheck_explains_itself_per_mode() -> None:
     label = html[html.rfind("<label", 0, stelle) :]
     label = label[: label.index("</label>")]
     assert "only-normal" in label, "im Code-Modus zaehlt die virtual machine"
-    assert '"why only-standard"' in label and '"why only-pro"' in label
+    assert '"why only-standard"' in label and '"why only-extra"' in label
     assert "Vier Prüfer" in label
-    assert "body.pro-mode .only-standard{display:none}" in html
-    assert "body:not(.pro-mode) .only-pro{display:none}" in html
+    assert "body.extra-high .only-standard{display:none}" in html
+    assert "body:not(.extra-high) .only-extra{display:none}" in html
 
 
 def test_the_page_arrives_in_the_pro_mode() -> None:
-    """Der Modus steht schon im ausgelieferten HTML -- sonst blitzt beim Laden
-    kurz der falsche auf."""
-    web.ui_state().write({"mode": "pro"})
+    """Was gilt, steht schon im ausgelieferten HTML -- sonst blitzt beim Laden
+    kurz das Falsche auf."""
+    web.ui_state().write({"effort": "xhigh"})
     try:
         html = web.with_state(web.UI_FILE.read_text(encoding="utf-8"))
-        assert '<body class="start pro-mode">' in html
-        assert '"mode": "pro"' in html
+        assert '<body class="start extra-high denken">' in html
+        assert '"effort": "xhigh"' in html
     finally:
         web.ui_state().reset()
 
@@ -3898,10 +3902,10 @@ def test_the_code_mode_suggests_code(client) -> None:
 
 
 def test_the_pro_mode_switches_structuring_on() -> None:
-    """Ohne Strukturieren gibt es keine Agenten -- und ohne Agenten waere Pro
-    nur ein staerkeres Modell. Der Schalter bleibt trotzdem ein Schalter."""
+    """Ohne Strukturieren gibt es keine Agenten -- und ohne Agenten waere "Extra High"
+    nur ein staerkeres Modell. Seit 21.3.4 steht der Schalter dann fest auf "an"."""
     html = web.UI_FILE.read_text(encoding="utf-8")
-    assert 'if (merken && mode === "pro" && !structured) setStructured(true);' in html
+    assert '$(id).checked = extra || an;' in html and '["#structure", structured]' in html
 
     assert 'setMode(START.mode || "normal", { merken: false });' in html
 
@@ -3909,7 +3913,7 @@ def test_the_pro_mode_switches_structuring_on() -> None:
 def test_the_strongest_model_is_labelled_by_its_reason() -> None:
     """„[Code]" über einer Recherche wäre eine falsche Auskunft."""
     html = web.UI_FILE.read_text(encoding="utf-8")
-    assert 'step(steps, mode === "pro" ? "[Pro]" : "[Code]",' in html
+    assert 'step(steps, mode === "code" ? "[Code]" : "[Extra High]",' in html
 
 
 def test_the_checkers_report_what_they_do() -> None:
@@ -3938,7 +3942,7 @@ def test_the_roles_are_named_the_same_on_both_sides() -> None:
 
 
 def test_the_header_says_when_four_are_checking() -> None:
-    assert "4 Prüfer" in _kopf({"mode": "pro", "recheck": True})["status"]
+    assert "4 Prüfer" in _kopf({"effort": "xhigh", "recheck": False})["status"]
     assert "gegenprüfen" in _kopf({"mode": "normal", "recheck": True})["status"]
 
 
@@ -4058,7 +4062,7 @@ def test_max_with_a_question_goes_through_the_research_path(
     antwort = json.loads(roh)
     assert antwort["ok"] is True
     assert "volle Mannschaft" in antwort["text"]
-    assert "Pro-Modus" in antwort["text"]
+    assert "Denktiefe **Extra High**" in antwort["text"]
 
 
 def test_opening_a_chat_ends_the_glow(client, session: web.ChatSession) -> None:
@@ -4111,11 +4115,12 @@ def test_the_picker_offers_only_the_strong_ones_in_code_and_pro() -> None:
 def test_the_header_shows_what_really_runs() -> None:
     """Im Code- und Pro-Modus das staerkste Modell, sonst das eingestellte (Server)."""
     assert _kopf({"mode": "normal"})["model"] == "mistral/mistral-large-latest"
-    assert _kopf({"mode": "pro"})["model"] == "nvidia_nim/stark"
+    assert _kopf({"effort": "xhigh"})["model"] == "nvidia_nim/stark"
     assert _kopf({"mode": "code"})["model"] == "nvidia_nim/code"
+    assert _kopf({"mode": "code", "effort": "xhigh"})["model"] == "nvidia_nim/code"
     assert _kopf({"mode": "normal"}, auto_model=True)["model_label"] == (
         "Auto · mistral-large-latest")
-    assert _kopf({"mode": "pro"}, auto_model=True)["model_label"] == "stark"
+    assert _kopf({"effort": "xhigh"}, auto_model=True)["model_label"] == "stark"
 
 
 def test_the_config_says_which_model_is_the_strong_one(client) -> None:

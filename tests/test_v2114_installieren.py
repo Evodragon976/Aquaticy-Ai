@@ -20,7 +20,7 @@ from aquaticy.agent import Agent
 from aquaticy.unsloth_texte import englisch
 from tests.seite import browser, seite
 from tests.test_agent import ScriptedLLM, _message
-from tests.test_v2100_bilder import _agent, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import _agent, _frag, bereit, nur_mit_sh  # noqa: F401
 from tests.test_v2113_sprache import _da
 from tests.unsloth_nachbau import (
     ANDERES_BILD,
@@ -155,7 +155,7 @@ def test_the_ear_stays_local_even_without_its_file(studio, monkeypatch) -> None:
 
 
 @nur_mit_sh
-@pytest.mark.parametrize("frage", ["/bild ein Fuchs", "Erstelle ein Bild von einem Fuchs"])
+@pytest.mark.parametrize("frage", [("bild", "ein Fuchs"), "Erstelle ein Bild von einem Fuchs"])
 @pytest.mark.parametrize("modell", ["mistral/mistral-large-latest", "aquaticy/standard"])
 def test_the_chat_never_downloads(settings, studio, monkeypatch, frage, modell) -> None:
     settings.data_dir, settings.legal_guard = studio.data_dir, False
@@ -163,7 +163,7 @@ def test_the_chat_never_downloads(settings, studio, monkeypatch, frage, modell) 
     monkeypatch.setattr("litellm.completion", ScriptedLLM(_message(content="…")))
     agent = _agent(settings, modell)
     agent.toolbox.medien_modell = BILD  # im Chat ausgesucht, aber nicht mehr da
-    antwort = agent.ask(frage, stream=False).answer
+    antwort = _frag(agent, frage).answer
     assert antwort == ("Installiere zuerst ein Modell für Bilder. Öffne dafür im Modell-Menü unten "
                        "im Chat „Bilder und Videos“.")
     assert not [r for r in rufe(studio.data_dir) if r["pfad"].endswith(("/load", "/download"))]
@@ -219,8 +219,8 @@ def test_the_name_is_not_in_every_answer(settings) -> None:
 def test_nobody_says_that_an_ai_made_it(settings, bereit) -> None:  # noqa: F811
     settings.legal_guard = False
     agent = _agent(settings, "aquaticy/standard")
-    for frage in ("/bild ein Fuchs", "/video Wellen"):
-        ergebnis = agent.ask(frage, stream=False)
+    for frage in (("bild", "ein Fuchs"), ("video", "Wellen")):
+        ergebnis = _frag(agent, frage)
         werk = ergebnis.visuals[0]
         for text in (ergebnis.answer, werk["title"], werk["caption"]):
             assert "KI" not in text, frage

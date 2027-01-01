@@ -34,7 +34,10 @@ def _erwartet(pg: Any, text: str) -> None:
     ("pro", "Mit /btw schickst du einen Nachtrag …", "Use /btw to add something …")])
 def test_the_hint_while_it_works(offen, modus, deutsch, englisch) -> None:  # noqa: F811
     with seite(offen) as pg:
-        pg.evaluate("m => setMode(m, { merken: false })", modus)
+        if modus == "pro":  # seit 21.3.4 die Denktiefe "Extra High"
+            pg.evaluate("setEffort('xhigh', { merken: false })")
+        else:
+            pg.evaluate("m => setMode(m, { merken: false })", modus)
         vorher = _feld(pg)
         pg.evaluate("setBusy(true)")
         _erwartet(pg, deutsch)
@@ -111,10 +114,11 @@ def test_the_memory_of_texts_does_not_grow_forever(offen) -> None:  # noqa: F811
 DEUTSCH = re.compile(r"[äöüß„]|\b(?:der|die|das|und|ist|nicht|kein\w*|noch|mit|für|alle|ein\w*|"
                      r"Befehl\w*|Verlauf|Merkzettel|Speicher|gelöscht|Datei\w*|Notiz\w*|zeigt|"
                      r"oder)\b")
-BEFEHLE = ["/help", "/max", "/bild", "/picture", "/video", "/location London", "/location",
-           "/model", "/model quatsch", "/model openai/gpt-4o", "/compact", "/clear", "/memory",
-           "/notes", "/notes delete x", "/notes delete 99", "/notes clear", "/history", "/uploads",
-           "/uploads clear", "/export", "/export xyz", "/quit", "/gibtsnicht", "/forget"]
+BEFEHLE = [
+    "/help", "/max", "/bild", "/picture", "/video", "/wetter", "/maps", "/location London",
+    "/location", "/model", "/model quatsch", "/model openai/gpt-4o", "/compact", "/clear",
+    "/memory", "/notes", "/notes delete x", "/notes delete 99", "/notes clear", "/history",
+    "/uploads", "/uploads clear", "/export", "/export xyz", "/quit", "/gibtsnicht", "/forget"]
 
 
 @pytest.mark.parametrize("befehl", BEFEHLE)
@@ -173,8 +177,7 @@ def test_the_help_lists_the_same_commands_in_both_languages() -> None:
         return re.findall(r"^- `/([\w<]+)", text, re.MULTILINE)
 
     deutsch, englisch = befehle(web.HELP_MARKDOWN), befehle(web.HELP_MARKDOWN_EN)
-    namen = {"bild": "picture", "sprache": "speech"}
-    assert [namen.get(b, b) for b in deutsch] == englisch and len(deutsch) > 15
+    assert deutsch == englisch and len(deutsch) >= 15
 
 
 @pytest.mark.parametrize("status", [404, 405, 429, 500])

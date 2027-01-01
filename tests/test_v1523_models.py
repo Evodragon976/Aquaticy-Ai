@@ -119,7 +119,10 @@ def test_the_browser_displays_local_models_in_each_picker(server, monkeypatch, m
             "Cookie": cookie, "Accept-Language": SPRACHE})
         page.goto(f'http://127.0.0.1:{server}')
         page.locator('#auth-gate').wait_for(state='hidden')
-        page.locator(f'.mode[data-mode="{mode}"]').click()
+        if mode == 'code':
+            page.locator('#punkt-code').click()
+        elif mode == 'pro':  # seit 21.3.4 die Denktiefe "Extra High"
+            page.evaluate("setEffort('xhigh')")
         page.locator('#btn-model').click()
         choice = page.locator('#model-list .pick[title="ollama_chat/qwen3:8b"]')
         expect(choice).to_be_visible()

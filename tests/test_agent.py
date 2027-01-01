@@ -3332,12 +3332,12 @@ def test_the_agents_are_counted_in_the_prompt(settings: Settings, toolbox: Toolb
     prompt = agent.messages[0]["content"]
     assert "12 Rechercheassistenten" in prompt
     assert "nicht drei" in prompt
-    assert "Pro-Modus" not in prompt
+    assert "Extra High" not in prompt
 
     agent._apply_mode("pro")
     prompt = agent.messages[0]["content"]
-    assert "44 Rechercheassistenten" in prompt, "im Pro-Modus ist das Feld gross"
-    assert "Pro-Modus" in prompt
+    assert "44 Rechercheassistenten" in prompt, "mit voller Mannschaft ist das Feld gross"
+    assert 'Denktiefe "Extra High"' in prompt
     assert "breit gesucht" in prompt
 
 

@@ -3,6 +3,23 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.3.4:** Die Seitenleiste ist aufgeräumt. Oben links stehen jetzt Code, Bilder, Audio und
+Coworker. Aus dem Pro-Modus wird die Denktiefe „Extra High“.
+
+- **Oben links:** eine ruhige Liste statt der drei Modi. „Code“ schaltest du an und aus. Sonst bist du
+  immer im normalen Chat. Coworker steht jetzt auch dort.
+- **Bilder und Audio:** Ein Klick, und du beschreibst nur noch, was entstehen soll. Dazu bekommst du
+  passende Vorschläge. Unter „Bilder“ wählst du zwischen Bild und Video.
+- **Extra High:** die neue höchste Denktiefe unter „Aufwand“, im normalen Chat und im Code-Modus. Sie
+  nimmt das beste Modell und 50 Agenten und schaltet alle Funktionen an. Wählst du wieder eine andere
+  Denktiefe, gelten deine eigenen Schalter wie vorher.
+- **Was Extra High nicht anfasst:** das Internet der virtual machine, die Rückfragen und die
+  Rechts-Leitplanken. Webcams und Satellitenbilder gehen nur mit einem Modell, das Bilder versteht.
+- **Weniger Befehle:** `/bild`, `/video` und `/sprache` sind weg, ebenso `/wetter`, `/waehrung`,
+  `/nachrichten`, `/feeds`, `/wikipedia`, `/feiertage` und `/maps`. Frag einfach: „Wie wird das Wetter
+  in Bremen?“ Tippst du einen alten Befehl, sagt Aquaticy, wie es jetzt geht. Das gilt auch im
+  Terminal und im Messenger.
+
 **Neu in 21.2.4:** Sprechen klappt jetzt auch, wenn das Modell aus dem Chat die Grafikkarte füllt.
 
 - **Platz zum Sprechen:** Beim Probehören, Vorlesen, im Gespräch und bei `/sprache` lag oft noch das

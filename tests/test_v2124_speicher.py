@@ -18,7 +18,7 @@ from aquaticy import bilder_chat, local_model
 from aquaticy import unsloth_sprache as sp
 from aquaticy import unsloth_studio as us
 from aquaticy.unsloth_texte import englisch
-from tests.test_v2100_bilder import _agent, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import _agent, bereit, links, nur_mit_sh  # noqa: F401
 from tests.test_v2113_sprache import (  # noqa: F401
     STIMME,
     _bereit,
@@ -171,7 +171,7 @@ def test_an_audio_file_gives_the_memory_back(settings, bereit, monkeypatch,  # n
     _bereit(bereit, STIMME)
     karte = Karte(tmp_path, settings.data_dir)
     _ollama(monkeypatch, karte)
-    ergebnis = _agent(settings).ask("/sprache Guten Morgen", stream=False)
+    ergebnis = links(_agent(settings), "audio").ask("Guten Morgen", stream=False)
     assert len(ergebnis.visuals) == 1 and karte.geraeumt == 1
     reihe = [r["pfad"] for r in rufe(settings.data_dir)]
     assert reihe.index(WEG) > reihe.index("/api/inference/audio/run") and not bereit.eng

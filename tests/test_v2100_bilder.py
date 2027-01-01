@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -234,6 +235,26 @@ def _agent(settings, modell: str = "", ereignisse: list | None = None) -> Agent:
         None if ereignisse is None else lambda art, daten: ereignisse.append((art, daten))))
     agent.toolbox.files_allowed = True
     return agent
+
+
+def links(agent: Any, art: str) -> Any:
+    """Wie im Browser, wenn links "Bilder" oder "Audio" gewaehlt ist (21.3.4) -- fuer eine Frage.
+
+    *art*: "bild", "video" oder "audio". Bis 21.2.4 waren das die Befehle /bild, /video, /sprache.
+    """
+    def ask(frage: str, **mehr: Any) -> Any:
+        agent.toolbox.medien_art = art
+        try:
+            return agent.ask(frage, **mehr)
+        finally:
+            agent.toolbox.medien_art = ""
+    return SimpleNamespace(ask=ask)
+
+
+def _frag(agent: Any, satz: Any, **mehr: Any) -> Any:
+    """*satz*: ein Text -- oder (Art, Text), wenn links etwas gewaehlt ist."""
+    art, text = ("", satz) if isinstance(satz, str) else satz
+    return links(agent, art).ask(text, stream=False, **mehr)
 
 
 def _aufruf(name: str, **angaben: Any) -> Any:

@@ -131,14 +131,14 @@ def test_without_fast_nothing_changes(client, session) -> None:  # noqa: F811
 def test_the_server_ignores_fast_in_pro_mode(client, session) -> None:  # noqa: F811
     agent = _frage(client, session, {"mode": "pro", "agents": 30, "effort": "high",
                                      "fast": True})
-    assert agent.seen_agent_limit == 30 and agent.effort == "high"
+    assert agent.seen_agent_limit == 50 and agent.effort == "xhigh"  # 21.3.4: "Extra High"
 
 
 def test_the_button_sits_right_of_the_model_picker() -> None:
     zeile = SEITE[SEITE.index('id="btn-model"'):]
     zeile = zeile[:zeile.index('<span class="spacer"></span>')]
     assert 'id="btn-fast"' in zeile and 'aria-pressed="false"' in zeile
-    assert 'class="blitz only-standard"' in zeile, "nicht im Pro-Modus"
+    assert 'class="blitz only-standard ' in zeile, "nicht mit Extra High"
 
 
 def test_the_bolt_glows_yellow_when_on() -> None:

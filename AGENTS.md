@@ -103,8 +103,9 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     `unsloth_waechter.py` beendet es mit Aquaticy, `bilder_chat.py` erkennt den Wunsch und legt das
     Werk in den Chat. Alle Meldungen auf Englisch stehen in `unsloth_texte.py`.
     Fehlt Linux `libgomp.so.1`, bekommt Studio die Kopie aus llama.cpp (`bibliotheken`, 21.0.2).
-    `/bild` und `/video` (seit 21.1.2, `bilder_chat.befehl`) laufen genauso wie „Erstelle ein Bild von
-    …“, nur entsteht dann sicher eines (`Wunsch.sicher`). Nur dort gilt das im Chat ausgesuchte Modell
+    Links „Bilder“ und „Audio“ (seit 21.3.4, vorher `/bild`, `/video`, `/sprache`): Die Seite schickt
+    `media` mit, daraus wird `Toolbox.medien_art` und `bilder_chat.bestellung`. Es läuft wie „Erstelle
+    ein Bild von …“, nur entsteht dann sicher eines (`Wunsch.sicher`). Nur dort gilt das im Chat ausgesuchte Modell
     (`Toolbox.medien_modell`), sonst immer das aus den Einstellungen. Vergisst ein Sprachmodell das
     Werkzeug: `bilder_chat.nachholen`. Lehnt es den Wunsch ab, gilt sein Nein (`_lesart`).
     Installiert wird nur in den Einstellungen (seit 21.1.4): `Studio.waehlen` nimmt nur Installiertes
@@ -123,6 +124,12 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     entsteht kein Bild.
     Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
     `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
+  - Extra High (seit 21.3.4): Den Pro-Modus gibt es in der Oberfläche nicht mehr. Er ist die Denktiefe
+    `xhigh` in Normal und Code (`Agent.pro_mode`). Was damit gilt, rechnet `uistate.wirksam` aus; die
+    eigenen Schalter bleiben gespeichert. Internet der virtual machine, Rückfragen und Leitplanken
+    schaltet es nie. Im Messenger bleibt `/pro`. „Pro“ als Konto ist etwas anderes.
+  - Befehle (seit 21.3.4): Zum Nachschlagen (Wetter, Währung, Nachrichten …) gibt es keine mehr.
+    `plugins.weggefallen` sagt, wie es jetzt geht. Neue nur, wenn man es nicht einfach fragen kann.
   - Sprechen und Zuhören (seit 21.1.2): `unsloth_modelle.py` ist die feste Liste aller Modelle (Größe,
     Hersteller, Stimmen), `unsloth_sprache.py` spricht und hört über Studio (`/api/sprechen`,
     `/api/mitschreiben`). Nur eingebaute Stimmen: **nie eine fremde Stimme nachmachen** („clone“).
@@ -130,7 +137,7 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     niemand. Ist ein Modell zum Zuhören gewählt, hört nie der Browser zu (`ohrFehlt` in `webui.html`);
     der Browser spricht nur mit Stimmen auf dem Gerät (`localService`). Im Gespräch gibt es ein Ja nur
     per Klick, nie per Stimme: Was das Mikrofon hört, kann auch jemand anderes sagen.
-    `/sprache` und `create_audio` (seit 21.1.4, `audio_chat.py`) sprechen einen Text als MP3 in den Chat.
+    Links „Audio“ und `create_audio` (seit 21.1.4, `audio_chat.py`) sprechen einen Text als MP3 in den Chat.
     Grafikspeicher (seit 21.2.4): Eine Stimme lädt erst normal. Reicht der Platz nicht, räumt
     `Studio.platz_machen` Ollama und Studios Bildmodelle weg, dann ein neuer Versuch. `Studio.eng`
     merkt sich das, und vor Ollamas nächster Antwort geht die Stimme (`local_model.BEFORE_USE`).

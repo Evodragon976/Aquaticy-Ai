@@ -244,6 +244,16 @@ GREETINGS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# 21.3.4: links „Bilder“ (Bild oder Video) und „Audio“.
+GREETINGS |= {
+    "bild": ("Was soll auf dem Bild zu sehen sein?", "Welches Bild hast du im Kopf, {name}?",
+             "Beschreib dein Bild."),
+    "video": ("Was soll im Video passieren?", "Welche Szene hast du im Kopf, {name}?",
+              "Beschreib dein Video."),
+    "audio": ("Was soll ich sprechen?", "Welchen Text soll ich vorlesen, {name}?",
+              "Gib mir deinen Text."),
+}
+
 SUGGESTIONS: dict[str, tuple[str, ...]] = {
     "normal": (
         "Was ist heute in meiner Stadt los?",
@@ -410,5 +420,54 @@ SUGGESTIONS: dict[str, tuple[str, ...]] = {
         "Erkläre mir diesen Code Zeile für Zeile",
         "Schreib ein Makefile für mein Projekt",
         "Baue eine Markdown-zu-HTML-Umwandlung",
+    ),
+}
+
+SUGGESTIONS |= {
+    "bild": (
+        "Ein Leuchtturm im Sturm, quer",
+        "Ein Fuchs im Schnee, wie ein echtes Foto",
+        "Ein gemütliches Café bei Regen, als Aquarell",
+        "Eine schwebende Insel mit Wasserfall",
+        "Ein Roboter gießt Blumen, im Comic-Stil",
+        "Berge bei Sonnenaufgang, hochkant",
+        "Eine Katze als Astronautin im Weltall",
+        "Ein Logo für eine kleine Bäckerei",
+        "Ein Baumhaus voller Lichter bei Nacht",
+        "Eine Schale Ramen, von oben fotografiert",
+        "Ein Segelboot auf ruhigem Meer, als Ölgemälde",
+        "Ein Drache schläft auf einem Berg aus Büchern",
+        "Eine Blumenwiese mit Schmetterlingen, ganz nah",
+        "Eine Stadt der Zukunft mit viel Grün",
+        "Eine Einladung zum Geburtstag mit bunten Ballons",
+        "Ein alter VW-Bus an der Küste",
+    ),
+    "video": (
+        "Wellen rollen bei Sonnenuntergang an den Strand",
+        "Ein Hund rennt durch Herbstlaub und bellt",
+        "Regen läuft am Fenster herunter, leiser Donner",
+        "Flug über einen Wald im Nebel, 10 Sekunden",
+        "Ein Lagerfeuer knistert unter den Sternen",
+        "Ein Zug fährt durch verschneite Berge",
+        "Eine Katze jagt einen Ball durchs Zimmer",
+        "Kaffee läuft in eine Tasse, ganz nah",
+        "Schneeflocken fallen auf eine stille Straße",
+        "Eine Biene fliegt von Blüte zu Blüte und summt",
+        "Ein Heißluftballon steigt am Morgen auf",
+        "Ein Bach fließt durch den Wald, Vögel singen",
+    ),
+    "audio": (
+        "Guten Morgen! Der Kaffee ist fertig.",
+        "Hallo, hier ist meine Mailbox. Sprich mir gern etwas aufs Band.",
+        "Erzähl eine kurze Gutenachtgeschichte über einen mutigen Igel",
+        "Das Essen ist fertig! Kommt alle an den Tisch.",
+        "Willkommen zu unserem kleinen Rundgang durch die Stadt.",
+        "Zeit für eine Pause. Steh auf und streck dich.",
+        "Alles Gute zum Geburtstag! Ich wünsche dir einen schönen Tag.",
+        "Es war einmal ein Drache, der hatte Angst vor Feuer.",
+        "Achtung, der Zug fährt gleich ein.",
+        "Atme tief ein. Und langsam wieder aus.",
+        "Herzlich willkommen zu meinem Podcast. Schön, dass du da bist.",
+        "Denk an den Schlüssel, bevor du gehst!",
     ),
 }

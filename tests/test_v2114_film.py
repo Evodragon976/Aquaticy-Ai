@@ -27,7 +27,13 @@ from aquaticy.unsloth_film import (
 from aquaticy.unsloth_modelle import Film
 from aquaticy.unsloth_texte import englisch
 from tests.test_agent import ScriptedLLM, _message
-from tests.test_v2100_bilder import _agent, _aufruf, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import (  # noqa: F401
+    _agent,
+    _aufruf,
+    bereit,
+    links,
+    nur_mit_sh,
+)
 from tests.unsloth_nachbau import (
     H3,
     LTX,
@@ -424,7 +430,7 @@ def test_two_videos_in_one_answer(settings, mit_ltx, monkeypatch) -> None:
 @nur_mit_sh
 @pytest.mark.parametrize("modell", ["aquaticy/standard", "aquaticy/max"])
 def test_standard_understands_it_too(settings, mit_ltx, modell) -> None:
-    ergebnis = _agent(settings, modell).ask("/video ein Hund bellt am Strand, 30 Sekunden",
+    ergebnis = links(_agent(settings, modell), "video").ask("ein Hund bellt am Strand, 30 Sekunden",
                                             stream=False)
     teile = _gedreht(settings.data_dir)
     assert len(teile) == 3 and teile[0]["prompt"].startswith(
@@ -436,7 +442,7 @@ def test_standard_understands_it_too(settings, mit_ltx, modell) -> None:
 def test_a_shorter_video_says_why(settings, mit_ltx) -> None:
     ereignisse: list[Any] = []
     agent = _agent(settings, "aquaticy/standard", ereignisse=ereignisse)
-    assert agent.ask("/video ein Hund, 5 Minuten", stream=False).answer == (
+    assert links(agent, "video").ask("ein Hund, 5 Minuten", stream=False).answer == (
         "Hier ist dein Video. Länger als 3 Minuten geht nicht.")
     fertig = [w for n, w in ereignisse if n == "bild" and w["phase"] == "fertig"]
     assert fertig[0]["detail_en"] == "Longer than 3 minutes doesn't work."
@@ -485,7 +491,7 @@ def test_a_long_video_needs_room_first(settings, mit_ltx, monkeypatch) -> None:
 
     monkeypatch.setattr(budget, "ensure_room", voll)
     for sekunden in (10, 120):
-        _agent(settings, "aquaticy/standard").ask(f"/video ein Hund, {sekunden} Sekunden",
+        links(_agent(settings, "aquaticy/standard"), "video").ask(f"ein Hund, {sekunden} Sekunden",
                                                   stream=False)
     assert [n for n in gefragt if n > 1_000_000] == [8_000_000, 63_000_000]
     assert not _gedreht(settings.data_dir)

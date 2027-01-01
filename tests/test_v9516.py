@@ -834,7 +834,7 @@ def test_the_login_page_does_not_show_the_server_profile_state(
     monkeypatch.setattr(web.DEFAULT_SESSION, "settings", lambda: settings)
     monkeypatch.setattr(web, "AUTH", object())
     html = web.with_state('<html lang="de"><body class="start"></body></html>')
-    assert 'data-theme="dark"' not in html and "pro-mode" not in html
+    assert 'data-theme="dark"' not in html and "extra-high" not in html[:html.index("<script")]
     monkeypatch.setattr(web, "AUTH", None)
     html = web.with_state('<html lang="de"><body class="start"></body></html>')
     assert 'data-theme="dark"' in html

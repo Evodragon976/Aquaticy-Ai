@@ -239,6 +239,13 @@ VISUAL_SOURCES_PROMPT = """
 """
 
 
+# 21.3.4: "Extra High" schaltet alles an, auch die Webcams. Dann hat niemand ein Bild bestellt.
+VISUAL_SOURCES_EXTRA = """- Der Nutzer hat hier nur "Extra High" gewählt, also alle Funktionen auf \
+einmal. Öffne deshalb nur dann eine Webcam oder ein Satellitenbild, wenn es bei dieser Frage \
+wirklich hilft. Sonst lass es weg und schreib auch nichts dazu.
+"""
+
+
 MODES = ("normal", "code", "pro")
 
 
@@ -281,7 +288,8 @@ FAST_BUDGET = 3
 FAST_MODES = ("normal", "code")
 
 
-EFFORTS = ("low", "medium", "high")
+# "xhigh" (21.3.4, in der Oberflaeche "Extra High") ist der fruehere Pro-Modus: Agent.pro_mode.
+EFFORTS = ("low", "medium", "high", "xhigh")
 
 
 DEFAULT_EFFORT = "medium"
@@ -427,9 +435,9 @@ Laengeren Code prueft Aquaticy danach selbst mit Helfern (Fehler, Sicherheit).
 
 PRO_PROMPT = """
 
-Pro-Modus. Du laeufst auf dem staerksten Modell, das hier erreichbar ist, und hast \
+Denktiefe "Extra High". Du laeufst auf dem staerksten Modell, das hier erreichbar ist, und hast \
 das grosse Feld von bis zu %(agents)d Assistenten. Hier wird breit gesucht, nicht \
-sparsam: wer den Pro-Modus waehlt, hat sich fuer Gruendlichkeit entschieden und \
+sparsam: wer "Extra High" waehlt, hat sich fuer Gruendlichkeit entschieden und \
 nimmt die Wartezeit in Kauf.
 
 Die Recherche unten hat ein Master geleitet: er hat die Auftraege vergeben, \
@@ -1047,6 +1055,7 @@ ANGEHAENGT = ("\n\n[Ortsfilter:", "\n\n[Im Gespräch schon geklärt:",
               "\n\n[Der Nutzer will eine Audiodatei.",
               "\n\n[Diese Frage betrifft die eigenen Dienste", "\n\n[Flipper-App (.fap):",
               "\n\n[Die Datei aus dem Aquaticy Drive", "\n\n[Der Nutzer hat den Befehl /",
+              "\n\n[Der Nutzer hat links „",
               "\n\n[Der Nutzer spricht gerade")
 
 # 21.1.2: Im Gespraech liest Aquaticy die Antwort vor.
@@ -1711,6 +1720,8 @@ class AgentResult:
     visuals: list[dict[str, str]] = field(default_factory=list)
     #: 20.3.0: Dateien, die in dieser Antwort entstanden sind (aquaticy/dateien.py).
     files: list[dict[str, Any]] = field(default_factory=list)
+    #: 21.3.4: links "Bilder" oder "Audio" gewaehlt ("bild", "video", "audio"): fuer "Wiederholen".
+    medien: str = ""
     hit_limit: bool = False
 
     stopped: bool = False
@@ -1730,6 +1741,7 @@ class AgentResult:
             "visuals": self.visuals,
             "hit_limit": self.hit_limit,
             **({"files": self.files} if self.files else {}),
+            **({"medien": self.medien} if self.medien else {}),
         }
 
 
@@ -1910,7 +1922,7 @@ class Agent:
             extra.extend((PUBLIC_VISUAL_SCHEMA, SATELLITE_SCHEMA, WEBCAMS_SCHEMA))
         if self.online and clean_mode(self.mode) != "code" and getattr(
                 self.settings, "enable_playwright", False):
-            # 19.0.0: Screenshots von Webseiten -- im normalen und im Pro-Modus.
+            # 19.0.0: Screenshots von Webseiten -- im normalen Modus, auch mit "Extra High".
             from aquaticy.tools import SCREENSHOT_SCHEMA
 
             extra.append(SCREENSHOT_SCHEMA)
@@ -2503,7 +2515,9 @@ class Agent:
         Pro-Recherche die Wartezeit eines ganzen Aufrufs.
         """
         self._vorplan = None
-        if not (self.pro_mode and self.structured and self.online and question
+        # Im Code-Modus entscheidet erst die Vorpruefung, ob es ueberhaupt etwas zu suchen gibt.
+        if not (self.pro_mode and clean_mode(self.mode) != "code"
+                and self.structured and self.online and question
                 and self._auto_subagents_wanted() and not SMALL_TALK_RE.match(question)
                 and not getattr(self, "_eigene", ())
                 and not getattr(self, "_github_review_target", None)):
@@ -2908,7 +2922,9 @@ class Agent:
         if deckel and "num_ctx" in kwargs:
             kwargs["num_ctx"] = min(int(kwargs["num_ctx"]), deckel)
         if self.settings.thinks(self.active_model):
-            kwargs.setdefault("reasoning_effort", clean_effort(self.effort))
+            # "xhigh" kennt nur Aquaticy. Die Anbieter nehmen hoechstens "high".
+            tiefe = clean_effort(self.effort)
+            kwargs.setdefault("reasoning_effort", "high" if tiefe == "xhigh" else tiefe)
         kwargs["drop_params"] = True
         kwargs.setdefault("timeout", 120.0)
         return kwargs
@@ -2962,17 +2978,17 @@ class Agent:
     def active_model(self) -> str:
         """Das Modell fuer diesen Turn.
 
-        Im Code- und im Pro-Modus das staerkste, das gerade erreichbar ist.
+        Im Code-Modus und mit "Extra High" das staerkste, das gerade erreichbar ist.
         Beim Programmieren, weil ein schwaecheres Modell dort am teuersten
         wird: Code, der falsch aussieht, erkennt man; Code, der falsch IST,
-        nicht. Im Pro-Modus, weil genau das der Modus ist -- wer ihn waehlt,
-        bittet um die beste Leistung, die da ist.
+        nicht. Mit "Extra High", weil genau das gewuenscht ist: die beste
+        Leistung, die da ist.
         """
         if getattr(self, "_request_model", ""):
             return self._request_model
         if getattr(self, "_ausweich_model", ""):
             model = self._ausweich_model
-        elif clean_mode(self.mode) in ("code", "pro"):
+        elif self._starkes_modell:
             model = self._strongest_model() or self.settings.model
         elif getattr(self, "_auto_pick", ""):
             model = self._auto_pick
@@ -3016,8 +3032,18 @@ class Agent:
 
     @property
     def pro_mode(self) -> bool:
-        """Laeuft dieser Turn im Pro-Modus?"""
-        return clean_mode(self.mode) == "pro"
+        """Laeuft dieser Turn mit voller Mannschaft?
+
+        Seit 21.3.4 heisst das in der Oberflaeche "Extra High" und gilt in Normal und Code. Der
+        Modus "pro" bleibt fuer den Messenger (``/pro``) und fuer alte Aufrufe.
+        """
+        voll = clean_mode(self.mode) == "pro" or getattr(self, "effort", "") == "xhigh"
+        return voll and not getattr(self, "secure_pro", False)
+
+    @property
+    def _starkes_modell(self) -> bool:
+        """Antwortet das staerkste erreichbare Modell statt des eingestellten?"""
+        return clean_mode(self.mode) in ("code", "pro") or self.pro_mode
 
     @property
     def agent_limit(self) -> int:
@@ -3195,9 +3221,9 @@ class Agent:
 
     @property
     def fast_on(self) -> bool:
-        """18.0.0: Fast-Modus an -- und gilt er in diesem Modus (nur Normal und Code)?"""
+        """18.0.0: Fast-Modus an -- und gilt er gerade? Mit "Extra High" nie (21.3.4)."""
         return bool(getattr(self, "fast", False)) and clean_mode(self.mode) in FAST_MODES \
-            and not self.secure_pro
+            and not self.secure_pro and not self.pro_mode
 
     @property
     def subagent_budget(self) -> int:
@@ -3280,7 +3306,7 @@ class Agent:
 
         if self.use_subagents and self.structured and self.online:
             text += AGENTS_PROMPT % {"agents": self.agent_limit}
-            if self.pro_mode:
+            if self.pro_mode and clean_mode(self.mode) != "code":
                 text += PRO_PROMPT % {"agents": self.agent_limit}
         if self.code_helpers_on:
             text += CODE_AGENTS_PROMPT % {"agents": self.agent_limit}
@@ -3327,6 +3353,8 @@ class Agent:
             text += OFFLINE_PROMPT
         elif self.visual_sources and clean_mode(self.mode) != "code":
             text += VISUAL_SOURCES_PROMPT
+            if self.pro_mode:
+                text += VISUAL_SOURCES_EXTRA
         if self.settings.legal_guard:
             text += rules_prompt()
         if getattr(self, "answer_language", "de") == "en":
@@ -3668,8 +3696,8 @@ class Agent:
 
         if str(getattr(self.settings, "model", "") or "").strip() not in OHNE_MODELL_IDS:
             return False
-        if clean_mode(self.mode) in ("code", "pro"):
-            # Pro und Code nehmen das staerkste erreichbare Modell. Nur wenn es keines gibt,
+        if self._starkes_modell:
+            # "Extra High" und Code nehmen das staerkste erreichbare Modell. Gibt es keines,
             # antwortet auch dort Aquaticy Standard -- statt eines Fehlers.
             staerkstes = self._strongest_model()
             return not staerkstes or staerkstes in OHNE_MODELL_IDS
@@ -4183,7 +4211,7 @@ class Agent:
         self._auto_pick = ""
         if not getattr(self.settings, "auto_model", False):
             return
-        if clean_mode(self.mode) in ("code", "pro"):
+        if self._starkes_modell:
             return
         from aquaticy.router import choose
 
@@ -4874,8 +4902,8 @@ class Agent:
                 den bisherigen Stand stehen.
             recheck: Nach der Antwort eine zweite Runde mit anderen Quellen.
                 `None` laesst den bisherigen Stand stehen.
-            effort: Denktiefe -- "low", "medium" oder "high". Leer laesst die
-                bisherige stehen.
+            effort: Denktiefe -- "low", "medium", "high" oder "xhigh" ("Extra High": volle
+                Mannschaft, siehe `pro_mode`). Leer laesst die bisherige stehen.
             online: Darf im Web gesucht werden? `None` laesst den bisherigen
                 Stand stehen.
             sandbox: virtual machine im Code-Modus. `None` laesst den bisherigen
@@ -4948,10 +4976,10 @@ class Agent:
                 [own_words(m.get("content")) for m in self.messages
                  if m.get("role") == "user" and isinstance(m.get("content"), str)]
                 + [question])
+        before = (self.mode, self.structured, self.online, self.workshop_on,
+                  self.visual_sources, getattr(self, "_vm_da", None), self.pro_mode)
         if effort:
             self.effort = clean_effort(effort)
-        before = (self.mode, self.structured, self.online, self.workshop_on,
-                  self.visual_sources, getattr(self, "_vm_da", None))
         if online is not None:
             self.online = bool(online)
         self.toolbox.secure_online = self.online
@@ -5056,7 +5084,7 @@ class Agent:
             return self._finish(AgentResult(answer=standard), question)
         self._vm_da = self._vm_can_start() if self.workshop_on else None
         if (self.mode, self.structured, self.online, self.workshop_on,
-                self.visual_sources, self._vm_da) != before or (
+                self.visual_sources, self._vm_da, self.pro_mode) != before or (
                 self._addon_prompt() != getattr(self, "_addon_prompt_seen", "")) or (
                 self._person_prompt() != getattr(self, "_person_seen", "")) or (
                 self._clock_seen != self._clock_now()) or (
@@ -5068,8 +5096,9 @@ class Agent:
         if gewuenscht_max and not self.pro_mode:
             self._emit(
                 "note",
-                text="/max gibt es nur im Pro-Modus – die Frage läuft normal.",
-                text_en="/max is only available in Pro mode – the question runs normally.",
+                text="/max gibt es nur mit der Denktiefe „Extra High“ – die Frage läuft normal.",
+                text_en="/max only works with the thinking depth “Extra High” – the question "
+                        "runs normally.",
             )
         self._loading_told = False
         self.toolbox.stats.reset()
@@ -5079,7 +5108,7 @@ class Agent:
             return result
 
         stark_suche: threading.Thread | None = None
-        if clean_mode(self.mode) in ("code", "pro"):
+        if self._starkes_modell:
             stark_suche = threading.Thread(target=self._strongest_model, daemon=True,
                                            name="aquaticy-staerkstes-modell")
             stark_suche.start()
@@ -5114,7 +5143,7 @@ class Agent:
             self._touch_workshop()
             self._warm_workshop()
         self._auto_choose(question)
-        if clean_mode(self.mode) in ("code", "pro"):
+        if self._starkes_modell:
             if stark_suche is not None:
                 stark_suche.join(timeout=STRONG_LOOKUP_WAIT)
 
@@ -5187,7 +5216,8 @@ class Agent:
             self._emit("triage", decision="chat", source="eigene_dienste")
         elif not self.structured or malt:
             self._emit("triage", decision="chat", source="bild" if malt else "standard")
-        elif self.pro_mode and self.online and self._auto_subagents_wanted():
+        elif (self.pro_mode and clean_mode(self.mode) != "code" and self.online
+                and self._auto_subagents_wanted()):
             if SMALL_TALK_RE.match(question) or not question:
                 self._emit("triage", decision="chat", source="heuristik")
             else:
@@ -6272,6 +6302,7 @@ class Agent:
         result.products = list(stats.products)
         result.visuals = list(stats.visuals)
         result.files = list(getattr(stats, "files", ()))
+        result.medien = str(getattr(self.toolbox, "medien_art", "") or "")
         self.last_result = result
         self._datei_zuordnen(result.answer, [str(f.get("name")) for f in result.files])
         learning = getattr(self, "learning", None)

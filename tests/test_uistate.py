@@ -174,11 +174,13 @@ def test_the_modes_are_the_same_on_both_sides() -> None:
     "normal" zurueck, ohne dass es jemandem auffiele."""
     from aquaticy.agent import MODES as AGENT_MODES
 
-    assert set(MODES) == set(AGENT_MODES)
-    assert "pro" in MODES
+    # "pro" kennt nur noch der Agent (Messenger). Im Browser ist es seit 21.3.4 eine Denktiefe.
+    assert set(AGENT_MODES) - set(MODES) == {"pro"} and set(MODES) < set(AGENT_MODES)
 
 
 def test_the_pro_mode_gets_through(tmp_path: Path) -> None:
+    """Wer den Pro-Modus gewaehlt hatte, behaelt ihn nach dem Update: als "Extra High"."""
     zustand = UIState(tmp_path / "u.db")
-    assert zustand.write({"mode": "pro"})["mode"] == "pro"
-    assert zustand.read()["mode"] == "pro"
+    neu = zustand.write({"mode": "pro"})
+    assert (neu["mode"], neu["effort"]) == ("normal", "xhigh")
+    assert (zustand.read()["mode"], zustand.read()["effort"]) == ("normal", "xhigh")

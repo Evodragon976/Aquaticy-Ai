@@ -21,14 +21,13 @@ def _ui() -> str:
 def test_the_modes_sit_in_the_sidebar_under_the_logo() -> None:
     html = _ui()
     leiste = html[html.index("<aside>"): html.index("</aside>")]
-    assert leiste.index('class="brand"') < leiste.index('id="modes"') \
+    assert leiste.index('class="brand"') < leiste.index('id="punkte"') \
         < leiste.index('id="btn-new"') < leiste.index("Letzte Chats")
     fuss = html[html.index("<footer>"): html.index("</footer>")]
-    assert 'id="modes"' not in fuss and 'data-mode=' not in fuss
+    assert 'id="punkte"' not in fuss and 'data-mode=' not in fuss
 
-    klick = html[html.index('document.querySelectorAll("#modes .mode").forEach(button =>\n'
-                            '  button.addEventListener("click"'):]
-    klick = klick[: klick.index("}));")]
+    klick = html[html.index('$("#punkt-code").addEventListener("click"'):]
+    klick = klick[: klick.index("});")]
     assert 'if (narrow()) document.body.classList.add("collapsed");' in klick
 
 

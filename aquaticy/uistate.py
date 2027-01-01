@@ -74,10 +74,11 @@ THEMES = ("light", "dark", "system")
 FONT_SIZES = ("normal", "small", "large")
 
 
-MODES = ("normal", "code", "pro")
+# 21.3.4: "Pro" ist kein Modus mehr, sondern die Denktiefe "Extra High" -- in Normal und Code.
+MODES = ("normal", "code")
 
 
-EFFORTS = ("low", "medium", "high")
+EFFORTS = ("low", "medium", "high", "xhigh")
 
 
 AGENT_COUNTS = range(1, 51)
@@ -161,6 +162,9 @@ def clean(raw: Any, *, base: dict[str, Any] | None = None) -> dict[str, Any]:
                 stand[name] = wert
     if not isinstance(raw, dict):
         return stand
+    if str(raw.get("mode") or "").strip() == "pro":
+        # Vor 21.3.4 gespeichert, oder ein alter Tab: Pro heisst jetzt Normal mit "Extra High".
+        raw = {**raw, "mode": "normal", "effort": "xhigh"}
     for name, (standard, erlaubt) in FIELDS.items():
         if name not in raw:
             continue
@@ -184,6 +188,26 @@ def clean(raw: Any, *, base: dict[str, Any] | None = None) -> dict[str, Any]:
             text = str(wert or "").strip()
             stand[name] = text if text in erlaubt else stand.get(name, standard)
     return stand
+
+
+def wirksam(stand: dict[str, Any], *, bilder: bool = True) -> dict[str, Any]:
+    """Was mit diesem Zustand wirklich gilt (21.3.4).
+
+    "Extra High" schaltet alle Funktionen an und stellt die Agenten auf die Hoechstzahl. Die
+    eigenen Schalter bleiben gespeichert, wie sie sind: Waehlt jemand wieder eine andere Denktiefe,
+    gelten sie wie vorher. Was Sicherheit betrifft -- Internet fuer die virtual machine, die
+    Rueckfragen, die Leitplanken --, gehoert nicht dazu und bleibt beim Nutzer.
+
+    Args:
+        bilder: Gibt es ein Modell, das Bilder versteht? Ohne eines gehen Webcams und
+            Satellitenbilder nicht.
+    """
+    if stand.get("effort") != "xhigh":
+        return dict(stand)
+    code = stand.get("mode") == "code"
+    return {**stand, "structured": True, "recheck": True, "online": True, "denken": True,
+            "sandbox": code or bool(stand.get("sandbox")), "agents": AGENT_COUNTS[-1],
+            "visual_sources": bilder and not code, "fast": False}
 
 
 _SPERREN: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()

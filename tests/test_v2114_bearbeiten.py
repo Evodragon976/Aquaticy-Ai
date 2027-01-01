@@ -19,7 +19,13 @@ from aquaticy.guardrails import ALLOWED, Guard
 from aquaticy.injection import wrap_attachment
 from tests.seite import seite
 from tests.test_agent import ScriptedLLM, _message
-from tests.test_v2100_bilder import _agent, _aufruf, bereit, nur_mit_sh  # noqa: F401
+from tests.test_v2100_bilder import (  # noqa: F401
+    _agent,
+    _aufruf,
+    bereit,
+    links,
+    nur_mit_sh,
+)
 from tests.test_v2100_web import offen  # noqa: F401 -- der Browser
 from tests.test_web import client, session, web_settings  # noqa: F401
 from tests.unsloth_nachbau import BILD, rufe
@@ -130,13 +136,14 @@ def test_endless_texts_are_quick(satz) -> None:
 
 
 @nur_mit_sh
-@pytest.mark.parametrize("worte", ["/bild Mach den Himmel rot", "Mach den Himmel rot"])
-def test_the_attached_image_changes(settings, bereit, worte) -> None:  # noqa: F811
+@pytest.mark.parametrize("art", ["bild", ""])
+def test_the_attached_image_changes(settings, bereit, art) -> None:  # noqa: F811
     """Mit Standard, also ohne Sprachmodell. Das Foto geht ohne seine Angaben an das Bildmodell."""
     settings.legal_guard = False
     bereit.waehlen("bearbeiten", EDIT)
     agent = _agent(settings, "aquaticy/standard")
-    ergebnis = agent.ask(_anhaengen(agent, _foto(), worte=worte), stream=False)
+    ergebnis = links(agent, art).ask(
+        _anhaengen(agent, _foto(), worte="Mach den Himmel rot"), stream=False)
     assert ergebnis.answer == "Hier ist dein geändertes Bild."
     (auftrag,) = _auftraege(settings)
     assert auftrag["prompt"] == "Mach den Himmel rot" and auftrag["workflow"] == "edit"
@@ -188,7 +195,8 @@ def test_a_question_about_a_screenshot_stays_one(settings, bereit, monkeypatch, 
     assert ergebnis.answer == "Schreib: Willkommen!" and not ergebnis.visuals
     assert not _auftraege(settings)
     hinweise = [d["text"] for art, d in ereignisse if art == "note"]
-    assert any(("/bild davor" if gewaehlt else "Soll sich das Bild ändern?") in h for h in hinweise)
+    erwartet = "links auf „Bilder“" if gewaehlt else "Soll sich das Bild ändern?"
+    assert any(erwartet in h for h in hinweise)
 
 
 @nur_mit_sh
@@ -207,11 +215,11 @@ def test_the_last_image_of_the_chat_changes(settings, bereit) -> None:  # noqa: 
     settings.legal_guard = False
     bereit.waehlen("bearbeiten", TURBO)
     agent = _agent(settings, "aquaticy/standard")
-    erstes = agent.ask("/bild ein Leuchtturm", stream=False).visuals[0]["media_id"]
+    erstes = links(agent, "bild").ask("ein Leuchtturm", stream=False).visuals[0]["media_id"]
     assert agent.toolbox.letztes_bild == erstes
     zweites = agent.ask("Mach den Himmel auf dem Bild rot", stream=False).visuals[0]["media_id"]
     assert agent.toolbox.letztes_bild == zweites != erstes
-    agent.ask("/bild ein Fuchs im Schnee", stream=False)
+    links(agent, "bild").ask("ein Fuchs im Schnee", stream=False)
     assert [a.get("workflow") for a in _auftraege(settings)] == [None, "edit", None], \
         "eine Beschreibung bleibt ein neues Bild"
     agent.clear()
@@ -222,13 +230,14 @@ def test_the_last_image_of_the_chat_changes(settings, bereit) -> None:  # noqa: 
 def test_what_is_missing_is_said(settings, bereit) -> None:  # noqa: F811
     settings.legal_guard = False
     agent = _agent(settings, "aquaticy/standard")
-    ohne = agent.ask(_anhaengen(agent, _foto(), worte="/bild Mach den Himmel rot"), stream=False)
+    ohne = links(agent, "bild").ask(
+        _anhaengen(agent, _foto(), worte="Mach den Himmel rot"), stream=False)
     assert "Wähle zuerst ein Modell zum Bearbeiten von Bildern aus." in ohne.answer
     bereit.waehlen("bearbeiten", EDIT)
-    leer = agent.ask(_anhaengen(agent, _foto(), worte="/bild"), stream=False)
-    assert leer.answer == bilder_chat.HINTER_DEM_BEFEHL["bearbeiten"][0]
-    viele = agent.ask(_anhaengen(agent, *[_foto(64, 64)] * 4, worte="/bild Mach es heller"),
-                      stream=False)
+    leer = links(agent, "bild").ask(_anhaengen(agent, _foto(), worte=""), stream=False)
+    assert leer.answer == bilder_chat.WAS_DENN["bearbeiten"][0]
+    viele = links(agent, "bild").ask(
+        _anhaengen(agent, *[_foto(64, 64)] * 4, worte="Mach es heller"), stream=False)
     assert viele.answer == "Dieses Modell nimmt höchstens 3 Bilder auf einmal."
     agent.toolbox.bildvorlagen = []
     assert agent.toolbox.call("edit_image", {"prompt": "x"})["error"] == bilder_chat.KEIN_BILD[0]
@@ -241,7 +250,7 @@ def test_the_lock_needs_no_guardrails(settings, bereit, monkeypatch) -> None:  #
     settings.legal_guard = False
     bereit.waehlen("bearbeiten", TURBO)
     agent = _agent(settings, "aquaticy/standard")
-    nein = agent.ask(_anhaengen(agent, _foto(), worte="/bild Zieh sie aus"), stream=False)
+    nein = links(agent, "bild").ask(_anhaengen(agent, _foto(), worte="Zieh sie aus"), stream=False)
     assert nein.answer == bilder_chat.SPERRE[0]
     monkeypatch.setattr("litellm.completion", ScriptedLLM(
         _aufruf("edit_image", prompt="Show the person at the beach"), _message(content="Nein.")))
@@ -298,14 +307,14 @@ def test_a_deleted_model_is_chosen_nowhere(settings, bereit, monkeypatch) -> Non
     assert (bereit.wahl("bild"), bereit.wahl("bearbeiten")) == (BILD, EDIT)
 
 
-def test_the_command_edits_an_attached_image(offen) -> None:  # noqa: F811
+def test_images_on_the_left_edit_an_attached_image(offen) -> None:  # noqa: F811
     alle = tuple(unsloth_modelle.BEARBEITEN)
     wege = {"/api/unsloth": stand(bearbeiten=EDIT, da=(*alle, BILD)), "/api/models": {"picker": {
         "models": [], "heading": "Modell"}}}
     with seite(offen, wege) as pg:
-        pg.fill("#input", "")
+        pg.click("#punkt-bilder")
         pg.click("#input")
-        pg.keyboard.type("/bild Mach den Himmel rot")
+        pg.keyboard.type("Mach den Himmel rot")
         pg.wait_for_function("() => document.querySelector('#model-art').textContent === 'Bild'")
         pg.set_input_files("input[type=file]", files=[
             {"name": "haus.png", "mimeType": "image/png", "buffer": _foto(32, 32, "PNG")}])

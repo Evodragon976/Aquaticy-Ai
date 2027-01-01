@@ -1,9 +1,11 @@
 """Plugins im Chat: ``/name`` ruft ein eingeschaltetes Add-on gezielt auf (11.0.0 Luna).
 
-Jedes Add-on, das installiert, eingeschaltet und fuer das Konto nutzbar ist, hat
-im Chat einen eigenen Befehl -- ``/github``, ``/wetter``, ``/wikipedia`` ... Der
-Befehl sagt dem Modell, welches Werkzeug diese eine Anfrage nehmen soll, statt
-es raten zu lassen. Ein Befehl gilt genau fuer die Nachricht, in der er steht.
+Ein Befehl wie ``/github`` oder ``/blender`` sagt dem Modell, welches Werkzeug diese eine
+Anfrage nehmen soll, statt es raten zu lassen. Er gilt genau fuer die Nachricht, in der er
+steht, und nur, wenn das Add-on eingeschaltet und fuer das Konto nutzbar ist.
+
+Zum Nachschlagen (Wetter, Waehrung, Nachrichten ...) braucht es seit 21.3.4 keinen Befehl mehr:
+"Wie wird das Wetter in Bremen?" versteht Aquaticy auch so (:data:`OHNE_BEFEHL`).
 
 Dazu kommen zwei Plugins, die kein Werkzeug sind, sondern Wissen:
 
@@ -234,18 +236,55 @@ ALIASES = {
 }
 
 
+#: Add-ons ohne eigenen Befehl (21.3.4) -- und womit man sie stattdessen fragt.
+OHNE_BEFEHL = {
+    "wetter": ("Wie wird das Wetter in Bremen?", "What's the weather like in London?"),
+    "waehrung": ("Wie viel sind 100 USD in EUR?", "How much is 100 USD in EUR?"),
+    "nachrichten": ("Was sind gerade die wichtigsten Meldungen?", "What's in the news right now?"),
+    "feeds": ("Was ist neu in meinen Feeds?", "What's new in my feeds?"),
+    "wikipedia": ("Was steht bei Wikipedia über Photosynthese?",
+                  "What does Wikipedia say about photosynthesis?"),
+    "feiertage": ("Welche Feiertage gibt es dieses Jahr in Bayern?",
+                  "Which public holidays does Bavaria have this year?"),
+    "maps": ("Wann fährt am Berlin Hbf ein Zug nach Hamburg?",
+             "When does a train leave Berlin Hbf for Hamburg?"),
+}
+#: Frueher eigene Befehle (21.1.2 bis 21.2.4). Im Browser steht links jetzt "Bilder" und "Audio".
+_BILDER = ("Erstelle ein Bild von einem Leuchtturm im Sturm",
+           "Create an image of a lighthouse in a storm")
+_AUDIO = ("Erstelle ein Audio: Guten Morgen", "Create an audio file: Good morning")
+_MEDIEN = {
+    "bild": ("Bilder", "Images", *_BILDER), "picture": ("Bilder", "Images", *_BILDER),
+    "video": ("Bilder", "Images", "Erstelle ein Video von Wellen am Strand",
+              "Create a video of waves on a beach"),
+    "sprache": ("Audio", "Audio", *_AUDIO), "speech": ("Audio", "Audio", *_AUDIO),
+}
+
+
+def weggefallen(wort: str, englisch: bool = False) -> str:
+    """Gab es diesen Befehl frueher? Dann: wie es jetzt geht. Sonst ""."""
+    wort = str(wort or "").strip().lower()
+    medien = _MEDIEN.get(wort)
+    if medien:
+        links, left, satz, sentence = medien
+        return (f"There is no `/{wort}` any more. In the browser, click “{left}” on the left. Or "
+                f"just write: “{sentence}”." if englisch else
+                f"Den Befehl `/{wort}` gibt es nicht mehr. Klick im Browser links auf „{links}“. "
+                f"Oder schreib einfach: „{satz}“.")
+    beispiel = OHNE_BEFEHL.get(ALIASES.get(wort, wort))
+    if not beispiel:
+        return ""
+    return (f"There is no `/{wort}` any more. Just ask, for example: “{beispiel[1]}”" if englisch
+            else f"Den Befehl `/{wort}` gibt es nicht mehr. Frag einfach so, zum Beispiel: "
+                 f"„{beispiel[0]}“")
+
+
 TOOL_HINTS = {
     # 19.0.1: "nur lesend" stimmt seit 15.0.0 nicht mehr -- das Modell lehnte dann Aenderungen
     # ab, die der Nutzer im Add-on erlaubt hat.
     "github": "Nutze dafür das Werkzeug github zum Lesen (Repos, Issues, Pull Requests, "
               "Dateien). Ändern geht mit github_write, wenn der Nutzer es im Add-on erlaubt "
               "hat; jeder Schritt fragt ihn vorher.",
-    "wetter": "Nutze dafür das Werkzeug weather.",
-    "feeds": "Nutze dafür das Werkzeug read_feeds mit den Feeds des Nutzers.",
-    "nachrichten": "Nutze dafür das Werkzeug news_tagesschau.",
-    "wikipedia": "Nutze dafür das Werkzeug wikipedia.",
-    "waehrung": "Nutze dafür das Werkzeug currency (Kurse der EZB).",
-    "feiertage": "Nutze dafür das Werkzeug holidays.",
     "whatsapp": "Öffne dafür WhatsApp mit desktop_open (app=whatsapp) und bediene es wie ein "
                 "Mensch. Senden nur nach ausdrücklichem Ja des Nutzers.",
     "signal": "Öffne dafür Signal mit desktop_open (app=signal) und bediene es wie ein Mensch. "
@@ -257,9 +296,6 @@ TOOL_HINTS = {
 
 DEFAULT_QUESTIONS = {
     "github": "Zeig mir meine zuletzt aktualisierten Repos und was dort offen ist.",
-    "feeds": "Was ist neu in meinen Feeds?",
-    "nachrichten": "Was sind gerade die wichtigsten Meldungen?",
-    "feiertage": "Welche Feiertage gibt es dieses Jahr in Deutschland?",
 }
 
 
@@ -269,12 +305,6 @@ EXAMPLES = {
     "security-review": "/security-review und dahinter Code, eine angehängte Datei oder "
                        "ein GitHub-Repo",
     "github": "/github offene Pull Requests in besitzer/repo",
-    "wetter": "/wetter Bremen",
-    "feeds": "/feeds Was gibt es Neues?",
-    "nachrichten": "/nachrichten Wirtschaft",
-    "wikipedia": "/wikipedia Photosynthese",
-    "waehrung": "/waehrung 100 USD in EUR",
-    "feiertage": "/feiertage Bayern 2027",
     "whatsapp": "/whatsapp Was hat Anna zuletzt geschrieben?",
     "signal": "/signal Was ist neu?",
     "blender": "/blender Bau mir einen Würfel mit runden Kanten",
@@ -286,18 +316,10 @@ EXAMPLES_EN = {
     "code-review": "/code-review followed by code, an attached file or a GitHub repo",
     "security-review": "/security-review followed by code, an attached file or a GitHub repo",
     "github": "/github open pull requests in owner/repo",
-    "wetter": "/wetter London",
-    "feeds": "/feeds What's new?",
-    "nachrichten": "/nachrichten economy",
-    "wikipedia": "/wikipedia photosynthesis",
-    "waehrung": "/waehrung 100 USD in EUR",
-    "feiertage": "/feiertage Bavaria 2027",
     "whatsapp": "/whatsapp What did Anna write last?",
     "signal": "/signal What's new?",
     "blender": "/blender Build me a cube with rounded edges",
 }
-NAMES_EN = {"wetter": "Weather", "feeds": "RSS feeds", "waehrung": "Currency converter",
-            "feiertage": "Public holidays"}
 
 
 DESKTOP_PLUGINS = frozenset({"whatsapp", "signal", "blender"})
@@ -331,12 +353,12 @@ def command_name(addon_id: str) -> str:
 
 
 def resolve_name(wort: str) -> str:
-    """Welches Add-on mit diesem Befehl gemeint ist ("" = keins)."""
+    """Welches Add-on mit diesem Befehl gemeint ist ("" = keins, auch ohne Befehl)."""
     from aquaticy.addons import CATALOG
 
     wort = str(wort or "").strip().lower()
     wort = ALIASES.get(wort, wort)
-    return wort if wort in CATALOG else ""
+    return wort if wort in CATALOG and wort not in OHNE_BEFEHL else ""
 
 
 def match(line: str, settings: Any, ultra: bool) -> PluginTurn | None:
@@ -368,7 +390,6 @@ def needs_text(addon_id: str) -> bool:
 
 
 def _usage_en(addon_id: str, name: str) -> str:
-    name = NAMES_EN.get(addon_id, name)
     if addon_id in REVIEW_PLUGINS:
         return (f"**{name}** checks what you give it. Write it after the command:\n\n"
                 f"- paste code: `/{addon_id}` and the code below it\n"
@@ -471,6 +492,8 @@ def commands(settings: Any, ultra: bool) -> list[dict[str, Any]]:
 
     liste = []
     for addon_id in addons.active_ids(settings, ultra):
+        if addon_id in OHNE_BEFEHL:
+            continue
         addon = addons.CATALOG[addon_id]
         liste.append({
             "name": command_name(addon_id), "label": addon.name, "icon": addon.icon,

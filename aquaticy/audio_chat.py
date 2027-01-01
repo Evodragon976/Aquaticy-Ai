@@ -2,8 +2,8 @@
 
 Drei Wege fuehren hierher, wie bei Bildern (``bilder_chat.py``):
 
-* ``/sprache Erstelle ein Audio mit einer Gutenachtgeschichte`` (englisch ``/speech``),
-* "Erstelle ein Audio ..." oder "Mach daraus eine Audiodatei" ohne Befehl,
+* links "Audio" gewaehlt (``Toolbox.medien_art``, 21.3.4; vorher der Befehl ``/sprache``),
+* "Erstelle ein Audio ..." oder "Mach daraus eine Audiodatei" im normalen Chat,
 * das Werkzeug ``create_audio``, wenn das Sprachmodell es selbst fuer noetig haelt.
 
 Ein Sprachmodell schreibt den Text und spricht ihn. Aquaticy Standard und Max schreiben keine
@@ -63,10 +63,12 @@ ZU_LANG = "Der Text ist zu lang. Höchstens {} Zeichen gehen in eine Audiodatei.
 KEINE_SPRICHT = ("Keine installierte Stimme spricht diese Sprache. Supertonic 3 spricht viele "
                  "Sprachen. Du kannst es in den Einstellungen installieren.")
 NUR_AUFTRAG = (
-    "Standard und Max schreiben keine eigenen Texte. Schreib hinter /sprache genau, was ich "
-    "sprechen soll. Oder wähle im Modell-Menü ein Sprachmodell, das den Text schreibt.",
-    "Standard and Max don't write their own texts. Write after /speech exactly what I should say. "
-    "Or pick a language model in the model menu that writes the text.")
+    "Standard und Max schreiben keine eigenen Texte. Schreib genau, was ich sprechen soll, zum "
+    "Beispiel: „Erstelle ein Audio: Guten Morgen“. Oder wähle im Modell-Menü ein Sprachmodell, "
+    "das den Text schreibt.",
+    "Standard and Max don't write their own texts. Write exactly what I should say, for example: "
+    "“Create an audio file: Good morning”. Or pick a language model in the model menu that writes "
+    "the text.")
 NUR_SPRACHE = (
     "Aquaticy kann Texte sprechen. Musik und Geräusche kann es nicht erzeugen.",
     "Aquaticy can speak texts. It can't create music or sounds.")
@@ -188,7 +190,7 @@ def gesagt(text: str) -> str:
     """Der Text, der gesprochen werden soll, wenn er schon dasteht. Sonst "": Es ist ein Auftrag.
 
     "Erstelle ein Audio: Guten Morgen" -> "Guten Morgen", "... mit einer Geschichte" -> "".
-    Hinter "/sprache" darf der Text auch ganz allein stehen.
+    Ist links "Audio" gewaehlt, darf der Text auch ganz allein stehen.
     """
     roh = str(text or "").strip()
     flach = " ".join(roh.split())

@@ -9,19 +9,20 @@ Zwei Wege fuehren hierher:
 
 Vergisst ein Sprachmodell das Werkzeug, holt :func:`nachholen` das Bild nach (21.1.2).
 
-``/bild ein Fuchs im Schnee`` und ``/video Wellen am Strand`` (:func:`befehl`) laufen genauso wie
-"Erstelle ein Bild von ...". Aquaticy weiss dann nur sicher, dass ein Bild entstehen soll: Das
-Sprachmodell fragt nicht zurueck, und antwortet es gar nicht, zaehlen die eigenen Worte. Und nur
-beim Befehl laesst sich das Bildmodell im Chat aussuchen -- sonst gilt das aus den Einstellungen.
+Ist im Browser links "Bilder" gewaehlt (``Toolbox.medien_art``, 21.3.4; vorher die Befehle ``/bild``
+und ``/video``), reicht "ein Fuchs im Schnee" (:func:`bestellung`). Es laeuft genauso wie "Erstelle
+ein Bild von ...". Aquaticy weiss dann nur sicher, dass ein Bild entstehen soll: Das Sprachmodell
+fragt nicht zurueck, und antwortet es gar nicht, zaehlen die eigenen Worte. Und nur dort laesst sich
+das Bildmodell im Chat aussuchen -- sonst gilt das aus den Einstellungen.
 
 Videos (21.1.4) werden so lang, wie jemand sagt, und klingen so, wie er es will: Aquaticy liest
 beides aus den eigenen Worten (``unsloth_film.py``). Musik gibt es nur auf Wunsch.
 
-Ein vorhandenes Bild veraendern (21.1.4): Haengt eines an der Nachricht, gilt "/bild" ihm. Sonst
+Ein vorhandenes Bild veraendern (21.1.4): Haengt eines an der Nachricht, gilt "Bilder" ihm. Sonst
 geht es um das letzte Bild, das Aquaticy in diesem Chat erstellt hat (:func:`vorlagen`). Dafuer gibt
 es :data:`EDIT_SCHEMA` und eigene Modelle (``unsloth_modelle.BEARBEITEN``).
 
-Audiodateien (21.1.4, "/sprache") laufen denselben Weg. Was nur sie betrifft, steht in
+Audiodateien (21.1.4, links "Audio") laufen denselben Weg. Was nur sie betrifft, steht in
 ``audio_chat.py``.
 
 Alles landet in ``Toolbox.call`` -- also hinter denselben Schranken. Vor jedem Bild prueft:
@@ -508,29 +509,34 @@ def _bestellt(art: str, beschreibung: str, worte: str, sicher: bool = False) -> 
     return Wunsch(art, beschreibung[:2_000], _format(worte), sekunden, sicher)
 
 
-#: Die Befehle (21.1.2). "/image" gab es schon: Es sieht sich ein vorhandenes Bild an. Auf Englisch
-#: heisst es deshalb "/picture". "/sprache" heisst dort "/speech" (21.1.4).
-BEFEHLE = {"bild": "bild", "picture": "bild", "video": "video", "sprache": "audio",
-           "speech": "audio"}
-_BEFEHLSZEILE = re.compile(rf"^\s*/({'|'.join(BEFEHLE)})(?!\S)\s*(.*)$", re.IGNORECASE | re.DOTALL)
+def alte_art(frage: str) -> str:
+    """Was "/bild", "/video" und "/sprache" bis 21.2.4 erstellten. So gespeicherte Fragen lassen
+    sich damit weiter wiederholen."""
+    befehl = re.match(r"\s*/(bild|picture|video|sprache|speech)(?:\s|$)", str(frage or ""),
+                      re.IGNORECASE)
+    wort = befehl.group(1).lower() if befehl else ""
+    return {"picture": "bild", "sprache": "audio", "speech": "audio"}.get(wort, wort)
 
 
-def befehl(text: str) -> Wunsch | None:
-    """``/bild ein Fuchs, quer`` und ``/video Wellen, 5 Sekunden``. None: kein solcher Befehl."""
-    treffer = _BEFEHLSZEILE.match(str(text or ""))
-    if treffer is None:
+def bestellung(text: str, art: str) -> Wunsch | None:
+    """Links ist "Bilder" oder "Audio" gewaehlt: "ein Fuchs, quer". None: nichts bestellt.
+
+    *art*: "bild", "video" oder "audio". Die eigenen Worte gehen vor: "Erstelle ein Video von ..."
+    wird auch dann ein Video, wenn "Bild" gewaehlt ist.
+    """
+    from aquaticy.agent import SMALL_TALK_RE
+
+    if art not in ("bild", "video", "audio"):
         return None
-    art, worte = BEFEHLE[treffer.group(1).lower()], " ".join(treffer.group(2).split())
     if art == "audio":  # Absaetze bleiben: Dort macht die Stimme eine Pause.
-        return Wunsch(art, audio_chat.gesagt(treffer.group(2)), sicher=True)
-    gesagt = wunsch(worte)  # "/bild Erstelle ein Bild von einem Fuchs"
+        return Wunsch(art, audio_chat.gesagt(text), sicher=True)
+    worte = " ".join(str(text or "").split())
+    if SMALL_TALK_RE.match(worte):
+        return None
+    gesagt = wunsch(worte)  # "Erstelle ein Bild von einem Fuchs"
     beschreibung = gesagt.beschreibung if gesagt else _FORM.sub("", worte)
-    return _bestellt(art, beschreibung.strip(" .,:;!?-–"), worte, sicher=True)
-
-
-def _hinter_dem_befehl(text: str) -> str:
-    treffer = _BEFEHLSZEILE.match(text)
-    return " ".join(treffer.group(2).split()) if treffer else text
+    return _bestellt(gesagt.art if gesagt else art, beschreibung.strip(" .,:;!?-–"), worte,
+                     sicher=True)
 
 
 #: Woran man sieht, dass sich ein Bild aendern soll: Farben, Licht, Stil.
@@ -572,8 +578,8 @@ _AM_BILD = re.compile(r"\b(?:\w*bild(?:es|s)?|\w*fotos?|images?|pictures?|photos
 def aenderung(text: str, sicher: bool = False) -> bool:
     """Soll sich ein vorhandenes Bild aendern? "Mach den Himmel rot", "Entferne die Person".
 
-    *sicher*: Es haengt eines an der Nachricht, oder sie beginnt mit "/bild". Sonst muss der Text
-    das Bild nennen: "Mach das Licht heller" kann auch die Lampe im Wohnzimmer meinen.
+    *sicher*: Es haengt eines an der Nachricht, oder links ist "Bilder" gewaehlt. Sonst muss
+    der Text das Bild nennen: "Mach das Licht heller" kann auch die Lampe im Wohnzimmer meinen.
     """
     worte = " ".join(str(text or "").split())
     return bool(worte and len(worte) <= 2_000 and not _FRAGT.match(worte)
@@ -583,26 +589,26 @@ def aenderung(text: str, sicher: bool = False) -> bool:
 
 #: So beginnt der Hinweis an das Sprachmodell. Er zaehlt nicht zu den Worten des Nutzers
 #: (agent.ANGEHAENGT).
-AUFTRAG = "[Der Nutzer hat den Befehl /"
+AUFTRAG = "[Der Nutzer hat links „"
 
 
 def auftrag(w: Wunsch, werkzeuge: bool = True) -> str:
-    """Der Hinweis an das Sprachmodell zu "/bild", "/video" und "/sprache"."""
+    """Der Hinweis an das Sprachmodell, wenn links "Bilder" oder "Audio" gewaehlt ist."""
     if w.art == "audio" and not werkzeuge:
         return ("[Der Nutzer will eine Audiodatei. Schreib nur den Text, der gesprochen werden "
                 "soll: ohne Vorrede, Überschrift und Formatierung. Aquaticy spricht ihn danach "
                 "selbst.]")
     if w.art == "audio":
-        return (f"{AUFTRAG}sprache benutzt. Er will auf jeden Fall eine Audiodatei. Ruf dafür "
-                "jetzt `create_audio` auf, ohne Rückfrage und ohne Suche im Netz. Steht hinter dem "
-                "Befehl schon der Text, nimm ihn wörtlich. Ist es ein Auftrag (etwa „erzähl eine "
-                "Geschichte“), schreib den Text dazu selbst.]")
+        return (f"{AUFTRAG}Audio“ gewählt. Er will auf jeden Fall eine Audiodatei. Ruf dafür "
+                "jetzt `create_audio` auf, ohne Rückfrage und ohne Suche im Netz. Steht der Text "
+                "schon da, nimm ihn wörtlich. Ist es ein Auftrag (etwa „erzähl eine Geschichte“), "
+                "schreib den Text dazu selbst.]")
     if w.art == "bearbeiten":
-        return (f"{AUFTRAG}bild benutzt. Er will auf jeden Fall, dass sich das Bild ändert. Ruf "
+        return (f"{AUFTRAG}Bilder“ gewählt. Er will auf jeden Fall, dass sich das Bild ändert. Ruf "
                 "dafür jetzt `edit_image` auf, ohne Rückfrage und ohne Suche im Netz. Fehlt etwas, "
                 "entscheide selbst.]")
-    was, werkzeug = (("bild", "create_image") if w.art == "bild" else ("video", "create_video"))
-    return (f"{AUFTRAG}{was} benutzt. Er will auf jeden Fall ein neues "
+    werkzeug = "create_image" if w.art == "bild" else "create_video"
+    return (f"{AUFTRAG}Bilder“ gewählt. Er will auf jeden Fall ein neues "
             f"{'Bild' if w.art == 'bild' else 'Video'}. Ruf dafür jetzt `{werkzeug}` auf, ohne "
             "Rückfrage und ohne Suche im Netz. Fehlt etwas, entscheide selbst.]")
 
@@ -645,7 +651,7 @@ def gewaehlt(settings: Any, art: str) -> str:
 def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
     """Die Werkzeuge fuer das Sprachmodell -- nur die, fuer die ein Modell installiert ist.
 
-    *box*: Zu "/bild" zaehlt auch das im Chat ausgesuchte (:func:`_aus_dem_chat`).
+    *box*: Ist links "Bilder" gewaehlt, zaehlt auch das im Chat ausgesuchte (:func:`_aus_dem_chat`).
     """
     da = [schema for art, schema in (("bild", IMAGE_SCHEMA), ("video", VIDEO_SCHEMA),
                                      ("bearbeiten", EDIT_SCHEMA),
@@ -658,7 +664,7 @@ def schemas(settings: Any, box: Any = None) -> list[dict[str, Any]]:
 
 
 def _aus_dem_chat(box: Any, art: str) -> str:
-    """Das installierte Modell, das der Mensch zum Befehl im Chat ausgesucht hat -- sonst ""."""
+    """Das installierte Modell, das der Mensch links unter "Bilder" ausgesucht hat -- sonst ""."""
     from aquaticy import unsloth_studio
 
     modell = str(getattr(box, "medien_modell", "") or "")
@@ -965,6 +971,12 @@ def _sprechen(box: Any, arguments: dict[str, Any], fortschritt: Callable[[dict[s
     }
 
 
+_NOCHMAL = re.compile(
+    r"^\W*(?:(?:bitte|und|ja|please|and|yes)\W+)*(?:noch\s*(?:ein)?mals?|nochmals?|dasselbe|"
+    r"(?:das|genau)\s+(?:gleiche|so)|aber|(?:once\s+)?(?:again|more)|(?:the\s+)?same|but)\b",
+    re.IGNORECASE)
+
+
 def _film(box: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     """Wie lang das Video wird und was zu hoeren ist (21.1.4).
 
@@ -973,7 +985,9 @@ def _film(box: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     einer Katze"), gilt, was fuer jenes galt.
     """
     worte = str(getattr(box, "auftrag_text", "") or "")
-    folgt = wunsch(worte) is None and befehl(worte) is None
+    # Ist links "Video" gewaehlt, ist jede Nachricht ein neuer Auftrag -- ausser "Noch einmal, ...".
+    folgt = wunsch(worte) is None and (
+        not getattr(box, "medien_art", "") or bool(_NOCHMAL.match(worte)))
     mit_musik, lang = getattr(box, "letztes_video", None) or (False, 0.0)
     if not folgt:
         mit_musik, lang = False, 0.0
@@ -1023,30 +1037,28 @@ BEISPIEL = {
               "Yes. Describe what it should show, for example: “Create a video of waves on a "
               "beach”."),
 }
-HINTER_DEM_BEFEHL = {
-    "bild": ("Schreib hinter /bild, was zu sehen sein soll. Zum Beispiel: `/bild ein Leuchtturm im "
-             "Sturm, quer`",
-             "Write after /picture what it should show. For example: `/picture a lighthouse in a "
-             "storm, landscape format`"),
-    "video": ("Schreib hinter /video, was zu sehen und zu hören sein soll. Zum Beispiel: `/video "
-              "ein Hund bellt am Strand, 30 Sekunden`",
-              "Write after /video what it should show and sound like. For example: `/video a dog "
-              "barks on a beach, 30 seconds`"),
-    "audio": ("Schreib hinter /sprache, was ich sprechen soll. Zum Beispiel: `/sprache Erstelle "
-              "ein Audio: Guten Morgen, hier ist Aquaticy`",
-              "Write after /speech what I should say. For example: `/speech Create an audio file: "
-              "Good morning, this is Aquaticy`"),
-    "bearbeiten": ("Schreib hinter /bild, was sich an deinem Bild ändern soll. Zum Beispiel: "
-                   "`/bild Mach den Himmel rot`",
-                   "Write after /picture what should change in your image. For example: `/picture "
-                   "Make the sky red`"),
+#: Links ist "Bilder" oder "Audio" gewaehlt, aber die Nachricht sagt nicht, was entstehen soll.
+WAS_DENN = {
+    "bild": ("Schreib, was zu sehen sein soll. Zum Beispiel: „Ein Leuchtturm im Sturm, quer“.",
+             "Write what it should show. For example: “A lighthouse in a storm, landscape "
+             "format”."),
+    "video": ("Schreib, was zu sehen und zu hören sein soll. Zum Beispiel: „Ein Hund bellt am "
+              "Strand, 30 Sekunden“.",
+              "Write what it should show and sound like. For example: “A dog barks on a beach, 30 "
+              "seconds”."),
+    "audio": ("Schreib, was ich sprechen soll. Zum Beispiel: „Guten Morgen, hier ist Aquaticy“.",
+              "Write what I should say. For example: “Good morning, this is Aquaticy”."),
+    "bearbeiten": ("Schreib, was sich an deinem Bild ändern soll. Zum Beispiel: „Mach den Himmel "
+                   "rot“.",
+                   "Write what should change in your image. For example: “Make the sky red”."),
 }
 OHNE_ANHANG = (
-    "Aus dieser Datei macht Aquaticy kein Bild und kein Video. Schick den Befehl ohne Anhang und "
-    "beschreib, was zu sehen sein soll. Ein angehängtes Bild kann Aquaticy mit /bild bearbeiten.",
-    "Aquaticy can't turn this file into an image or a video. Send the command without an "
-    "attachment and describe what it should show. Aquaticy can edit an attached image with "
-    "/picture.")
+    "Aus dieser Datei macht Aquaticy kein Bild und kein Video. Schick die Nachricht ohne Anhang "
+    "und beschreib, was zu sehen sein soll. Ein angehängtes Bild kann Aquaticy bearbeiten: Klick "
+    "links auf „Bilder“ und schreib, was sich ändern soll.",
+    "Aquaticy can't turn this file into an image or a video. Send the message without an "
+    "attachment and describe what it should show. Aquaticy can edit an attached image: Click "
+    "“Images” on the left and write what should change.")
 KEIN_BILD = (
     "Es gibt noch kein Bild zum Bearbeiten. Häng eines an deine Nachricht an.",
     "There is no image to edit yet. Attach one to your message.")
@@ -1102,7 +1114,8 @@ def schritt(agent: Any, question: str, stream: bool,
     Sprachmodell gefragt: Ein Logo zeichnet es vielleicht als SVG. Im Code-Modus gilt das immer.
     Vergisst das Sprachmodell das Werkzeug, erstellt :func:`nachholen` es nach der Antwort.
 
-    "/bild" und "/video" gehen denselben Weg, in jedem Modus: Was fehlt, steht sofort da.
+    Ist links "Bilder" oder "Audio" gewaehlt (``Toolbox.medien_art``), geht es denselben Weg, in
+    jedem Modus: Was fehlt, steht sofort da. Nur ein "Danke!" bestellt kein Bild.
     """
     from aquaticy import unsloth_setup
     from aquaticy.agent import clean_mode
@@ -1115,9 +1128,11 @@ def schritt(agent: Any, question: str, stream: bool,
         box.stats.reset()  # 21.1.2: Sonst hing das Bild der vorigen Antwort noch einmal daran.
         return fertig(question, text, stream)
 
-    direkt = None if agent._plugin_turn or agent.secure_pro else befehl(agent._memory_words)
+    direkt = None
+    if not (agent._plugin_turn or agent.secure_pro):
+        direkt = bestellung(agent._memory_words, str(getattr(box, "medien_art", "") or ""))
     if direkt is None:
-        box.medien_modell = ""  # Nur zu einem Befehl sucht man es im Chat aus.
+        box.medien_modell = ""  # Nur dort sucht man es im Chat aus.
     box.medien_gefragt, agent._bild_wunsch = False, None
     dateien = trennen(question)[1]
     # Nur Bilder haengen an der Nachricht -- oder nichts, und im Chat steht schon eines.
@@ -1128,7 +1143,7 @@ def schritt(agent: Any, question: str, stream: bool,
     if direkt is not None:
         allein = agent._standard_model() or not agent._model_can_use_tools()
         angehaengt = bool(dateien or agent._drive_block)
-        anweisung = _hinter_dem_befehl(agent._memory_words)[:2_000]
+        anweisung = " ".join(agent._memory_words.split())[:2_000]
         if direkt.art == "bild" and (nur_bilder or (vorhanden and aenderung(anweisung, True))):
             direkt, angehaengt = Wunsch("bearbeiten", anweisung, sicher=True), False
         grund = (NUR_IM_CHAT[englisch] if not getattr(box, "files_allowed", False)
@@ -1136,12 +1151,12 @@ def schritt(agent: Any, question: str, stream: bool,
                  else OHNE_ANHANG[englisch] if angehaengt and allein
                  else fehlt(agent.settings, direkt.art, englisch, _aus_dem_chat(box, direkt.art))
                  or ("" if direkt.beschreibung or angehaengt
-                     else HINTER_DEM_BEFEHL[direkt.art][englisch]))
+                     else WAS_DENN[direkt.art][englisch]))
         if grund:
             return sag(grund)
         if allein:
             return _malen(agent, direkt, question, stream, fertig)
-        # "/bild Titelbild zu dieser Geschichte": Ohne die Datei sagen die Worte allein zu wenig.
+        # "Titelbild zu dieser Geschichte": Ohne die Datei sagen die Worte allein zu wenig.
         agent._bild_wunsch = replace(direkt, beschreibung="") if angehaengt else direkt
         return None
     if (not getattr(box, "files_allowed", False) or agent._plugin_turn or agent.secure_pro
@@ -1167,7 +1182,7 @@ def schritt(agent: Any, question: str, stream: bool,
     grund = fehlt(agent.settings, w.art, englisch)
     if w.art == "bearbeiten" and not ohne_modell:
         # "Ändere die Überschrift, sie soll freundlicher klingen" meint vielleicht nur den Text auf
-        # einem Screenshot. Das Sprachmodell versteht es besser. Sicher ist es nur mit "/bild".
+        # einem Screenshot. Das Sprachmodell versteht es besser. Sicher ist es nur unter "Bilder".
         if grund:
             agent._emit("note", text=f"Soll sich das Bild ändern? {fehlt(agent.settings, w.art)}",
                         text_en="Do you want the image changed? "
@@ -1189,7 +1204,9 @@ def schritt(agent: Any, question: str, stream: bool,
 
 def _audio(agent: Any, w: Wunsch, question: str, stream: bool,
            fertig: Callable[[str, str, bool], Any], englisch: bool) -> Any:
-    """ "/sprache ..." und "Erstelle ein Audio ..." (21.1.4). None: Ein Sprachmodell ist dran.
+    """Links "Audio" gewaehlt oder "Erstelle ein Audio ..." (21.1.4).
+
+    None: Ein Sprachmodell ist dran.
 
     Es schreibt den Text und spricht ihn mit seinem Werkzeug. Hat es keine Werkzeuge, spricht
     :func:`nachholen` seine Antwort. Standard und Max sprechen nur, was schon dasteht.
@@ -1198,13 +1215,13 @@ def _audio(agent: Any, w: Wunsch, question: str, stream: bool,
 
     box, worte = agent.toolbox, agent._memory_words
     agent._datei_wunsch = None  # "als Audiodatei" ist keine Textdatei.
-    auftrag_ = _hinter_dem_befehl(worte) if w.sicher else worte
+    auftrag_ = worte
     angehaengt = bool(trennen(question)[1] or agent._drive_block)
     antwort = ""
     if not getattr(box, "files_allowed", False):
         antwort = NUR_IM_CHAT[englisch]
     elif not (auftrag_ or angehaengt):
-        antwort = HINTER_DEM_BEFEHL["audio"][englisch]
+        antwort = WAS_DENN["audio"][englisch]
     elif audio_chat.kein_sprechen(auftrag_):
         antwort = audio_chat.NUR_SPRACHE[englisch]
     else:
@@ -1347,7 +1364,7 @@ def nachholen(agent: Any, result: Any) -> None:
     es das Werkzeug aufgerufen, bleibt es dabei -- auch, wenn eine Schranke Nein gesagt hat. Und
     lehnt das Modell den Wunsch ab, bleibt es bei seinem Nein.
 
-    Mit "/bild" oder "/video" bestellt (``sicher``): Dann entsteht es auch, wenn das Modell gar
+    Links unter "Bilder" bestellt (``sicher``): Dann entsteht es auch, wenn das Modell gar
     nicht antwortet, etwas anderes liefert oder nur vielleicht ablehnt.
     """
     from aquaticy.guardrails import UNAVAILABLE
@@ -1366,7 +1383,7 @@ def nachholen(agent: Any, result: Any) -> None:
     vielleicht = lesart == "unklar" or (lesart == "text" and w.art == "bearbeiten")
     if lesart == "nein" or (vielleicht and not w.sicher):
         if lesart != "nein":
-            _hinweis_auf_befehl(agent, w.art)
+            _hinweis_auf_links(agent, w.art)
         return
     if not w.sicher and (getattr(box.stats, "files", None) or "<svg" in text.lower()
                          or (lesart == "text" and "```" in text)):
@@ -1414,27 +1431,17 @@ def _audio_text(w: Wunsch, result: Any) -> Wunsch:
     return replace(w, beschreibung=text)
 
 
-def _hinweis_auf_befehl(agent: Any, art: str) -> None:
-    """Das Modell kann es vielleicht nur nicht: Mit dem Befehl weiss Aquaticy es sicher."""
-    if art == "audio":
-        agent._emit("note", text="Das Sprachmodell hat keine Audiodatei erstellt. Mit /sprache "
-                                 "davor klappt es sicher.",
-                    text_en="The language model didn't create an audio file. Put /speech in front "
-                            "to make sure.")
-        return
-    if art == "bearbeiten":
-        agent._emit("note", text="Das Sprachmodell hat das Bild nicht verändert. Mit /bild davor "
-                                 "klappt es sicher.",
-                    text_en="The language model didn't change the image. Put /picture in front to "
-                            "make sure.")
-        return
-    was, befehl_de, befehl_en = (("Bild", "/bild", "/picture") if art == "bild"
-                                 else ("Video", "/video", "/video"))
-    was_en = "an image" if art == "bild" else "a video"
-    agent._emit("note", text=f"Das Sprachmodell hat kein {was} erstellt. Mit {befehl_de} davor "
-                             "entsteht es sicher.",
-                text_en=f"The language model didn't create {was_en}. Put {befehl_en} in front to "
-                        "make sure.")
+def _hinweis_auf_links(agent: Any, art: str) -> None:
+    """Das Modell kann es vielleicht nur nicht: Links gewaehlt, weiss Aquaticy es sicher."""
+    was, was_en, links, left = {
+        "audio": ("keine Audiodatei erstellt", "didn't create an audio file", "Audio", "Audio"),
+        "bearbeiten": ("das Bild nicht verändert", "didn't change the image", "Bilder", "Images"),
+        "video": ("kein Video erstellt", "didn't create a video", "Bilder", "Images"),
+    }.get(art, ("kein Bild erstellt", "didn't create an image", "Bilder", "Images"))
+    agent._emit("note", text=f"Das Sprachmodell hat {was}. Klick links auf „{links}“ und schick es "
+                             "noch einmal. Dann klappt es sicher.",
+                text_en=f"The language model {was_en}. Click “{left}” on the left and send it "
+                        "again. Then it works for sure.")
 
 
 def _ausfuehren(agent: Any, w: Wunsch) -> str:

@@ -108,9 +108,9 @@ def test_a_stopped_plugin_leaves_nothing_half_done(terminal: Settings,
                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     """Der halbe Werkzeugaufruf blieb im Verlauf: Der Anbieter lehnte danach jede Frage ab."""
     monkeypatch.setattr(cli, "_plugin_options",
-                        lambda zeile, _: ({"structured": False} if zeile.startswith("/wet")
+                        lambda zeile, _: ({"structured": False} if zeile.startswith("/git")
                                           else None))
-    lauf = LAUF.invoke(cli.app, ["chat"], input="/wetter abbruch\nund jetzt?\n/quit\n")
+    lauf = LAUF.invoke(cli.app, ["chat"], input="/github abbruch\nund jetzt?\n/quit\n")
     assert lauf.exit_code == 0 and "Abgebrochen." in lauf.output
     assert not any("tool_calls" in m for m in StellAgent.letzter.messages)
 

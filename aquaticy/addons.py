@@ -2210,8 +2210,9 @@ Standard-Branch, kein Mergen, keine GitHub Actions; nie Schluessel oder Passwoer
 - Blender: Skripte mit blender_run, die Oberflaeche mit desktop_open app=blender.
 - Code-Review und Security-Review sind Prueflisten, keine Werkzeuge: sie gelten, \
 wenn der Nutzer /code-review oder /security-review schreibt.
-- Jedes eingeschaltete Add-on hat im Chat einen Befehl (/github, /wetter ...). \
-Fragt der Nutzer danach, sag es ihm.
+- Eigene Befehle im Chat haben nur GitHub, Blender, WhatsApp, Signal und die beiden Reviews \
+(/github, /code-review ...), wenn sie eingeschaltet sind. Nach Wetter, Währung, Nachrichten, \
+Feeds, Wikipedia, Feiertagen und Zügen fragt man einfach so.
 """
 
 
