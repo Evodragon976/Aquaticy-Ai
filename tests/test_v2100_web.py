@@ -317,15 +317,15 @@ def test_installing_shows_the_download(offen) -> None:
     staende = [_stand(laden=laedt), _stand(wahl={"bild": BILD, "video": ""}, modelle=da, laden={
         "laeuft": False, "art": "bild", "modell": BILD, "fertig": True})]
 
+    bestellt: list[Any] = []  # Die Seite fragt seit 21.3.4 schon beim Start einmal nach.
+
     def antwort(anfrage: Any) -> Any:
         if anfrage.method == "POST":
+            bestellt.append(anfrage.post_data)
             return staende[0]
-        return staende[1] if bestellt() else _stand()
+        return staende[1] if bestellt else _stand()
 
     with seite(offen, {"/api/unsloth": antwort}) as pg:
-        def bestellt() -> bool:
-            return any(isinstance(i, dict) for i in gesendet(pg, "/api/unsloth"))
-
         _oeffnen(pg)
         pg.click(f'[data-tun=laden][data-modell="{BILD}"]')
         pg.wait_for_selector("#medien-lauf:not([hidden])")
@@ -391,9 +391,11 @@ def test_the_page_only_asks_while_something_happens(offen) -> None:
     laeuft = _stand({**LEER, "laeuft": True, "schritt": "Lade Unsloth …"})
     with seite(offen, {"/api/unsloth": _stand()}) as pg:
         _oeffnen(pg)
-        pg.wait_for_timeout(2200)
+        pg.wait_for_timeout(700)
         ruhig = len(gesendet(pg, "/api/unsloth"))
-        assert ruhig <= 2, "nichts laeuft: keine Nachfragen"
+        assert ruhig <= 3, "einmal beim Start (21.3.4), dann beim Oeffnen"
+        pg.wait_for_timeout(2200)
+        assert len(gesendet(pg, "/api/unsloth")) == ruhig, "nichts laeuft: keine Nachfragen"
         pg.tabelle["/api/unsloth"] = laeuft
         pg.click("#medien-los")
         pg.wait_for_timeout(3500)

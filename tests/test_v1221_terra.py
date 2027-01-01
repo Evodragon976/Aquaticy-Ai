@@ -186,7 +186,8 @@ def test_product_has_no_decorative_emoji_outside_coworkers_or_notes_sidebar_butt
 
     source = UI_FILE.read_text()
     assert 'id="btn-notes"' not in source and '$("#btn-notes")' not in source
-    assert '>Coworker<span' in source and '>🤝 Coworker' not in source
+    assert '<span>Coworker</span><span class="side-badge"' in source
+    assert '>🤝 Coworker' not in source
     assert "Home-Assistant-Dauerfreigaben" not in source
     for line in source.splitlines():
         if re.search(r"[\U0001f000-\U0001ffff]", line):
