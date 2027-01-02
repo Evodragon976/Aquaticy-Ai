@@ -21,8 +21,9 @@ def _ui() -> str:
 def test_the_modes_sit_in_the_sidebar_under_the_logo() -> None:
     html = _ui()
     leiste = html[html.index("<aside>"): html.index("</aside>")]
-    assert leiste.index('class="brand"') < leiste.index('id="punkte"') \
-        < leiste.index('id="btn-new"') < leiste.index("Letzte Chats")
+    # 21.4.4: "Neuer Chat" steht rechts neben der Versionsnummer, also ueber der Liste.
+    assert leiste.index('class="brand"') < leiste.index('id="version"') \
+        < leiste.index('id="btn-new"') < leiste.index('id="punkte"') < leiste.index("Letzte Chats")
     fuss = html[html.index("<footer>"): html.index("</footer>")]
     assert 'id="punkte"' not in fuss and 'data-mode=' not in fuss
 
