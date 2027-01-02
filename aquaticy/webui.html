@@ -97,8 +97,8 @@ body.collapsed aside{margin-left:-260px}
 .brand .name{font-weight:600;letter-spacing:-.01em;font-size:calc(13px * var(--fs));line-height:1.1}
 
 .brand .ver{font-size:calc(13.5px * var(--fs));font-weight:600;color:var(--text-2);
-  font-variant-numeric:tabular-nums;white-space:nowrap;
-  border:1px solid var(--line-2);border-radius:999px;padding:4px 11px;line-height:1.2}
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  border:1px solid var(--line-2);border-radius:14px;padding:4px 11px;line-height:1.2}
 
 .ver-stack{display:flex;flex-direction:column;align-items:flex-start;gap:4px;align-self:center;
   min-width:0;margin-top:-12px}
@@ -111,11 +111,14 @@ body.collapsed aside{margin-left:-260px}
   font-size:calc(13.5px * var(--fs))}
 .ban-facts dt{color:var(--text-3);font-weight:600}
 .ban-facts dd{margin:0;color:var(--text)}
-.newchat{margin:4px 12px 14px;display:flex;align-items:center;gap:9px;width:calc(100% - 24px);
-  background:transparent;border:1px solid var(--line-2);border-radius:11px;padding:9px 12px;
-  cursor:pointer;color:var(--text);text-align:left;font-size:calc(14px * var(--fs))}
-@media (hover:hover){.newchat:hover{background:var(--surface);border-color:var(--accent)}}
-.newchat .plus{color:var(--accent);font-size:calc(16px * var(--fs));line-height:1}
+/* 21.4.4: „Neuer Chat“ ist ein runder Knopf rechts neben der Versionsnummer. */
+.newchat{position:relative;flex:0 0 auto;width:40px;height:40px;margin:-12px 0 0 auto;padding:0;
+  display:grid;place-items:center;border:0;border-radius:50%;cursor:pointer;
+  background:var(--text);color:var(--sidebar)}
+.newchat svg,.topnew svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+body.start .newchat .nur-vorlesen{display:block}
+@media (hover:hover){.newchat:hover{opacity:.85}}
 .side-title{font-size:calc(11px * var(--fs));letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);
   padding:0 18px 6px}
 
@@ -419,6 +422,27 @@ body:not(.start) .hint{display:none}
 
 
 .steps.ablauf{gap:2px}
+/* 21.4.4: eine Karte, die sich mit Wasser füllt, solange ein Bild, Video oder Audio entsteht (class WerkKarte). */
+.werk{--hell:#8fb4da;--tief:#374760;position:relative;width:min(320px,100%);aspect-ratio:1;min-height:calc(150px * var(--fs));
+  margin:6px 0 14px;
+  border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--surface-2);
+  overflow:hidden;animation:werk-da .35s ease-out;transition:opacity .25s,transform .25s}
+.werk.video{width:min(440px,100%);aspect-ratio:16/10}
+.werk.audio{width:min(440px,100%);aspect-ratio:16/7}
+.werk.weg{opacity:0;transform:scale(.98)}
+.werk canvas{position:absolute;inset:0;width:100%;height:100%}
+/* Nur der Ort, an dem der Pinsel seine zwei Farben abliest. */
+.werk i{display:none;color:var(--hell);background-color:var(--tief)}
+.werk-text{position:absolute;left:18px;right:18px;top:14px;color:var(--text);
+  font-size:calc(15.5px * var(--fs));line-height:1.3}
+.werk-text small{display:block;color:var(--text-2);font-size:calc(12.5px * var(--fs))}
+.werk-zahl{position:absolute;right:14px;bottom:14px;padding:5px 13px;border-radius:999px;
+  background:var(--surface);border:1px solid var(--line-2);color:var(--text);font-weight:600;
+  font-size:calc(14px * var(--fs));font-variant-numeric:tabular-nums}
+.werk-zahl[hidden]{display:none}
+:root[data-theme="dark"] .werk{--hell:#a4c6e8}
+:root[data-palette] .werk{--hell:var(--accent);--tief:var(--accent-soft)}
+@keyframes werk-da{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .phase{display:flex;flex-direction:column;align-items:flex-start}
 .phase-kopf{display:inline-flex;align-items:center;gap:8px;background:none;border:0;
   padding:3px 8px 3px 2px;margin-left:-2px;border-radius:8px;cursor:pointer;color:var(--text-2);
@@ -1471,7 +1495,7 @@ body.collapsed .topnew{display:inline-flex}
 .topbrand{align-items:center;gap:7px;font-weight:600;letter-spacing:-.01em;
   font-size:calc(15px * var(--fs));color:var(--text);white-space:nowrap}
 .topbrand img{width:22px;height:22px;flex:0 0 auto}
-.topnew{font-size:calc(19px * var(--fs));color:var(--text-2)}
+.topnew{align-items:center;color:var(--text-2)}
 
 .account-grid strong,.sheet td,.sheet code,.auth-card{overflow-wrap:anywhere}
 @supports (height:100dvh){
@@ -1724,6 +1748,8 @@ html.vv,html.vv body{height:var(--app-h)}
       <button type="button" class="ban-info" id="ban-info" hidden
               aria-haspopup="dialog">Info</button>
     </span>
+    <button type="button" class="newchat" id="btn-new" title="Neuer Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5H7.5A2.5 2.5 0 0 0 5 7.5v9A2.5 2.5 0 0 0 7.5 19h9a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="m10 14 .7-3.1 7.1-7.1a1.7 1.7 0 0 1 2.4 2.4l-7.1 7.1z"/></svg><span
+      class="nur-vorlesen" id="btn-new-label">Neuer Chat</span></button>
   </div>
 
   <nav class="punkte" id="punkte" aria-label="Was willst du machen?">
@@ -1736,8 +1762,6 @@ html.vv,html.vv body{height:var(--app-h)}
     <button type="button" class="punkt" id="btn-coworker"
       title="Coworker: arbeiten die ganze Zeit für dich"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.3" r="3.3"/><path d="M3 19.5c.3-3.4 2.7-5.4 6-5.4s5.7 2 6 5.4M15.6 5.3a3.3 3.3 0 0 1 0 6M17.3 14.5c2.1.6 3.4 2.4 3.7 5"/></svg><span>Coworker</span><span class="side-badge" id="coworker-badge" hidden></span></button>
   </nav>
-  <button class="newchat" id="btn-new"><span class="plus">+</span> <span
-    id="btn-new-label">Neuer Chat</span></button>
   <div class="side-title" id="side-title">Letzte Chats</div>
   <div class="side-search">
     <span class="lupe" aria-hidden="true">⌕</span>
@@ -1772,7 +1796,7 @@ html.vv,html.vv body{height:var(--app-h)}
     <button class="iconbtn" id="btn-vmfiles" title="Dateien in der virtual machine"
             aria-label="Dateien in der virtual machine" hidden>Dateien</button>
     <button class="iconbtn topnew" id="btn-new-top" title="Neuer Chat"
-            aria-label="Neuer Chat">＋</button>
+            aria-label="Neuer Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5H7.5A2.5 2.5 0 0 0 5 7.5v9A2.5 2.5 0 0 0 7.5 19h9a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="m10 14 .7-3.1 7.1-7.1a1.7 1.7 0 0 1 2.4 2.4l-7.1 7.1z"/></svg></button>
   </div>
 
   <div class="picker" id="picker-models" hidden>
@@ -3209,7 +3233,7 @@ let aktiverLauf = "";
 let btwDanach = [];  // 19.1.3: /btw, die erst nach der Aufgabe rausgehen
 let currentChat = "";
 let secureChat = false;
-const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.3.4";
+const aquaticyVersion = window.__AQUATICY_VERSION__ || "21.4.4";
 $("#version").textContent = "v" + aquaticyVersion;
 // Laeuft noch die alte Version, obwohl eine neue installiert ist? (15.0.0)
 const aquaticyInstalliert = window.__AQUATICY_INSTALLED__ || "";
@@ -3335,7 +3359,7 @@ function zeigeChatArt(){
   const code = chatArt() === "code";
   document.body.classList.toggle("code-liste", code);
   $("#side-title").textContent = code ? "Code-Chats" : "Letzte Chats";
-  $("#btn-new-label").textContent = code ? "Neuer Code-Chat" : "Neuer Chat";
+  $("#btn-new-label").textContent = $("#btn-new").title = code ? "Neuer Code-Chat" : "Neuer Chat";
 }
 
 
@@ -4851,6 +4875,115 @@ class Ablauf {
   }
 }
 
+// 21.4.4: eine Karte mit Wasser, solange ein Bild, Video oder Audio entsteht. Zahl und Wasserstand
+// sind der echte Stand aus Unsloth Studio. Sagt Studio nichts, steht keine Zahl da.
+function werkProzent(d){
+  if (!(d.gesamt > 0) || !["laden", "rechnen", "sprechen"].includes(d.phase)) return null;
+  if (d.phase === "sprechen" && d.gesamt < 2) return null;
+  let anteil = d.geladen / d.gesamt;
+  if (d.phase === "rechnen" && d.teile) anteil = (d.teil - 1 + anteil) / d.teile;
+  return Math.floor(100 * Math.max(0, Math.min(1, anteil)));
+}
+const medienTitel = art => art === "video" ? sp("Video erstellen", "Creating a video")
+  : art === "audio" ? sp("Audio erstellen", "Creating audio")
+  : art === "bearbeiten" ? sp("Bild bearbeiten", "Editing an image")
+  : sp("Bild erstellen", "Creating an image");
+class WerkKarte {
+  constructor(nach, art){
+    this.art = art; this.anteil = this.pegel = this.zuletzt = 0; this.blase = "#ffffff";
+    const box = this.box = document.createElement("div");
+    box.className = "werk " + art;
+    box.setAttribute("role", "progressbar");
+    box.setAttribute("aria-valuemin", "0");
+    box.setAttribute("aria-valuemax", "100");
+    box.setAttribute("aria-label", medienTitel(art));
+    box.innerHTML = `<canvas aria-hidden="true"></canvas><i></i>
+      <div class="werk-text"><span></span><small></small></div><span class="werk-zahl" hidden></span>`;
+    box.querySelector(".werk-text span").textContent = medienTitel(art);
+    nach.after(box);
+    this.flaeche = box.querySelector("canvas");
+    this.ruhig = matchMedia("(prefers-reduced-motion:reduce)").matches;
+    this.bild = zeit => {
+      if (!box.isConnected) return;
+      if (zeit - this.zuletzt >= 32){ this.zuletzt = zeit; this.male(zeit / 1000); }
+      requestAnimationFrame(this.bild);  // ruht von selbst in versteckten Tabs
+    };
+    if (this.ruhig) this.male(0); else requestAnimationFrame(this.bild);
+    scroll();
+  }
+  stand(d){
+    const prozent = werkProzent(d), zahl = this.box.querySelector(".werk-zahl");
+    // Bei Videos steht die Zahl schon unten rechts.
+    const wo = d.phase !== "rechnen" || d.art !== "video" ? medienPhase(d)
+      : d.teile ? sp(`Teil ${d.teil} von ${d.teile}`, `part ${d.teil} of ${d.teile}`)
+      : sp("rechnet", "computing");
+    this.box.querySelector("small").textContent = wo;
+    this.box.setAttribute("aria-valuetext", wo);
+    zahl.hidden = prozent === null;
+    if (prozent === null) this.box.removeAttribute("aria-valuenow");
+    else {
+      zahl.textContent = sp(`${prozent} %`, `${prozent}%`);
+      this.box.setAttribute("aria-valuenow", String(prozent));
+    }
+    // Ohne Zahl bleibt das Wasser, wo es ist. Sonst liefe es zwischen zwei Schritten leer.
+    if (prozent !== null) this.anteil = prozent / 100;
+    if (this.ruhig) this.male(0);
+  }
+  // Wie hoch die Oberfläche an der Stelle x steht (0 bis 1). Bei Audio schlägt sie aus wie eine Stimme.
+  welle(x, t, nr){
+    const ruhe = Math.sin(x * (5 + nr) + t * (1.1 + .25 * nr) + nr * 1.9) * .6
+      + Math.sin(x * (9 - nr) - t * (.8 + .2 * nr) + nr) * .4;
+    if (this.art !== "audio") return ruhe * (this.art === "video" ? .04 : .03);
+    const laut = Math.abs(Math.sin(t * 1.7) * Math.sin(t * .6 + 1)) * .8 + .2;
+    return ruhe * .02 + Math.sin(x * 38 - t * (7 - nr)) * Math.sin(Math.PI * x) ** 2
+      * laut * (.13 - .03 * nr) * Math.sin(x * 7 + t * 1.3);
+  }
+  male(t){
+    const c = this.flaeche, breit = c.clientWidth, hoch = c.clientHeight;
+    if (!breit) return;
+    const dichte = Math.min(2, window.devicePixelRatio || 1), stift = c.getContext("2d");
+    if (c.width !== Math.round(breit * dichte)) c.width = Math.round(breit * dichte);
+    if (c.height !== Math.round(hoch * dichte)) c.height = Math.round(hoch * dichte);
+    stift.setTransform(dichte, 0, 0, dichte, 0, 0);
+    stift.clearRect(0, 0, breit, hoch);
+    const stil = getComputedStyle(this.box.querySelector("i")), hell = stil.color, tief = stil.backgroundColor;
+    // Der Wasserstand ist der Fortschritt. Auch die höchste Welle bleibt unter dem Text: Auf hellem
+    // Wasser wäre er nicht zu lesen.
+    const text = this.box.querySelector(".werk-text");
+    const oben = (text.offsetTop + text.offsetHeight) / hoch + (this.art === "audio" ? .22 : .12);
+    this.pegel += (this.anteil - this.pegel) * (this.ruhig ? 1 : .06);
+    const stand = Math.max(oben, .82 - (.82 - oben) * this.pegel);
+    for (let nr = 2; nr >= 0; nr--){  // drei Wellen hintereinander, die vorderste zuletzt
+      const farbe = stift.createLinearGradient(0, hoch * (stand - .1), 0, hoch);
+      farbe.addColorStop(0, hell);
+      farbe.addColorStop(1, tief);
+      stift.fillStyle = farbe;
+      stift.globalAlpha = [.9, .45, .25][nr];
+      stift.beginPath();
+      stift.moveTo(0, hoch);
+      for (let x = 0; x <= breit + 4; x += 4)
+        stift.lineTo(x, hoch * (stand - .035 * nr + this.welle(x / breit, t, nr)));
+      stift.lineTo(breit, hoch);
+      stift.fill();
+    }
+    stift.strokeStyle = stift.fillStyle = this.blase;
+    for (let nr = 0; nr < 14; nr++){  // Luftblasen steigen auf und vergehen an der Oberfläche
+      const weg = (t * (.07 + .012 * (nr % 5)) + nr * .381) % 1, r = 1.5 + (nr * 7 % 5) * .9;
+      const x = ((nr * .618) % 1) * .9 + .05 + .012 * Math.sin(t * 1.6 + nr);
+      const y = 1.03 - weg * (1.03 - stand - .05);
+      stift.globalAlpha = .55 * Math.sin(Math.PI * weg);
+      stift.beginPath();
+      stift.arc(x * breit, y * hoch, r, 0, 2 * Math.PI);
+      if (nr % 3) stift.stroke(); else stift.fill();
+    }
+    stift.globalAlpha = 1;
+  }
+  weg(){
+    this.box.classList.add("weg");
+    setTimeout(() => this.box.remove(), 250);
+  }
+}
+
 function ablaufAnhaengen(box, el){
   if (box._ablauf) box._ablauf.anhaengen(el); else box.appendChild(el);
 }
@@ -5370,6 +5503,8 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
 
   let answer = "", reading = null, readCount = 0, planning = null, thoughtLine = null;
   let malZeile = null;  // 21.0.0: die Zeile zum Bild, das gerade entsteht
+  let werk = null;  // 21.4.4: die Karte mit dem Wasser dazu
+  const werkWeg = () => { werk?.weg(); werk = null; };
   let laufId = "";
   let grund = "";  // Warum es nicht ging -- fuer "Wiederholen"
   let completed = false;
@@ -5445,6 +5580,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
     await antwortGesehen(laufId);
   } catch (err){
     renderer.cancel();
+    werkWeg();
     if (view !== chatView) return;
 
 
@@ -5479,6 +5615,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
     grund = grund || (broken ? FEHLER_VERBINDUNG : enOderDe(nutzerFehler(err && err.message)));
   } finally {
     renderer.cancel();
+    werkWeg();
   }
 
 
@@ -5786,8 +5923,12 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
           : sp("sieht im Fahrplan nach: ", "checks the timetable: ")) + (ev.detail || ""));
         break;
       case "bild": {  // 21.0.0: Bild oder Video entsteht gerade
-        const film = ev.art === "video";
         const wo = medienPhase(ev);
+        if (ev.phase === "fertig" || ev.phase === "fehler") werkWeg();
+        else {
+          if (ev.phase === "start") werkWeg();
+          (werk = werk || new WerkKarte(steps, ev.art)).stand(ev);
+        }
         if (ev.phase === "start" || !malZeile?.isConnected)
           malZeile = step(steps, "[Erstellt]", "", "");
         const satz = sp(ev.detail || "", ev.detail_en || ev.detail || "");
@@ -5797,10 +5938,7 @@ async function verfolge(hole, steps, bubble, text, anhang = []){
         malZeile.classList.toggle("warn", ev.phase === "fehler");
         const kopf = steps._ablauf?.phase;
         if (kopf?.art === "malen")
-          kopf.name.textContent = (film ? sp("Video erstellen", "Creating a video")
-            : ev.art === "audio" ? sp("Audio erstellen", "Creating audio")
-            : ev.art === "bearbeiten" ? sp("Bild bearbeiten", "Editing an image")
-            : sp("Bild erstellen", "Creating an image"))
+          kopf.name.textContent = medienTitel(ev.art)
             + (wo && ev.phase !== "fertig" ? " · " + wo : "");
         if (ev.phase === "fertig" || ev.phase === "fehler") malZeile = null;
         break;

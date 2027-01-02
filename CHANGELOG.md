@@ -3,6 +3,15 @@
 Was sich in den einzelnen Fassungen von Aquaticy geändert hat, die neueste zuerst.
 Zurück zur [README](README.md).
 
+**Neu in 21.4.4:** Ein neuer Knopf für „Neuer Chat“ und eine Animation, während Bilder, Videos und
+Audiodateien entstehen.
+
+- **Neuer Chat:** ein runder Knopf mit Stift, rechts neben der Versionsnummer. Ist die Seitenleiste zu
+  oder bist du am Handy, findest du ihn oben rechts.
+- **Animation beim Erstellen:** Eine Karte füllt sich mit Wasser, in den Farben von Aquaticy. Der
+  Wasserstand und die Zahl sind der echte Fortschritt. Bei Audio schlagen die Wellen aus wie eine
+  Stimme. Hast du im System „weniger Bewegung“ an, steht das Wasser still.
+
 **Neu in 21.3.4:** Die Seitenleiste ist aufgeräumt. Oben links stehen jetzt Code, Bilder, Audio und
 Coworker. Aus dem Pro-Modus wird die Denktiefe „Extra High“.
 

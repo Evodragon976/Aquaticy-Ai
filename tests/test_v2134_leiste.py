@@ -47,7 +47,7 @@ def test_the_list_sits_on_top_and_replaces_the_modes(offen) -> None:
         for alt in ("#modes", "[data-mode]", "text=Normal >> visible=true"):
             assert pg.locator(f"aside {alt}" if alt[0] in "#[" else alt).count() == 0, alt
         lage = pg.evaluate("""() => ["#punkt-code", "#punkt-bilder", "#punkt-audio",
-            "#btn-coworker", "#btn-new"].map(s => document.querySelector(s)
+            "#btn-coworker", "#recents"].map(s => document.querySelector(s)
             .getBoundingClientRect().top)""")
         assert lage == sorted(lage) and len(set(lage)) == 5, "untereinander, darunter die Chats"
         # Jede Zeile hat links ein Linien-Symbol, das Vorlesegeraete ueberspringen.

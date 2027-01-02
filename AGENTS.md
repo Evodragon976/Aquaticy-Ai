@@ -124,6 +124,8 @@ Vor jedem Commit: `python tools/pruefung.py` muss mit 0 enden.
     entsteht kein Bild.
     Tests: `tests/unsloth_nachbau.py` antwortet wie das echte Studio. In den Tests ist Unsloth mit
     `AQUATICY_UNSLOTH=0` aus (`tests/conftest.py`), damit keiner nebenbei 2 GB lädt.
+  - Animation beim Erstellen (seit 21.4.4): `WerkKarte` in `webui.html`, gespeist aus dem Ereignis
+    `bild`. Die Zahl ist immer Studios echter Stand (`werkProzent`). Weiß Studio nichts, steht keine da.
   - Extra High (seit 21.3.4): Den Pro-Modus gibt es in der Oberfläche nicht mehr. Er ist die Denktiefe
     `xhigh` in Normal und Code (`Agent.pro_mode`). Was damit gilt, rechnet `uistate.wirksam` aus; die
     eigenen Schalter bleiben gespeichert. Internet der virtual machine, Rückfragen und Leitplanken
